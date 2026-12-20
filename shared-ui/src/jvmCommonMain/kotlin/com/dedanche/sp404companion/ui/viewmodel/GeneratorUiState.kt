@@ -17,14 +17,26 @@ enum class AsciiTheme(
     val bgHex: Long,
     val dimHex: Long,
     val accentHex: Long = fgHex,
-    val padPaletteHex: List<Long> = emptyList()
+    val padPaletteHex: List<Long> = emptyList(),
+    val panelHex: Long = bgHex,
+    val panelHighHex: Long = bgHex,
+    val panelLowHex: Long = bgHex,
+    val headerHex: Long = bgHex,
+    val controlHex: Long = bgHex,
+    val controlHoverHex: Long = dimHex,
+    val controlPressHex: Long = bgHex,
+    val borderHex: Long = dimHex,
+    val accentHoverHex: Long = accentHex,
+    val accentDarkHex: Long = accentHex,
+    val signalHex: Long = fgHex,
+    val screenHex: Long = bgHex
 ) {
     TR8S_MACHINE(
         label = "TR-8S MACHINE",
         fgHex = 0xFFF4F1E8,
-        bgHex = 0xFF111417,
+        bgHex = 0xFF0D0F10,
         dimHex = 0xFFA8AFAC,
-        accentHex = 0xFFE34A28,
+        accentHex = 0xFFF04424,
         padPaletteHex = listOf(
             0xFFFF2538,
             0xFFFF7900,
@@ -38,7 +50,19 @@ enum class AsciiTheme(
             0xFFE000FF,
             0xFFFF55A5,
             0xFFF5F7F8
-        )
+        ),
+        panelHex = 0xFF1C2022,
+        panelHighHex = 0xFF2B3032,
+        panelLowHex = 0xFF101314,
+        headerHex = 0xFF252A2C,
+        controlHex = 0xFF343A3D,
+        controlHoverHex = 0xFF485054,
+        controlPressHex = 0xFF161A1B,
+        borderHex = 0xFF4D565A,
+        accentHoverHex = 0xFFFF6B49,
+        accentDarkHex = 0xFF9E2815,
+        signalHex = 0xFFB9F52A,
+        screenHex = 0xFF071812
     ),
     TR6S_MACHINE(
         label = "TR-6S MACHINE",
@@ -59,14 +83,38 @@ enum class AsciiTheme(
             0xFFE000FF,
             0xFFFF55A5,
             0xFFF5F7F8
-        )
+        ),
+        panelHex = 0xFF172329,
+        panelHighHex = 0xFF26363E,
+        panelLowHex = 0xFF0A1419,
+        headerHex = 0xFF213139,
+        controlHex = 0xFF2D424B,
+        controlHoverHex = 0xFF3C5661,
+        controlPressHex = 0xFF132229,
+        borderHex = 0xFF4B6672,
+        accentHoverHex = 0xFF49D7E6,
+        accentDarkHex = 0xFF087A89,
+        signalHex = 0xFFFF704A,
+        screenHex = 0xFF07191D
     ),
     ASCII_DARK(
         label = "ASCII DARK",
         fgHex = 0xFFF2F4F8,
         bgHex = 0xFF111318,
         dimHex = 0xFFAAB3C2,
-        accentHex = 0xFFFF7A1A
+        accentHex = 0xFFFF7A1A,
+        panelHex = 0xFF171B24,
+        panelHighHex = 0xFF20242D,
+        panelLowHex = 0xFF0C0E12,
+        headerHex = 0xFF252A34,
+        controlHex = 0xFF252A34,
+        controlHoverHex = 0xFF343B49,
+        controlPressHex = 0xFF171A20,
+        borderHex = 0xFF454C5A,
+        accentHoverHex = 0xFFFF9C4F,
+        accentDarkHex = 0xFFB74700,
+        signalHex = 0xFF00E5A8,
+        screenHex = 0xFF07120E
     ),
     SP404_MKII(
         label = "SP-404 MKII",

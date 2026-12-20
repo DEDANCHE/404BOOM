@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -100,12 +101,13 @@ fun AsciiPadBlenderModal(
         colorMode = blendColor
     )
 
+    val tr = LocalTrManagerSurface.current
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(bg.copy(alpha = 0.97f))
+            .background(if (tr != null) tr.window else bg.copy(alpha = 0.97f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-            .border(BorderStroke(2.dp, headerBorderBrush))
+            .border(if (tr != null) BorderStroke(1.dp, tr.border) else BorderStroke(2.dp, headerBorderBrush), if (tr != null) RoundedCornerShape(6.dp) else androidx.compose.ui.graphics.RectangleShape)
             .imePadding()
             .padding(10.dp),
         contentAlignment = Alignment.Center
@@ -362,12 +364,13 @@ fun AsciiSampleChopModal(
         }
     }
 
+    val tr = LocalTrManagerSurface.current
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(bg.copy(alpha = 0.97f))
+            .background(if (tr != null) tr.window else bg.copy(alpha = 0.97f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-            .border(BorderStroke(2.dp, headerBorderBrush))
+            .border(if (tr != null) BorderStroke(1.dp, tr.border) else BorderStroke(2.dp, headerBorderBrush), if (tr != null) RoundedCornerShape(6.dp) else androidx.compose.ui.graphics.RectangleShape)
             .imePadding()
             .padding(10.dp),
         contentAlignment = Alignment.Center

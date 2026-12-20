@@ -9,11 +9,16 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
@@ -33,6 +38,31 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.StateFlow
 
 val SP404_BANKS: List<Char> = ('A'..'J').toList()
+
+/**
+ * Hardware studio surface palette aligned with TR6S-TR8S-SAMPLE-KITS-MANAGER (`gui_theme.py`).
+ * Provided exclusively on Desktop via [LocalTrManagerSurface] so Android keeps its pure ASCII style.
+ */
+data class TrManagerSurface(
+    val window: Color,
+    val panel: Color,
+    val panelHigh: Color,
+    val panelLow: Color,
+    val header: Color,
+    val control: Color,
+    val controlHover: Color,
+    val controlPress: Color,
+    val border: Color,
+    val text: Color,
+    val muted: Color,
+    val accent: Color,
+    val accentHover: Color,
+    val accentDark: Color,
+    val signal: Color,
+    val screen: Color
+)
+
+val LocalTrManagerSurface = compositionLocalOf<TrManagerSurface?> { null }
 
 fun List<Color>.prismAt(index: Int): Color = this[index % size]
 
@@ -61,29 +91,43 @@ fun OptionRow(
     dim: Color,
     onClick: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
+    val tr = LocalTrManagerSurface.current
+    val rowShape = RoundedCornerShape(5.dp)
+    val rowMod = if (tr != null) {
+        Modifier
+            .fillMaxWidth()
+            .clip(rowShape)
+            .background(tr.panel)
+            .border(1.dp, tr.border, rowShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    } else {
+        Modifier
             .fillMaxWidth()
             .border(1.dp, dim)
             .clickable(onClick = onClick)
-            .padding(10.dp),
+            .padding(10.dp)
+    }
+    Row(
+        modifier = rowMod,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             label,
-            color = fg,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 12.sp,
+            color = tr?.text ?: fg,
+            fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
+            fontSize = if (tr != null) 13.sp else 12.sp,
+            fontWeight = if (tr != null) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         Text(
             value,
-            color = valueColor,
+            color = if (tr != null) tr.signal else valueColor,
             fontFamily = FontFamily.Monospace,
-            fontSize = 12.sp,
+            fontSize = if (tr != null) 13.sp else 12.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -132,19 +176,59 @@ fun AsciiTabButton(
         interactionSource == null -> Modifier.clickable(onClick = onClick)
         else -> Modifier.clickable(interactionSource = interactionSource, indication = LocalIndication.current, onClick = onClick)
     }
-    Text(
-        text = label,
-        color = if (selected) contrastOnFill(fg, bg) else fg,
-        fontFamily = FontFamily.Monospace,
-        fontSize = if (isDesktopPlatform) 14.sp else 11.sp,
-        fontWeight = FontWeight.Bold,
-        maxLines = 1,
-        softWrap = false,
-        modifier = Modifier
-            .background(if (selected) fg else bg)
-            .then(input)
-            .padding(horizontal = if (isDesktopPlatform) 10.dp else 6.dp, vertical = 8.dp)
-    )
+    val tr = LocalTrManagerSurface.current
+    if (tr != null) {
+        val shape = RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp)
+        val tabBrush = if (selected) {
+            Brush.verticalGradient(listOf(tr.panelHigh, tr.header))
+        } else {
+            Brush.verticalGradient(listOf(tr.control, tr.panelLow))
+        }
+        Box(
+            modifier = Modifier
+                .clip(shape)
+                .background(tabBrush)
+                .border(1.dp, if (selected) tr.border else Color(0xFF050606), shape)
+                .drawBehind {
+                    if (selected) {
+                        val h = 3.dp.toPx()
+                        drawRect(
+                            color = fg,
+                            topLeft = Offset(0f, size.height - h),
+                            size = Size(size.width, h)
+                        )
+                    }
+                }
+                .then(input)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label.removeSurrounding("[", "]").ifEmpty { label },
+                color = if (selected) tr.text else tr.muted,
+                fontFamily = FontFamily.SansSerif,
+                fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.background(tabBg.copy(alpha = 0f))
+            )
+        }
+    } else {
+        Text(
+            text = label,
+            color = if (selected) contrastOnFill(fg, bg) else fg,
+            fontFamily = FontFamily.Monospace,
+            fontSize = if (isDesktopPlatform) 14.sp else 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .background(if (selected) fg else bg)
+                .then(input)
+                .padding(horizontal = if (isDesktopPlatform) 10.dp else 6.dp, vertical = 8.dp)
+        )
+    }
 }
 
 @Composable
@@ -157,30 +241,75 @@ fun AsciiActionButton(
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    Column(
-        modifier = modifier
-            .border(2.dp, if (enabled) fg else fg.copy(alpha = 0.35f))
-            .background(bg)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = if (isDesktopPlatform) 6.dp else 8.dp, horizontal = if (isDesktopPlatform) 6.dp else 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(
-            text = "[$title]",
-            color = if (enabled) fg else fg.copy(alpha = 0.4f),
-            fontFamily = FontFamily.Monospace,
-            fontSize = if (isDesktopPlatform) 16.sp else 13.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = subtitle,
-            color = if (enabled) fg.copy(alpha = 0.92f) else fg.copy(alpha = 0.35f),
-            fontFamily = FontFamily.Monospace,
-            fontSize = if (isDesktopPlatform) 12.sp else 10.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+    val tr = LocalTrManagerSurface.current
+    if (tr != null) {
+        val shape = RoundedCornerShape(5.dp)
+        val btnBrush = if (enabled) {
+            Brush.verticalGradient(listOf(tr.controlHover, tr.control, tr.controlPress))
+        } else {
+            Brush.verticalGradient(listOf(tr.panel, tr.panelLow))
+        }
+        Column(
+            modifier = modifier
+                .clip(shape)
+                .background(btnBrush)
+                .border(1.dp, if (enabled) tr.border else tr.border.copy(alpha = 0.4f), shape)
+                .drawBehind {
+                    val h = 3.dp.toPx()
+                    drawRect(
+                        color = if (enabled) fg else fg.copy(alpha = 0.25f),
+                        topLeft = Offset(0f, 0f),
+                        size = Size(size.width, h)
+                    )
+                }
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(vertical = 8.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = title,
+                color = if (enabled) tr.text else tr.muted.copy(alpha = 0.5f),
+                fontFamily = FontFamily.SansSerif,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+            Text(
+                text = subtitle,
+                color = if (enabled) tr.muted else tr.muted.copy(alpha = 0.35f),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    } else {
+        Column(
+            modifier = modifier
+                .border(2.dp, if (enabled) fg else fg.copy(alpha = 0.35f))
+                .background(bg)
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(vertical = if (isDesktopPlatform) 6.dp else 8.dp, horizontal = if (isDesktopPlatform) 6.dp else 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = "[$title]",
+                color = if (enabled) fg else fg.copy(alpha = 0.4f),
+                fontFamily = FontFamily.Monospace,
+                fontSize = if (isDesktopPlatform) 16.sp else 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = subtitle,
+                color = if (enabled) fg.copy(alpha = 0.92f) else fg.copy(alpha = 0.35f),
+                fontFamily = FontFamily.Monospace,
+                fontSize = if (isDesktopPlatform) 12.sp else 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

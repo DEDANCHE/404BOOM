@@ -1,7 +1,6 @@
 package com.dedanche.sp404companion.desktop
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -26,8 +25,12 @@ import com.dedanche.sp404companion.core.storage.PlatformServices
 import com.dedanche.sp404companion.core.storage.PresetVaultStorage
 import com.dedanche.sp404companion.ui.screens.AsciiGeneratorScreen
 import com.dedanche.sp404companion.ui.screens.DesktopBackDispatcher
+import com.dedanche.sp404companion.ui.viewmodel.AsciiTheme
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
 import com.dedanche.sp404companion.ui.viewmodel.DesktopPopupRequest
+import com.dedanche.sp404companion.ui.viewmodel.applyMidiCcToSelectedPadKnob
+import com.dedanche.sp404companion.ui.viewmodel.mutateSelectedPad
+import com.dedanche.sp404companion.ui.viewmodel.rerollSelectedPad
 import com.dedanche.sp404companion.ui.viewmodel.undoSelectedPadEdit
 import java.awt.FileDialog
 import java.awt.Frame
@@ -37,36 +40,35 @@ import java.awt.dnd.DropTarget
 import java.awt.dnd.DropTargetAdapter
 import java.awt.dnd.DropTargetDropEvent
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Locale
 import javax.swing.JFileChooser
 import javax.swing.JOptionPane
 import javax.swing.SwingUtilities
 import kotlin.math.roundToInt
 
-private val PAD_KEY_MAP = mapOf(
-    Key.One to 0, Key.Two to 1, Key.Three to 2, Key.Four to 3,
-    Key.Q to 4, Key.W to 5, Key.E to 6, Key.R to 7,
-    Key.A to 8, Key.S to 9, Key.D to 10, Key.F to 11,
-    Key.Z to 12, Key.X to 13, Key.C to 14, Key.V to 15
-)
-
 fun main() = application {
     val scope = rememberCoroutineScope()
     val paths = remember { DesktopPaths.create() }
     val windowPrefs = remember(paths) { DesktopKeyValueStore(paths, "desktop_window") }
-    val savedSize = remember(windowPrefs) {
-        val map = windowPrefs.all()
-        val w = (map["width_dp"] as? Int)?.coerceIn(800, 3840) ?: 1180
-        val h = (map["height_dp"] as? Int)?.coerceIn(600, 2160) ?: 800
+    val savedWindowMap = remember(windowPrefs) { windowPrefs.all() }
+    val savedSize = remember(savedWindowMap) {
+        val w = (savedWindowMap["width_dp"] as? Int)?.coerceIn(800, 3840) ?: 1180
+        val h = (savedWindowMap["height_dp"] as? Int)?.coerceIn(600, 2160) ?: 800
         w.dp to h.dp
     }
-    val savedPosition = remember(windowPrefs) {
-        val map = windowPrefs.all()
-        val x = map["x_dp"] as? Int
-        val y = map["y_dp"] as? Int
-        if (x != null && y != null) WindowPosition.Absolute(x.dp, y.dp) else WindowPosition.PlatformDefault
+    val savedPosition = remember(savedWindowMap) {
+        val x = savedWindowMap["x_dp"] as? Int
+        val y = savedWindowMap["y_dp"] as? Int
+        if (x != null && y != null && x in -400..3600 && y in -200..2000) {
+            WindowPosition.Absolute(x.dp, y.dp)
+        } else {
+            WindowPosition.PlatformDefault
+        }
     }
-    val savedMaximized = remember(windowPrefs) {
-        (windowPrefs.all()["maximized"] as? Boolean) ?: false
+    val savedMaximized = remember(savedWindowMap) {
+        (savedWindowMap["maximized"] as? Boolean) ?: false
     }
     val windowState = rememberWindowState(
         width = savedSize.first,
@@ -78,6 +80,7 @@ fun main() = application {
         val exportPrefs = DesktopKeyValueStore(paths, "sp404_export")
         val ioPrefs = DesktopKeyValueStore(paths, "desktop_io")
         val trXsAudio = JvmTrXsAudioBackend()
+        var vmRef: RandomPadGeneratorViewModel? = null
         val services = PlatformServices(
             paths = paths,
             storage = LocalKitStorage(paths.filesDir),
@@ -90,15 +93,27 @@ fun main() = application {
             rolandUsbMidi = JvmTrXsMidiBackend(),
             midiTrigger = JvmSp404MidiBackend(prefs = ioPrefs),
             powerMonitor = DesktopUsbPowerBackend(),
-            seqMidiInputFactory = { onNote -> JvmSeqMidiInputBackend(onNote) }
+            seqMidiInputFactory = { onNote ->
+                JvmSeqMidiInputBackend(
+                    onNoteOn = onNote,
+                    onControlChange = { _, cc, value ->
+                        vmRef?.applyMidiCcToSelectedPadKnob(cc, value)
+                    }
+                )
+            }
         )
-        RandomPadGeneratorViewModel(services, scope)
+        RandomPadGeneratorViewModel(services, scope).also { vmRef = it }
     }
 
     Window(
         onCloseRequest = {
-            val positionMap = when (val position = windowState.position) {
-                is WindowPosition.Absolute -> mapOf(
+            val position = windowState.position
+            val positionMap = when {
+                windowState.placement == WindowPlacement.Floating &&
+                    !windowState.isMinimized &&
+                    position is WindowPosition.Absolute &&
+                    position.x.value in -400f..3600f &&
+                    position.y.value in -200f..2000f -> mapOf(
                     "x_dp" to position.x.value.roundToInt(),
                     "y_dp" to position.y.value.roundToInt()
                 )
@@ -123,7 +138,7 @@ fun main() = application {
                 val hasAnyMod = hasCmd || event.isAltPressed
                 when {
                     event.key == Key.Escape -> DesktopBackDispatcher.dispatchBack()
-                    event.key == Key.Spacebar && !hasAnyMod -> {
+                    event.key == Key.Spacebar && !hasAnyMod && !DesktopBackDispatcher.hasOpenHandlers -> {
                         viewModel.toggleGroovePlay()
                         true
                     }
@@ -143,9 +158,45 @@ fun main() = application {
                         viewModel.undoSelectedPadEdit()
                         true
                     }
-                    !hasAnyMod && PAD_KEY_MAP.containsKey(event.key) -> {
-                        val padIdx = PAD_KEY_MAP.getValue(event.key)
-                        viewModel.previewActivePad(padIdx, velocity = 115)
+                    event.key == Key.R && hasCmd && !DesktopBackDispatcher.hasOpenHandlers -> {
+                        viewModel.rerollSelectedPad()
+                        true
+                    }
+                    event.key == Key.M && hasCmd && !DesktopBackDispatcher.hasOpenHandlers -> {
+                        viewModel.mutateSelectedPad()
+                        true
+                    }
+                    event.key == Key.L && hasCmd && !DesktopBackDispatcher.hasOpenHandlers -> {
+                        val idx = viewModel.state.value.selectedPadIndex.coerceIn(0, 15)
+                        viewModel.toggleActivePadLock(idx)
+                        true
+                    }
+                    event.key == Key.S && hasCmd && !DesktopBackDispatcher.hasOpenHandlers -> {
+                        exportSelectedPadQuickWav(viewModel)
+                        true
+                    }
+                    event.key == Key.Tab && !hasAnyMod && !DesktopBackDispatcher.hasOpenHandlers -> {
+                        val desktopThemes = listOf(AsciiTheme.TR8S_MACHINE, AsciiTheme.TR6S_MACHINE, AsciiTheme.ASCII_DARK)
+                        val cur = viewModel.state.value.asciiTheme
+                        val resolved = if (cur == AsciiTheme.PRISM) AsciiTheme.TR8S_MACHINE else cur
+                        val next = desktopThemes[(desktopThemes.indexOf(resolved) + 1) % desktopThemes.size]
+                        viewModel.updateOptions(theme = next)
+                        true
+                    }
+                    !hasAnyMod && !DesktopBackDispatcher.hasOpenHandlers && (
+                        event.key == Key.DirectionLeft ||
+                            event.key == Key.DirectionRight ||
+                            event.key == Key.DirectionUp ||
+                            event.key == Key.DirectionDown
+                        ) -> {
+                        val cur = viewModel.state.value.selectedPadIndex.coerceIn(0, 15)
+                        val next = when (event.key) {
+                            Key.DirectionLeft -> (cur + 15) % 16
+                            Key.DirectionRight -> (cur + 1) % 16
+                            Key.DirectionUp -> (cur + 12) % 16
+                            else -> (cur + 4) % 16
+                        }
+                        viewModel.selectPadForTweaking(next)
                         true
                     }
                     else -> false
@@ -224,6 +275,7 @@ private fun DesktopAppRoot(
             if (!System.getProperty("os.name").orEmpty().lowercase().contains("win")) return emptyList()
             val candidates = linkedSetOf<File>()
             for (root in File.listRoots()) {
+                if (!runCatching { root.exists() }.getOrDefault(false)) continue
                 val relativePaths = listOf(
                     "ROLAND/SP-404MKII",
                     "ROLAND/SP-404MKII/SMPL",
@@ -233,7 +285,9 @@ private fun DesktopAppRoot(
                 )
                 for (relative in relativePaths) {
                     val candidate = File(root, relative)
-                    if (candidate.isDirectory) candidates += candidate.absoluteFile
+                    if (runCatching { candidate.isDirectory }.getOrDefault(false)) {
+                        candidates += candidate.absoluteFile
+                    }
                 }
             }
             return candidates.toList()
@@ -243,7 +297,7 @@ private fun DesktopAppRoot(
         if (detected.isNotEmpty()) {
             val root = detected.first()
             var useDetected = false
-            SwingUtilities.invokeAndWait {
+            val confirmAction = {
                 JOptionPane.showConfirmDialog(
                     null,
                     "Carte SD SP-404MK2 détectée :\n${root.absolutePath}\n\nUtiliser ce dossier ?",
@@ -251,6 +305,11 @@ private fun DesktopAppRoot(
                     JOptionPane.YES_NO_OPTION,
                     JOptionPane.QUESTION_MESSAGE
                 ).let { useDetected = it == JOptionPane.YES_OPTION }
+            }
+            if (SwingUtilities.isEventDispatchThread()) {
+                confirmAction()
+            } else {
+                SwingUtilities.invokeAndWait(confirmAction)
             }
             if (useDetected) {
                 folderPrefs.commit(mapOf("last_folder" to root.absolutePath))
@@ -330,4 +389,47 @@ private fun DesktopAppRoot(
         onLaunchTrXsAudioImport = {},
         onLaunchTrXsFolderImport = {}
     )
+}
+
+private fun exportSelectedPadQuickWav(viewModel: RandomPadGeneratorViewModel) {
+    val state = viewModel.state.value
+    val padIdx = state.selectedPadIndex.coerceIn(0, 15)
+    val slot = state.activePads.getOrNull(padIdx) ?: return
+    val pad = slot.kitPad
+    val samples = pad.stereoPcm?.takeIf { it.isNotEmpty() } ?: pad.pcm
+    if (samples.isEmpty()) return
+    val channels = if (pad.stereoPcm?.isNotEmpty() == true) 2 else 1
+    val safeName = pad.name
+        .uppercase(Locale.ROOT)
+        .replace(Regex("[^A-Z0-9_-]+"), "_")
+        .trim('_')
+        .ifBlank { "PAD_%02d".format(Locale.ROOT, padIdx + 1) }
+    val desktopDir = File(System.getProperty("user.home"), "Desktop")
+    val outDir = File(if (desktopDir.isDirectory) desktopDir else File(System.getProperty("user.home")), "404BOOM_Exports")
+    runCatching {
+        outDir.mkdirs()
+        val outFile = File(outDir, "%02d_%s.wav".format(Locale.ROOT, padIdx + 1, safeName))
+        val dataSize = samples.size * 2
+        val sampleRate = 48000
+        val buf = ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN)
+        buf.put("RIFF".toByteArray(Charsets.US_ASCII))
+        buf.putInt(36 + dataSize)
+        buf.put("WAVE".toByteArray(Charsets.US_ASCII))
+        buf.put("fmt ".toByteArray(Charsets.US_ASCII))
+        buf.putInt(16)
+        buf.putShort(1)
+        buf.putShort(channels.toShort())
+        buf.putInt(sampleRate)
+        buf.putInt(sampleRate * channels * 2)
+        buf.putShort((channels * 2).toShort())
+        buf.putShort(16)
+        buf.put("data".toByteArray(Charsets.US_ASCII))
+        buf.putInt(dataSize)
+        for (s in samples) buf.putShort(s)
+        outFile.writeBytes(buf.array())
+        val isWindows = System.getProperty("os.name").orEmpty().lowercase(Locale.ROOT).contains("win")
+        if (isWindows) {
+            runCatching { ProcessBuilder("explorer.exe", "/select,", outFile.absolutePath).start() }
+        }
+    }
 }

@@ -1,6 +1,7 @@
 package com.dedanche.sp404companion.ui.screens
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -25,6 +26,9 @@ object DesktopBackDispatcher {
             }
         }
     }
+
+    val hasOpenHandlers: Boolean
+        get() = synchronized(handlers) { handlers.isNotEmpty() }
 
     fun dispatchBack(): Boolean {
         val target = synchronized(handlers) { handlers.lastOrNull() } ?: return false
@@ -52,6 +56,7 @@ actual fun PlatformPopupWindow(
     content: @Composable () -> Unit
 ) {
     val dialogState = rememberDialogState(width = widthDp.dp, height = heightDp.dp)
+    val trSurface = LocalTrManagerSurface.current
     DialogWindow(
         onCloseRequest = onDismiss,
         state = dialogState,
@@ -66,7 +71,9 @@ actual fun PlatformPopupWindow(
             }
         }
     ) {
-        content()
+        CompositionLocalProvider(LocalTrManagerSurface provides trSurface) {
+            content()
+        }
     }
 }
 

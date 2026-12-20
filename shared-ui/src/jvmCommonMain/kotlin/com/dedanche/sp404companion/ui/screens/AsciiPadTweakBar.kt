@@ -15,12 +15,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -76,6 +79,7 @@ fun AsciiPadTweakBar(
     onRerollPad: () -> Unit,
     onMutatePad: () -> Unit,
     onEngineParameter: (Int, Float) -> Unit = { _, _ -> },
+    onSetKnob: (String, Float) -> Unit = { _, _ -> },
     onToggleMuteGroup: () -> Unit,
     onToggleAbPad: () -> Unit = {},
     onUndoPad: () -> Unit = {},
@@ -118,8 +122,24 @@ fun AsciiPadTweakBar(
         isLandscape -> Modifier.heightIn(max = 144.dp).verticalScroll(rememberScrollState())
         else -> Modifier
     }
-    Column(
-        modifier = Modifier
+    val tr = LocalTrManagerSurface.current
+    val panelContainerMod = if (tr != null) {
+        val shape = RoundedCornerShape(7.dp)
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    0f to tr.panelHigh,
+                    0.07f to tr.panel,
+                    1f to tr.panelLow
+                )
+            )
+            .border(1.dp, tr.border, shape)
+            .then(panelSize)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    } else {
+        Modifier
             .fillMaxWidth()
             .border(1.dp, accent)
             .background(bg)
@@ -127,7 +147,10 @@ fun AsciiPadTweakBar(
             .padding(
                 horizontal = if (isDesktopPlatform) 12.dp else 8.dp,
                 vertical = if (isDesktopPlatform) 10.dp else 6.dp
-            ),
+            )
+    }
+    Column(
+        modifier = panelContainerMod,
         verticalArrangement = Arrangement.spacedBy(if (isDesktopPlatform) 8.dp else 5.dp)
     ) {
         if (isDesktopPlatform) {
@@ -136,9 +159,10 @@ fun AsciiPadTweakBar(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = "[TWK] PAD %02d: %s".format(Locale.ROOT, idx + 1, padName),
-                    color = accent,
-                    fontFamily = FontFamily.Monospace,
+                    text = if (tr != null) "TWK · PAD %02d — %s".format(Locale.ROOT, idx + 1, padName)
+                        else "[TWK] PAD %02d: %s".format(Locale.ROOT, idx + 1, padName),
+                    color = tr?.text ?: accent,
+                    fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -147,13 +171,23 @@ fun AsciiPadTweakBar(
                 Box(Modifier.fillMaxWidth()) {
                     previewControls()
                 }
+                val telemetryShape = RoundedCornerShape(4.dp)
                 Text(
                     text = telemetry,
-                    color = if (hasPad) fg else dim,
+                    color = if (hasPad) (tr?.signal ?: fg) else (tr?.muted ?: dim),
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
+                    fontWeight = if (tr != null) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (tr != null) {
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(telemetryShape)
+                            .background(tr.screen)
+                            .border(1.dp, tr.border, telemetryShape)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    } else Modifier
                 )
             }
         } else {
@@ -204,9 +238,32 @@ fun AsciiPadTweakBar(
                     { onTweak(0f, 1f, 1f, 0f, 0f, -0.1f) },
                     { onTweak(0f, 1f, 1f, 0f, 0f, 0.1f) })
             )
-            if (isDesktopPlatform) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (parameter in vintageParameters) {
+            if (isDesktopPlatform && activePad != null) {
+                val vintageDesktopParameters = SynthKnobBank.knobsForPad(activePad).map { spec ->
+                    val norm = SynthKnobBank.readNormalized(activePad, spec)
+                    val step = if ((spec.isInt || spec.isNote) && spec.max > spec.min) {
+                        1f / (spec.max - spec.min)
+                    } else 0.04f
+                    val zeroNorm = if (spec.bipolar && spec.max > spec.min) {
+                        ((0f - spec.min) / (spec.max - spec.min)).coerceIn(0f, 1f)
+                    } else 0f
+                    TweakParameter(
+                        label = spec.label,
+                        value = formatDesktopKnobValue(norm, spec),
+                        minus = { onSetKnob(spec.id, (norm - step).coerceIn(0f, 1f)) },
+                        plus = { onSetKnob(spec.id, (norm + step).coerceIn(0f, 1f)) },
+                        normalized = norm,
+                        bipolar = spec.bipolar,
+                        zeroNormalized = zeroNorm,
+                        resetNormalized = SynthKnobBank.defaultNormalized(spec),
+                        stepNormalized = step,
+                        onSetNormalized = { target -> onSetKnob(spec.id, target.coerceIn(0f, 1f)) },
+                        formatPreview = { n -> formatDesktopKnobValue(n, spec) },
+                        stateKey = "${idx}:${spec.id}"
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (parameter in vintageDesktopParameters) {
                         TweakSliderRow(
                             parameter = parameter,
                             fg = fg,
@@ -490,28 +547,58 @@ fun AsciiPadTweakBar(
                 .takeIf { !isRegisterApu || hasSidFilter }
         )
         val kind = EngineTweakRegistry.profile(activePad)
-        val engineLabelsAndValues = EngineTweakRegistry.parameters(kind).mapIndexed { index, definition ->
-            definition.label to EngineTweakRegistry.format(activePad, index)
+        val desktopKnobSpecs = remember(isDesktopPlatform, activePad) {
+            if (isDesktopPlatform && activePad != null && SynthKnobBank.supportsPad(activePad)) {
+                SynthKnobBank.knobsForPad(activePad)
+            } else emptyList()
         }
-        val parameter12 = listOf(
-            TweakParameter(pitchLabel, tweakVals.pit,
-                { onTweak(-1f, 1f, 1f, 0f, 0f, 0f) },
-                { onTweak(1f, 1f, 1f, 0f, 0f, 0f) }),
-            TweakParameter("DEC", tweakVals.dec,
-                { onTweak(0f, 0.80f, 1f, 0f, 0f, 0f) },
-                { onTweak(0f, 1.25f, 1f, 0f, 0f, 0f) }),
-            TweakParameter(toneLabel, tweakVals.ton,
-                { onTweak(0f, 1f, 0.78f, 0f, 0f, 0f) },
-                { onTweak(0f, 1f, 1.28f, 0f, 0f, 0f) })
-        ) + engineLabelsAndValues.mapIndexed { index, (label, value) ->
-            TweakParameter(label, value,
-                { onEngineParameter(index, -0.12f) },
-                { onEngineParameter(index, 0.12f) },
-                EngineTweakRegistry.normalized(activePad, index))
+        val displayedParameters = when {
+            kind == EngineTweakKind.VINTAGE -> parameters.filterNotNull().take(6)
+            desktopKnobSpecs.isNotEmpty() && activePad != null -> desktopKnobSpecs.map { spec ->
+                val norm = SynthKnobBank.readNormalized(activePad, spec)
+                val step = if ((spec.isInt || spec.isNote) && spec.max > spec.min) {
+                    1f / (spec.max - spec.min)
+                } else 0.04f
+                val zeroNorm = if (spec.bipolar && spec.max > spec.min) {
+                    ((0f - spec.min) / (spec.max - spec.min)).coerceIn(0f, 1f)
+                } else 0f
+                TweakParameter(
+                    label = spec.label,
+                    value = formatDesktopKnobValue(norm, spec),
+                    minus = { onSetKnob(spec.id, (norm - step).coerceIn(0f, 1f)) },
+                    plus = { onSetKnob(spec.id, (norm + step).coerceIn(0f, 1f)) },
+                    normalized = norm,
+                    bipolar = spec.bipolar,
+                    zeroNormalized = zeroNorm,
+                    resetNormalized = SynthKnobBank.defaultNormalized(spec),
+                    stepNormalized = step,
+                    onSetNormalized = { target -> onSetKnob(spec.id, target.coerceIn(0f, 1f)) },
+                    formatPreview = { n -> formatDesktopKnobValue(n, spec) },
+                    stateKey = "${idx}:${spec.id}"
+                )
+            }
+            else -> {
+                val engineLabelsAndValues = EngineTweakRegistry.parameters(kind).mapIndexed { index, definition ->
+                    definition.label to EngineTweakRegistry.format(activePad, index)
+                }
+                listOf(
+                    TweakParameter(pitchLabel, tweakVals.pit,
+                        { onTweak(-1f, 1f, 1f, 0f, 0f, 0f) },
+                        { onTweak(1f, 1f, 1f, 0f, 0f, 0f) }),
+                    TweakParameter("DEC", tweakVals.dec,
+                        { onTweak(0f, 0.80f, 1f, 0f, 0f, 0f) },
+                        { onTweak(0f, 1.25f, 1f, 0f, 0f, 0f) }),
+                    TweakParameter(toneLabel, tweakVals.ton,
+                        { onTweak(0f, 1f, 0.78f, 0f, 0f, 0f) },
+                        { onTweak(0f, 1f, 1.28f, 0f, 0f, 0f) })
+                ) + engineLabelsAndValues.mapIndexed { index, (label, value) ->
+                    TweakParameter(label, value,
+                        { onEngineParameter(index, -0.12f) },
+                        { onEngineParameter(index, 0.12f) },
+                        EngineTweakRegistry.normalized(activePad, index))
+                }
+            }
         }
-        val displayedParameters = if (kind == EngineTweakKind.VINTAGE) {
-            parameters.filterNotNull().take(6)
-        } else parameter12
         Column(verticalArrangement = Arrangement.spacedBy(if (isDesktopPlatform) 8.dp else 6.dp)) {
             for (parameter in displayedParameters) {
                 TweakSliderRow(
@@ -554,6 +641,18 @@ private fun estimateNormalizedTweakValue(label: String, raw: String): Float {
     }
 }
 
+private fun formatDesktopKnobValue(normalized: Float, spec: SynthKnobSpec): String {
+    val core = SynthKnobBank.formatNormalized(normalized, spec)
+    if (spec.isNote || spec.isInt) return core
+    return when (spec.unit) {
+        "Hz" -> "${core}Hz"
+        "ms" -> if (core.endsWith("s")) core else "${core}ms"
+        "%" -> "$core%"
+        "st" -> "${core}st"
+        else -> core
+    }
+}
+
 @Composable
 private fun TweakSliderRow(
     parameter: TweakParameter,
@@ -563,35 +662,71 @@ private fun TweakSliderRow(
     modifier: Modifier,
     enabled: Boolean
 ) {
-    val controlColor = if (enabled) fg else dim.copy(alpha = 0.4f)
-    val valueColor = if (enabled) accent else controlColor
-    val normalized = parameter.normalized
-    ?: remember(parameter.label, parameter.value) {
-        estimateNormalizedTweakValue(parameter.label, parameter.value)
+    val tr = LocalTrManagerSurface.current
+    val controlColor = if (enabled) (tr?.text ?: fg) else (tr?.muted ?: dim).copy(alpha = 0.4f)
+    val valueColor = if (enabled) (tr?.accent ?: accent) else controlColor
+    val modelNormalized = parameter.normalized
+        ?: remember(parameter.label, parameter.value) {
+            estimateNormalizedTweakValue(parameter.label, parameter.value)
+        }
+    val rowKey = parameter.stateKey ?: parameter.label
+    var isDragging by remember(rowKey) { mutableStateOf(false) }
+    var dragNorm by remember(rowKey) { mutableStateOf(modelNormalized) }
+    LaunchedEffect(rowKey, modelNormalized) {
+        if (!isDragging) dragNorm = modelNormalized
     }
+    val normalized = if (isDragging && parameter.onSetNormalized != null) dragNorm else modelNormalized
+    val displayValue = if (isDragging && parameter.formatPreview != null) {
+        parameter.formatPreview.invoke(dragNorm)
+    } else parameter.value
+
     val latestMinus by rememberUpdatedState(parameter.minus)
     val latestPlus by rememberUpdatedState(parameter.plus)
-    val latestNorm by rememberUpdatedState(normalized)
+    val latestNorm by rememberUpdatedState(modelNormalized)
+    val latestSet by rememberUpdatedState(parameter.onSetNormalized)
+    val latestReset by rememberUpdatedState(parameter.resetNormalized)
+    val latestStep by rememberUpdatedState(parameter.stepNormalized)
     val density = LocalDensity.current
     val stepPx = remember(density) { with(density) { 14.dp.toPx() } }
 
-    Row(
-        modifier = modifier
+    val stepAction: (Int) -> Unit = { dir ->
+        val direct = latestSet
+        val step = latestStep
+        if (direct != null && step != null) {
+            val next = (dragNorm + dir * step).coerceIn(0f, 1f)
+            dragNorm = next
+            direct(next)
+        } else if (dir < 0) latestMinus() else latestPlus()
+    }
+
+    val rowShape = RoundedCornerShape(4.dp)
+    val rowMod = if (tr != null) {
+        modifier
+            .clip(rowShape)
+            .background(tr.panelLow)
+            .border(1.dp, if (enabled) tr.border.copy(alpha = 0.7f) else tr.border.copy(alpha = 0.3f), rowShape)
+            .padding(horizontal = 8.dp)
+    } else {
+        modifier
             .border(1.dp, if (enabled) dim else controlColor)
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 8.dp)
+    }
+    Row(
+        modifier = rowMod,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = parameter.label,
-            color = dim,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 15.sp,
+            color = tr?.muted ?: dim,
+            fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
+            fontSize = if (isDesktopPlatform) 13.sp else 15.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.width(52.dp)
+            overflow = TextOverflow.Clip,
+            modifier = Modifier.width(if (isDesktopPlatform) 68.dp else 52.dp)
         )
-        TweakStepButton("[-]", "${parameter.label} −", controlColor, enabled, Modifier.widthIn(min = 36.dp), parameter.minus)
+        TweakStepButton("[-]", "${parameter.label} −", controlColor, enabled, Modifier.widthIn(min = 36.dp)) { stepAction(-1) }
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -600,28 +735,60 @@ private fun TweakSliderRow(
                 .then(
                     if (enabled) {
                         Modifier
-                            .pointerInput(parameter.label) {
-                                detectTapGestures { offset ->
-                                    val target = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                    if (target >= latestNorm) latestPlus() else latestMinus()
-                                }
+                            .pointerInput(rowKey) {
+                                detectTapGestures(
+                                    onTap = { offset ->
+                                        val target = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                        val direct = latestSet
+                                        if (direct != null) direct(target)
+                                        else if (target >= latestNorm) latestPlus() else latestMinus()
+                                    },
+                                    onDoubleTap = {
+                                        val direct = latestSet
+                                        val reset = latestReset
+                                        if (direct != null && reset != null) direct(reset)
+                                    }
+                                )
                             }
-                            .pointerInput(parameter.label) {
+                            .pointerInput(rowKey) {
                                 var accum = 0f
+                                var currentDrag = 0f
                                 detectHorizontalDragGestures(
-                                    onDragStart = { accum = 0f },
-                                    onDragEnd = { accum = 0f },
-                                    onDragCancel = { accum = 0f },
+                                    onDragStart = { offset ->
+                                        accum = 0f
+                                        if (latestSet != null) {
+                                            currentDrag = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                            dragNorm = currentDrag
+                                            isDragging = true
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        accum = 0f
+                                        val direct = latestSet
+                                        if (isDragging && direct != null) {
+                                            isDragging = false
+                                            direct(currentDrag)
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        accum = 0f
+                                        if (isDragging) isDragging = false
+                                    },
                                     onHorizontalDrag = { change, dragAmount ->
                                         change.consume()
-                                        accum += dragAmount
-                                        while (accum >= stepPx) {
-                                            latestPlus()
-                                            accum -= stepPx
-                                        }
-                                        while (accum <= -stepPx) {
-                                            latestMinus()
-                                            accum += stepPx
+                                        if (latestSet != null) {
+                                            currentDrag = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                            dragNorm = currentDrag
+                                        } else {
+                                            accum += dragAmount
+                                            while (accum >= stepPx) {
+                                                latestPlus()
+                                                accum -= stepPx
+                                            }
+                                            while (accum <= -stepPx) {
+                                                latestMinus()
+                                                accum += stepPx
+                                            }
                                         }
                                     }
                                 )
@@ -633,37 +800,115 @@ private fun TweakSliderRow(
             Canvas(Modifier.fillMaxWidth().height(18.dp)) {
                 val trackH = 6.dp.toPx()
                 val trackY = (size.height - trackH) / 2f
-                drawRect(
-                    color = dim.copy(alpha = if (enabled) 0.35f else 0.18f),
-                    topLeft = Offset(0f, trackY),
-                    size = Size(size.width, trackH)
-                )
-                val fillW = (size.width * normalized).coerceIn(0f, size.width)
-                drawRect(
-                    color = valueColor,
-                    topLeft = Offset(0f, trackY),
-                    size = Size(fillW, trackH)
-                )
-                val thumbW = 10.dp.toPx()
-                val thumbX = (fillW - thumbW / 2f).coerceIn(0f, (size.width - thumbW).coerceAtLeast(0f))
-                drawRect(
-                    color = if (enabled) fg else controlColor,
-                    topLeft = Offset(thumbX, 0f),
-                    size = Size(thumbW, size.height)
-                )
+                val corner = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                if (tr != null) {
+                    // TR6S/TR8S Manager QSlider groove (#060707 + slate border)
+                    drawRoundRect(
+                        color = Color(0xFF060707),
+                        topLeft = Offset(0f, trackY),
+                        size = Size(size.width, trackH),
+                        cornerRadius = corner
+                    )
+                    drawRoundRect(
+                        color = tr.border.copy(alpha = if (enabled) 0.8f else 0.35f),
+                        topLeft = Offset(0f, trackY),
+                        size = Size(size.width, trackH),
+                        cornerRadius = corner,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
+                    )
+                } else {
+                    drawRect(
+                        color = dim.copy(alpha = if (enabled) 0.35f else 0.18f),
+                        topLeft = Offset(0f, trackY),
+                        size = Size(size.width, trackH)
+                    )
+                }
+                val fillX = (size.width * normalized).coerceIn(0f, size.width)
+                if (parameter.bipolar) {
+                    val zeroX = (size.width * parameter.zeroNormalized).coerceIn(0f, size.width)
+                    val startX = minOf(zeroX, fillX)
+                    val barW = kotlin.math.abs(fillX - zeroX)
+                    if (barW > 0.5f) {
+                        if (tr != null) {
+                            drawRoundRect(
+                                color = valueColor,
+                                topLeft = Offset(startX, trackY),
+                                size = Size(barW, trackH),
+                                cornerRadius = corner
+                            )
+                        } else {
+                            drawRect(
+                                color = valueColor,
+                                topLeft = Offset(startX, trackY),
+                                size = Size(barW, trackH)
+                            )
+                        }
+                    }
+                    // Subtle zero-point center marker for bipolar sliders
+                    drawRect(
+                        color = (tr?.muted ?: dim).copy(alpha = if (enabled) 0.75f else 0.3f),
+                        topLeft = Offset((zeroX - 1.dp.toPx()).coerceIn(0f, size.width - 2.dp.toPx()), trackY - 3.dp.toPx()),
+                        size = Size(2.dp.toPx(), trackH + 6.dp.toPx())
+                    )
+                } else {
+                    if (tr != null) {
+                        drawRoundRect(
+                            color = valueColor,
+                            topLeft = Offset(0f, trackY),
+                            size = Size(fillX, trackH),
+                            cornerRadius = corner
+                        )
+                    } else {
+                        drawRect(
+                            color = valueColor,
+                            topLeft = Offset(0f, trackY),
+                            size = Size(fillX, trackH)
+                        )
+                    }
+                }
+                val thumbW = if (tr != null) 12.dp.toPx() else 10.dp.toPx()
+                val thumbX = (fillX - thumbW / 2f).coerceIn(0f, (size.width - thumbW).coerceAtLeast(0f))
+                if (tr != null) {
+                    // Metallic TR slider thumb matching gui_theme.py
+                    val thumbCorner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color(0xFFE8ECEC),
+                            0.36f to tr.muted,
+                            0.45f to tr.control,
+                            1f to Color(0xFF090B0C)
+                        ),
+                        topLeft = Offset(thumbX, 0f),
+                        size = Size(thumbW, size.height),
+                        cornerRadius = thumbCorner
+                    )
+                    drawRoundRect(
+                        color = Color(0xFF020303),
+                        topLeft = Offset(thumbX, 0f),
+                        size = Size(thumbW, size.height),
+                        cornerRadius = thumbCorner,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
+                    )
+                } else {
+                    drawRect(
+                        color = if (enabled) fg else controlColor,
+                        topLeft = Offset(thumbX, 0f),
+                        size = Size(thumbW, size.height)
+                    )
+                }
             }
         }
-        TweakStepButton("[+]", "${parameter.label} +", controlColor, enabled, Modifier.widthIn(min = 36.dp), parameter.plus)
+        TweakStepButton("[+]", "${parameter.label} +", controlColor, enabled, Modifier.widthIn(min = 36.dp)) { stepAction(1) }
         Text(
-            text = parameter.value,
+            text = displayValue,
             color = valueColor,
             fontFamily = FontFamily.Monospace,
-            fontSize = 15.sp,
+            fontSize = if (isDesktopPlatform) 14.sp else 15.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.End,
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.width(68.dp)
+            modifier = Modifier.width(if (isDesktopPlatform) 76.dp else 68.dp)
         )
     }
 }
@@ -673,7 +918,14 @@ private data class TweakParameter(
     val value: String,
     val minus: () -> Unit,
     val plus: () -> Unit,
-    val normalized: Float? = null
+    val normalized: Float? = null,
+    val bipolar: Boolean = false,
+    val zeroNormalized: Float = 0f,
+    val resetNormalized: Float? = null,
+    val stepNormalized: Float? = null,
+    val onSetNormalized: ((Float) -> Unit)? = null,
+    val formatPreview: ((Float) -> String)? = null,
+    val stateKey: String? = null
 )
 
 @Composable
@@ -685,8 +937,9 @@ private fun TweakStepGroup(
     modifier: Modifier,
     enabled: Boolean
 ) {
-    val controlColor = if (enabled) fg else dim.copy(alpha = 0.4f)
-    val valueColor = if (enabled) accent else controlColor
+    val tr = LocalTrManagerSurface.current
+    val controlColor = if (enabled) (tr?.text ?: fg) else (tr?.muted ?: dim).copy(alpha = 0.4f)
+    val valueColor = if (enabled) (tr?.accent ?: accent) else controlColor
     Row(
         modifier = modifier.border(1.dp, if (enabled) dim else controlColor).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically

@@ -69,10 +69,13 @@ fun AsciiOptionsTab(
     onRequestHardwareScanUsbPermission: (UsbSamplerDevice, Char) -> Unit = { _, _ -> }
 ) {
     val previewPerformance by viewModel.previewPerformance.collectAsState()
+    val tr = LocalTrManagerSurface.current
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+            .background(tr?.window ?: Color.Transparent)
+            .verticalScroll(rememberScrollState())
+            .padding(if (tr != null) 10.dp else 0.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         OptionRow(

@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -82,20 +83,47 @@ fun AsciiScaleStrip(
     onCycleRoot: () -> Unit,
     onOpenScalePicker: () -> Unit
 ) {
+    val tr = LocalTrManagerSurface.current
+    val stripShape = RoundedCornerShape(5.dp)
+    val keyMod = if (tr != null) {
+        Modifier
+            .clip(stripShape)
+            .background(Brush.verticalGradient(listOf(tr.controlHover, tr.control, tr.controlPress)))
+            .border(1.dp, if (enabled) tr.border else tr.border.copy(alpha = 0.4f), stripShape)
+            .clickable(enabled = enabled, onClick = onCycleRoot)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    } else {
+        Modifier
+            .border(1.dp, if (enabled) dim else dim.copy(alpha = 0.4f))
+            .clickable(enabled = enabled, onClick = onCycleRoot)
+            .padding(horizontal = if (isDesktopPlatform) 12.dp else 8.dp, vertical = if (isDesktopPlatform) 10.dp else 7.dp)
+    }
+    val scaleMod = if (tr != null) {
+        Modifier
+            .weight(1f)
+            .clip(stripShape)
+            .background(tr.screen)
+            .border(1.dp, if (enabled) tr.border else tr.border.copy(alpha = 0.4f), stripShape)
+            .clickable(enabled = enabled, onClick = onOpenScalePicker)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    } else {
+        Modifier
+            .weight(1f)
+            .border(1.dp, if (enabled) dim else dim.copy(alpha = 0.4f))
+            .clickable(enabled = enabled, onClick = onOpenScalePicker)
+            .padding(horizontal = if (isDesktopPlatform) 12.dp else 8.dp, vertical = if (isDesktopPlatform) 10.dp else 7.dp)
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Box(
-            modifier = Modifier
-                .border(1.dp, if (enabled) dim else dim.copy(alpha = 0.4f))
-                .clickable(enabled = enabled, onClick = onCycleRoot)
-                .padding(horizontal = if (isDesktopPlatform) 12.dp else 8.dp, vertical = if (isDesktopPlatform) 10.dp else 7.dp),
+            modifier = keyMod,
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = "KEY:${Sub808Synth.noteName(rootNote)}",
-                color = if (enabled) accent else accent.copy(alpha = 0.4f),
+                color = if (enabled) (tr?.accent ?: accent) else (tr?.accent ?: accent).copy(alpha = 0.4f),
                 fontFamily = FontFamily.Monospace,
                 fontSize = if (isDesktopPlatform) 14.sp else 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -104,16 +132,12 @@ fun AsciiScaleStrip(
         }
 
         Box(
-            modifier = Modifier
-                .weight(1f)
-                .border(1.dp, if (enabled) dim else dim.copy(alpha = 0.4f))
-                .clickable(enabled = enabled, onClick = onOpenScalePicker)
-                .padding(horizontal = if (isDesktopPlatform) 12.dp else 8.dp, vertical = if (isDesktopPlatform) 10.dp else 7.dp),
+            modifier = scaleMod,
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = "SCALE: ${scale.shortAsciiLabel()}",
-                color = if (enabled) fg else fg.copy(alpha = 0.4f),
+                color = if (enabled) (tr?.signal ?: fg) else (tr?.muted ?: fg).copy(alpha = 0.4f),
                 fontFamily = FontFamily.Monospace,
                 fontSize = if (isDesktopPlatform) 14.sp else 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -376,14 +400,27 @@ private fun CollectorDropTile(
         else -> bg
     }
     if (isDesktopPlatform) {
+        val tr = LocalTrManagerSurface.current
+        val tileShape = RoundedCornerShape(6.dp)
+        val desktopBorder = when {
+            hovered -> tr?.accent ?: accent
+            dragging -> tr?.text ?: fg
+            else -> tr?.border ?: dim
+        }
+        val desktopFill = when {
+            hovered -> (tr?.accent ?: accent).copy(alpha = 0.22f)
+            dragging -> (tr?.panelHigh ?: fg.copy(alpha = 0.08f))
+            else -> tr?.screen ?: bg
+        }
         Column(
             modifier = modifier
                 .fillMaxHeight()
                 .onGloballyPositioned { onBoundsChanged(it.boundsInRoot()) }
-                .background(fill)
-                .border(if (hovered) 2.dp else 1.dp, borderColor)
+                .clip(tileShape)
+                .background(desktopFill)
+                .border(if (hovered) 2.dp else 1.dp, desktopBorder, tileShape)
                 .clickable(enabled = !dragging, onClick = onOpen)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
@@ -393,8 +430,8 @@ private fun CollectorDropTile(
             ) {
                 Text(
                     text = title,
-                    color = if (hovered || dragging) accent else fg,
-                    fontFamily = FontFamily.Monospace,
+                    color = if (hovered || dragging) (tr?.accent ?: accent) else (tr?.text ?: fg),
+                    fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -404,7 +441,7 @@ private fun CollectorDropTile(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = count,
-                    color = if (hovered) accent else fg,
+                    color = if (hovered) (tr?.accent ?: accent) else (tr?.signal ?: fg),
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
@@ -418,9 +455,9 @@ private fun CollectorDropTile(
                     val gap = minOf(2.dp.toPx(), slotWidth / 3)
                     for ((index, mark) in slotMarks.withIndex()) {
                         val color = when (mark) {
-                            '█' -> if (hovered) accent else fg
-                            '▸' -> accent.copy(alpha = 0.70f)
-                            else -> dim.copy(alpha = 0.40f)
+                            '█' -> if (hovered) (tr?.accent ?: accent) else (tr?.signal ?: fg)
+                            '▸' -> (tr?.accent ?: accent).copy(alpha = 0.85f)
+                            else -> (tr?.border ?: dim).copy(alpha = 0.45f)
                         }
                         drawRect(color, Offset(index * slotWidth, 0f), Size(slotWidth - gap, size.height))
                     }
@@ -496,11 +533,23 @@ fun AsciiPadsCollectorStrip(
     val canSendSelected = !state.isExporting && selPad != null && !selPad.isEmptyCollectorSlot()
     val enabled = !state.isExporting
 
-    Column(
-        modifier = Modifier
+    val tr = LocalTrManagerSurface.current
+    val stripShape = RoundedCornerShape(6.dp)
+    val stripContainerMod = if (tr != null) {
+        Modifier
+            .fillMaxWidth()
+            .clip(stripShape)
+            .background(tr.panel)
+            .border(1.dp, tr.border, stripShape)
+            .padding(horizontal = 6.dp, vertical = 5.dp)
+    } else {
+        Modifier
             .fillMaxWidth()
             .border(1.dp, dim)
-            .padding(horizontal = 5.dp, vertical = 4.dp),
+            .padding(horizontal = 5.dp, vertical = 4.dp)
+    }
+    Column(
+        modifier = stripContainerMod,
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         if (isLandscape) {
@@ -744,13 +793,15 @@ fun AsciiPadMatrix(
     val isPrism = prismColors.isNotEmpty()
     val slots = state.activePads
     val canEditPadActions = !state.isPadsTab && !state.isVintageDrumTab && !state.isExporting
+    val tr = LocalTrManagerSurface.current
+    val resolvedThemeFg = tr?.text ?: Color(state.asciiTheme.fgHex)
     AsciiPadGrid(modifier, isLandscape, fullWidth = true) { idx, cellModifier, compactPad ->
         AsciiPadCell(
             modifier = cellModifier,
             idx = idx,
             slot = slots.getOrNull(idx),
             padPrimary = if (isPrism) prismColors[idx % prismColors.size] else fg,
-            themeFg = Color(state.asciiTheme.fgHex),
+            themeFg = resolvedThemeFg,
             bg = bg,
             dim = dim,
             isPrism = isPrism,
@@ -998,14 +1049,18 @@ fun AsciiPadFace(
     onOpenPadTweak: (() -> Unit)? = null,
     input: Modifier
 ) {
+    val tr = LocalTrManagerSurface.current
     val border = when {
         lit || selected -> padPrimary
+        tr != null -> tr.border.copy(alpha = if (empty) 0.45f else 0.85f)
         empty -> dim.copy(alpha = 0.45f)
         isPrism -> padPrimary.copy(alpha = 0.72f)
         else -> dim
     }
     val background = when {
         lit -> padPrimary
+        tr != null && selected -> padPrimary.copy(alpha = 0.16f)
+        tr != null -> tr.panel
         selected -> padPrimary.copy(alpha = 0.18f)
         else -> bg
     }
@@ -1013,29 +1068,47 @@ fun AsciiPadFace(
     val header = when {
         lit -> litText
         empty && !selected -> dim
+        tr != null -> tr.text
         else -> padPrimary
     }
     val nameColor = when {
         lit -> litText
-        empty && !selected -> dim.copy(alpha = 0.88f)
+        empty && !selected -> dim.copy(alpha = 0.72f)
+        tr != null -> tr.text
         isPrism && !selected -> themeFg
         else -> padPrimary
     }
     val markerColor = when {
         selected -> header
         lit -> litText.copy(alpha = 0.88f)
+        tr != null -> tr.muted
         isPrism -> padPrimary.copy(alpha = 0.72f)
         else -> dim
     }
     val keyboardKey = PAD_KEY_LABELS.getOrNull((number.toIntOrNull()?.minus(1) ?: -1))
-    val padShape = RoundedCornerShape(if (isDesktopPlatform) 10.dp else 7.dp)
+    val padShape = RoundedCornerShape(if (tr != null) 6.dp else if (isDesktopPlatform) 10.dp else 7.dp)
     Box(
         modifier
             .clip(padShape)
             .background(background)
             .border(if (lit || selected) 2.dp else 1.dp, border, padShape)
+            .drawBehind {
+                if (tr != null && !lit) {
+                    val stripeH = 4.dp.toPx()
+                    drawRect(
+                        color = if (empty) tr.border.copy(alpha = 0.45f) else padPrimary,
+                        topLeft = Offset(0f, 0f),
+                        size = Size(size.width, stripeH)
+                    )
+                }
+            }
             .then(input)
-            .padding(if (isDesktopPlatform) 8.dp else if (compact) 3.dp else 4.dp)
+            .padding(
+                start = if (isDesktopPlatform) 8.dp else if (compact) 3.dp else 4.dp,
+                end = if (isDesktopPlatform) 8.dp else if (compact) 3.dp else 4.dp,
+                top = if (tr != null) 10.dp else if (isDesktopPlatform) 8.dp else if (compact) 3.dp else 4.dp,
+                bottom = if (isDesktopPlatform) 8.dp else if (compact) 3.dp else 4.dp
+            )
     ) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1057,51 +1130,58 @@ fun AsciiPadFace(
                 fontWeight = if (isDesktopPlatform) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (isDesktopPlatform && !empty && (onMutatePad != null || onRerollPad != null || onOpenPadTweak != null)) {
+                val chipShape = RoundedCornerShape(4.dp)
+                val chipBorder = tr?.border?.copy(alpha = 0.8f) ?: border.copy(alpha = 0.75f)
+                val chipBg = tr?.control ?: bg.copy(alpha = 0.85f)
+                val chipFg = if (lit) litText else (tr?.text ?: padPrimary)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     if (onMutatePad != null) {
                         Text(
-                            text = "[MUTATE]",
-                            color = padPrimary,
-                            fontFamily = FontFamily.Monospace,
+                            text = if (tr != null) "MUTATE" else "[MUTATE]",
+                            color = chipFg,
+                            fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.weight(1f)
-                                .border(1.dp, border.copy(alpha = 0.75f))
-                                .background(bg.copy(alpha = 0.85f))
+                                .clip(chipShape)
+                                .border(1.dp, chipBorder, chipShape)
+                                .background(if (lit) bg.copy(alpha = 0.2f) else chipBg)
                                 .clickable(onClick = onMutatePad)
                                 .padding(vertical = 5.dp)
                         )
                     }
                     if (onRerollPad != null) {
                         Text(
-                            text = "[RE/ROLL]",
-                            color = padPrimary,
-                            fontFamily = FontFamily.Monospace,
+                            text = if (tr != null) "REROLL" else "[RE/ROLL]",
+                            color = chipFg,
+                            fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.weight(1f)
-                                .border(1.dp, border.copy(alpha = 0.75f))
-                                .background(bg.copy(alpha = 0.85f))
+                                .clip(chipShape)
+                                .border(1.dp, chipBorder, chipShape)
+                                .background(if (lit) bg.copy(alpha = 0.2f) else chipBg)
                                 .clickable(onClick = onRerollPad)
                                 .padding(vertical = 5.dp)
                         )
                     }
                     if (onOpenPadTweak != null) {
                         Text(
-                            text = "[TWK]",
-                            color = padPrimary,
-                            fontFamily = FontFamily.Monospace,
+                            text = if (tr != null) "TWK" else "[TWK]",
+                            color = if (tr != null && !lit) tr.accent else chipFg,
+                            fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.weight(1f)
-                                .border(1.dp, border.copy(alpha = 0.75f))
-                                .background(bg.copy(alpha = 0.85f))
+                                .clip(chipShape)
+                                .border(1.dp, if (tr != null && !lit) tr.accent.copy(alpha = 0.7f) else chipBorder, chipShape)
+                                .background(if (lit) bg.copy(alpha = 0.2f) else chipBg)
                                 .clickable(onClick = onOpenPadTweak)
                                 .padding(vertical = 5.dp)
                         )

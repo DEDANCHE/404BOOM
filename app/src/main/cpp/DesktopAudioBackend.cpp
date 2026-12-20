@@ -99,137 +99,173 @@ private:
 #ifdef _WIN32
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
         const HRESULT comHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        IMMDeviceEnumerator* enumerator = nullptr;
-        IMMDevice* device = nullptr;
-        IAudioClient* audioClient = nullptr;
-        IAudioRenderClient* renderClient = nullptr;
-        HANDLE bufferEvent = nullptr;
 
-        auto cleanup = [&]() {
-            if (audioClient) { audioClient->Stop(); audioClient->Release(); audioClient = nullptr; }
-            if (renderClient) { renderClient->Release(); renderClient = nullptr; }
-            if (bufferEvent) { CloseHandle(bufferEvent); bufferEvent = nullptr; }
-            if (device) { device->Release(); device = nullptr; }
-            if (enumerator) { enumerator->Release(); enumerator = nullptr; }
-            if (SUCCEEDED(comHr)) CoUninitialize();
-        };
+        int deviceRetries = 0;
+        constexpr int maxDeviceRetries = 8;
+        while (running.load(std::memory_order_acquire)) {
+            IMMDeviceEnumerator* enumerator = nullptr;
+            IMMDevice* device = nullptr;
+            IAudioClient* audioClient = nullptr;
+            IAudioRenderClient* renderClient = nullptr;
+            HANDLE bufferEvent = nullptr;
 
-        if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
-                                    __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator)))) {
-            cleanup();
-            runFallbackLoop();
-            return;
-        }
-        const int devId = activeDeviceId.load(std::memory_order_acquire);
-        if (devId > 0) {
-            IMMDeviceCollection* collection = nullptr;
-            if (SUCCEEDED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &collection)) && collection) {
-                UINT count = 0;
-                if (SUCCEEDED(collection->GetCount(&count)) && static_cast<UINT>(devId - 1) < count) {
-                    collection->Item(static_cast<UINT>(devId - 1), &device);
-                }
-                collection->Release();
-            }
-        }
-        if ((!device && FAILED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device))) ||
-            !device ||
-            FAILED(device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
-                                    reinterpret_cast<void**>(&audioClient)))) {
-            cleanup();
-            runFallbackLoop();
-            return;
-        }
+            auto releaseSession = [&]() {
+                if (audioClient) { audioClient->Stop(); }
+                if (renderClient) { renderClient->Release(); renderClient = nullptr; }
+                if (audioClient) { audioClient->Release(); audioClient = nullptr; }
+                if (bufferEvent) { CloseHandle(bufferEvent); bufferEvent = nullptr; }
+                if (device) { device->Release(); device = nullptr; }
+                if (enumerator) { enumerator->Release(); enumerator = nullptr; }
+            };
 
-        WAVEFORMATEXTENSIBLE wf{};
-        wf.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
-        wf.Format.nChannels = 2;
-        wf.Format.nSamplesPerSec = static_cast<DWORD>(rate);
-        wf.Format.wBitsPerSample = 32;
-        wf.Format.nBlockAlign = (wf.Format.nChannels * wf.Format.wBitsPerSample) / 8;
-        wf.Format.nAvgBytesPerSec = wf.Format.nSamplesPerSec * wf.Format.nBlockAlign;
-        wf.Format.cbSize = sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX);
-        wf.Samples.wValidBitsPerSample = 32;
-        wf.dwChannelMask = SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT;
-        wf.SubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
-
-        const REFERENCE_TIME requestedDuration = 400000; // 40 ms
-        const DWORD baseFlags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-        bool useEventMode = false;
-        bufferEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-        if (bufferEvent &&
-            SUCCEEDED(audioClient->Initialize(AUDCLNT_SHAREMODE_SHARED,
-                                              baseFlags | AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-                                              requestedDuration, 0,
-                                              reinterpret_cast<const WAVEFORMATEX*>(&wf), nullptr)) &&
-            SUCCEEDED(audioClient->SetEventHandle(bufferEvent))) {
-            useEventMode = true;
-            engineModeValue.store(1, std::memory_order_relaxed);
-        } else {
-            if (bufferEvent) {
-                CloseHandle(bufferEvent);
-                bufferEvent = nullptr;
-            }
-            if (audioClient) {
-                audioClient->Release();
-                audioClient = nullptr;
-            }
-            if (FAILED(device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
-                                        reinterpret_cast<void**>(&audioClient))) ||
-                FAILED(audioClient->Initialize(AUDCLNT_SHAREMODE_SHARED, baseFlags, requestedDuration, 0,
-                                               reinterpret_cast<const WAVEFORMATEX*>(&wf), nullptr))) {
-                cleanup();
+            if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                        __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator)))) {
+                releaseSession();
+                if (SUCCEEDED(comHr)) CoUninitialize();
                 runFallbackLoop();
                 return;
             }
-        }
-
-        UINT32 bufFrames = 0;
-        if (FAILED(audioClient->GetBufferSize(&bufFrames)) || bufFrames == 0 ||
-            FAILED(audioClient->GetService(__uuidof(IAudioRenderClient), reinterpret_cast<void**>(&renderClient)))) {
-            cleanup();
-            runFallbackLoop();
-            return;
-        }
-        BYTE* preData = nullptr;
-        if (SUCCEEDED(renderClient->GetBuffer(bufFrames, &preData)) && preData) {
-            std::memset(preData, 0, static_cast<size_t>(bufFrames) * 2 * sizeof(float));
-            renderClient->ReleaseBuffer(bufFrames, AUDCLNT_BUFFERFLAGS_SILENT);
-        }
-        if (FAILED(audioClient->Start())) {
-            cleanup();
-            runFallbackLoop();
-            return;
-        }
-        currentBufferFrames.store(static_cast<int>(bufFrames), std::memory_order_relaxed);
-
-        while (running.load(std::memory_order_acquire)) {
-            if (useEventMode) {
-                WaitForSingleObject(bufferEvent, 50);
-                if (!running.load(std::memory_order_acquire)) break;
-            }
-            UINT32 padding = 0;
-            if (FAILED(audioClient->GetCurrentPadding(&padding))) break;
-            const UINT32 available = (bufFrames > padding) ? (bufFrames - padding) : 0;
-            if (available >= bufFrames) {
-                xrunCount.fetch_add(1, std::memory_order_relaxed);
-            }
-            if (available > 0) {
-                BYTE* data = nullptr;
-                if (SUCCEEDED(renderClient->GetBuffer(available, &data)) && data) {
-                    const auto begin = std::chrono::steady_clock::now();
-                    engine.renderFloatBlock(reinterpret_cast<float*>(data), static_cast<int32_t>(available), 2);
-                    recordRenderedFrames(static_cast<int32_t>(available));
-                    const int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                        std::chrono::steady_clock::now() - begin).count();
-                    engine.recordCallbackDurationNs(ns);
-                    renderClient->ReleaseBuffer(available, 0);
+            const int devId = (deviceRetries == 0) ? activeDeviceId.load(std::memory_order_acquire) : 0;
+            if (devId > 0) {
+                IMMDeviceCollection* collection = nullptr;
+                if (SUCCEEDED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &collection)) && collection) {
+                    UINT count = 0;
+                    if (SUCCEEDED(collection->GetCount(&count)) && static_cast<UINT>(devId - 1) < count) {
+                        collection->Item(static_cast<UINT>(devId - 1), &device);
+                    }
+                    collection->Release();
                 }
             }
-            if (!useEventMode) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(4));
+            if ((!device && FAILED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device))) ||
+                !device ||
+                FAILED(device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                                        reinterpret_cast<void**>(&audioClient)))) {
+                releaseSession();
+                if (++deviceRetries <= maxDeviceRetries && running.load(std::memory_order_acquire)) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+                    continue;
+                }
+                if (SUCCEEDED(comHr)) CoUninitialize();
+                runFallbackLoop();
+                return;
             }
+
+            WAVEFORMATEXTENSIBLE wf{};
+            wf.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
+            wf.Format.nChannels = 2;
+            wf.Format.nSamplesPerSec = static_cast<DWORD>(rate);
+            wf.Format.wBitsPerSample = 32;
+            wf.Format.nBlockAlign = (wf.Format.nChannels * wf.Format.wBitsPerSample) / 8;
+            wf.Format.nAvgBytesPerSec = wf.Format.nSamplesPerSec * wf.Format.nBlockAlign;
+            wf.Format.cbSize = sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX);
+            wf.Samples.wValidBitsPerSample = 32;
+            wf.dwChannelMask = SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT;
+            wf.SubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+
+            const REFERENCE_TIME requestedDuration = 400000; // 40 ms
+            const DWORD baseFlags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+            bool useEventMode = false;
+            bufferEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+            if (bufferEvent &&
+                SUCCEEDED(audioClient->Initialize(AUDCLNT_SHAREMODE_SHARED,
+                                                  baseFlags | AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                                                  requestedDuration, 0,
+                                                  reinterpret_cast<const WAVEFORMATEX*>(&wf), nullptr)) &&
+                SUCCEEDED(audioClient->SetEventHandle(bufferEvent))) {
+                useEventMode = true;
+                engineModeValue.store(1, std::memory_order_relaxed);
+            } else {
+                if (bufferEvent) {
+                    CloseHandle(bufferEvent);
+                    bufferEvent = nullptr;
+                }
+                if (audioClient) {
+                    audioClient->Release();
+                    audioClient = nullptr;
+                }
+                if (FAILED(device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                                            reinterpret_cast<void**>(&audioClient))) ||
+                    FAILED(audioClient->Initialize(AUDCLNT_SHAREMODE_SHARED, baseFlags, requestedDuration, 0,
+                                                   reinterpret_cast<const WAVEFORMATEX*>(&wf), nullptr))) {
+                    releaseSession();
+                    if (++deviceRetries <= maxDeviceRetries && running.load(std::memory_order_acquire)) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+                        continue;
+                    }
+                    if (SUCCEEDED(comHr)) CoUninitialize();
+                    runFallbackLoop();
+                    return;
+                }
+                engineModeValue.store(0, std::memory_order_relaxed);
+            }
+
+            UINT32 bufFrames = 0;
+            if (FAILED(audioClient->GetBufferSize(&bufFrames)) || bufFrames == 0 ||
+                FAILED(audioClient->GetService(__uuidof(IAudioRenderClient), reinterpret_cast<void**>(&renderClient)))) {
+                releaseSession();
+                if (SUCCEEDED(comHr)) CoUninitialize();
+                runFallbackLoop();
+                return;
+            }
+            BYTE* preData = nullptr;
+            if (SUCCEEDED(renderClient->GetBuffer(bufFrames, &preData)) && preData) {
+                std::memset(preData, 0, static_cast<size_t>(bufFrames) * 2 * sizeof(float));
+                renderClient->ReleaseBuffer(bufFrames, AUDCLNT_BUFFERFLAGS_SILENT);
+            }
+            if (FAILED(audioClient->Start())) {
+                releaseSession();
+                if (SUCCEEDED(comHr)) CoUninitialize();
+                runFallbackLoop();
+                return;
+            }
+            currentBufferFrames.store(static_cast<int>(bufFrames), std::memory_order_relaxed);
+            deviceRetries = 0;
+            bool deviceInvalidated = false;
+
+            while (running.load(std::memory_order_acquire)) {
+                if (useEventMode) {
+                    WaitForSingleObject(bufferEvent, 50);
+                    if (!running.load(std::memory_order_acquire)) break;
+                }
+                UINT32 padding = 0;
+                const HRESULT padHr = audioClient->GetCurrentPadding(&padding);
+                if (FAILED(padHr)) {
+                    deviceInvalidated = (padHr == AUDCLNT_E_DEVICE_INVALIDATED);
+                    break;
+                }
+                const UINT32 available = (bufFrames > padding) ? (bufFrames - padding) : 0;
+                if (available >= bufFrames) {
+                    xrunCount.fetch_add(1, std::memory_order_relaxed);
+                }
+                if (available > 0) {
+                    BYTE* data = nullptr;
+                    const HRESULT bufHr = renderClient->GetBuffer(available, &data);
+                    if (bufHr == AUDCLNT_E_DEVICE_INVALIDATED) {
+                        deviceInvalidated = true;
+                        break;
+                    }
+                    if (SUCCEEDED(bufHr) && data) {
+                        const auto begin = std::chrono::steady_clock::now();
+                        engine.renderFloatBlock(reinterpret_cast<float*>(data), static_cast<int32_t>(available), 2);
+                        recordRenderedFrames(static_cast<int32_t>(available));
+                        const int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            std::chrono::steady_clock::now() - begin).count();
+                        engine.recordCallbackDurationNs(ns);
+                        renderClient->ReleaseBuffer(available, 0);
+                    }
+                }
+                if (!useEventMode) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(4));
+                }
+            }
+            releaseSession();
+            if (deviceInvalidated && running.load(std::memory_order_acquire)) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(250));
+                continue;
+            }
+            break;
         }
-        cleanup();
+        if (SUCCEEDED(comHr)) CoUninitialize();
 #elif defined(__APPLE__)
         runCoreAudioLoop();
 #elif defined(BOOM_HAVE_ALSA)

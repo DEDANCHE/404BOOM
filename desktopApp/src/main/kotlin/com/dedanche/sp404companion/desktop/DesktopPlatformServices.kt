@@ -661,7 +661,8 @@ class JvmMidiService {
 }
 
 class JvmSeqMidiInputBackend(
-    private val onNoteOn: (address: SeqAddress, velocity: Int, timestampNs: Long) -> Unit
+    private val onNoteOn: (address: SeqAddress, velocity: Int, timestampNs: Long) -> Unit,
+    private val onControlChange: ((channel0: Int, ccNumber: Int, value: Int) -> Unit)? = null
 ) : SeqMidiInputBackend {
     private val _connectedDevices = MutableStateFlow<List<String>>(emptyList())
     override val connectedDevices: StateFlow<List<String>> = _connectedDevices.asStateFlow()
@@ -680,6 +681,13 @@ class JvmSeqMidiInputBackend(
                         override fun send(message: MidiMessage, timeStamp: Long) {
                             val bytes = message.message
                             parser.feed(bytes, 0, bytes.size, System.nanoTime())
+                            val ccHandler = onControlChange
+                            if (ccHandler != null && bytes.size >= 3 && (bytes[0].toInt() and 0xF0) == ShortMessage.CONTROL_CHANGE) {
+                                val ch = bytes[0].toInt() and 0x0F
+                                val cc = bytes[1].toInt() and 0x7F
+                                val value = bytes[2].toInt() and 0x7F
+                                ccHandler(ch, cc, value)
+                            }
                         }
                         override fun close() {}
                     }
