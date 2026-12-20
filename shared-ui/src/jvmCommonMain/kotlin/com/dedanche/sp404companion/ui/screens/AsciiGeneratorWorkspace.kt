@@ -1,6 +1,9 @@
 package com.dedanche.sp404companion.ui.screens
 
 import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -11,9 +14,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 import com.dedanche.sp404companion.core.audio.DrumHitBank
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
@@ -23,6 +29,7 @@ import com.dedanche.sp404companion.ui.viewmodel.EngineTab
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
 import com.dedanche.sp404companion.ui.viewmodel.isEmptyCollectorSlot
+import com.dedanche.sp404companion.ui.viewmodel.setSelectedPadKnob
 
 @Composable
 fun ColumnScope.AsciiGeneratorWorkspace(
@@ -143,6 +150,17 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                         modifier = Modifier.weight(matrixWeight).fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        if (!isDesktopPlatform) {
+                            AndroidPadQuickBar(
+                                state = state,
+                                viewModel = viewModel,
+                                fg = fg,
+                                bg = bg,
+                                dim = dim,
+                                accent = accent,
+                                onOpenPadTweak = onOpenPadTweak
+                            )
+                        }
                         AsciiPadMatrix(
                             state = state,
                             isLandscape = true,
@@ -151,7 +169,7 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                             dim = dim,
                             prismColors = prismColors,
                             viewModel = viewModel,
-                            enableDragDrop = !isPads,
+                            enableDragDrop = !isPads && isDesktopPlatform,
                             onPadDragMove = drag::onMove,
                             onPadDragEnd = drag::onEnd,
                             onPadDragCancel = drag::onCancel,
@@ -159,7 +177,22 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                             onOpenPadTweak = onOpenPadTweak,
                             modifier = Modifier.weight(1f).fillMaxWidth()
                         )
-                        if (!isPads) {
+                        if (!isDesktopPlatform && !isPads) {
+                            AsciiRotaryKnobPanel(
+                                state = state,
+                                haptics = haptics,
+                                isLandscape = true,
+                                bg = bg,
+                                fg = primaryGridColor,
+                                onSetKnob = { specId, value ->
+                                    viewModel.setSelectedPadKnob(specId, value)
+                                },
+                                onLivePreview = { specId, value ->
+                                    viewModel.setSelectedPadKnob(specId, value, playPreview = true, persist = false)
+                                }
+                            )
+                        }
+                        if (!isPads && isDesktopPlatform) {
                             AsciiGeneratorDropZone(
                                 state = state,
                                 viewModel = viewModel,
@@ -221,6 +254,18 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                 }
             } else {
                 Column(modifier = Modifier.weight(1f)) {
+                    if (!isDesktopPlatform) {
+                        AndroidPadQuickBar(
+                            state = state,
+                            viewModel = viewModel,
+                            fg = fg,
+                            bg = bg,
+                            dim = dim,
+                            accent = accent,
+                            onOpenPadTweak = onOpenPadTweak
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
                     AsciiPadMatrix(
                         state = state,
                         fg = primaryGridColor,
@@ -228,7 +273,7 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                         dim = dim,
                         prismColors = prismColors,
                         viewModel = viewModel,
-                        enableDragDrop = !isPads,
+                        enableDragDrop = !isPads && isDesktopPlatform,
                         onPadDragMove = drag::onMove,
                         onPadDragEnd = drag::onEnd,
                         onPadDragCancel = drag::onCancel,
@@ -237,7 +282,23 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                         modifier = Modifier.weight(1f).fillMaxWidth()
                     )
 
-                    if (!isPads) {
+                    if (!isDesktopPlatform && !isPads) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        AsciiRotaryKnobPanel(
+                            state = state,
+                            haptics = haptics,
+                            isLandscape = false,
+                            bg = bg,
+                            fg = primaryGridColor,
+                            onSetKnob = { specId, value ->
+                                viewModel.setSelectedPadKnob(specId, value)
+                            },
+                            onLivePreview = { specId, value ->
+                                viewModel.setSelectedPadKnob(specId, value, playPreview = true, persist = false)
+                            }
+                        )
+                    }
+                    if (!isPads && isDesktopPlatform) {
                         Spacer(modifier = Modifier.height(4.dp))
                         AsciiGeneratorDropZone(
                             state = state,
@@ -308,6 +369,78 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                 onRequestHardwareScanUsbPermission = onRequestHardwareScanUsbPermission
             )
         }
+    }
+}
+
+@Composable
+private fun AndroidPadQuickBar(
+    state: GeneratorUiState,
+    viewModel: RandomPadGeneratorViewModel,
+    fg: Color,
+    bg: Color,
+    dim: Color,
+    accent: Color,
+    onOpenPadTweak: (Int) -> Unit
+) {
+    val idx = state.selectedPadIndex.coerceIn(0, 15)
+    val slot = state.activePads.getOrNull(idx)
+    val isEmpty = slot == null || slot.isEmptyCollectorSlot()
+    val padName = slot?.kitPad?.name?.uppercase(Locale.ROOT)?.ifBlank { "EMPTY" } ?: "EMPTY"
+    val canTwk = !isEmpty && !state.isExporting
+    val canEdit = canTwk && !state.isPadsTab && !state.isVintageDrumTab
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, accent)
+            .background(bg)
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "[TWK] %02d: %s".format(Locale.ROOT, idx + 1, padName),
+            color = if (canTwk) accent else dim,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .border(1.dp, if (canTwk) accent else dim.copy(alpha = 0.45f))
+                .clickable(enabled = canTwk) {
+                    viewModel.selectPadForTweaking(idx)
+                    onOpenPadTweak(idx)
+                }
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        )
+        Text(
+            text = "[RE/ROLL]",
+            color = if (canEdit) fg else dim.copy(alpha = 0.45f),
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .border(1.dp, if (canEdit) fg else dim.copy(alpha = 0.45f))
+                .clickable(enabled = canEdit) { viewModel.rerollPadForActions(idx) }
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        )
+        Text(
+            text = "[MUTATE]",
+            color = if (canEdit) fg else dim.copy(alpha = 0.45f),
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .border(1.dp, if (canEdit) fg else dim.copy(alpha = 0.45f))
+                .clickable(enabled = canEdit) { viewModel.mutatePadForActions(idx) }
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        )
     }
 }
 

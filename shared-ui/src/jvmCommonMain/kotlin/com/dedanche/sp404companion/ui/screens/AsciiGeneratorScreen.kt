@@ -14,12 +14,14 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -123,6 +125,28 @@ fun AsciiGeneratorScreen(
     } else {
         state.asciiTheme
     }
+    val trSurface = remember(theme) {
+        if (isDesktopPlatform) {
+            TrManagerSurface(
+                window = Color(theme.bgHex),
+                panel = Color(theme.panelHex),
+                panelHigh = Color(theme.panelHighHex),
+                panelLow = Color(theme.panelLowHex),
+                header = Color(theme.headerHex),
+                control = Color(theme.controlHex),
+                controlHover = Color(theme.controlHoverHex),
+                controlPress = Color(theme.controlPressHex),
+                border = Color(theme.borderHex),
+                text = Color(theme.fgHex),
+                muted = Color(theme.dimHex),
+                accent = Color(theme.accentHex),
+                accentHover = Color(theme.accentHoverHex),
+                accentDark = Color(theme.accentDarkHex),
+                signal = Color(theme.signalHex),
+                screen = Color(theme.screenHex)
+            )
+        } else null
+    }
     val fg = Color(theme.fgHex)
     val bg = Color(theme.bgHex)
     val dim = Color(theme.dimHex)
@@ -203,10 +227,22 @@ fun AsciiGeneratorScreen(
         showVaultModal || showBatchModal || showBlendModal || showPadTweakPopup ||
         padActionPopupIndex != null || state.showSampleChopModal
 
+    val rootBgModifier = if (trSurface != null) {
+        Modifier.background(
+            Brush.verticalGradient(
+                0f to trSurface.panelHigh,
+                0.18f to trSurface.window,
+                1f to trSurface.panelLow
+            )
+        )
+    } else {
+        Modifier.background(bg)
+    }
+    CompositionLocalProvider(LocalTrManagerSurface provides trSurface) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(bg)
+            .then(rootBgModifier)
             .systemBarsPadding()
             .padding(8.dp)
             .focusable()
@@ -301,11 +337,28 @@ fun AsciiGeneratorScreen(
                 }
                 val visibleEngineTabs = categories.firstOrNull { it.first == selectedCategory }?.third ?: eng1Tabs
 
-                Column(
-                    modifier = Modifier
+                val headerModifier = if (trSurface != null) {
+                    val headerShape = RoundedCornerShape(6.dp)
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(headerShape)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to trSurface.panelHigh,
+                                0.85f to trSurface.header,
+                                1f to trSurface.panelLow
+                            )
+                        )
+                        .border(1.dp, trSurface.border, headerShape)
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                } else {
+                    Modifier
                         .fillMaxWidth()
                         .border(BorderStroke(1.dp, headerBorderBrush))
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                }
+                Column(
+                    modifier = headerModifier,
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(
@@ -501,18 +554,29 @@ fun AsciiGeneratorScreen(
                     )
                 }
 
-                Row(
-                    modifier = Modifier
+                val statusModifier = if (trSurface != null) {
+                    val statusShape = RoundedCornerShape(4.dp)
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(statusShape)
+                        .background(trSurface.screen)
+                        .border(1.dp, trSurface.border, statusShape)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                } else {
+                    Modifier
                         .fillMaxWidth()
                         .border(BorderStroke(1.dp, statusBorderBrush))
-                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                }
+                Row(
+                    modifier = statusModifier,
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     AsciiStatusText(
                         baseStatus = state.statusMessage,
                         triggerStatusFlow = viewModel.liveTriggerStatus,
-                        accent = accent,
+                        accent = trSurface?.signal ?: accent,
                         modifier = Modifier.weight(1f)
                     )
                     previewControls()
@@ -651,22 +715,44 @@ fun AsciiGeneratorScreen(
 
         padActionPopupIndex?.let { padIndex ->
             val slot = state.activePads.getOrNull(padIndex)
-            val isLocked = slot?.isLocked == true
+            val isEmptySlot = slot == null || slot.isEmptyCollectorSlot()
+            val isLocked = !isEmptySlot && slot?.isLocked == true
+            val canSend = !isEmptySlot && !state.isExporting
+            val padTitle = slot?.kitPad?.name?.uppercase(Locale.ROOT)?.ifBlank { "EMPTY" } ?: "EMPTY"
             PlatformPopupWindow(
-                title = "404BOOM — PAD %02d".format(padIndex + 1),
+                title = "404BOOM — PAD %02d".format(Locale.ROOT, padIndex + 1),
                 onDismiss = { padActionPopupIndex = null },
-                widthDp = 520,
-                heightDp = 220
+                widthDp = 460,
+                heightDp = 360
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(bg)
-                        .padding(12.dp)
+                        .background(bg.copy(alpha = 0.78f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { padActionPopupIndex = null }
+                        )
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 460.dp)
+                            .wrapContentHeight()
+                            .heightIn(max = 560.dp)
+                            .verticalScroll(rememberScrollState())
+                            .background(bg)
+                            .border(2.dp, accent)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {}
+                            )
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -674,11 +760,14 @@ fun AsciiGeneratorScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "PAD %02d ACTIONS".format(padIndex + 1),
+                                text = "PAD %02d: %s".format(Locale.ROOT, padIndex + 1, padTitle),
                                 color = accent,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
                             Text(
                                 text = "[X]",
@@ -686,50 +775,82 @@ fun AsciiGeneratorScreen(
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clickable { padActionPopupIndex = null }.padding(8.dp)
+                                modifier = Modifier
+                                    .clickable { padActionPopupIndex = null }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+
+                        @Composable
+                        fun PopupActionButton(
+                            label: String,
+                            enabled: Boolean = true,
+                            highlighted: Boolean = false,
+                            modifier: Modifier = Modifier.fillMaxWidth(),
+                            onClick: () -> Unit
                         ) {
-                            listOf(
-                                if (isLocked) "[UNLOCK]" else "[LOCK]",
-                                "[TWK]",
-                                "[RE/ROLL]",
-                                "[MUTATE]"
-                            ).forEachIndexed { actionIndex, label ->
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 72.dp)
-                                        .background(if (actionIndex == 0 && isLocked) accent else bg)
-                                        .border(1.dp, accent)
-                                        .clickable {
-                                            when (actionIndex) {
-                                                0 -> viewModel.toggleActivePadLock(padIndex)
-                                                1 -> {
-                                                    viewModel.selectPadForTweaking(padIndex)
-                                                    showPadTweakPopup = true
-                                                }
-                                                2 -> viewModel.rerollPadForActions(padIndex)
-                                                3 -> viewModel.mutatePadForActions(padIndex)
-                                            }
-                                            padActionPopupIndex = null
-                                        }
-                                        .padding(10.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = label,
-                                        color = if (actionIndex == 0 && isLocked) bg else fg,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
+                            Box(
+                                modifier = modifier
+                                    .heightIn(min = 48.dp)
+                                    .background(if (highlighted) accent else bg)
+                                    .border(1.dp, if (enabled) accent else dim.copy(alpha = 0.45f))
+                                    .clickable(enabled = enabled) {
+                                        onClick()
+                                        padActionPopupIndex = null
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = when {
+                                        !enabled -> dim.copy(alpha = 0.5f)
+                                        highlighted -> contrastOnFill(accent, bg)
+                                        else -> fg
+                                    },
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2
+                                )
                             }
+                        }
+
+                        PopupActionButton(
+                            label = if (isLocked) "[UNLOCK]" else "[LOCK]",
+                            enabled = !isEmptySlot && !state.isExporting,
+                            highlighted = isLocked,
+                            onClick = { viewModel.toggleActivePadLock(padIndex) }
+                        )
+                        PopupActionButton(
+                            label = "[SEND TO SP404MK2]",
+                            enabled = canSend && !state.isPadsTab,
+                            onClick = { viewModel.dropPadToCollector(padIndex) }
+                        )
+                        if (!isDesktopPlatform) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                PopupActionButton(
+                                    label = "[SEND TO TR6S]",
+                                    enabled = canSend,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { viewModel.dropPadToTrXs(padIndex, MachineType.TR_6S, sendToBoth = false) }
+                                )
+                                PopupActionButton(
+                                    label = "[SEND TO TR8S]",
+                                    enabled = canSend,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { viewModel.dropPadToTrXs(padIndex, MachineType.TR_8S, sendToBoth = false) }
+                                )
+                            }
+                            PopupActionButton(
+                                label = "[SEND TO 6+8]",
+                                enabled = canSend,
+                                onClick = { viewModel.dropPadToTrXs(padIndex, MachineType.TR_8S, sendToBoth = true) }
+                            )
                         }
                     }
                 }
@@ -849,6 +970,7 @@ fun AsciiGeneratorScreen(
                 )
             }
         }
+    }
     }
 }
 
