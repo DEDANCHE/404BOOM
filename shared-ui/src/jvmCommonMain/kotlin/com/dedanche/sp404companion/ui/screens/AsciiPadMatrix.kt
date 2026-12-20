@@ -1127,7 +1127,7 @@ fun AsciiPadFace(
                 lineHeight = if (isDesktopPlatform) 20.sp else 13.sp,
                 fontWeight = if (isDesktopPlatform) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (isDesktopPlatform && !empty && (onMutatePad != null || onRerollPad != null || onOpenPadTweak != null)) {
+            if (isDesktopPlatform && !empty && (onMutatePad != null || onRerollPad != null)) {
                 val chipShape = RoundedCornerShape(4.dp)
                 val chipBorder = tr?.border?.copy(alpha = 0.8f) ?: border.copy(alpha = 0.75f)
                 val chipBg = tr?.control ?: bg.copy(alpha = 0.85f)
@@ -1165,22 +1165,6 @@ fun AsciiPadFace(
                                 .border(1.dp, chipBorder, chipShape)
                                 .background(if (lit) bg.copy(alpha = 0.2f) else chipBg)
                                 .clickable(onClick = onRerollPad)
-                                .padding(vertical = 5.dp)
-                        )
-                    }
-                    if (onOpenPadTweak != null) {
-                        Text(
-                            text = if (tr != null) "TWK" else "[TWK]",
-                            color = if (tr != null && !lit) tr.accent else chipFg,
-                            fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(1f)
-                                .clip(chipShape)
-                                .border(1.dp, if (tr != null && !lit) tr.accent.copy(alpha = 0.7f) else chipBorder, chipShape)
-                                .background(if (lit) bg.copy(alpha = 0.2f) else chipBg)
-                                .clickable(onClick = onOpenPadTweak)
                                 .padding(vertical = 5.dp)
                         )
                     }

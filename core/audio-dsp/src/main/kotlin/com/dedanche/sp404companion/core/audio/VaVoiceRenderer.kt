@@ -85,7 +85,7 @@ object VaVoiceRenderer {
         val isSnare = patch.voice == DrumVoice.SNARE
         val is808Maracas = is808 && patch.voice == DrumVoice.SHAKER
         val is808Clave = is808 && patch.voice == DrumVoice.PERC && patch.percMode == PercMode.WOODBLOCK
-        val oversample = if (patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.55) 4 else 2
+        val oversample = if (!OfflineRenderRate.isInteractivePreview && patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.55) 4 else 2
         val renderRate = SAMPLE_RATE * oversample
         val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decay)
         val colorShaper = VaMachineColorProfiles.resolve(patch)?.let { profile ->

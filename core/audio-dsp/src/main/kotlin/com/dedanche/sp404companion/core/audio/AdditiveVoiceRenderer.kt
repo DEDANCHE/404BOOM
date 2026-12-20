@@ -103,7 +103,7 @@ object AdditiveVoiceRenderer {
         val level = patch.level.bounded(0.88f, 0f, 1f).toDouble()
 
         val transientPunch = patch.transientPunch.bounded(0.15f, -1f, 1f)
-        val oversampleShift = if (patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.30) 2 else 1
+        val oversampleShift = if (!OfflineRenderRate.isInteractivePreview && patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.30) 2 else 1
         val oversample = 1 shl oversampleShift
         val renderRate = SAMPLE_RATE * oversample
         val invRenderRate = 1.0 / renderRate

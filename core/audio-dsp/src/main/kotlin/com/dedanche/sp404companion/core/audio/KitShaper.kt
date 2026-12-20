@@ -286,6 +286,7 @@ object KitShaper {
         activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
         maxParallelism: Int = Int.MAX_VALUE,
         profile: SynthesisRenderProfile = SynthesisRenderProfile.default,
+        previewStandardRate: Boolean = false,
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
         checkCancelled()
@@ -298,7 +299,12 @@ object KitShaper {
         } else positions
         val shaped = AudioRenderWorkers.mapIndexed(order, maxParallelism) { _, index ->
             checkCancelled()
-            shapePreviewPad(pads[index], PadRenderRecipe(velocities[index], tailLimit, masterColor, profile), checkCancelled)
+            shapePreviewPad(
+                pads[index],
+                PadRenderRecipe(velocities[index], tailLimit, masterColor, profile),
+                checkCancelled,
+                previewStandardRate = previewStandardRate
+            )
         }
         return pads.toMutableList().apply { order.forEachIndexed { index, position -> this[position] = shaped[index] } }
     }
@@ -310,9 +316,14 @@ object KitShaper {
         return shapePad(pad.copy(pcm = OfflineFloatAdmission.shorts(0), stereoPcm = null, preserveRenderedAudio = false), recipe, checkCancelled)
     }
 
-    private fun shapePreviewPad(pad: KitPad, recipe: PadRenderRecipe, checkCancelled: () -> Unit): KitPad {
-        if (pad.preserveRenderedAudio || pad.vintageDrumPatch != null || !hasPatch(pad)) {
-            return shapePad(pad, recipe, checkCancelled)
+    private fun shapePreviewPad(
+        pad: KitPad,
+        recipe: PadRenderRecipe,
+        checkCancelled: () -> Unit,
+        previewStandardRate: Boolean = false
+    ): KitPad {
+        if (previewStandardRate || pad.preserveRenderedAudio || pad.vintageDrumPatch != null || !hasPatch(pad)) {
+            return shapePad(pad, recipe, checkCancelled, previewStandardRate = previewStandardRate)
         }
         val key = pad.previewRenderKey(recipe)
         previewCache.get(key)?.let { cached ->
@@ -331,11 +342,26 @@ object KitShaper {
         return shaped
     }
 
-    private fun shapePad(pad: KitPad, recipe: PadRenderRecipe, checkCancelled: () -> Unit): KitPad = OfflineFloatAdmission.run {
-        SynthesisRenderProfile.at(recipe.profile) { shapePadAdmitted(pad, recipe, checkCancelled) }
+    private fun shapePad(
+        pad: KitPad,
+        recipe: PadRenderRecipe,
+        checkCancelled: () -> Unit,
+        previewStandardRate: Boolean = false
+    ): KitPad = OfflineFloatAdmission.run {
+        val effectiveProfile = if (previewStandardRate) SynthesisRenderProfile.ORIGINAL else recipe.profile
+        SynthesisRenderProfile.at(effectiveProfile) {
+            OfflineRenderRate.withInteractivePreview(previewStandardRate) {
+                shapePadAdmitted(pad, recipe, checkCancelled, previewStandardRate = previewStandardRate)
+            }
+        }
     }
 
-    private fun shapePadAdmitted(pad: KitPad, recipe: PadRenderRecipe, checkCancelled: () -> Unit): KitPad {
+    private fun shapePadAdmitted(
+        pad: KitPad,
+        recipe: PadRenderRecipe,
+        checkCancelled: () -> Unit,
+        previewStandardRate: Boolean = false
+    ): KitPad {
         pad.vintageDrumPatch?.takeIf { it.isMachineVoice && (!pad.preserveRenderedAudio || pad.renderRecipe != null) }?.let {
             val pcm = OfflineRenderRate.at(OfflineRenderRate.STANDARD) {
                 VintageDrumSynth.render(it, checkCancelled = checkCancelled)
@@ -352,13 +378,14 @@ object KitShaper {
         // Stored/imported audio keeps the historical PCM path.
         if (procedural && !pad.preserveRenderedAudio) {
             val source = pad.copy(renderRecipe = recipe)
-            val directRate = pad.malletPatch != null && recipe.profile == SynthesisRenderProfile.ORIGINAL
+            val malletDirect = pad.malletPatch != null && recipe.profile == SynthesisRenderProfile.ORIGINAL
+            val directRate = previewStandardRate || malletDirect
             val (raw, channels) = if (directRate) {
-                // Preserve the saved 48 kHz mallet voicing and exact-share PCM checksums.
-                MalletBarSynth.withDirectRate {
+                val render: () -> Pair<FloatArray, Int> = {
                     resolvePadFloatForExport(source, listOf(source), null,
                         pad.stereoPcm != null, checkCancelled, OfflineRenderRate.STANDARD)
                 }
+                if (malletDirect) MalletBarSynth.withDirectRate(render) else render()
             } else {
                 resolvePadFloatForExport(source, listOf(source), null,
                     pad.stereoPcm != null, checkCancelled, OfflineRenderRate.HIGH)
@@ -707,8 +734,12 @@ object KitShaper {
         checkCancelled: () -> Unit = {},
         sampleRate: Int = OfflineRenderRate.HIGH
     ): Pair<FloatArray, Int> = OfflineFloatAdmission.run {
-        val profile = pad.renderRecipe?.profile
-            ?: if (pad.pcm.isEmpty()) SynthesisRenderProfile.default else SynthesisRenderProfile.ORIGINAL
+        val profile = if (OfflineRenderRate.isInteractivePreview) {
+            SynthesisRenderProfile.ORIGINAL
+        } else {
+            pad.renderRecipe?.profile
+                ?: if (pad.pcm.isEmpty()) SynthesisRenderProfile.default else SynthesisRenderProfile.ORIGINAL
+        }
         SynthesisRenderProfile.at(profile) { renderPadFloat(pad, padsInKit, config, exportStereo, checkCancelled, sampleRate) }
     }
 
@@ -745,16 +776,20 @@ object KitShaper {
         }
 
         checkCancelled()
-        val rawKey = RawSynthKey(
-            pad = pad.rawSynthCacheKey(),
-            velocity = vel,
-            sampleRate = sampleRate,
-            profile = SynthesisRenderProfile.current
-        )
-        val rawFloat = rawSynthCache.get(rawKey)?.let { cached ->
-            cached.copyInto(OfflineFloatAdmission.floats(cached.size))
-        } ?: renderPatchFloat(pad, vel, checkCancelled).also { rendered ->
-            if (rendered.isNotEmpty()) rawSynthCache.put(rawKey, rendered)
+        val rawFloat = if (OfflineRenderRate.isInteractivePreview) {
+            renderPatchFloat(pad, vel, checkCancelled)
+        } else {
+            val rawKey = RawSynthKey(
+                pad = pad.rawSynthCacheKey(),
+                velocity = vel,
+                sampleRate = sampleRate,
+                profile = SynthesisRenderProfile.current
+            )
+            rawSynthCache.get(rawKey)?.let { cached ->
+                cached.copyInto(OfflineFloatAdmission.floats(cached.size))
+            } ?: renderPatchFloat(pad, vel, checkCancelled).also { rendered ->
+                if (rendered.isNotEmpty()) rawSynthCache.put(rawKey, rendered)
+            }
         }
         check(rawFloat.isNotEmpty()) { "Procedural render produced no samples" }
 

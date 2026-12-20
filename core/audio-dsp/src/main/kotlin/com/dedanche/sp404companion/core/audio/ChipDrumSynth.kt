@@ -381,13 +381,14 @@ object ChipDrumSynth {
         val level = patch.level.bounded(0.85f, 0f, 1f)
         val transientPunch = patch.transientPunch.bounded(0f, -1f, 1f)
 
-        val oversample = if ((patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) ||
+        val oversample = if (!OfflineRenderRate.isInteractivePreview && (
+            (patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) ||
             patch.waveform == ChipWaveform.SID_RING_MOD ||
             patch.sidNonlinearFilter ||
             patch.voice == DrumVoice.CYMBAL ||
             patch.voice == DrumVoice.COWBELL ||
             abs(sweepSemi) > 16.0
-        ) 4 else 2
+        )) 4 else 2
         val renderRate = offlineRate * oversample
 
         // RIDE adds a bell whose independent envelope can outlast a short source decay.

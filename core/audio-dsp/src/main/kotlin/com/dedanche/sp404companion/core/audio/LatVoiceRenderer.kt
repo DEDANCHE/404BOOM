@@ -65,9 +65,10 @@ object LatVoiceRenderer {
         val measuredPandeiro = reference == LatReferenceVoice.PANDEIRO
         val measuredTimbale = reference == LatReferenceVoice.TIMBALE
 
-        val oversample = if ((p.driveCharacter == DriveCharacter.WAVEFOLD && p.drive > 0.35f) ||
+        val oversample = if (!OfflineRenderRate.isInteractivePreview && (
+            (p.driveCharacter == DriveCharacter.WAVEFOLD && p.drive > 0.35f) ||
             isCuica || isCampana || isTimbale
-        ) 4 else 2
+        )) 4 else 2
         val outputRate = SAMPLE_RATE
         val renderRate = outputRate * oversample
         val dt = 1.0 / renderRate

@@ -136,8 +136,10 @@ private:
                     collection->Release();
                 }
             }
-            if ((!device && FAILED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device))) ||
-                !device ||
+            if (!device && FAILED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device))) {
+                enumerator->GetDefaultAudioEndpoint(eRender, eMultimedia, &device);
+            }
+            if (!device ||
                 FAILED(device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
                                         reinterpret_cast<void**>(&audioClient)))) {
                 releaseSession();
@@ -165,6 +167,10 @@ private:
             const REFERENCE_TIME requestedDuration = 400000; // 40 ms
             const DWORD baseFlags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
             bool useEventMode = false;
+            bool initialized = false;
+            int mixChannels = 2;
+            int mixBits = 32;
+            bool mixIsFloat = true;
             bufferEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
             if (bufferEvent &&
                 SUCCEEDED(audioClient->Initialize(AUDCLNT_SHAREMODE_SHARED,
@@ -173,6 +179,7 @@ private:
                                                   reinterpret_cast<const WAVEFORMATEX*>(&wf), nullptr)) &&
                 SUCCEEDED(audioClient->SetEventHandle(bufferEvent))) {
                 useEventMode = true;
+                initialized = true;
                 engineModeValue.store(1, std::memory_order_relaxed);
             } else {
                 if (bufferEvent) {
@@ -183,20 +190,55 @@ private:
                     audioClient->Release();
                     audioClient = nullptr;
                 }
-                if (FAILED(device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
-                                            reinterpret_cast<void**>(&audioClient))) ||
-                    FAILED(audioClient->Initialize(AUDCLNT_SHAREMODE_SHARED, baseFlags, requestedDuration, 0,
-                                                   reinterpret_cast<const WAVEFORMATEX*>(&wf), nullptr))) {
-                    releaseSession();
-                    if (++deviceRetries <= maxDeviceRetries && running.load(std::memory_order_acquire)) {
-                        std::this_thread::sleep_for(std::chrono::milliseconds(250));
-                        continue;
+                if (SUCCEEDED(device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                                               reinterpret_cast<void**>(&audioClient))) &&
+                    SUCCEEDED(audioClient->Initialize(AUDCLNT_SHAREMODE_SHARED, baseFlags, requestedDuration, 0,
+                                                      reinterpret_cast<const WAVEFORMATEX*>(&wf), nullptr))) {
+                    initialized = true;
+                    engineModeValue.store(0, std::memory_order_relaxed);
+                } else {
+                    if (audioClient) {
+                        audioClient->Release();
+                        audioClient = nullptr;
                     }
-                    if (SUCCEEDED(comHr)) CoUninitialize();
-                    runFallbackLoop();
-                    return;
+                    // Final compatibility fallback: use device's native mix format without AUTOCONVERTPCM.
+                    WAVEFORMATEX* mixFormat = nullptr;
+                    if (SUCCEEDED(device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                                                   reinterpret_cast<void**>(&audioClient))) &&
+                        SUCCEEDED(audioClient->GetMixFormat(&mixFormat)) && mixFormat) {
+                        mixChannels = static_cast<int>(mixFormat->nChannels);
+                        mixBits = static_cast<int>(mixFormat->wBitsPerSample);
+                        if (mixFormat->wFormatTag == WAVE_FORMAT_IEEE_FLOAT) {
+                            mixIsFloat = true;
+                        } else if (mixFormat->wFormatTag == WAVE_FORMAT_EXTENSIBLE &&
+                                   mixFormat->cbSize >= (sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX))) {
+                            const auto* ext = reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(mixFormat);
+                            mixIsFloat = (ext->SubFormat == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT);
+                        } else {
+                            mixIsFloat = false;
+                        }
+                        if ((mixIsFloat && mixBits == 32) || (!mixIsFloat && mixBits == 16)) {
+                            if (SUCCEEDED(audioClient->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, requestedDuration, 0,
+                                                                  mixFormat, nullptr))) {
+                                initialized = true;
+                                engineModeValue.store(0, std::memory_order_relaxed);
+                            }
+                        }
+                    }
+                    if (mixFormat) {
+                        CoTaskMemFree(mixFormat);
+                    }
                 }
-                engineModeValue.store(0, std::memory_order_relaxed);
+            }
+            if (!initialized || !audioClient) {
+                releaseSession();
+                if (++deviceRetries <= maxDeviceRetries && running.load(std::memory_order_acquire)) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+                    continue;
+                }
+                if (SUCCEEDED(comHr)) CoUninitialize();
+                runFallbackLoop();
+                return;
             }
 
             UINT32 bufFrames = 0;
@@ -207,9 +249,10 @@ private:
                 runFallbackLoop();
                 return;
             }
+            const size_t mixFrameBytes = static_cast<size_t>(mixChannels) * static_cast<size_t>(mixBits / 8);
             BYTE* preData = nullptr;
             if (SUCCEEDED(renderClient->GetBuffer(bufFrames, &preData)) && preData) {
-                std::memset(preData, 0, static_cast<size_t>(bufFrames) * 2 * sizeof(float));
+                std::memset(preData, 0, static_cast<size_t>(bufFrames) * mixFrameBytes);
                 renderClient->ReleaseBuffer(bufFrames, AUDCLNT_BUFFERFLAGS_SILENT);
             }
             if (FAILED(audioClient->Start())) {
@@ -221,6 +264,8 @@ private:
             currentBufferFrames.store(static_cast<int>(bufFrames), std::memory_order_relaxed);
             deviceRetries = 0;
             bool deviceInvalidated = false;
+            std::vector<float> convertBuf;
+            const bool directStereoFloat = (mixIsFloat && mixBits == 32 && mixChannels == 2);
 
             while (running.load(std::memory_order_acquire)) {
                 if (useEventMode) {
@@ -246,7 +291,34 @@ private:
                     }
                     if (SUCCEEDED(bufHr) && data) {
                         const auto begin = std::chrono::steady_clock::now();
-                        engine.renderFloatBlock(reinterpret_cast<float*>(data), static_cast<int32_t>(available), 2);
+                        if (directStereoFloat) {
+                            engine.renderFloatBlock(reinterpret_cast<float*>(data), static_cast<int32_t>(available), 2);
+                        } else {
+                            convertBuf.resize(static_cast<size_t>(available) * 2);
+                            engine.renderFloatBlock(convertBuf.data(), static_cast<int32_t>(available), 2);
+                            if (mixIsFloat && mixBits == 32) {
+                                float* out = reinterpret_cast<float*>(data);
+                                for (UINT32 f = 0; f < available; ++f) {
+                                    const float l = convertBuf[static_cast<size_t>(f) * 2];
+                                    const float r = convertBuf[static_cast<size_t>(f) * 2 + 1];
+                                    for (int c = 0; c < mixChannels; ++c) {
+                                        out[static_cast<size_t>(f) * mixChannels + c] =
+                                            (c == 0) ? l : (c == 1) ? r : 0.f;
+                                    }
+                                }
+                            } else {
+                                int16_t* out = reinterpret_cast<int16_t*>(data);
+                                for (UINT32 f = 0; f < available; ++f) {
+                                    const float l = convertBuf[static_cast<size_t>(f) * 2];
+                                    const float r = convertBuf[static_cast<size_t>(f) * 2 + 1];
+                                    for (int c = 0; c < mixChannels; ++c) {
+                                        const float s = (c == 0) ? l : (c == 1) ? r : 0.f;
+                                        const float clamped = s < -1.f ? -1.f : (s > 1.f ? 1.f : s);
+                                        out[static_cast<size_t>(f) * mixChannels + c] = static_cast<int16_t>(clamped * 32767.f);
+                                    }
+                                }
+                            }
+                        }
                         recordRenderedFrames(static_cast<int32_t>(available));
                         const int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                             std::chrono::steady_clock::now() - begin).count();
@@ -386,6 +458,7 @@ private:
 
     void runFallbackLoop() {
         constexpr int32_t blockFrames = 512;
+        engineModeValue.store(-1, std::memory_order_relaxed);
         currentBufferFrames.store(blockFrames, std::memory_order_relaxed);
         std::vector<float> scratch(static_cast<size_t>(blockFrames) * 2, 0.f);
         const auto period = std::chrono::microseconds(static_cast<int64_t>(blockFrames * 1000000.0 / rate));

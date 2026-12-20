@@ -146,7 +146,7 @@ object AfricanModalRenderer {
         private val drive = patch.drive.bounded(0f, 0f, 1f).toDouble()
         private val attackSeconds = (patch.attackMs.bounded(0.5f, 0.1f, 30f) / 1000.0) * (1.0 + (1.0 - dynamic) * 1.4)
 
-        private val oversample = if (patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) 4 else 2
+        private val oversample = if (!OfflineRenderRate.isInteractivePreview && patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) 4 else 2
         private val oversampleShift = if (oversample == 4) 2 else 1
         private val renderRate = SAMPLE_RATE * oversample
         private val africanPitch = AfricanPitchEnvelope(config, renderRate)

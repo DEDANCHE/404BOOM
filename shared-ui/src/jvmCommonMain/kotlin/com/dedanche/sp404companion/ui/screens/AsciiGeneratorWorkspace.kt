@@ -209,6 +209,22 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                         modifier = Modifier.weight(sidePanelWeight).fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
+                        if (isDesktopPlatform && showPadTweakBar) {
+                            Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                AsciiGeneratorTweakPanel(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    haptics = haptics,
+                                    previewControls = {},
+                                    isLandscape = true,
+                                    panelWidth = screenWidth * sidePanelWeight,
+                                    fg = fg,
+                                    bg = bg,
+                                    dim = dim,
+                                    accent = accent
+                                )
+                            }
+                        }
                         WorkspaceScaleOrCollector(
                             state = state,
                             viewModel = viewModel,

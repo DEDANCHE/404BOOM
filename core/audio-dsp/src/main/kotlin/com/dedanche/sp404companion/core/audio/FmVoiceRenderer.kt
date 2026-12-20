@@ -225,10 +225,11 @@ object FmVoiceRenderer {
         val op3Active = effMod2Idx > 0.0 ||
             (patch.algorithm == FmAlgorithm.Y_BRANCH_3_TO_12 && effMod1Idx > 0.0) ||
             isHat
-        val oversample = if ((patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.55) ||
+        val oversample = if (!OfflineRenderRate.isInteractivePreview && (
+            (patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.55) ||
             (effMod1Idx + effMod2Idx + effOp4Idx) > 4.2 ||
             (op3Active && effFeedback > 0.55)
-        ) 4 else 2
+        )) 4 else 2
         val oversampleMask = oversample - 1
         val oversampleShift = if (oversample == 4) 2 else 1
         val renderRate = offlineRate * oversample

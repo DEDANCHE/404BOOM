@@ -591,7 +591,7 @@ class PostChainProcessor(
     private var sp12PreEmphLp = 0.0
     private val sp12PreEmphAlpha = 1.0 - exp(-2.0 * PI * 3600.0 / renderRate)
     private val profile = SynthesisRenderProfile.current
-    private val steepFilters = profile.usesSteepFilters
+    private val steepFilters = profile.usesSteepFilters && !OfflineRenderRate.isInteractivePreview
     private val sp12Adc = if (isSp12Mode) {
         ButterworthLowPass(minOf(10_000.0, renderRate * 0.36), renderRate, order = if (steepFilters) 16 else 8)
     } else null

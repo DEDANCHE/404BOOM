@@ -190,7 +190,7 @@ object ModalVoiceRenderer {
             (1.0 + (1.0 - dynamic) * 1.4)
         val level = patch.level.bounded(0.85f, 0f, 1f)
 
-        val oversampleShift = if (patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) 2 else 1
+        val oversampleShift = if (!OfflineRenderRate.isInteractivePreview && patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) 2 else 1
         val oversample = 1 shl oversampleShift
         val outputRate = SAMPLE_RATE
         val renderRate = outputRate * oversample

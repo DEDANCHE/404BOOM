@@ -261,6 +261,7 @@ fun RandomPadGeneratorViewModel.tweakSelectedPad(
             tailLimit = snap.tailLimitMode,
             seed = (padIdx + 1) * 7919,
             masterColor = snap.masterColorMode,
+            previewStandardRate = true,
             checkCancelled = checkCancel
         ).first()
         ensureActive()
@@ -299,6 +300,7 @@ fun RandomPadGeneratorViewModel.tweakSelectedPadEngineParameterImpl(parameter: I
             tailLimit = snap.tailLimitMode,
             seed = (padIdx + 1) * 7919,
             masterColor = snap.masterColorMode,
+            previewStandardRate = true,
             checkCancelled = checkCancel
         ).first()
         ensureActive()
@@ -342,6 +344,7 @@ fun RandomPadGeneratorViewModel.setSelectedPadKnob(
             tailLimit = snap.tailLimitMode,
             seed = (padIdx + 1) * 7919,
             masterColor = snap.masterColorMode,
+            previewStandardRate = true,
             checkCancelled = checkCancel
         ).first()
         ensureActive()
@@ -358,7 +361,7 @@ fun RandomPadGeneratorViewModel.setSelectedPadKnob(
             "KNB %02d: %s".format(Locale.ROOT, padIdx + 1, shaped.name.uppercase(Locale.ROOT))
         }
         val applied = withContext(Dispatchers.Main.immediate) {
-            commitSinglePadEdit(tab, collectorBankIdx, padIdx, slot, shaped, msg)
+            commitSinglePadEdit(tab, collectorBankIdx, padIdx, slot, shaped, msg, recordUndo = persist)
         }
         if (applied) {
             if (playPreview) previewPlayer.playPad(shaped)

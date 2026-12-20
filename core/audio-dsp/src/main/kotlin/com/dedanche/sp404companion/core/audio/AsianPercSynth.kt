@@ -792,7 +792,7 @@ object AsianPercSynth {
         private val checked: () -> Unit
     ) {
         private val velNorm = (velocity.coerceIn(1, 127) / 127.0).pow(0.75)
-        private val oversampleShift = if (p.driveCharacter == DriveCharacter.WAVEFOLD && p.drive > 0.25f) 2 else 1
+        private val oversampleShift = if (!OfflineRenderRate.isInteractivePreview && p.driveCharacter == DriveCharacter.WAVEFOLD && p.drive > 0.25f) 2 else 1
         private val oversample = 1 shl oversampleShift
         private val renderRate = SR * oversample
         private val invRenderRate = 1.0 / renderRate

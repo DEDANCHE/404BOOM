@@ -103,8 +103,8 @@ fun AsciiRotaryKnobPanel(
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 for (spec in rowSpecs) {
-                    val norm = SynthKnobBank.readNormalized(pad, spec)
-                    val formatted = SynthKnobBank.formatValue(pad, spec)
+                    val norm = remember(pad, spec.id) { SynthKnobBank.readNormalized(pad, spec) }
+                    val formatted = remember(pad, spec.id) { SynthKnobBank.formatValue(pad, spec) }
                     TrRotaryKnobCell(
                         padIndex = idx,
                         spec = spec,
@@ -216,7 +216,7 @@ private fun TrRotaryKnobCell(
                             val live = currentOnLivePreview
                             if (live != null) {
                                 val now = PlatformClock.uptimeMillis()
-                                if (now - lastPreviewMs >= 160L) {
+                                if (now - lastPreviewMs >= 240L) {
                                     lastPreviewMs = now
                                     live(next)
                                 }
