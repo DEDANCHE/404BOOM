@@ -73,7 +73,8 @@ enum class DesktopPopupRequest { EXPORT, OPTIONS }
 
 class RandomPadGeneratorViewModel(
     private val services: PlatformServices,
-    val viewModelScope: CoroutineScope
+    val viewModelScope: CoroutineScope,
+    private val localFileExportOnly: Boolean = false
 ) {
     companion object {
         private const val MAX_HISTORY = 3
@@ -261,7 +262,10 @@ class RandomPadGeneratorViewModel(
 
     fun isPadGridTab(tab: Int): Boolean = tab in VALID_ENGINE_TABS || tab == 20
 
-    val _state = MutableStateFlow(GeneratorUiState())
+    val _state = MutableStateFlow(
+        if (localFileExportOnly) GeneratorUiState(exportTarget = UsbExportTarget.LOCAL_SD_ZIP, exportUsb404Banks = false)
+        else GeneratorUiState()
+    )
     val state: StateFlow<GeneratorUiState> = _state.asStateFlow()
     val sessionPersistence = SessionPersistenceCoordinator(
         storage = storage,
@@ -392,12 +396,14 @@ class RandomPadGeneratorViewModel(
                         customGrooveSteps = restored.customGrooveSteps,
                         rootNote = restored.rootNote,
                         kitTuning = restored.kitTuning,
-                        exportTarget = restored.exportTarget,
+                        exportTarget = if (localFileExportOnly) UsbExportTarget.LOCAL_SD_ZIP else restored.exportTarget,
                         exportAsZip = restored.exportAsZip,
                         exportStereo = restored.exportStereo,
-                        exportUsb404Banks = restored.exportUsb404Banks,
+                        exportUsb404Banks = !localFileExportOnly && restored.exportUsb404Banks,
                         lastExportBank = restored.lastExportBank,
-                        exportWavFormats = restored.exportWavFormats,
+                        exportWavFormats = if (localFileExportOnly) {
+                            restored.exportWavFormats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) }
+                        } else restored.exportWavFormats,
                         busFxMode = restored.busFxMode,
                         midiLiveTarget = restored.midiLiveTarget,
                         tailLimitMode = restored.tailLimitMode,
@@ -1425,7 +1431,11 @@ class RandomPadGeneratorViewModel(
         val clampedRoot = rootNote.coerceIn(36, 47)
 
         _state.update {
-            val nextExportTarget = if (it.isExporting) it.exportTarget else exportTarget
+            val nextExportTarget = when {
+                localFileExportOnly -> UsbExportTarget.LOCAL_SD_ZIP
+                it.isExporting -> it.exportTarget
+                else -> exportTarget
+            }
             val enteringLocalSd = nextExportTarget == UsbExportTarget.LOCAL_SD_ZIP && it.exportTarget != nextExportTarget
             it.copy(
                 exportTarget = nextExportTarget,

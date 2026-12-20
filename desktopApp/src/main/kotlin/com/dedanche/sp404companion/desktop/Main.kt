@@ -92,7 +92,7 @@ fun main() = application {
                 )
             }
         )
-        RandomPadGeneratorViewModel(services, scope).also { vmRef = it }
+        RandomPadGeneratorViewModel(services, scope, localFileExportOnly = true).also { vmRef = it }
     }
 
     Window(

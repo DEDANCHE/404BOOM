@@ -79,14 +79,22 @@ fun AsciiOptionsTab(
     ) {
         OptionRow(
             label = "EXPORT MODE",
-            value = "[${state.exportTarget.label}]",
+            value = when {
+                !isDesktopPlatform -> "[${state.exportTarget.label}]"
+                state.exportAsZip -> "[ZIP ARCHIVE]"
+                else -> "[WAV FOLDER]"
+            },
             fg = fg,
             valueColor = accent,
             dim = dim
         ) {
-            val modes = UsbExportTarget.entries
-            val next = modes[(modes.indexOf(state.exportTarget) + 1) % modes.size]
-            viewModel.updateOptions(exportTarget = next)
+            if (isDesktopPlatform) {
+                viewModel.toggleExportAsZip()
+            } else {
+                val modes = UsbExportTarget.entries
+                val next = modes[(modes.indexOf(state.exportTarget) + 1) % modes.size]
+                viewModel.updateOptions(exportTarget = next)
+            }
         }
 
         Row(
