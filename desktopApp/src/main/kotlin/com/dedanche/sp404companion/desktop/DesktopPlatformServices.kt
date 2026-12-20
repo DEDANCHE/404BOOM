@@ -563,23 +563,56 @@ class JvmTrXsAudioBackend : TrXsAudioBackend {
         executor.execute {
             if (released || playGen.get() != gen) return@execute
             runCatching {
-                val format = AudioFormat(safeSr.toFloat(), 16, safeCh, true, false)
-                val info = DataLine.Info(SourceDataLine::class.java, format)
                 val targetMixerName = preferredMixerName
-                val line = (if (targetMixerName != null) {
-                    val mixerInfo = AudioSystem.getMixerInfo().firstOrNull { it.name == targetMixerName }
-                    if (mixerInfo != null) {
-                        runCatching { AudioSystem.getMixer(mixerInfo).getLine(info) as SourceDataLine }.getOrNull()
+                fun openLineFor(format: AudioFormat): SourceDataLine {
+                    val info = DataLine.Info(SourceDataLine::class.java, format)
+                    val preferred = if (targetMixerName != null) {
+                        val mixerInfo = AudioSystem.getMixerInfo().firstOrNull { it.name == targetMixerName }
+                        if (mixerInfo != null) {
+                            runCatching { AudioSystem.getMixer(mixerInfo).getLine(info) as SourceDataLine }.getOrNull()
+                        } else null
                     } else null
-                } else null) ?: (AudioSystem.getLine(info) as SourceDataLine)
-                line.open(format)
+                    val line = preferred ?: (AudioSystem.getLine(info) as SourceDataLine)
+                    line.open(format)
+                    return line
+                }
+
+                var outCh = safeCh
+                var outSr = safeSr
+                val monoFormat = AudioFormat(outSr.toFloat(), 16, outCh, true, false)
+                val line = try {
+                    openLineFor(monoFormat)
+                } catch (_: Exception) {
+                    if (outCh == 1) {
+                        outCh = 2
+                        openLineFor(AudioFormat(outSr.toFloat(), 16, 2, true, false))
+                    } else {
+                        throw IllegalStateException("No audio line available for $monoFormat")
+                    }
+                }
                 line.start()
                 activeLine = line
-                val bytes = ByteArray(snapshot.size * 2)
-                for (i in snapshot.indices) {
-                    val v = (snapshot[i] * safeGain).roundToInt().coerceIn(-32768, 32767)
-                    bytes[i * 2] = (v and 0xFF).toByte()
-                    bytes[i * 2 + 1] = ((v ushr 8) and 0xFF).toByte()
+                val bytes = if (outCh == safeCh) {
+                    ByteArray(snapshot.size * 2).also { out ->
+                        for (i in snapshot.indices) {
+                            val v = (snapshot[i] * safeGain).roundToInt().coerceIn(-32768, 32767)
+                            out[i * 2] = (v and 0xFF).toByte()
+                            out[i * 2 + 1] = ((v ushr 8) and 0xFF).toByte()
+                        }
+                    }
+                } else {
+                    ByteArray(snapshot.size * 4).also { out ->
+                        for (i in snapshot.indices) {
+                            val v = (snapshot[i] * safeGain).roundToInt().coerceIn(-32768, 32767)
+                            val lo = (v and 0xFF).toByte()
+                            val hi = ((v ushr 8) and 0xFF).toByte()
+                            val base = i * 4
+                            out[base] = lo
+                            out[base + 1] = hi
+                            out[base + 2] = lo
+                            out[base + 3] = hi
+                        }
+                    }
                 }
                 var offset = 0
                 val chunk = 4096
@@ -592,6 +625,8 @@ class JvmTrXsAudioBackend : TrXsAudioBackend {
                 line.stop()
                 line.close()
                 if (activeLine === line) activeLine = null
+            }.onFailure { err ->
+                System.err.println("404BOOM audio fallback error: ${err.message}")
             }
         }
     }

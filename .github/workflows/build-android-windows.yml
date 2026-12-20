@@ -43,6 +43,15 @@ jobs:
           if (-not (Test-Path $appDir)) {
             throw "Expected distributable directory not found: $appDir"
           }
+          $desktopJar = Get-ChildItem -Path "$appDir/app" -Filter "desktopApp-*.jar" | Select-Object -First 1
+          if (-not $desktopJar) {
+            throw "Expected desktopApp JAR not found in $appDir/app"
+          }
+          $dllEntry = jar tf $desktopJar.FullName | Select-String "native/windows-x64/boom_audio.dll"
+          if (-not $dllEntry) {
+            throw "CRITICAL: native/windows-x64/boom_audio.dll missing from $($desktopJar.Name)!"
+          }
+          Write-Host "Verified embedded native audio library: $dllEntry"
           $zipPath = "desktopApp/build/404BOOM-windows-x64-portable.zip"
           if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
           Compress-Archive -Path $appDir -DestinationPath $zipPath -CompressionLevel Optimal

@@ -96,3 +96,7 @@ tasks.register("buildDesktopNativeAudio") {
         }
     }
 }
+
+tasks.named("processResources") {
+    dependsOn("buildDesktopNativeAudio")
+}
