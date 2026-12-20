@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,7 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -72,7 +75,34 @@ fun AsciiRotaryKnobPanel(
     val idx = state.selectedPadIndex.coerceIn(0, 15)
     val slot = state.activePads.getOrNull(idx)
     val pad = slot?.kitPad?.takeIf { !slot.isEmptyCollectorSlot() }
-    val knobs = remember(pad) { SynthKnobBank.knobsForPad(pad) }
+    val knobStructureKey = pad?.let {
+        buildString(64) {
+            append(it.padIndex).append('|')
+            it.drumPatch?.let { p -> append("VA:").append(p.voice.ordinal).append(':').append(p.rhythmModel?.ordinal ?: -1).append(';') }
+            it.fmPatch?.let { p -> append("FM:").append(p.voice.ordinal).append(';') }
+            it.modalPatch?.let { p -> append("MDL:").append(p.voice.ordinal).append(';') }
+            it.chipPatch?.let { p ->
+                append("CHP:").append(p.voice.ordinal)
+                    .append(':').append(p.dmgApu)
+                    .append(':').append(p.megaDrivePsg)
+                    .append(':').append(p.sid6581)
+                    .append(':').append(p.ay38910)
+                    .append(':').append(p.huc6280)
+                    .append(':').append(p.pokeyProgramVersion)
+                    .append(':').append(p.nesProgramVersion)
+                    .append(';')
+            }
+            it.additivePatch?.let { p -> append("ADD:").append(p.voice.ordinal).append(';') }
+            it.percPatch?.let { p -> append("PRC:").append(p.body.ordinal).append(';') }
+            it.membranePatch?.let { p -> append("MEM:").append(p.role.ordinal).append(';') }
+            it.africanPercPatch?.let { p -> append("AFR:").append(p.voiceType.ordinal).append(';') }
+            it.asianPercPatch?.let { p -> append("ASI:").append(p.voiceType.ordinal).append(';') }
+            it.malletPatch?.let { p -> append("MLT:").append(p.instrument.ordinal).append(';') }
+            it.vintageDrumPatch?.let { p -> append("OLD:").append(p.presetId).append(':').append(p.isMachineVoice).append(';') }
+            it.sub808Patch?.let { append("808;") }
+        }
+    }
+    val knobs = remember(knobStructureKey) { SynthKnobBank.knobsForPad(pad) }
     if (pad == null || knobs.isEmpty()) return
     val supportsLivePreview = pad.drumPatch != null || pad.sub808Patch != null
 
@@ -84,51 +114,70 @@ fun AsciiRotaryKnobPanel(
     val valueColor = if (isDarkBg) TrTickWhite else fg
     val labelColor = if (isDarkBg) TrLabelWhite else fg.copy(alpha = 0.85f)
 
-    val knobSize = if (isLandscape) 40.dp else 52.dp
-    val rowSpacing = if (isLandscape) 3.dp else 7.dp
-    val vertPad = if (isLandscape) 3.dp else 6.dp
+    val rowSpacing = if (isLandscape) 4.dp else 6.dp
+    val vertPad = if (isLandscape) 3.dp else 4.dp
     val canEdit = !state.isExporting
 
     val rows = remember(knobs) { knobs.chunked(4) }
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .background(panelBg)
-            .padding(horizontal = 4.dp, vertical = vertPad),
-        verticalArrangement = Arrangement.spacedBy(rowSpacing)
+            .padding(horizontal = 4.dp, vertical = vertPad)
     ) {
-        for (rowSpecs in rows) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                for (spec in rowSpecs) {
-                    val norm = remember(pad, spec.id) { SynthKnobBank.readNormalized(pad, spec) }
-                    val formatted = remember(pad, spec.id) { SynthKnobBank.formatValue(pad, spec) }
-                    TrRotaryKnobCell(
-                        padIndex = idx,
-                        spec = spec,
-                        modelNorm = norm,
-                        modelFormatted = formatted,
-                        knobSize = knobSize,
-                        compact = isLandscape,
-                        enabled = canEdit,
-                        trackColor = trackColor,
-                        activeColor = activeColor,
-                        tickColor = tickColor,
-                        valueColor = valueColor,
-                        labelColor = labelColor,
-                        hapticsEnabled = state.hapticsEnabled,
-                        haptics = haptics,
-                        onCommit = { nextNorm -> onSetKnob(spec.id, nextNorm) },
-                        onLivePreview = if (supportsLivePreview && onLivePreview != null) {
-                            { nextNorm -> onLivePreview(spec.id, nextNorm) }
-                        } else null,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                repeat(4 - rowSpecs.size) {
-                    Spacer(modifier = Modifier.weight(1f))
+        val perCol = (maxWidth - 8.dp) / 4f
+        val knobSize = if (isLandscape) {
+            val fromWidth = (perCol - 12.dp).coerceIn(42.dp, 56.dp)
+            if (constraints.hasBoundedHeight && maxHeight > 0.dp) {
+                minOf(fromWidth, ((maxHeight - 28.dp) / 2f).coerceIn(40.dp, 56.dp))
+            } else {
+                fromWidth
+            }
+        } else {
+            val fromWidth = (perCol - 10.dp).coerceIn(62.dp, 80.dp)
+            if (constraints.hasBoundedHeight && maxHeight > 0.dp) {
+                minOf(fromWidth, ((maxHeight - 36.dp) / 2f).coerceIn(56.dp, 80.dp))
+            } else {
+                fromWidth
+            }
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(rowSpacing)
+        ) {
+            for (rowSpecs in rows) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    for (spec in rowSpecs) {
+                        val norm = remember(pad, spec.id) { SynthKnobBank.readNormalized(pad, spec) }
+                        val formatted = remember(pad, spec.id) { SynthKnobBank.formatValue(pad, spec) }
+                        TrRotaryKnobCell(
+                            padIndex = idx,
+                            spec = spec,
+                            modelNorm = norm,
+                            modelFormatted = formatted,
+                            knobSize = knobSize,
+                            compact = isLandscape,
+                            enabled = canEdit,
+                            trackColor = trackColor,
+                            activeColor = activeColor,
+                            tickColor = tickColor,
+                            valueColor = valueColor,
+                            labelColor = labelColor,
+                            hapticsEnabled = state.hapticsEnabled,
+                            haptics = haptics,
+                            onCommit = { nextNorm -> onSetKnob(spec.id, nextNorm) },
+                            onLivePreview = if (supportsLivePreview && onLivePreview != null) {
+                                { nextNorm -> onLivePreview(spec.id, nextNorm) }
+                            } else null,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    repeat(4 - rowSpecs.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -156,7 +205,7 @@ private fun TrRotaryKnobCell(
     modifier: Modifier = Modifier
 ) {
     var isDragging by remember(padIndex, spec.id) { mutableStateOf(false) }
-    var dragNorm by remember(padIndex, spec.id) { mutableStateOf(modelNorm) }
+    var dragNorm by remember(padIndex, spec.id) { mutableFloatStateOf(modelNorm) }
     LaunchedEffect(padIndex, spec.id, modelNorm) {
         if (!isDragging) dragNorm = modelNorm
     }
@@ -167,14 +216,17 @@ private fun TrRotaryKnobCell(
     val density = LocalDensity.current
     val dragRangePx = with(density) { (if (compact) 140.dp else 180.dp).toPx() }
 
-    val displayNorm = if (isDragging) dragNorm else modelNorm
-    val displayText = if (isDragging) SynthKnobBank.formatNormalized(dragNorm, spec) else modelFormatted
+    val displayText by remember(padIndex, spec.id, modelFormatted) {
+        derivedStateOf {
+            if (isDragging) SynthKnobBank.formatNormalized(dragNorm, spec) else modelFormatted
+        }
+    }
     val zeroNorm = remember(spec) {
         if (spec.bipolar && spec.max > spec.min) ((0f - spec.min) / (spec.max - spec.min)).coerceIn(0f, 1f) else 0f
     }
 
-    val valueFontSize = if (compact) 9.sp else 11.5.sp
-    val labelFontSize = if (compact) 8.5.sp else 10.sp
+    val valueFontSize = (knobSize.value * 0.18f).coerceIn(8.5f, 13.5f).sp
+    val labelFontSize = (knobSize.value * 0.155f).coerceIn(8.5f, 11.5f).sp
 
     Column(
         modifier = modifier
@@ -244,80 +296,17 @@ private fun TrRotaryKnobCell(
             modifier = Modifier.size(knobSize),
             contentAlignment = Alignment.Center
         ) {
-            Canvas(modifier = Modifier.size(knobSize)) {
-                val diameter = size.minDimension
-                val strokePx = diameter * 0.105f
-                val inset = strokePx * 0.85f
-                val arcDiameter = diameter - inset * 2f
-                val topLeft = Offset((size.width - arcDiameter) / 2f, (size.height - arcDiameter) / 2f)
-                val arcSize = Size(arcDiameter, arcDiameter)
-                val radius = arcDiameter / 2f
-                val center = Offset(size.width / 2f, size.height / 2f)
-
-                val startAngle = 135f
-                val totalSweep = 270f
-                val alphaScale = if (enabled) 1f else 0.42f
-
-                // Subtle active glow ring while actively dragging on touchscreens
-                if (isDragging && enabled) {
-                    drawArc(
-                        color = activeColor.copy(alpha = 0.28f),
-                        startAngle = startAngle,
-                        sweepAngle = totalSweep,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(width = strokePx * 1.9f, cap = StrokeCap.Butt)
-                    )
-                }
-
-                // Unfilled TR emerald track arc (crisp flat butt caps)
-                drawArc(
-                    color = trackColor.copy(alpha = trackColor.alpha * alphaScale),
-                    startAngle = startAngle,
-                    sweepAngle = totalSweep,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Butt)
-                )
-
-                // Active luminous green arc (from 0 for unipolar, from zero-point for bipolar)
-                val valueAngle = startAngle + displayNorm * totalSweep
-                val (activeStart, activeSweep) = if (spec.bipolar) {
-                    val zeroAngle = startAngle + zeroNorm * totalSweep
-                    if (valueAngle >= zeroAngle) zeroAngle to (valueAngle - zeroAngle)
-                    else valueAngle to (zeroAngle - valueAngle)
-                } else {
-                    startAngle to (displayNorm * totalSweep)
-                }
-                if (activeSweep > 0.8f) {
-                    drawArc(
-                        color = activeColor.copy(alpha = activeColor.alpha * alphaScale),
-                        startAngle = activeStart,
-                        sweepAngle = activeSweep,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(width = strokePx, cap = StrokeCap.Butt)
-                    )
-                }
-
-                // Crisp off-white radial indicator tick straddling the arc
-                val angleRad = valueAngle * (PI.toFloat() / 180f)
-                val cosA = cos(angleRad)
-                val sinA = sin(angleRad)
-                val innerR = radius - strokePx * 0.72f
-                val outerR = radius + strokePx * 0.72f
-                val tickStroke = strokePx * 0.72f
-                drawLine(
-                    color = tickColor.copy(alpha = tickColor.alpha * alphaScale),
-                    start = Offset(center.x + innerR * cosA, center.y + innerR * sinA),
-                    end = Offset(center.x + outerR * cosA, center.y + outerR * sinA),
-                    strokeWidth = tickStroke,
-                    cap = StrokeCap.Butt
-                )
-            }
+            TrRotaryArcCanvas(
+                knobSize = knobSize,
+                bipolar = spec.bipolar,
+                zeroNorm = zeroNorm,
+                enabled = enabled,
+                trackColor = trackColor,
+                activeColor = activeColor,
+                tickColor = tickColor,
+                normProvider = { if (isDragging) dragNorm else modelNorm },
+                isDraggingProvider = { isDragging }
+            )
 
             Text(
                 text = displayText,
@@ -345,6 +334,104 @@ private fun TrRotaryKnobCell(
             softWrap = false,
             overflow = TextOverflow.Clip,
             textAlign = TextAlign.Center
+        )
+    }
+}
+
+/**
+ * Draw-phase-isolated knob arc canvas: reads drag state inside the draw lambda so
+ * vertical drags never trigger layout or recomposition of sibling knobs or text.
+ */
+@Composable
+private fun TrRotaryArcCanvas(
+    knobSize: Dp,
+    bipolar: Boolean,
+    zeroNorm: Float,
+    enabled: Boolean,
+    trackColor: Color,
+    activeColor: Color,
+    tickColor: Color,
+    normProvider: () -> Float,
+    isDraggingProvider: () -> Boolean
+) {
+    Canvas(modifier = Modifier.size(knobSize)) {
+        val displayNorm = normProvider()
+        val dragging = isDraggingProvider()
+        val diameter = size.minDimension
+        val strokePx = diameter * 0.095f
+        val inset = strokePx * 0.85f
+        val arcDiameter = diameter - inset * 2f
+        val topLeft = Offset((size.width - arcDiameter) / 2f, (size.height - arcDiameter) / 2f)
+        val arcSize = Size(arcDiameter, arcDiameter)
+        val radius = arcDiameter / 2f
+        val center = Offset(size.width / 2f, size.height / 2f)
+
+        val startAngle = 135f
+        val totalSweep = 270f
+        val alphaScale = if (enabled) 1f else 0.42f
+
+        if (dragging && enabled) {
+            drawArc(
+                color = activeColor.copy(alpha = 0.28f),
+                startAngle = startAngle,
+                sweepAngle = totalSweep,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx * 1.9f, cap = StrokeCap.Butt)
+            )
+        }
+
+        drawArc(
+            color = trackColor.copy(alpha = trackColor.alpha * alphaScale),
+            startAngle = startAngle,
+            sweepAngle = totalSweep,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokePx, cap = StrokeCap.Butt)
+        )
+
+        val valueAngle = startAngle + displayNorm * totalSweep
+        val activeStart: Float
+        val activeSweep: Float
+        if (bipolar) {
+            val zeroAngle = startAngle + zeroNorm * totalSweep
+            if (valueAngle >= zeroAngle) {
+                activeStart = zeroAngle
+                activeSweep = valueAngle - zeroAngle
+            } else {
+                activeStart = valueAngle
+                activeSweep = zeroAngle - valueAngle
+            }
+        } else {
+            activeStart = startAngle
+            activeSweep = displayNorm * totalSweep
+        }
+        if (activeSweep > 0.8f) {
+            drawArc(
+                color = activeColor.copy(alpha = activeColor.alpha * alphaScale),
+                startAngle = activeStart,
+                sweepAngle = activeSweep,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Butt)
+            )
+        }
+
+        val angleRad = valueAngle * (PI.toFloat() / 180f)
+        val cosA = cos(angleRad)
+        val sinA = sin(angleRad)
+        val innerR = radius - strokePx * 0.72f
+        val outerR = radius + strokePx * 0.72f
+        val tickStroke = strokePx * 0.72f
+        drawLine(
+            color = tickColor.copy(alpha = tickColor.alpha * alphaScale),
+            start = Offset(center.x + innerR * cosA, center.y + innerR * sinA),
+            end = Offset(center.x + outerR * cosA, center.y + outerR * sinA),
+            strokeWidth = tickStroke,
+            cap = StrokeCap.Butt
         )
     }
 }

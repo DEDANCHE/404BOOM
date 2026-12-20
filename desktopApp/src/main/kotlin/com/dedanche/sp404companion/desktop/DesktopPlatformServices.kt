@@ -592,39 +592,42 @@ class JvmTrXsAudioBackend : TrXsAudioBackend {
                 }
                 line.start()
                 activeLine = line
-                val bytes = if (outCh == safeCh) {
-                    ByteArray(snapshot.size * 2).also { out ->
-                        for (i in snapshot.indices) {
-                            val v = (snapshot[i] * safeGain).roundToInt().coerceIn(-32768, 32767)
-                            out[i * 2] = (v and 0xFF).toByte()
-                            out[i * 2 + 1] = ((v ushr 8) and 0xFF).toByte()
+                try {
+                    val bytes = if (outCh == safeCh) {
+                        ByteArray(snapshot.size * 2).also { out ->
+                            for (i in snapshot.indices) {
+                                val v = (snapshot[i] * safeGain).roundToInt().coerceIn(-32768, 32767)
+                                out[i * 2] = (v and 0xFF).toByte()
+                                out[i * 2 + 1] = ((v ushr 8) and 0xFF).toByte()
+                            }
+                        }
+                    } else {
+                        ByteArray(snapshot.size * 4).also { out ->
+                            for (i in snapshot.indices) {
+                                val v = (snapshot[i] * safeGain).roundToInt().coerceIn(-32768, 32767)
+                                val lo = (v and 0xFF).toByte()
+                                val hi = ((v ushr 8) and 0xFF).toByte()
+                                val base = i * 4
+                                out[base] = lo
+                                out[base + 1] = hi
+                                out[base + 2] = lo
+                                out[base + 3] = hi
+                            }
                         }
                     }
-                } else {
-                    ByteArray(snapshot.size * 4).also { out ->
-                        for (i in snapshot.indices) {
-                            val v = (snapshot[i] * safeGain).roundToInt().coerceIn(-32768, 32767)
-                            val lo = (v and 0xFF).toByte()
-                            val hi = ((v ushr 8) and 0xFF).toByte()
-                            val base = i * 4
-                            out[base] = lo
-                            out[base + 1] = hi
-                            out[base + 2] = lo
-                            out[base + 3] = hi
-                        }
+                    var offset = 0
+                    val chunk = 4096
+                    while (offset < bytes.size && !released && playGen.get() == gen) {
+                        val len = minOf(chunk, bytes.size - offset)
+                        line.write(bytes, offset, len)
+                        offset += len
                     }
+                    if (playGen.get() == gen) line.drain()
+                } finally {
+                    runCatching { line.stop() }
+                    runCatching { line.close() }
+                    if (activeLine === line) activeLine = null
                 }
-                var offset = 0
-                val chunk = 4096
-                while (offset < bytes.size && !released && playGen.get() == gen) {
-                    val len = minOf(chunk, bytes.size - offset)
-                    line.write(bytes, offset, len)
-                    offset += len
-                }
-                if (playGen.get() == gen) line.drain()
-                line.stop()
-                line.close()
-                if (activeLine === line) activeLine = null
             }.onFailure { err ->
                 System.err.println("404BOOM audio fallback error: ${err.message}")
             }
