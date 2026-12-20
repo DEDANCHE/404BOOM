@@ -4,6 +4,10 @@ import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -407,15 +411,30 @@ private fun AndroidPadQuickBar(
     val canTwk = !isEmpty && !state.isExporting
     val canEdit = canTwk && !state.isPadsTab && !state.isVintageDrumTab
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, accent)
-            .background(bg)
-            .padding(horizontal = 6.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    val canUndo = canTwk && state.canUndoSelectedPad
+    val comparingOrig = state.isAbComparingOriginal
+    val spacing = Arrangement.spacedBy(4.dp)
+
+    @Composable
+    fun action(label: String, enabled: Boolean, color: Color, selected: Boolean = false, click: () -> Unit) {
+        val ink = if (enabled) color else dim.copy(alpha = 0.65f)
+        Text(
+            text = label,
+            color = if (enabled && selected) bg else ink,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            modifier = Modifier
+                .background(if (enabled && selected) color else bg)
+                .border(1.dp, ink)
+                .clickable(enabled = enabled, role = Role.Button, onClick = click)
+                .padding(horizontal = 8.dp, vertical = 8.dp)
+        )
+    }
+
+    @Composable
+    fun padLabel(modifier: Modifier) {
         Text(
             text = "[TWK] %02d: %s".format(Locale.ROOT, idx + 1, padName),
             color = if (canTwk) accent else dim,
@@ -424,70 +443,54 @@ private fun AndroidPadQuickBar(
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f)
+            modifier = modifier
                 .border(1.dp, if (canTwk) accent else dim.copy(alpha = 0.45f))
-                .clickable(enabled = canTwk) {
+                .clickable(enabled = canTwk, role = Role.Button) {
                     viewModel.selectPadForTweaking(idx)
                     onOpenPadTweak(idx)
                 }
-                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .padding(horizontal = 6.dp, vertical = 8.dp)
         )
-        val canUndo = canTwk && state.canUndoSelectedPad
-        val comparingOrig = state.isAbComparingOriginal
-        Text(
-            text = if (comparingOrig) "[A*]" else "[A/B]",
-            color = if (canUndo) (if (comparingOrig) bg else accent) else dim.copy(alpha = 0.45f),
-            fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier
-                .then(if (canUndo && comparingOrig) Modifier.background(accent) else Modifier)
-                .border(1.dp, if (canUndo) accent else dim.copy(alpha = 0.45f))
-                .clickable(enabled = canUndo) { viewModel.toggleSelectedPadAB() }
-                .padding(horizontal = 6.dp, vertical = 6.dp)
-        )
-        Text(
-            text = "[UND]",
-            color = if (canUndo) fg else dim.copy(alpha = 0.45f),
-            fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier
-                .border(1.dp, if (canUndo) fg else dim.copy(alpha = 0.45f))
-                .clickable(enabled = canUndo) { viewModel.undoSelectedPadEdit() }
-                .padding(horizontal = 6.dp, vertical = 6.dp)
-        )
-        Text(
-            text = "[RE/ROLL]",
-            color = if (canEdit) fg else dim.copy(alpha = 0.45f),
-            fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier
-                .border(1.dp, if (canEdit) fg else dim.copy(alpha = 0.45f))
-                .clickable(enabled = canEdit) { viewModel.rerollPadForActions(idx) }
-                .padding(horizontal = 6.dp, vertical = 6.dp)
-        )
-        Text(
-            text = "[MUTATE]",
-            color = if (canEdit) fg else dim.copy(alpha = 0.45f),
-            fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier
-                .border(1.dp, if (canEdit) fg else dim.copy(alpha = 0.45f))
-                .clickable(enabled = canEdit) { viewModel.mutatePadForActions(idx) }
-                .padding(horizontal = 6.dp, vertical = 6.dp)
-        )
+    }
+
+    @Composable
+    fun history() {
+        action(if (comparingOrig) "A*" else "A/B", canUndo, accent, comparingOrig) {
+            viewModel.toggleSelectedPadAB()
+        }
+        action("UNDO", canUndo, fg) { viewModel.undoSelectedPadEdit() }
+    }
+
+    @Composable
+    fun variations() {
+        action("REROLL", canEdit, fg) { viewModel.rerollPadForActions(idx) }
+        action("MUTATE", canEdit, fg) { viewModel.mutatePadForActions(idx) }
+    }
+
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().border(1.dp, accent).background(bg).padding(4.dp)
+    ) {
+        // Reserve room for the name and account for Android accessibility font scaling.
+        val character = with(LocalDensity.current) { 11.sp.toDp() * 0.62f }
+        if (maxWidth >= 96.dp + character * 40) {
+            Row(Modifier.fillMaxWidth(), spacing, Alignment.CenterVertically) {
+                padLabel(Modifier.weight(1f))
+                history()
+                variations()
+            }
+        } else {
+            Column(verticalArrangement = spacing) {
+                padLabel(Modifier.fillMaxWidth())
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    history()
+                    variations()
+                }
+            }
+        }
     }
 }
 
