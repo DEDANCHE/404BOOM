@@ -210,8 +210,7 @@ fun AsciiTabButton(
                 fontSize = 13.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.background(tabBg.copy(alpha = 0f))
+                softWrap = false
             )
         }
     } else {

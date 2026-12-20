@@ -96,9 +96,9 @@ class SynthKnobProfileTest {
     fun allStandardEnginesAndVoicesExposeValidUniqueKnobs() {
         for (v in DrumVoice.entries) {
             assertValidBank("VA.$v", padWith(drumPatch = DrumPatch.default(v)))
-            assertValidBank("FM.$v", padWith(fmPatch = FmDrumPatch(voice = v)))
-            assertValidBank("MDL.$v", padWith(modalPatch = ModalDrumPatch(voice = v)))
-            assertValidBank("ADD.$v", padWith(additivePatch = AdditiveDrumPatch(voice = v)))
+            assertValidBank("FM.$v", padWith(fmPatch = FmDrumPatch(voice = v, carrierHz = 120f, decayMs = 200f)))
+            assertValidBank("MDL.$v", padWith(modalPatch = ModalDrumPatch(voice = v, fundamentalHz = 120f, decayMs = 200f)))
+            assertValidBank("ADD.$v", padWith(additivePatch = AdditiveDrumPatch(voice = v, fundamentalHz = 120f, decayMs = 200f)))
         }
         assertValidBank("808", padWith(sub808Patch = Sub808Patch()))
         assertValidBank("808.GLIDE", padWith(sub808Patch = Sub808Patch(glideFromNote = 36, glideMs = 80f)))

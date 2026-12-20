@@ -100,7 +100,6 @@ fun AsciiScaleStrip(
     }
     val scaleMod = if (tr != null) {
         Modifier
-            .weight(1f)
             .clip(stripShape)
             .background(tr.screen)
             .border(1.dp, if (enabled) tr.border else tr.border.copy(alpha = 0.4f), stripShape)
@@ -108,7 +107,6 @@ fun AsciiScaleStrip(
             .padding(horizontal = 12.dp, vertical = 10.dp)
     } else {
         Modifier
-            .weight(1f)
             .border(1.dp, if (enabled) dim else dim.copy(alpha = 0.4f))
             .clickable(enabled = enabled, onClick = onOpenScalePicker)
             .padding(horizontal = if (isDesktopPlatform) 12.dp else 8.dp, vertical = if (isDesktopPlatform) 10.dp else 7.dp)
@@ -132,7 +130,7 @@ fun AsciiScaleStrip(
         }
 
         Box(
-            modifier = scaleMod,
+            modifier = Modifier.weight(1f).then(scaleMod),
             contentAlignment = Alignment.Center
         ) {
             Text(
