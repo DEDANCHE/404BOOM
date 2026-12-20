@@ -290,8 +290,11 @@ fun RandomPadGeneratorViewModel.tweakSelectedPadEngineParameterImpl(parameter: I
         val checkCancel: () -> Unit = { ensureActive() }
         val updated = PadTweakEngine.applyEngineParameter(slot.kitPad, parameter.coerceIn(0, 8), delta)
         ensureActive()
+        val normalizedUpdated = if (updated.pcm.isEmpty() && KitShaper.hasPatch(updated)) {
+            updated.copy(preserveRenderedAudio = false)
+        } else updated
         val shaped = KitShaper.shapeKit(
-            pads = listOf(updated),
+            pads = listOf(normalizedUpdated),
             dynamics = snap.dynamicsMode,
             tailLimit = snap.tailLimitMode,
             seed = (padIdx + 1) * 7919,
@@ -308,6 +311,75 @@ fun RandomPadGeneratorViewModel.tweakSelectedPadEngineParameterImpl(parameter: I
             persistAsync()
         }
     }
+}
+
+/**
+ * Sets one rotary potentiometer or Desktop flat slider parameter from [SynthKnobBank].
+ * Supports all synthesis engines including `[OLD]` (`vintageDrumPatch`).
+ */
+fun RandomPadGeneratorViewModel.setSelectedPadKnob(
+    specId: String,
+    normalizedValue: Float,
+    playPreview: Boolean = true,
+    persist: Boolean = true
+) {
+    val snap = _state.value
+    if (!isPadGridTab(snap.activeTab)) return
+    val tab = snap.activeTab
+    val collectorBankIdx = if (tab == 20) snap.activeCollectorBankIndex else -1
+    val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
+    val slot = snap.activePads.getOrNull(padIdx) ?: return
+    if (slot.isEmptyCollectorSlot() || !SynthKnobBank.supportsPad(slot.kitPad)) return
+
+    tweakJob?.cancel()
+    tweakJob = launchRender launch@{
+        val checkCancel: () -> Unit = { ensureActive() }
+        val updated = SynthKnobBank.applyNormalized(slot.kitPad, specId, normalizedValue.coerceIn(0f, 1f))
+        ensureActive()
+        val shaped = KitShaper.shapeKit(
+            pads = listOf(updated),
+            dynamics = snap.dynamicsMode,
+            tailLimit = snap.tailLimitMode,
+            seed = (padIdx + 1) * 7919,
+            masterColor = snap.masterColorMode,
+            checkCancelled = checkCancel
+        ).first()
+        ensureActive()
+        val knobSpec = SynthKnobBank.knobsForPad(shaped).firstOrNull { it.id == specId }
+        val msg = if (knobSpec != null) {
+            val rawVal = SynthKnobBank.formatValue(shaped, knobSpec)
+            val suffix = when {
+                knobSpec.isNote || knobSpec.isInt -> ""
+                knobSpec.unit == "ms" && rawVal.endsWith("s") -> ""
+                else -> knobSpec.unit
+            }
+            "KNB %02d: %s %s%s".format(Locale.ROOT, padIdx + 1, knobSpec.label, rawVal, suffix)
+        } else {
+            "KNB %02d: %s".format(Locale.ROOT, padIdx + 1, shaped.name.uppercase(Locale.ROOT))
+        }
+        val applied = withContext(Dispatchers.Main.immediate) {
+            commitSinglePadEdit(tab, collectorBankIdx, padIdx, slot, shaped, msg)
+        }
+        if (applied) {
+            if (playPreview) previewPlayer.playPad(shaped)
+            if (persist) persistAsync()
+        }
+    }
+}
+
+/** Handles an external MIDI CC message (default CC 1..8) mapped to the selected pad's active knobs. */
+fun RandomPadGeneratorViewModel.applyMidiCcToSelectedPadKnob(
+    ccNumber: Int,
+    value0To127: Int,
+    baseCc: Int = KnobMidiCcMapper.DEFAULT_BASE_CC
+): Boolean {
+    val snap = _state.value
+    if (!isPadGridTab(snap.activeTab)) return false
+    val slot = snap.activePads.getOrNull(snap.selectedPadIndex.coerceIn(0, 15)) ?: return false
+    if (slot.isEmptyCollectorSlot()) return false
+    val mapped = KnobMidiCcMapper.map(slot.kitPad, ccNumber, value0To127, baseCc) ?: return false
+    setSelectedPadKnob(mapped.specId, mapped.normalized, playPreview = true, persist = false)
+    return true
 }
 
 fun RandomPadGeneratorViewModel.toggleSelectedPadMuteGroup() {

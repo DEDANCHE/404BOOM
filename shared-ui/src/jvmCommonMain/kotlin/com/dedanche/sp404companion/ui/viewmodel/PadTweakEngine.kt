@@ -20,15 +20,15 @@ object PadTweakEngine {
             kp.drumPatch != null -> {
                 val p = kp.drumPatch ?: return kp
                 val q = when (parameter) {
-                    0 -> p.copy(sweep = p.sweep + amount * 0.20f)
+                    0 -> p.copy(sweep = (p.sweep + amount * 0.20f).coerceIn(0f, 1f))
                     1 -> p.copy(noise = (p.noise + amount * 0.12f).coerceIn(0f, 1f))
-                    2 -> p.copy(attackMs = (p.attackMs + amount * 8f).coerceIn(0.1f, 500f))
+                    2 -> p.copy(attackMs = (p.attackMs + amount * 8f).coerceIn(0.1f, 30f))
                     3 -> p.copy(snareSnappy = (p.snareSnappy + amount * 0.18f).coerceIn(0f, 1f))
                     4 -> p.copy(bridgeMix = (p.bridgeMix + amount * 0.15f).coerceIn(0f, 1f))
-                    5 -> p.copy(filterEnvSemi = (p.filterEnvSemi + amount * 8f).coerceIn(-24f, 36f))
+                    5 -> p.copy(filterEnvSemi = (p.filterEnvSemi + amount * 8f).coerceIn(-36f, 48f))
                     6 -> p.copy(noiseColorQ = (p.noiseColorQ + amount).coerceIn(0f, 6f))
-                    7 -> p.copy(resonance = (p.resonance + amount * 0.25f).coerceIn(0.1f, 4f))
-                    8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0.15f, 1.25f))
+                    7 -> p.copy(resonance = (p.resonance + amount * 0.25f).coerceIn(0.5f, 8f))
+                    8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0f, 1f))
                     else -> p
                 }
                 kp.copy(drumPatch = q.validated(), pcm = ShortArray(0))
@@ -52,15 +52,15 @@ object PadTweakEngine {
             kp.fmPatch != null -> {
                 val p = kp.fmPatch ?: return kp
                 val q = when (parameter) {
-                    0 -> p.copy(mod1Index = (p.mod1Index + amount * 0.35f).coerceIn(0f, 12f))
-                    1 -> p.copy(mod2Index = (p.mod2Index + amount * 0.35f).coerceIn(0f, 12f))
+                    0 -> p.copy(mod1Index = (p.mod1Index + amount * 0.35f).coerceIn(0f, 14f))
+                    1 -> p.copy(mod2Index = (p.mod2Index + amount * 0.35f).coerceIn(0f, 14f))
                     2 -> p.copy(feedback = (p.feedback + amount * 0.12f).coerceIn(0f, 1f))
                     3 -> p.copy(noiseMix = (p.noiseMix + amount * 0.12f).coerceIn(0f, 1f))
                     4 -> p.copy(pitchSweepSemi = (p.pitchSweepSemi + amount * 8f).coerceIn(-24f, 42f))
-                    5 -> p.copy(attackMs = (p.attackMs + amount * 8f).coerceIn(0f, 100f))
-                    6 -> p.copy(op4Index = (p.op4Index + amount * 0.35f).coerceIn(0f, 12f))
+                    5 -> p.copy(attackMs = (p.attackMs + amount * 8f).coerceIn(0.1f, 30f))
+                    6 -> p.copy(op4Index = (p.op4Index + amount * 0.35f).coerceIn(0f, 14f))
                     7 -> p.copy(phaseStartDeg = (p.phaseStartDeg + amount * 36f).coerceIn(0f, 360f))
-                    8 -> p.copy(filterDecayMs = (p.filterDecayMs + amount * 40f).coerceIn(4f, 600f))
+                    8 -> p.copy(filterDecayMs = (p.filterDecayMs + amount * 40f).coerceIn(5f, 800f))
                     else -> p
                 }
                 kp.copy(fmPatch = q.validated(), pcm = ShortArray(0))
@@ -85,14 +85,14 @@ object PadTweakEngine {
                 val p = kp.additivePatch ?: return kp
                 val q = when (parameter) {
                     0 -> p.copy(partialCount = (p.partialCount + if (amount > 0f) 1 else -1).coerceIn(4, 24))
-                    1 -> p.copy(harmonicStretch = (p.harmonicStretch + amount * 0.12f).coerceIn(-0.5f, 2f))
+                    1 -> p.copy(harmonicStretch = (p.harmonicStretch + amount * 0.12f).coerceIn(-0.35f, 1.5f))
                     2 -> p.copy(oddEvenBalance = (p.oddEvenBalance + amount * 0.18f).coerceIn(-1f, 1f))
                     3 -> p.copy(formantDepth = (p.formantDepth + amount * 0.12f).coerceIn(0f, 1f))
                     4 -> p.copy(combDepth = (p.combDepth + amount * 0.12f).coerceIn(0f, 1f))
                     5 -> p.copy(noiseMix = (p.noiseMix + amount * 0.12f).coerceIn(0f, 1f))
                     6 -> p.copy(phaseCoupling = (p.phaseCoupling + amount * 0.12f).coerceIn(0f, 1f))
-                    7 -> p.copy(partialBloomMs = (p.partialBloomMs + amount * 30f).coerceIn(0f, 500f))
-                    8 -> p.copy(spectralShiftHz = (p.spectralShiftHz + amount * 120f).coerceIn(-3000f, 3000f))
+                    7 -> p.copy(partialBloomMs = (p.partialBloomMs + amount * 30f).coerceIn(0f, 180f))
+                    8 -> p.copy(spectralShiftHz = (p.spectralShiftHz + amount * 120f).coerceIn(-350f, 700f))
                     else -> p
                 }
                 kp.copy(additivePatch = q.validated(), pcm = ShortArray(0))
@@ -104,13 +104,13 @@ object PadTweakEngine {
                     1 -> p.copy(pitchSweepSemi = (p.pitchSweepSemi + amount * 8f).coerceIn(-24f, 42f))
                     2 -> p.copy(tickRateHz = (p.tickRateHz + amount * 24f).coerceIn(0f, 240f))
                     3 -> p.copy(arpSemitones = p.arpSemitones.map {
-                        (it + (if (amount > 0f) 1 else -1)).coerceIn(-24, 24)
+                        (it + (if (amount > 0f) 1 else -1)).coerceIn(-24, 36)
                     }.toIntArray().let { if (it.isEmpty()) intArrayOf(0) else it })
-                    4 -> p.copy(dutyCycleEnd = if (p.dutyCycleEnd >= 0f) (p.dutyCycleEnd + amount * 0.10f).coerceIn(0.125f, 0.75f) else p.dutyCycleEnd)
-                    5 -> p.copy(filterEnvSemi = (p.filterEnvSemi + amount * 8f).coerceIn(-24f, 36f))
+                    4 -> p.copy(dutyCycleEnd = if (p.dutyCycleEnd >= 0f) (p.dutyCycleEnd + amount * 0.10f).coerceIn(0.05f, 0.95f) else p.dutyCycleEnd)
+                    5 -> p.copy(filterEnvSemi = (p.filterEnvSemi + amount * 8f).coerceIn(-36f, 48f))
                     6 -> p.copy(bitDepth = (p.bitDepth + amount * 1f).roundToInt().coerceIn(3, 8))
                     7 -> p.copy(lfsrRateHz = (p.lfsrRateHz + amount * 3000f).coerceIn(300f, 48000f))
-                    8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0.15f, 1.25f))
+                    8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0f, 1f))
                     else -> p
                 }
                 kp.copy(chipPatch = q.validated(), pcm = ShortArray(0))
@@ -120,13 +120,13 @@ object PadTweakEngine {
                 val q = when (parameter) {
                     0 -> p.copy(cavityMix = (p.cavityMix + amount * 0.12f).coerceIn(0f, 1f))
                     1 -> p.copy(slapSnap = (p.slapSnap + amount * 0.12f).coerceIn(0f, 1f))
-                    2 -> p.copy(beadDensity = (p.beadDensity + amount * 0.12f).coerceIn(0f, 1f))
-                    3 -> p.copy(squeezeSemi = (p.squeezeSemi + amount * 4f).coerceIn(-24f, 24f))
-                    4 -> p.copy(resonanceQ = (p.resonanceQ + amount * 0.35f).coerceIn(0.5f, 12f))
-                    5 -> p.copy(toneHz = (p.toneHz * (1f + amount * 0.12f)).coerceIn(500f, 16000f))
-                    6 -> p.copy(cavityHz = (p.cavityHz * (1f + amount * 0.12f)).coerceIn(38f, 1200f))
+                    2 -> p.copy(beadDensity = (p.beadDensity + amount * 0.12f).coerceIn(0.05f, 1f))
+                    3 -> p.copy(squeezeSemi = (p.squeezeSemi + amount * 4f).coerceIn(-14f, 18f))
+                    4 -> p.copy(resonanceQ = (p.resonanceQ + amount * 0.35f).coerceIn(0.6f, 5.5f))
+                    5 -> p.copy(toneHz = (p.toneHz * (1f + amount * 0.12f)).coerceIn(650f, 18500f))
+                    6 -> p.copy(cavityHz = (p.cavityHz * (1f + amount * 0.12f)).coerceIn(45f, 950f))
                     7 -> p.copy(drive = (p.drive + amount * 0.10f).coerceIn(0f, 1f))
-                    8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0.15f, 1.25f))
+                    8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0f, 1f))
                     else -> p
                 }
                 kp.copy(percPatch = q.validated(), pcm = ShortArray(0))
@@ -136,13 +136,13 @@ object PadTweakEngine {
                 val q = when (parameter) {
                     0 -> p.copy(shellResonance = (p.shellResonance + amount * 0.12f).coerceIn(0f, 1f))
                     1 -> p.copy(wireBuzz = (p.wireBuzz + amount * 0.12f).coerceIn(0f, 1f))
-                    2 -> p.copy(malletHardness = (p.malletHardness + amount * 0.12f).coerceIn(0f, 1f))
+                    2 -> p.copy(malletHardness = (p.malletHardness + amount * 0.12f).coerceIn(0.05f, 1f))
                     3 -> p.copy(tensionBloom = (p.tensionBloom + amount * 0.12f).coerceIn(0f, 1f))
                     4 -> p.copy(strikeRadius = (p.strikeRadius + amount * 0.12f).coerceIn(0.05f, 0.95f))
-                    5 -> p.copy(resonanceQ = (p.resonanceQ + amount * 0.35f).coerceIn(0.5f, 12f))
+                    5 -> p.copy(resonanceQ = (p.resonanceQ + amount * 0.35f).coerceIn(0.5f, 6f))
                     6 -> p.copy(rollStrength = (p.rollStrength + amount * 0.12f).coerceIn(0f, 1f))
-                    7 -> p.copy(cutoffHz = (p.cutoffHz * (1f + amount * 0.12f)).coerceIn(200f, 16000f))
-                    8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0.15f, 1.25f))
+                    7 -> p.copy(cutoffHz = (p.cutoffHz * (1f + amount * 0.12f)).coerceIn(350f, 16000f))
+                    8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0f, 1f))
                     else -> p
                 }
                 kp.copy(membranePatch = q.validated(), pcm = ShortArray(0))
@@ -154,11 +154,11 @@ object PadTweakEngine {
                     1 -> p.copy(cavityMix = (p.cavityMix + amount * 0.12f).coerceIn(0f, 1f))
                     2 -> p.copy(buzzAmount = (p.buzzAmount + amount * 0.12f).coerceIn(0f, 1f))
                     3 -> p.copy(rattleDensity = (p.rattleDensity + amount * 0.12f).coerceIn(0f, 1f))
-                    4 -> p.copy(cavityHz = (p.cavityHz * (1f + amount * 0.12f)).coerceIn(38f, 1200f))
-                    5 -> p.copy(cutoffHz = (p.cutoffHz * (1f + amount * 0.12f)).coerceIn(500f, 16000f))
-                    6 -> p.copy(resonanceQ = (p.resonanceQ + amount * 0.35f).coerceIn(0.5f, 12f))
+                    4 -> p.copy(cavityHz = (p.cavityHz * (1f + amount * 0.12f)).coerceIn(45f, 950f))
+                    5 -> p.copy(cutoffHz = (p.cutoffHz * (1f + amount * 0.12f)).coerceIn(400f, 16000f))
+                    6 -> p.copy(resonanceQ = (p.resonanceQ + amount * 0.35f).coerceIn(0.5f, 6f))
                     7 -> p.copy(drive = (p.drive + amount * 0.10f).coerceIn(0f, 1f))
-                    8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0.15f, 1.25f))
+                    8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0f, 1f))
                     else -> p
                 }
                 kp.copy(africanPercPatch = q.validated(), pcm = ShortArray(0))
@@ -166,15 +166,15 @@ object PadTweakEngine {
             kp.asianPercPatch != null -> {
                 val p = kp.asianPercPatch ?: return kp
                 val q = when (parameter) {
-                    0 -> p.copy(ombakBeatHz = (p.ombakBeatHz + amount * 1.2f).coerceIn(0f, 12f))
-                    1 -> p.copy(pitchGlideSemi = (p.pitchGlideSemi + amount * 3f).coerceIn(-24f, 24f))
-                    2 -> p.copy(pitchGlideMs = (p.pitchGlideMs + amount * 30f).coerceIn(0f, 300f))
+                    0 -> p.copy(ombakBeatHz = (p.ombakBeatHz + amount * 1.2f).coerceIn(0f, 16f))
+                    1 -> p.copy(pitchGlideSemi = (p.pitchGlideSemi + amount * 3f).coerceIn(-16f, 16f))
+                    2 -> p.copy(pitchGlideMs = (p.pitchGlideMs + amount * 30f).coerceIn(10f, 450f))
                     3 -> p.copy(barrelResonance = (p.barrelResonance + amount * 0.12f).coerceIn(0f, 1f))
-                    4 -> p.copy(brightness = (p.brightness + amount * 0.12f).coerceIn(0f, 1f))
-                    5 -> p.copy(cutoffHz = (p.cutoffHz * (1f + amount * 0.12f)).coerceIn(500f, 16000f))
-                    6 -> p.copy(resonanceQ = (p.resonanceQ + amount * 0.35f).coerceIn(0.5f, 12f))
+                    4 -> p.copy(brightness = (p.brightness + amount * 0.12f).coerceIn(0.05f, 1f))
+                    5 -> p.copy(cutoffHz = (p.cutoffHz * (1f + amount * 0.12f)).coerceIn(350f, 16000f))
+                    6 -> p.copy(resonanceQ = (p.resonanceQ + amount * 0.35f).coerceIn(0.5f, 6f))
                     7 -> p.copy(drive = (p.drive + amount * 0.10f).coerceIn(0f, 1f))
-                    8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0.15f, 1.25f))
+                    8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0f, 1f))
                     else -> p
                 }
                 kp.copy(asianPercPatch = q.validated(), pcm = ShortArray(0))
@@ -182,15 +182,15 @@ object PadTweakEngine {
             kp.malletPatch != null -> {
                 val p = kp.malletPatch ?: return kp
                 val q = when (parameter) {
-                    0 -> p.copy(malletHardness = (p.malletHardness + amount * 0.12f).coerceIn(0f, 1f))
+                    0 -> p.copy(malletHardness = (p.malletHardness + amount * 0.12f).coerceIn(0.05f, 1f))
                     1 -> p.copy(strikePosition = (p.strikePosition + amount * 0.08f).coerceIn(0.08f, 0.50f))
                     2 -> p.copy(resonatorMix = (p.resonatorMix + amount * 0.12f).coerceIn(0f, 1f))
                     3 -> p.copy(resonatorQ = (p.resonatorQ + amount * 0.8f).coerceIn(1.5f, 12f))
                     4 -> p.copy(buzzAmount = (p.buzzAmount + amount * 0.12f).coerceIn(0f, 1f))
-                    5 -> p.copy(woodDamping = (p.woodDamping + amount * 0.12f).coerceIn(0f, 1f))
-                    6 -> p.copy(resonance = (p.resonance + amount * 0.15f).coerceIn(0.1f, 3f))
+                    5 -> p.copy(woodDamping = (p.woodDamping + amount * 0.12f).coerceIn(0.08f, 0.95f))
+                    6 -> p.copy(resonance = (p.resonance + amount * 0.15f).coerceIn(0.5f, 6f))
                     7 -> p.copy(resonatorDetune = (p.resonatorDetune + amount * 0.012f).coerceIn(0.94f, 1.06f))
-                    8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0.15f, 1.25f))
+                    8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0f, 1f))
                     else -> p
                 }
                 kp.copy(malletPatch = q.validated(), pcm = ShortArray(0))

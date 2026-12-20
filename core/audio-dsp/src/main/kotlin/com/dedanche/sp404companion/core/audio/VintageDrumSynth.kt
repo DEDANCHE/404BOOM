@@ -72,7 +72,9 @@ data class VintageDrumPatch(
     val transientPunch: Float = 0f,
     val resonance: Float = 0f,
     val level: Float = 1f,
-    val seed: Int = 1001
+    val seed: Int = 1001,
+    val characterA: Float = 0f, // 0..1 machine-specific hardware knob #7 (neutral at 0)
+    val characterB: Float = 0f  // 0..1 machine-specific hardware knob #8 (neutral at 0)
 ) {
     val isSp12Voice: Boolean get() = Sp12SynthBank.contains(presetId)
     val isTr626Voice: Boolean get() = Tr626SynthBank.contains(presetId)
@@ -110,7 +112,9 @@ data class VintageDrumPatch(
             transientPunch = transientPunch.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f,
             resonance = resonance.takeIf { it.isFinite() }?.coerceIn(-0.5f, 0.5f) ?: 0f,
             level = 1f,
-            seed = seed
+            seed = seed,
+            characterA = characterA.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f,
+            characterB = characterB.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
         )
     }
 }
@@ -295,14 +299,177 @@ object VintageDrumSynth {
                 1.8f
             )
         }
+        if (patch.characterA > 0.001f || patch.characterB > 0.001f) {
+            applyMachineSignatureTweaks(audio, sampleRate, patch, checkCancelled)
+        }
         if (patch.toneScale != 1f || patch.drive != 0f ||
-            patch.transientPunch != 0f || patch.resonance != 0f
+            patch.transientPunch != 0f || patch.resonance != 0f ||
+            patch.characterA > 0.001f || patch.characterB > 0.001f
         ) {
             for (i in audio.indices) {
                 audio[i] = SynthAudioCommon.softLimit(audio[i].toDouble(), 0.98, 0.82).toFloat()
             }
         }
         return audio
+    }
+
+    private fun applyMachineSignatureTweaks(
+        audio: FloatArray,
+        sampleRate: Int,
+        patch: VintageDrumPatch,
+        checkCancelled: () -> Unit
+    ) {
+        val id = patch.presetId
+        val a = patch.characterA.coerceIn(0f, 1f)
+        val b = patch.characterB.coerceIn(0f, 1f)
+        when {
+            DmxSynthBank.contains(id) -> {
+                if (a > 0.001f) applySampleHoldClockInPlace(audio, sampleRate, a, checkCancelled)
+                if (b > 0.001f) applyAm6070CompandInPlace(audio, b, checkCancelled)
+            }
+            Lm2SynthBank.contains(id) -> {
+                if (a > 0.001f) {
+                    val cutoff = 18_000f * (1f - 0.86f * a)
+                    VintageDacDsp.applyDynamicVcfInPlace(
+                        audio, sampleRate, cutoff,
+                        envSweepHz = 4_200f * a, envDecayMs = 34f, poles = 2, resonance = 0.28f * a
+                    )
+                }
+                if (b > 0.001f) applyMuLawGritInPlace(audio, b, checkCancelled)
+            }
+            DrumtraksSynthBank.contains(id) -> {
+                if (a > 0.001f) applySampleHoldClockInPlace(audio, sampleRate, a, checkCancelled)
+                if (b > 0.001f) {
+                    val cutoff = 18_000f * (900f / 18_000f).pow(b)
+                    VintageDacDsp.applyDynamicVcfInPlace(
+                        audio, sampleRate, cutoff,
+                        envSweepHz = 0f, envDecayMs = 20f, poles = 2, resonance = 0.35f * b
+                    )
+                }
+            }
+            DrumulatorSynthBank.contains(id) -> {
+                if (a > 0.001f) applyMuLawGritInPlace(audio, a, checkCancelled)
+                if (b > 0.001f) {
+                    VintageDacDsp.applyPeakingEqInPlace(audio, sampleRate, 5_200f, b * 9f, 0.9f)
+                }
+            }
+            Sp12SynthBank.contains(id) -> {
+                if (a > 0.001f) applyBitCrushInPlace(audio, 12f - a * 6f, checkCancelled)
+                if (b > 0.001f) {
+                    val cutoff = 16_000f * (1_100f / 16_000f).pow(b)
+                    VintageDacDsp.applyDynamicVcfInPlace(
+                        audio, sampleRate, cutoff,
+                        envSweepHz = 0f, envDecayMs = 24f, poles = 2, resonance = 0.42f * b
+                    )
+                }
+            }
+            Tr505SynthBank.contains(id) -> {
+                if (a > 0.001f) {
+                    val tailMs = 40f + 360f * a
+                    VintageDacDsp.applyExponentialTailVcaInPlace(audio, sampleRate, tailMs)
+                }
+                if (b > 0.001f) {
+                    val hpfHz = 20f * (950f / 20f).pow(b)
+                    applyOnePoleHighPassInPlace(audio, sampleRate, hpfHz, checkCancelled)
+                }
+            }
+            Tr626SynthBank.contains(id) -> {
+                if (a > 0.001f) applyBitCrushInPlace(audio, 12f - a * 6f, checkCancelled)
+                if (b > 0.001f) {
+                    val cutoff = 18_000f * (1_200f / 18_000f).pow(b)
+                    VintageDacDsp.applyDynamicVcfInPlace(
+                        audio, sampleRate, cutoff,
+                        envSweepHz = 0f, envDecayMs = 20f, poles = 2, resonance = 0.25f * b
+                    )
+                }
+            }
+        }
+    }
+
+    private fun applySampleHoldClockInPlace(
+        audio: FloatArray,
+        sampleRate: Int,
+        amount: Float,
+        checkCancelled: () -> Unit
+    ) {
+        val targetHz = (sampleRate * (8_000f / sampleRate).pow(amount)).coerceIn(4_000f, sampleRate.toFloat())
+        val step = (sampleRate / targetHz).coerceAtLeast(1f)
+        var phase = 0f
+        var held = if (audio.isNotEmpty()) audio[0] else 0f
+        for (i in audio.indices) {
+            if ((i and 4095) == 0) checkCancelled()
+            if (phase >= step) {
+                phase -= step
+                held = audio[i]
+            }
+            audio[i] = held
+            phase += 1f
+        }
+    }
+
+    private fun applyAm6070CompandInPlace(
+        audio: FloatArray,
+        amount: Float,
+        checkCancelled: () -> Unit
+    ) {
+        for (i in audio.indices) {
+            if ((i and 4095) == 0) checkCancelled()
+            val s = audio[i]
+            val q = OberheimEprom.decode(OberheimEprom.encode(s.toDouble()))
+            audio[i] = s + (q - s) * amount
+        }
+    }
+
+    private fun applyMuLawGritInPlace(
+        audio: FloatArray,
+        amount: Float,
+        checkCancelled: () -> Unit
+    ) {
+        val mu = 255.0
+        val ln1pMu = kotlin.math.ln(1.0 + mu)
+        val levels = (127.0 * (1.0 - 0.78 * amount)).coerceAtLeast(12.0)
+        for (i in audio.indices) {
+            if ((i and 4095) == 0) checkCancelled()
+            val x = audio[i].toDouble().coerceIn(-1.0, 1.0)
+            val sign = if (x >= 0.0) 1.0 else -1.0
+            val comp = sign * (kotlin.math.ln(1.0 + mu * abs(x)) / ln1pMu)
+            val quant = (comp * levels).roundToInt() / levels
+            val exp = sign * ((1.0 / mu) * ((1.0 + mu).pow(abs(quant)) - 1.0))
+            audio[i] = (x + (exp - x) * amount).toFloat()
+        }
+    }
+
+    private fun applyBitCrushInPlace(
+        audio: FloatArray,
+        bits: Float,
+        checkCancelled: () -> Unit
+    ) {
+        val levels = 2.0.pow(bits.coerceIn(4f, 16f).toDouble()) * 0.5
+        for (i in audio.indices) {
+            if ((i and 4095) == 0) checkCancelled()
+            audio[i] = ((audio[i] * levels).roundToInt() / levels).toFloat().coerceIn(-1f, 1f)
+        }
+    }
+
+    private fun applyOnePoleHighPassInPlace(
+        audio: FloatArray,
+        sampleRate: Int,
+        cutoffHz: Float,
+        checkCancelled: () -> Unit
+    ) {
+        val rc = 1.0 / (2.0 * kotlin.math.PI * cutoffHz.coerceIn(15f, sampleRate * 0.45f))
+        val dt = 1.0 / sampleRate
+        val alpha = rc / (rc + dt)
+        var prevX = 0.0
+        var prevY = 0.0
+        for (i in audio.indices) {
+            if ((i and 4095) == 0) checkCancelled()
+            val x = audio[i].toDouble()
+            val y = alpha * (prevY + x - prevX)
+            prevX = x
+            prevY = y
+            audio[i] = y.toFloat()
+        }
     }
 
     fun renderFloat(

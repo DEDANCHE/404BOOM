@@ -2,6 +2,7 @@ package com.dedanche.sp404companion.core.audio
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -220,7 +221,7 @@ object SampleSlicer {
                 val mono = if (ch == 2) FloatArray(normalized.size / 2) { (normalized[it * 2] + normalized[it * 2 + 1]) * 0.5f } else normalized
                 fun quantize(a: FloatArray) = ShortArray(a.size) { (a[it] * 32768f).roundToInt().coerceIn(-32768, 32767).toShort() }
                 val idx = outIdx++
-                val name = if (boundaries.size == 1) cleanBase else "%s_%02d".format(cleanBase, idx + 1)
+                val name = if (boundaries.size == 1) cleanBase else "%s_%02d".format(Locale.ROOT, cleanBase, idx + 1)
                 val pad = KitPad(padIndex = idx, name = name.take(18), pcm = quantize(mono), stereoPcm = if (ch == 2) quantize(normalized) else null, muteGroup = chokeGroup.coerceIn(0, 10)).withFloatAudio(mono)
                 return@mapNotNull if (ch == 2) pad.withStereoFloatAudio(normalized) else pad
             }
@@ -260,7 +261,7 @@ object SampleSlicer {
             }
 
             val currentIdx = outIdx++
-            val padName = if (boundaries.size == 1) cleanBase else "%s_%02d".format(cleanBase, currentIdx + 1)
+            val padName = if (boundaries.size == 1) cleanBase else "%s_%02d".format(Locale.ROOT, cleanBase, currentIdx + 1)
             KitPad(
                 padIndex = currentIdx,
                 name = padName.take(18),
