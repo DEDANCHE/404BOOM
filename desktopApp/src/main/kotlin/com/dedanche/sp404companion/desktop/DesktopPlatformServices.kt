@@ -38,6 +38,7 @@ import com.dedanche.sp404companion.core.trxs.MachineType
 import com.dedanche.sp404companion.core.trxs.TrXsAudioBackend
 import com.dedanche.sp404companion.core.trxs.TrXsMidiBackend
 import com.dedanche.sp404companion.core.trxs.TrXsMidiDevice
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -131,7 +132,7 @@ class DesktopAudioPlatformBridge(
         gain: Float,
         routingMode: PreviewAudioRouting
     ) {
-        fallbackAudio.play(pcm, sampleRate, channels, gain)
+        fallbackAudio.playAndWait(pcm, sampleRate, channels, gain)
     }
 }
 
@@ -593,15 +594,39 @@ class JvmTrXsAudioBackend : TrXsAudioBackend {
         preferredMixerName = name?.takeIf { it.isNotBlank() }
     }
 
-    @Synchronized
+    private var streamingDone: CompletableDeferred<Unit>? = null
+
+    suspend fun playAndWait(audio: ShortArray, sampleRate: Int, channels: Int, gain: Float) {
+        val done = CompletableDeferred<Unit>()
+        if (!startPlayback(audio, sampleRate, channels, gain, done)) return
+        try {
+            done.await()
+        } finally {
+            // Cancellation of an old cue must never stop its replacement.
+            synchronized(this) {
+                if (streamingDone === done) {
+                    if (!done.isCompleted) stop()
+                    streamingDone = null
+                }
+            }
+        }
+    }
+
     override fun play(audio: ShortArray, sampleRate: Int, channels: Int, gain: Float) {
-        if (audio.isEmpty() || released || !gain.isFinite()) return
+        startPlayback(audio, sampleRate, channels, gain, null)
+    }
+
+    @Synchronized
+    private fun startPlayback(audio: ShortArray, sampleRate: Int, channels: Int, gain: Float,
+                              done: CompletableDeferred<Unit>?): Boolean {
+        if (audio.isEmpty() || released || !gain.isFinite()) return false
         val safeSr = sampleRate.coerceIn(8000, 96000)
         val safeCh = channels.coerceIn(1, 2)
         val safeGain = gain.coerceIn(0f, 1.5f)
         val snapshot = audio.clone()
         val gen = playGen.incrementAndGet()
         stopActiveLine()
+        streamingDone = done
         executor.execute {
             if (released || playGen.get() != gen) return@execute
             runCatching {
@@ -653,9 +678,14 @@ class JvmTrXsAudioBackend : TrXsAudioBackend {
                     if (activeLine === line) activeLine = null
                 }
             }.onFailure { err ->
-                System.err.println("404BOOM audio fallback error: ${err.message}")
+                if (playGen.get() == gen) {
+                    done?.completeExceptionally(err)
+                    System.err.println("404BOOM audio fallback error: ${err.message}")
+                }
             }
+            done?.complete(Unit)
         }
+        return true
     }
 
     override fun playRomPreview(padId: String, tune: Int, decay: Int, level: Int) {
@@ -687,6 +717,8 @@ class JvmTrXsAudioBackend : TrXsAudioBackend {
     }
 
     private fun stopActiveLine() {
+        streamingDone?.complete(Unit)
+        streamingDone = null
         val line = activeLine ?: return
         activeLine = null
         runCatching { line.stop() }

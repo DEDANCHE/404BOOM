@@ -74,6 +74,23 @@ class SlicerTest {
         assertEquals(2, count)
     }
 
+    @Test fun reverseRetainsStereoPairsAndOnlyChangesRequestedPad() {
+        val original = source.pcmData.clone()
+        val reordered = ShortArray(4800) { i -> original[(4799 - i / 2) * 2 + i % 2] }
+        for (high in listOf(false, true)) {
+            fun input(pcm: ShortArray) = source.copy(pcmData = pcm, totalFrames = pcm.size / 2,
+                pcmFloat = if (high) FloatArray(pcm.size) { pcm[it] / 32768f } else null)
+            val bounds = listOf(0, 2400, 4800)
+            val forward = SampleSlicer.sliceIntoPads(input(original), "kit", markers = bounds)
+            val bank = SampleSlicer.sliceIntoPads(input(source.pcmData), "kit", markers = bounds, reversedPads = setOf(1))
+            val expected = SampleSlicer.sliceIntoPads(input(reordered), "ref", markers = listOf(0, 2400)).single()
+            assertArrayEquals(forward[0].stereoPcm, bank[0].stereoPcm)
+            assertArrayEquals(expected.stereoPcm, bank[1].stereoPcm)
+            assertFalse(forward[1].stereoPcm!!.contentEquals(bank[1].stereoPcm!!))
+            assertArrayEquals(original, source.pcmData)
+        }
+    }
+
     @Test fun customTrimAndCueRenderIdenticallyWithoutChangingSource() {
         val original = source.pcmData.clone()
         val bank = SampleSlicer.sliceIntoPads(source, "kit", markers = listOf(128, 2000, 4700), chokeGroup = 4)

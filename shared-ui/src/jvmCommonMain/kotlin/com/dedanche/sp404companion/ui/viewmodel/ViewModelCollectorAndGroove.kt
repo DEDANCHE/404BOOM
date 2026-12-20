@@ -790,12 +790,17 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
     chokeGroup: Int,
     applyEstimatedBpm: Boolean,
     markers: List<Int>? = null,
-    export: SlicerExport? = null
+    export: SlicerExport? = null,
+    reversedPads: Set<Int> = emptySet()
 ) {
     val request = _state.value
     if (sampleChopJob?.isActive == true || request.isExporting) return
-    if (export != null && (export.bank !in 'A'..'J' || pendingKitFileExport != null || pendingKitUsbExport != null)) return
-    if (export?.requestUsb != null && exporter.findSp404SamplerDevice() == null) {
+    if (export != null && (export.bank !in 'A'..'J' || pendingKitFileExport != null || pendingKitUsbExport != null)) {
+        _state.update { it.copy(statusMessage = "FINISH THE CURRENT EXPORT FIRST") }
+        return
+    }
+    val expectedDevice = if (export?.requestUsb != null) exporter.findSp404SamplerDevice() else null
+    if (export?.requestUsb != null && expectedDevice == null) {
         _state.update { it.copy(statusMessage = "ERR: USB SP-404MKII NOT FOUND") }
         return
     }
@@ -824,12 +829,23 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                     colorMode = colorMode,
                     chokeGroup = chokeGroup,
                     markers = markers,
+                    reversedPads = reversedPads,
                     checkCancelled = chopContext::ensureActive
                 )
             }
             withContext(Dispatchers.Main.immediate) {
                 ensureActive()
-                if (_state.value.importedSampleAudio !== decoded) return@withContext
+                val liveState = _state.value
+                if (liveState.importedSampleAudio !== decoded) return@withContext
+                if (markers != null && (liveState.activeTab != EngineTab.SLICER_TAB_ID ||
+                        liveState.isExporting || pendingKitUsbExport != null || pendingKitFileExport != null)) {
+                    _state.update { it.copy(isChoppingSample = false, statusMessage = "SLICER RENDER CANCELLED") }
+                    return@withContext
+                }
+                if (expectedDevice != null && exporter.findSp404SamplerDevice() != expectedDevice) {
+                    _state.update { it.copy(isChoppingSample = false, statusMessage = "USB DEVICE CHANGED. RETRY EXPORT") }
+                    return@withContext
+                }
                 if (pads.isEmpty()) {
                     _state.update {
                         it.copy(
@@ -864,7 +880,8 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                 _state.update {
                     it.copy(
                         showSampleChopModal = false,
-                        importedSampleAudio = null,
+                        // Keep the editable source if USB permission is denied or the cable is removed.
+                        importedSampleAudio = if (export?.requestUsb != null) decoded else null,
                         isChoppingSample = false,
                         sampleChopError = null,
                         grooveBpmOverride = if (applyEstimatedBpm && estBpm != null) GrooveTempo.clamp(estBpm.roundToInt()) else it.grooveBpmOverride
@@ -877,7 +894,7 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                     val snapshot = live.copy(exportTarget = UsbExportTarget.DIRECT_BANK,
                         targetProject = request.targetProject, exportStereo = export.stereo)
                     requestPreparedKitUsb(PendingKitFileExport(snapshot, export.bank, EngineTab.COLLECTOR_TAB_ID,
-                        live.activeCollectorBankIndex, live.currentCollectorBank), false, export.requestUsb)
+                        live.activeCollectorBankIndex, live.currentCollectorBank), false, export.requestUsb, expectedDevice)
                 }
             }
         } catch (t: Throwable) {

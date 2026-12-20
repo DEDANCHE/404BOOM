@@ -402,12 +402,14 @@ fun RandomPadGeneratorViewModel.requestKitExportImpl(
 }
 
 fun RandomPadGeneratorViewModel.requestPreparedKitUsb(
-    kit: PendingKitFileExport, exportFile: Boolean, onNeedUsbPermission: (UsbSamplerDevice) -> Unit
+    kit: PendingKitFileExport, exportFile: Boolean, onNeedUsbPermission: (UsbSamplerDevice) -> Unit,
+    expectedDevice: UsbSamplerDevice? = null
 ) {
-    val request = PendingKitUsbExport(kit, exportFile)
     val device = exporter.findSp404SamplerDevice()
+    val request = PendingKitUsbExport(kit, exportFile, expectedDevice ?: device)
     when {
         device == null -> finishKitUsbExport(request, "SP-404MKII NOT FOUND")
+        device != request.expectedDevice -> finishKitUsbExport(request, "DEVICE CHANGED. RETRY EXPORT")
         exporter.hasPermission(device) -> exportKitToSp404(request, device)
         else -> {
             pendingKitUsbExport = request
@@ -430,6 +432,8 @@ fun RandomPadGeneratorViewModel.finishKitUsbPermissionImpl(bank: Char, device: U
     pendingKitUsbExport = null
     when {
         device == null -> finishKitUsbExport(request, "PERMISSION DENIED OR DEVICE DISCONNECTED")
+        request.expectedDevice != null && device != request.expectedDevice ->
+            finishKitUsbExport(request, "DEVICE CHANGED. RETRY EXPORT")
         !exporter.hasPermission(device) -> finishKitUsbExport(request, "PERMISSION UNAVAILABLE")
         else -> exportKitToSp404(request, device)
     }

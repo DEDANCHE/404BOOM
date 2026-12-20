@@ -186,6 +186,7 @@ object SampleSlicer {
         chokeGroup: Int = 1,
         maxPads: Int = 16,
         markers: List<Int>? = null,
+        reversedPads: Set<Int> = emptySet(),
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
         require(decoded.channels in 1..2 && decoded.sampleRate == DrumSynth.SAMPLE_RATE) { "Invalid import audio format" }
@@ -213,13 +214,21 @@ object SampleSlicer {
         var outIdx = 0
         return boundaries.mapNotNull { (rawStart, rawEnd) ->
             checkCancelled()
-            val start = rawStart.coerceIn(0, totalFrames - 1)
-            val end = min(rawEnd.coerceIn(start + 1, totalFrames), start + maxPadFrames)
+            val reverse = outIdx in reversedPads
+            val left = rawStart.coerceIn(0, totalFrames - 1)
+            val right = rawEnd.coerceIn(left + 1, totalFrames)
+            // Bound the first eight seconds in playback order, including for backwards cues.
+            val start = if (reverse) maxOf(left, right - maxPadFrames) else left
+            val end = if (reverse) right else min(right, left + maxPadFrames)
             val sliceFrames = end - start
             if (sliceFrames < 64) return@mapNotNull null
 
             if (high != null) {
-                val slice = high.copyOfRange(start * ch, end * ch)
+                val slice = if (!reverse) high.copyOfRange(start * ch, end * ch) else {
+                    val result = FloatArray(sliceFrames * ch)
+                    copyBackwards(start, end, ch, checkCancelled) { dst, src -> result[dst] = high[src] }
+                    result
+                }
                 val pitched = if (pitchSemitones.isFinite() && abs(pitchSemitones) >= 0.05f) {
                     val rate = (48000 * Math.pow(2.0, pitchSemitones.coerceIn(-48f, 48f) / 12.0)).roundToInt()
                     WavFileDecoder.resampleFloat(slice, ch, rate, 48000, checkCancelled, maxOutputFrames = maxPadFrames)
@@ -255,7 +264,11 @@ object SampleSlicer {
             }
 
             val slicePcm = ShortArray(sliceFrames * ch)
-            System.arraycopy(decoded.pcmData, start * ch, slicePcm, 0, sliceFrames * ch)
+            if (reverse) {
+                copyBackwards(start, end, ch, checkCancelled) { dst, src -> slicePcm[dst] = decoded.pcmData[src] }
+            } else {
+                System.arraycopy(decoded.pcmData, start * ch, slicePcm, 0, sliceFrames * ch)
+            }
 
             val rawPitched = if (abs(pitchSemitones) >= 0.05f) {
                 PcmResampler.pitchShiftPcm(slicePcm, ch, pitchSemitones, checkCancelled)
@@ -297,6 +310,17 @@ object SampleSlicer {
                 stereoPcm = stereoOut,
                 muteGroup = chokeGroup.coerceIn(0, 10)
             )
+        }
+    }
+
+    // Reverse the frame order while retaining left/right order within every frame.
+    private inline fun copyBackwards(
+        start: Int, end: Int, channels: Int, checkCancelled: () -> Unit, copy: (Int, Int) -> Unit
+    ) {
+        for (frame in 0 until (end - start)) {
+            if (frame % 4096 == 0) checkCancelled()
+            val source = (end - 1 - frame) * channels
+            for (channel in 0 until channels) copy(frame * channels + channel, source + channel)
         }
     }
 

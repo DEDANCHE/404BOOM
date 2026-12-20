@@ -457,7 +457,7 @@ fun AsciiGeneratorScreen(
                             AsciiTabButton("[IMPORT]", false, fg, bg) {
                                 if (!state.isChoppingSample) onLaunchAudioImport()
                             }
-                            val canExport = studio.count > 0 && !state.isChoppingSample && !state.isExporting
+                            val canExport = studio.count > 0 && !studio.analysing && !state.isChoppingSample && !state.isExporting
                             AsciiTabButton("[EXPORT]", studio.showExport, if (canExport) accent else dim, bg) {
                                 if (canExport) studio.showExport = true
                             }

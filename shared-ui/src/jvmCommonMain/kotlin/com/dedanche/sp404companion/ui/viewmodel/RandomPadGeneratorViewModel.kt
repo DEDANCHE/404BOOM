@@ -67,7 +67,11 @@ data class PendingKitFileExport(
     val usbNote: String get() = usbFailure?.let { " | USB: $it" }.orEmpty()
 }
 
-data class PendingKitUsbExport(val kit: PendingKitFileExport, val exportFile: Boolean)
+data class PendingKitUsbExport(
+    val kit: PendingKitFileExport,
+    val exportFile: Boolean,
+    val expectedDevice: UsbSamplerDevice? = null
+)
 
 enum class DesktopPopupRequest { EXPORT, OPTIONS }
 
