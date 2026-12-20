@@ -181,11 +181,13 @@ object AudioDecoder {
             }
             shortChunks.clear()
 
-            require(originalPcm.size.toLong() * TARGET_SAMPLE_RATE / activeSampleRate * 2 <= 48L * 1024 * 1024) { "Resampled audio exceeds 48 MiB; trim it before import" }
+            val outputSamples = totalDecodedShorts / activeChannels * TARGET_SAMPLE_RATE / activeSampleRate * activeChannels
+            require(outputSamples * 2 <= 48L * 1024 * 1024) { "Resampled audio exceeds 48 MiB; trim it before import" }
             currentCoroutineContext().ensureActive()
             // Resample to 48kHz using polyphase Blackman-sinc for standard clips (falls back to linear for oversized buffers)
             val (finalPcm, targetChannels) = if (activeSampleRate != TARGET_SAMPLE_RATE) {
-                val resampled = if (originalPcm.size <= 6_000_000) {
+                // The float resampler caps its output at 48 MiB, even for short low-rate inputs.
+                val resampled = if (originalPcm.size <= 6_000_000 && outputSamples <= 12_582_912L) {
                     val asFloat = FloatArray(originalPcm.size) { originalPcm[it] / 32768f }
                     val sincFloat = WavFileDecoder.resampleFloat(
                         asFloat, activeChannels, activeSampleRate, TARGET_SAMPLE_RATE,

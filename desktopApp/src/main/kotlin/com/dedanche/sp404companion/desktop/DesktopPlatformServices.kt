@@ -137,19 +137,18 @@ class DesktopAudioPlatformBridge(
 class DesktopKeyValueStore(paths: PlatformPaths, namespace: String) : KeyValueStore {
     private val safeNamespace = namespace.replace(Regex("[^A-Za-z0-9_-]"), "_")
     private val atomicFile = JvmAtomicFile(File(File(paths.filesDir, "prefs"), "$safeNamespace.json"))
-    private val lock = Any()
+    // Multiple services can open the same preferences file.
+    private val lock = atomicFile.baseFile.canonicalPath.intern()
     override val identityKey: Any = atomicFile.baseFile.absolutePath
 
     private fun readJsonLocked(): JSONObject {
         if (!atomicFile.exists()) return JSONObject()
-        return runCatching {
-            val raw = atomicFile.openRead().use { it.readBytes().toString(Charsets.UTF_8) }
-            if (raw.isBlank()) JSONObject() else JSONObject(raw)
-        }.getOrElse { JSONObject() }
+        return JSONObject(atomicFile.openRead().bufferedReader().use { it.readText() })
     }
 
     override fun all(): Map<String, Any?> = synchronized(lock) {
-        val json = readJsonLocked()
+        // Default on read, but never overwrite an unreadable project on commit.
+        val json = runCatching { readJsonLocked() }.getOrElse { JSONObject() }
         val keys = json.keys()
         buildMap(json.length()) {
             while (keys.hasNext()) {
@@ -449,14 +448,19 @@ class JvmSp404UsbBackend(
 class JvmAudioDecoder : AudioDecoderBackend {
     override suspend fun decode(source: PlatformDocumentSource): Result<DecodedAudio> = withContext(Dispatchers.IO) {
         runCatching {
+            val limit = 48 * 1024 * 1024
+            require((source.sizeBytes ?: 0L) <= limit) { "Audio source exceeds 48 MiB" }
             val stream = source.openInputStream()
                 ?: error("Cannot open audio source: ${source.displayName}")
-            val bytes = stream.use { it.readBytes() }
+            val bytes = stream.use { PcmStorageIo.readBoundedBytes(it, limit) }
+                ?: error("Audio source exceeds 48 MiB")
             WavFileDecoder.decodeOrNull(bytes) { }?.let { return@runCatching it }
 
             try {
                 AudioSystem.getAudioInputStream(ByteArrayInputStream(bytes)).use { ais ->
                     val baseFormat = ais.format
+                    require(baseFormat.channels in 1..2) { "Only mono and stereo imports are supported" }
+                    require(baseFormat.sampleRate in 8000f..192000f) { "Unsupported sample rate" }
                     val targetFormat = AudioFormat(
                         AudioFormat.Encoding.PCM_SIGNED,
                         baseFormat.sampleRate,
@@ -467,10 +471,15 @@ class JvmAudioDecoder : AudioDecoderBackend {
                         false
                     )
                     AudioSystem.getAudioInputStream(targetFormat, ais).use { pcmStream ->
-                        val rawBytes = pcmStream.readBytes()
+                        val rawBytes = PcmStorageIo.readBoundedBytes(pcmStream, limit)
+                            ?: error("Decoded audio exceeds 48 MiB")
+                        require(rawBytes.isNotEmpty()) { "Decoded audio stream is empty" }
                         val channels = targetFormat.channels.coerceAtLeast(1)
                         val totalShorts = rawBytes.size / 2
                         val frames = totalShorts / channels
+                        require(frames.toLong() * 48000 / targetFormat.sampleRate.roundToInt() * 2 <= limit) {
+                            "Resampled audio exceeds 48 MiB"
+                        }
                         val mono = ShortArray(frames)
                         val buf = ByteBuffer.wrap(rawBytes).order(ByteOrder.LITTLE_ENDIAN)
                         for (f in 0 until frames) {
@@ -503,18 +512,20 @@ class JvmAudioDecoder : AudioDecoderBackend {
             tempFile.writeBytes(bytes)
             val process = try {
                 ProcessBuilder(
-                    "ffmpeg", "-v", "error", "-i", tempFile.absolutePath,
+                    "ffmpeg", "-nostdin", "-v", "error", "-i", tempFile.absolutePath,
                     "-f", "s16le", "-acodec", "pcm_s16le", "-ac", "1", "-ar", "48000", "pipe:1"
-                ).start()
+                ).redirectError(ProcessBuilder.Redirect.DISCARD).start()
             } catch (e: Exception) {
                 error("Unsupported audio format '$displayName' (install ffmpeg for MP3/FLAC/OGG): ${e.message}")
             }
-            val rawBytes = process.inputStream.use { PcmStorageIo.readBoundedBytes(it, 32 * 1024 * 1024) }
-                ?: error("Decoded audio exceeds 32 MB limit for '$displayName'")
-            val errText = process.errorStream.bufferedReader().use { it.readText() }.trim()
-            val exitCode = process.waitFor()
-            if (exitCode != 0 || rawBytes.size < 2) {
-                error("Audio decode failed for '$displayName': ${errText.ifBlank { "ffmpeg exit $exitCode" }}")
+            val rawBytes = try {
+                val pcm = process.inputStream.use { PcmStorageIo.readBoundedBytes(it, 32 * 1024 * 1024) }
+                    ?: error("Decoded audio exceeds 32 MB limit for '$displayName'")
+                val exitCode = process.waitFor()
+                check(exitCode == 0 && pcm.size >= 2) { "Audio decode failed for '$displayName' (ffmpeg exit $exitCode)" }
+                pcm
+            } finally {
+                if (process.isAlive) process.destroyForcibly()
             }
             val frames = rawBytes.size / 2
             val mono = ShortArray(frames)

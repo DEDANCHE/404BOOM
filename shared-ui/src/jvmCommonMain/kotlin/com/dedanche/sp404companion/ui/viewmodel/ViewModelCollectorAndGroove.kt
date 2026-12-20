@@ -702,9 +702,11 @@ fun RandomPadGeneratorViewModel.importAudioSampleImpl(source: PlatformDocumentSo
         _state.update { it.copy(statusMessage = "SAMPLE IMPORT CANCELLED") }
         return
     }
-    val displayName = source.displayName
     sampleImportJob?.cancel()
     sampleImportJob = viewModelScope.launch(Dispatchers.IO) {
+        // Android document providers may block while resolving metadata.
+        val displayName = source.displayName
+        ensureActive()
         _state.update { it.copy(statusMessage = "DECODING $displayName...") }
         val result = audioDecoder.decode(source)
         val decoded = result.getOrNull()
