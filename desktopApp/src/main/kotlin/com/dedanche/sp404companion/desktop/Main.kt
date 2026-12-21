@@ -232,7 +232,7 @@ private fun DesktopAppRoot(
                         if (firstFile != null) {
                             when (firstFile.extension.lowercase()) {
                                 "wav", "aif", "aiff", "mp3", "flac", "ogg", "m4a" ->
-                                    viewModel.importAudioSample(FileDocumentSource(firstFile))
+                                    viewModel.importAudioFiles(files.orEmpty().filter { it.isFile }.map(::FileDocumentSource))
                                 "zip" ->
                                     viewModel.restoreVault(FileDocumentSource(firstFile))
                             }
@@ -374,8 +374,14 @@ private fun DesktopAppRoot(
             viewModel.restoreVault(file?.let(::FileDocumentSource))
         },
         onLaunchAudioImport = {
-            val file = pickOpenFile("Import Audio Sample")
-            viewModel.importAudioSample(file?.let(::FileDocumentSource))
+            val picker = FileDialog(null as Frame?, "Import Audio Samples", FileDialog.LOAD)
+            try {
+                picker.isMultipleMode = true
+                picker.isVisible = true
+                viewModel.importAudioFiles(picker.files.map(::FileDocumentSource))
+            } finally {
+                picker.dispose()
+            }
         },
         onLaunchSmpBankPull = {
             val dir = pickFolder("Select SP-404 SD Export Folder")

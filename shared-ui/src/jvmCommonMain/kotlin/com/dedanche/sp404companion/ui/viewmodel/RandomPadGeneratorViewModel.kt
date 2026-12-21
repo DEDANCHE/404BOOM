@@ -1396,6 +1396,10 @@ class RandomPadGeneratorViewModel(
         customName: String = ""
     ) = commitBlendedPadImpl(transientPad, bodyPad, targetSlotIndex, config, customName)
     fun importAudioSample(source: PlatformDocumentSource?) = importAudioSampleImpl(source)
+    fun importAudioFiles(files: List<PlatformDocumentSource>) {
+        if (files.size <= 1 || _state.value.activeTab != EngineTab.SLICER_TAB_ID) importAudioSample(files.firstOrNull())
+        else importAudioSampleImpl(files.first(), files)
+    }
     fun commitChoppedSampleToCollector(
         mode: ChopMode,
         sensitivity: Float,

@@ -675,7 +675,7 @@ private fun formatDesktopKnobValue(normalized: Float, spec: SynthKnobSpec): Stri
 }
 
 @Composable
-private fun TweakSliderRow(
+internal fun TweakSliderRow(
     parameter: TweakParameter,
     fg: Color,
     dim: Color,
@@ -934,7 +934,7 @@ private fun TweakSliderRow(
     }
 }
 
-private data class TweakParameter(
+internal data class TweakParameter(
     val label: String,
     val value: String,
     val minus: () -> Unit,

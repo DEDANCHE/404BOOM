@@ -10,7 +10,8 @@ data class DecodedAudio(
     val totalFrames: Int,
     val durationMs: Long,
     val peaks: FloatArray,
-    val pcmFloat: FloatArray? = null
+    val pcmFloat: FloatArray? = null,
+    val sourceCuts: List<Int> = emptyList()
 )
 
 fun generateWaveformPeaks(pcm: ShortArray, channels: Int, targetPoints: Int): FloatArray {

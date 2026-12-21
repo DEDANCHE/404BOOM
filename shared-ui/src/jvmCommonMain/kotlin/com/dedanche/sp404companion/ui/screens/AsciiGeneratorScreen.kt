@@ -119,7 +119,10 @@ fun AsciiGeneratorScreen(
     val state by viewModel.state.collectAsState()
     val slicing = state.activeTab == EngineTab.SLICER_TAB_ID
     val studio = remember(state.importedSampleAudio?.pcmData) {
-        SlicerSession(state.importedSampleAudio?.totalFrames ?: 0)
+        SlicerSession(state.importedSampleAudio?.totalFrames ?: 0).apply {
+            state.importedSampleAudio?.sourceCuts?.takeIf { it.isNotEmpty() }?.let { marks = it }
+            bpm = state.importedEstimatedBpm?.toInt()?.coerceIn(30, 300) ?: 120
+        }
     }
     val haptics = LocalHapticFeedback.current
     val theme = if (isDesktopPlatform && state.asciiTheme == AsciiTheme.PRISM) {
@@ -224,8 +227,18 @@ fun AsciiGeneratorScreen(
         if (state.showSampleChopModal) viewModel.dismissSampleChopModal()
     }
 
-    val pressedPadKeys = remember { mutableSetOf<Key>() }
-    val hasOpenModal = showGenrePicker || showScalePicker || showBankPicker ||
+    PlatformBackHandler(enabled = slicing && studio.full && !studio.showExport) {
+        if (!studio.saving && !studio.analysing) studio.full = false
+    }
+    val pressedPadKeys = remember(state.activeTab, studio) { mutableSetOf<Key>() }
+    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(windowFocused, studio.showExport, showOptionsPopup) {
+        if (!windowFocused || studio.showExport || showOptionsPopup) {
+            pressedPadKeys.clear()
+            if (slicing) studio.stopPreview?.invoke()
+        }
+    }
+    val hasOpenModal = showOptionsPopup || studio.showExport || showGenrePicker || showScalePicker || showBankPicker ||
         showVaultModal || showBatchModal || showBlendModal || showPadTweakPopup ||
         padActionPopupIndex != null || state.showSampleChopModal
 
@@ -251,7 +264,7 @@ fun AsciiGeneratorScreen(
             .onPreviewKeyEvent { event ->
                 val padIdx = padIndexForKey(event.key) ?: return@onPreviewKeyEvent false
                 if (event.type == KeyEventType.KeyUp) {
-                    pressedPadKeys.remove(event.key)
+                    if (pressedPadKeys.remove(event.key) && slicing) studio.releasePad?.invoke(padIdx)
                     return@onPreviewKeyEvent false
                 }
                 if (event.type != KeyEventType.KeyDown ||
@@ -291,6 +304,11 @@ fun AsciiGeneratorScreen(
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
+            if (slicing && studio.full) {
+                SlicerStudio(state, studio, viewModel, fg, bg, accent, prismColors, onLaunchAudioImport, onRequestUsbPermission,
+                    Modifier.fillMaxSize())
+                return@Column
+            }
             ScreenSection {
                 // === TOP TAB HEADER: 2-ROW CATEGORY SWITCHER + PINNED [OPT] ===
                 val categories = remember(isPrism, fg, accent, prismColors) {
@@ -455,9 +473,12 @@ fun AsciiGeneratorScreen(
                     ) {
                         if (slicing) {
                             AsciiTabButton("[IMPORT]", false, fg, bg) {
-                                if (!state.isChoppingSample) onLaunchAudioImport()
+                                if (!state.isChoppingSample && !studio.saving && !studio.analysing) {
+                                    studio.stopPreview?.invoke()
+                                    onLaunchAudioImport()
+                                }
                             }
-                            val canExport = studio.count > 0 && !studio.analysing && !state.isChoppingSample && !state.isExporting
+                            val canExport = studio.count > 0 && !studio.analysing && !studio.saving && !state.isChoppingSample && !state.isExporting
                             AsciiTabButton("[EXPORT]", studio.showExport, if (canExport) accent else dim, bg) {
                                 if (canExport) studio.showExport = true
                             }
@@ -673,7 +694,7 @@ fun AsciiGeneratorScreen(
             }
 
             if (slicing) {
-                SlicerStudio(state, studio, viewModel, fg, bg, accent, onLaunchAudioImport, onRequestUsbPermission,
+                SlicerStudio(state, studio, viewModel, fg, bg, accent, prismColors, onLaunchAudioImport, onRequestUsbPermission,
                     Modifier.weight(1f).fillMaxWidth())
                 return@Column
             }

@@ -147,7 +147,7 @@ fun AsciiScaleStrip(
 }
 
 private val PAD_NUMBERS = Array(16) { "%02d".format(Locale.ROOT, it + 1) }
-private val PAD_KEY_LABELS = arrayOf("1", "2", "3", "4", "Q", "W", "E", "R", "A", "S", "D", "F", "Z", "X", "C", "V")
+internal val PAD_KEY_LABELS = arrayOf("1", "2", "3", "4", "Q", "W", "E", "R", "A", "S", "D", "F", "Z", "X", "C", "V")
 
 @Composable
 private fun DesktopTooltip(
@@ -795,7 +795,7 @@ fun AsciiPadMatrix(
     val canEditPadActions = !state.isPadsTab && !state.isVintageDrumTab && !state.isExporting
     val tr = LocalTrManagerSurface.current
     val resolvedThemeFg = tr?.text ?: Color(state.asciiTheme.fgHex)
-    AsciiPadGrid(modifier, isLandscape, fullWidth = true) { idx, cellModifier, compactPad ->
+    AsciiPadGrid(modifier, isLandscape) { idx, cellModifier, compactPad ->
         AsciiPadCell(
             modifier = cellModifier,
             idx = idx,
@@ -827,44 +827,32 @@ fun AsciiPadMatrix(
 fun AsciiPadGrid(
     modifier: Modifier = Modifier,
     isLandscape: Boolean = false,
-    fullWidth: Boolean = false,
     cell: @Composable (index: Int, modifier: Modifier, compact: Boolean) -> Unit
 ) {
-    val desktopGrid = isDesktopPlatform
-    val rows = if (isLandscape && !desktopGrid) 2 else 4
-    val cols = if (isLandscape && !desktopGrid) 8 else 4
+    val columns = if (isLandscape && !isDesktopPlatform) 8 else 4
+    SquarePadGrid(modifier, columns, if (isDesktopPlatform) 6 else 4) { index, box, edge ->
+        cell(index, box, edge < if (isDesktopPlatform) 132.dp else 76.dp)
+    }
+}
 
-    BoxWithConstraints(
-        modifier = modifier,
-        contentAlignment = Alignment.Center
-    ) {
-        val squareGridSize = minOf(maxWidth, maxHeight)
-        val compactPad = if (desktopGrid) {
-            squareGridSize < 540.dp
-        } else if (isLandscape) {
-            (maxWidth / cols) < 76.dp || (maxHeight / rows) < 64.dp
-        } else {
-            squareGridSize < 260.dp
+@Composable
+internal fun SquarePadGrid(
+    modifier: Modifier, columns: Int, gapDp: Int,
+    cell: @Composable (Int, Modifier, androidx.compose.ui.unit.Dp) -> Unit
+) {
+    val rows = 16 / columns
+    val gap = gapDp.dp
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val edge = with(LocalDensity.current) {
+            val spacing = gap.roundToPx()
+            val w = (constraints.maxWidth - spacing * (columns - 1)) / columns
+            val h = (constraints.maxHeight - spacing * (rows - 1)) / rows
+            minOf(w, h).coerceAtLeast(0).toDp()
         }
-        val gridSize = when {
-            desktopGrid -> Modifier.fillMaxSize()
-            isLandscape -> Modifier.fillMaxSize()
-            fullWidth -> Modifier.fillMaxWidth().height(squareGridSize)
-            else -> Modifier.size(squareGridSize)
-        }
-        val spacing = if (desktopGrid) 6.dp else 4.dp
-        Column(
-            modifier = gridSize,
-            verticalArrangement = Arrangement.spacedBy(spacing)
-        ) {
-            for (row in 0 until rows) {
-                Row(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(spacing)
-                ) {
-                    for (col in 0 until cols) {
-                        cell(row * cols + col, Modifier.weight(1f).fillMaxHeight(), compactPad)
-                    }
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            repeat(rows) { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    repeat(columns) { col -> cell(row * columns + col, Modifier.size(edge), edge) }
                 }
             }
         }

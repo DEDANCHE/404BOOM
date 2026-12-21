@@ -49,9 +49,14 @@ class DesktopGuiTest {
                 try {
                     scene.render().close()
                     assertEquals(16, cells.size)
-                    assertTrue(cells.getValue(0).top <= 1f)
-                    assertTrue(cells.getValue(15).bottom >= h - 1f)
+                    val first = cells.getValue(0)
+                    val last = cells.getValue(15)
+                    assertEquals(first.top, h - last.bottom, 1f)
+                    assertEquals(first.left, w - last.right, 1f)
+                    assertTrue(first.top <= 2f || first.left <= 2f)
                     for ((i, rect) in cells) {
+                        assertEquals(rect.width, rect.height, 0f)
+                        assertEquals(first.width, rect.width, 0f)
                         assertTrue("$width x $height @ $scale, pad $i", rect.width > 60 * scale && rect.height > 60 * scale)
                         assertTrue(cells.none { (j, other) -> j != i && rect.overlaps(other) })
                     }

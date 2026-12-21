@@ -479,25 +479,22 @@ class JvmAudioDecoder : AudioDecoderBackend {
                         val channels = targetFormat.channels.coerceAtLeast(1)
                         val totalShorts = rawBytes.size / 2
                         val frames = totalShorts / channels
-                        require(frames.toLong() * 48000 / targetFormat.sampleRate.roundToInt() * 2 <= limit) {
+                        require(frames > 0 && rawBytes.size % (channels * 2) == 0) { "Incomplete audio frame" }
+                        require(frames.toLong() * 48000 / targetFormat.sampleRate.roundToInt() * channels * 2 <= limit) {
                             "Resampled audio exceeds 48 MiB"
                         }
-                        val mono = ShortArray(frames)
-                        val buf = ByteBuffer.wrap(rawBytes).order(ByteOrder.LITTLE_ENDIAN)
-                        for (f in 0 until frames) {
-                            var sum = 0
-                            for (c in 0 until channels) sum += buf.short.toInt()
-                            mono[f] = (sum / channels).coerceIn(-32768, 32767).toShort()
-                        }
+                        val pcm = ShortArray(totalShorts)
+                        ByteBuffer.wrap(rawBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm)
                         val sr = targetFormat.sampleRate.roundToInt().coerceIn(8000, 192000)
-                        val resampled = if (sr == 48000) mono else PcmResampler.resample(mono, 1, sr, 48000)
+                        val resampled = PcmResampler.resample(pcm, channels, sr, 48000)
+                        val outputFrames = resampled.size / channels
                         DecodedAudio(
                             pcmData = resampled,
-                            channels = 1,
+                            channels = channels,
                             sampleRate = 48000,
-                            totalFrames = resampled.size,
-                            durationMs = (resampled.size * 1000L) / 48000L,
-                            peaks = generateWaveformPeaks(resampled, 1, 200)
+                            totalFrames = outputFrames,
+                            durationMs = outputFrames / 48L,
+                            peaks = generateWaveformPeaks(resampled, channels, 4096)
                         )
                     }
                 }
@@ -515,7 +512,7 @@ class JvmAudioDecoder : AudioDecoderBackend {
             val process = try {
                 ProcessBuilder(
                     "ffmpeg", "-nostdin", "-v", "error", "-i", tempFile.absolutePath,
-                    "-f", "s16le", "-acodec", "pcm_s16le", "-ac", "1", "-ar", "48000", "pipe:1"
+                    "-map", "0:a:0", "-f", "s16le", "-acodec", "pcm_s16le", "-ac", "2", "-ar", "48000", "pipe:1"
                 ).redirectError(ProcessBuilder.Redirect.DISCARD).start()
             } catch (e: Exception) {
                 error("Unsupported audio format '$displayName' (install ffmpeg for MP3/FLAC/OGG): ${e.message}")
@@ -524,24 +521,21 @@ class JvmAudioDecoder : AudioDecoderBackend {
                 val pcm = process.inputStream.use { PcmStorageIo.readBoundedBytes(it, 32 * 1024 * 1024) }
                     ?: error("Decoded audio exceeds 32 MB limit for '$displayName'")
                 val exitCode = process.waitFor()
-                check(exitCode == 0 && pcm.size >= 2) { "Audio decode failed for '$displayName' (ffmpeg exit $exitCode)" }
+                check(exitCode == 0 && pcm.size >= 4 && pcm.size % 4 == 0) { "Audio decode failed for '$displayName' (ffmpeg exit $exitCode)" }
                 pcm
             } finally {
                 if (process.isAlive) process.destroyForcibly()
             }
-            val frames = rawBytes.size / 2
-            val mono = ShortArray(frames)
-            val buf = ByteBuffer.wrap(rawBytes).order(ByteOrder.LITTLE_ENDIAN)
-            for (f in 0 until frames) {
-                mono[f] = buf.short
-            }
+            val frames = rawBytes.size / 4
+            val pcm = ShortArray(frames * 2)
+            ByteBuffer.wrap(rawBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm)
             return DecodedAudio(
-                pcmData = mono,
-                channels = 1,
+                pcmData = pcm,
+                channels = 2,
                 sampleRate = 48000,
-                totalFrames = mono.size,
-                durationMs = (mono.size * 1000L) / 48000L,
-                peaks = generateWaveformPeaks(mono, 1, 200)
+                totalFrames = frames,
+                durationMs = frames / 48L,
+                peaks = generateWaveformPeaks(pcm, 2, 4096)
             )
         } finally {
             tempFile.delete()
