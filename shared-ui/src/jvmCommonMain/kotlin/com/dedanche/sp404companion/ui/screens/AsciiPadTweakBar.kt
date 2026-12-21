@@ -465,10 +465,10 @@ fun AsciiPadTweakBar(
                     HybridNoiseMode.BROWN -> "BRN"
                     HybridNoiseMode.LFSR -> "LFS"
                 }
-                PadTimbreControl("[BODY: $bodyTag]", accent, accent, canTweak) { onCycleHybrid(HybridCycleTarget.BODY) }
-                PadTimbreControl("[ATK: $atkTag]", fg, dim, canTweak) { onCycleHybrid(HybridCycleTarget.TRANSIENT) }
-                PadTimbreControl("[NOISE: $noiseTag]", fg, dim, canTweak) { onCycleHybrid(HybridCycleTarget.NOISE) }
-                PadTimbreControl("[FLT: ${hyb.filterMode.name}]", fg, dim, canTweak) { onCycleHybrid(HybridCycleTarget.FILTER) }
+                PadTimbreControl("[BODY: $bodyTag]", accent, accent, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.BODY) })
+                PadTimbreControl("[ATK: $atkTag]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.TRANSIENT) })
+                PadTimbreControl("[NOISE: $noiseTag]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.NOISE) })
+                PadTimbreControl("[FLT: ${hyb.filterMode.name}]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.FILTER) })
             }
             val malletPatch = activePad?.malletPatch
             if (malletPatch != null) {
