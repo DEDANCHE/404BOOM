@@ -27,6 +27,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import com.dedanche.sp404companion.ui.viewmodel.PadSlotUi
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
@@ -243,9 +244,10 @@ class PresetVaultAndShareCodecTest {
 
     @Test
     fun allGeneratedKitEnginesSupportExactSnapshots() {
-        for (engineTag in listOf("VA", "808", "FM", "MDL", "CHP", "ADD", "LAT", "PRC", "AFR", "ASI", "MLT", "OLD")) {
+        for (engineTag in listOf("VA", "808", "FM", "HYB", "CHP", "ADD", "LAT", "PRC", "AFR", "ASI", "MLT", "OLD")) {
             assertTrue("Snapshot support missing for $engineTag", KitShareCodec.supportsSnapshot(engineTag))
         }
+        assertFalse(KitShareCodec.supportsSnapshot("MDL"))
     }
 
     @Test
