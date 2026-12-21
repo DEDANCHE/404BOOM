@@ -7,6 +7,7 @@ import com.dedanche.sp404companion.core.audio.ChipDrumGenre
 import com.dedanche.sp404companion.core.audio.FmDrumGenre
 import com.dedanche.sp404companion.core.audio.GroovePreset
 import com.dedanche.sp404companion.core.audio.HandPercGenre
+import com.dedanche.sp404companion.core.audio.HybridDrumGenre
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.KitFlavor
 import com.dedanche.sp404companion.core.audio.KitTuning
