@@ -150,12 +150,12 @@ private fun MixtapeTemplate.slots(): List<MixSlot> = when (this) {
     MixtapeTemplate.BOOMBAP_LOFI -> listOf(
         MixSlot('A', "VA", "Boom-Bap", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.BOOM_BAP, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
         MixSlot('B', "808", "Boom-Bap 808", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.BOOM_BAP, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-        MixSlot('C', "HYB", "Boom-Bap Hyb", false) { r, rn, sc, cc -> HybridDrumSynth.generateRandomHybridKit(HybridDrumGenre.BOOM_BAP_NY, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('C', "HYB", "Boom-Bap Hyb", false) { r, rn, sc, cc -> HybridDrumSynth.generateAtTempo(HybridDrumGenre.BOOM_BAP_NY, rn, sc, r, activePadIndices = emptySet(), tempo = defaultBpm, checkCancelled = cc) },
     )
     MixtapeTemplate.AFRO_AMAPIANO -> listOf(
         MixSlot('A', "AFR", "Afrobeat", false) { r, rn, sc, cc -> AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.AFROBEAT_LAGOS, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
         MixSlot('B', "808", "Amapiano Log", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.AMAPIANO_LOG, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-        MixSlot('C', "HYB", "Amapiano Hyb", false) { r, rn, sc, cc -> HybridDrumSynth.generateRandomHybridKit(HybridDrumGenre.AMAPIANO_SHATTA, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('C', "HYB", "Amapiano Hyb", false) { r, rn, sc, cc -> HybridDrumSynth.generateAtTempo(HybridDrumGenre.AMAPIANO_SHATTA, rn, sc, r, activePadIndices = emptySet(), tempo = defaultBpm, checkCancelled = cc) },
         MixSlot('D', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.SALSA_CUBANA, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) }
     )
     MixtapeTemplate.CLUB_RAVE -> listOf(

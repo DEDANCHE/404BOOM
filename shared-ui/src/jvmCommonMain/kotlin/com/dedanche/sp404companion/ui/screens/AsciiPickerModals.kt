@@ -203,7 +203,7 @@ fun AsciiGenrePickerModal(
                     text = when (state.activeTab) {
                         1 -> "+-- SELECT 808 BASS GENRE --+"
                         2 -> "+-- SELECT FM DRUM GENRE --+"
-                        3 -> "+-- SELECT MODAL STYLE --+"
+                        3 -> "+-- SELECT HYB STYLE --+"
                         4 -> chipFamily?.let { "[STYLE] ${it.shortLabel.uppercase()}" }
                             ?: if (nesChipSubmenuOpen) "[CHIP] NES" else "[CHIP]"
                         5 -> "+-- SELECT ADDITIVE STYLE --+"
@@ -578,7 +578,7 @@ fun AsciiExportBankModal(
                     text = when (state.activeTab) {
                         1 -> "+-- EXPORT 16 808s TO BANK --+"
                         2 -> "+-- EXPORT 16 FM PADS TO BANK --+"
-                        3 -> "+-- EXPORT 16 MODAL PADS TO BANK --+"
+                        3 -> "+-- EXPORT 16 HYB PADS TO BANK --+"
                         4 -> "+-- EXPORT 16 CHIP PADS TO BANK --+"
                         5 -> "+-- EXPORT 16 ADDITIVE PADS TO BANK --+"
                         7 -> "+-- EXPORT 16 LAT PADS TO BANK --+"

@@ -2,11 +2,14 @@
 
 ## Unreleased
 
+- HYB now generates tempo-aware envelopes, instrument trims and seeded variations for all twelve styles. Added a six-resonator metal layer, staggered clap strikes, split-band saturation, Jazz Hop brush attacks, Dusty Lo-Fi pitch drift and IDM rhythmic gating.
+
 - **New `[HYB]` 3-Layer Hybrid Drum Engine (replaces `[MDL]`)**:
   - Architecture: Layer 1 Body (`VA_SINE`/`VA_TRI`/`VA_SAW` with PolyBLEP or lazy 4-mode + damped comb resonator with sustained tonal/cowbell core), Layer 2 Transient (`FM_2OP` Nyquist-clamped or rate-invariant `HP_CLICK`, bypassing body LPF on kicks), Layer 3 Noise (`WHITE`/`PINK`/`BROWN`/`LFSR` rate-invariant through resonant multimode SVF `LP`/`BP`/`HP`), plus sub-protected SP-1200-style grit/drive and 24 ms anti-click tail fade.
   - 12 concrete genres (`NY Boom Bap`, `SP-1200 Grime`, `Dusty Lo-Fi`, `Jazz Hop`, `UK Garage / 2-Step`, `Jungle / Breakbeat`, `Dub Techno`, `Industrial / EBM`, `Electro / Detroit`, `IDM / Glitch`, `Amapiano / Shatta`, `Trap / Phonk`) + `ANY`, root-note-tuned kicks, dedicated `AMAPIANO_SHATTA` log drum & `TRAP_PHONK` cowbell/snare recipes, and matched Groove Sequencer patterns.
   - Voice-contextual 8-knob panel (`PITCH`, `DECAY`, `TONE` + 5 best params per voice; vinyl crackle/`DUST` removed) and 4 quick-cycle pills (`[BODY]`, `[ATK]`, `[NOISE]`, `[FLT]`).
-  - Wired across `KitShaper`, `PadPatchStorage`, `KitShareCodec`, `DrumHitBank`, `MixtapeTemplate`, and `StoredEngineDescriptors` while keeping legacy `MDL` vault/share imports readable and `ModalDrumSynth.renderAfrican` intact for `[AFR]`.
+  - HYB accepts only native HYB banks and share codes. The African percussion engine retains its own synthesis path.
+  - Corrected key and scale tracking for the kick, log drum, toms and pitched percussion. The sequencer recognizes HYB voices. Click-based hats expose BODY instead of an inactive FM ratio.
 - **UI, Controls & Editing**:
   - Removed the `[SEQ]` sequencer UI and obsolete `docs/SEQ-roadmap.md`.
   - Added 8 TR-style rotary knobs on Android (`TrRotaryArcCanvas` with optimistic `pendingNorm` drag) and 8 flat sliders on Desktop across all engines including `[OLD]`.

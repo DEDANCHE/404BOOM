@@ -221,6 +221,7 @@ fun RandomPadGeneratorViewModel.recallBankSnapshot(isSlotB: Boolean): Boolean {
         _state.update { it.copy(statusMessage = "BANK SNAPSHOT [$slotLabel] EMPTY") }
         return false
     }
+    if (tab == 3 && !acceptsBankPads(tab, target)) return false
     val restored = target.map { it.copy(kitPad = it.kitPad.deepCopyAudio()) }
     synchronized(padUndoLock) { bankAbShowingB[tab] = isSlotB }
     val slotLabel = if (isSlotB) "B" else "A"
@@ -289,6 +290,7 @@ private fun RandomPadGeneratorViewModel.commitSinglePadEdit(
     padUndoKeysOverride: Set<PadUndoKey>? = null,
     padAbKeysOverride: Set<PadUndoKey>? = null
 ): Boolean {
+    if (tab == 3 && (newPad.hybridPatch == null || newPad.modalPatch != null)) return false
     val bank = DrumHitBank.forTab(tab)
     if (bank != null && (bank == DrumHitBank.COWBELL || bank == DrumHitBank.HANDCLAP) &&
         !bank.acceptsAt(padIdx, newPad)) {
@@ -975,9 +977,9 @@ fun RandomPadGeneratorViewModel.rerollSelectedPad() {
                 if (snap.selectedFmGenre != FmDrumGenre.ANY) snap.selectedFmGenre else snap.resolvedFmGenre,
                 snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
             )
-            3 -> HybridDrumSynth.generateRandomHybridKit(
+            3 -> HybridDrumSynth.generateAtTempo(
                 if (snap.selectedHybridGenre != HybridDrumGenre.ANY) snap.selectedHybridGenre else snap.resolvedHybridGenre,
-                snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
+                snap.rootNote, snap.selectedScale, rng, activeSet, snap.grooveBpmOverride, checkCancel
             )
             4 -> ChipDrumSynth.generateRandomChipKit(
                 if (snap.selectedChipGenre != ChipDrumGenre.ANY) snap.selectedChipGenre else snap.resolvedChipGenre,

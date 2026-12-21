@@ -669,7 +669,10 @@ class RandomPadGeneratorViewModel(
         val st = _state.value
         if (storage.isBankAwaitingRecovery(tab) && (st.activeTab != tab || st.activePads.isEmpty())) {
             if (st.activeTab == tab) {
-                _state.update { it.copy(statusMessage = "ERR: BANK AUDIO UNREADABLE. SAVED FILES RETAINED.") }
+                val message = if (tab == EngineTab.HYB.tabId)
+                    "HYB BANK INCOMPATIBLE OR UNREADABLE. ROLL A NEW HYB KIT."
+                else "ERR: BANK AUDIO UNREADABLE. SAVED FILES RETAINED."
+                _state.update { it.copy(statusMessage = message) }
             }
             return
         }

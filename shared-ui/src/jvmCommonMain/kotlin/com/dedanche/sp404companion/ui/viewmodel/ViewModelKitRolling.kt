@@ -249,7 +249,10 @@ fun RandomPadGeneratorViewModel.rollModalKitImpl(initial: Boolean = false) {
         if (unlocked.isEmpty()) return@launch
         val resolvedGenre = roll.resolvedGenre
         val renderPads = emptySet<Int>()
-        val rawGenerated = HybridDrumSynth.generateRandomHybridKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
+        val rawGenerated = HybridDrumSynth.generateAtTempo(
+            resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads,
+            current.grooveBpmOverride
+        ) { ensureActive() }
         val shapedGenerated = shapeBank(
             rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked,
             onPadReady = { readyPad -> _state.update { st -> st.copy(modalPads = st.modalPads.withRolledPad(readyPad, unlocked)) } }

@@ -366,6 +366,10 @@ fun RandomPadGeneratorViewModel.toggleVaultFavoriteImpl(kitId: String) {
 }
 
 fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
+    if (kit.engineTag.equals("MDL", ignoreCase = true)) {
+        _state.update { it.copy(statusMessage = "ERR: MDL KITS ARE NOT SUPPORTED") }
+        return
+    }
     vaultLoadJob?.cancel()
     vaultLoadJob = viewModelScope.launch(Dispatchers.IO) {
         val loadedPads = vaultCoordinator.loadKitPads(kit)?.toPadSlotsUi()
@@ -377,7 +381,7 @@ fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
             "VA", "DRM_VA" -> 0
             "808" -> 1
             "FM" -> 2
-            "MDL", "HYB" -> 3
+            "HYB" -> 3
             "CHP" -> 4
             "ADD" -> 5
             "LAT", "PER" -> 7
@@ -432,10 +436,7 @@ fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
                 }
                 3 -> {
                     modalRollJob?.cancel()
-                    val sel = runCatching { HybridDrumGenre.valueOf(decodedGenreName) }.getOrElse {
-                        runCatching { HybridDrumSynth.mapLegacyModalGenre(ModalDrumGenre.valueOf(decodedGenreName)) }
-                            .getOrElse { snap.resolvedHybridGenre }
-                    }
+                    val sel = runCatching { HybridDrumGenre.valueOf(decodedGenreName) }.getOrDefault(snap.resolvedHybridGenre)
                     val g = HybridDrumSynth.resolveGenre(sel)
                     val (canPrev, canNext) = modalHistory.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
                     _state.update { it.copy(activeTab = 3, selectedHybridGenre = sel, resolvedHybridGenre = g, modalSeedHex = kit.seedHex, modalPads = loadedPads, canPrevModalKit = canPrev, canNextModalKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED HYB: ${kit.name.uppercase()}") }
@@ -588,11 +589,16 @@ fun RandomPadGeneratorViewModel.deleteKitFromVaultImpl(kitId: String) {
 }
 
 fun RandomPadGeneratorViewModel.acceptsBankPads(tab: Int, slots: List<PadSlotUi>): Boolean = when (tab) {
+    3 -> slots.size == 16 && slots.all { it.kitPad.hybridPatch != null && it.kitPad.modalPatch == null }
     VintageDrumSynth.TAB -> slots.all { it.kitPad.vintageDrumPatch?.isMachineVoice == true }
     else -> DrumHitBank.forTab(tab)?.let { bank -> slots.all { bank.acceptsAt(it.index, it.kitPad) } } ?: true
 }
 
 fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean {
+    if (rawCode.substringAfter('|', "").substringBefore('|').trim().equals("MDL", ignoreCase = true)) {
+        _state.update { it.copy(statusMessage = "ERR: MDL SHARE CODES ARE NOT SUPPORTED") }
+        return false
+    }
     val decoded = KitShareCodec.decode(rawCode)
     if (decoded == null) {
         _state.update { it.copy(statusMessage = "ERR: INVALID SHARE CODE") }
@@ -606,7 +612,7 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
         "VA" -> 0
         "808" -> 1
         "FM" -> 2
-        "MDL", "HYB" -> 3
+        "HYB" -> 3
         "CHP" -> 4
         "ADD" -> 5
         "LAT", "PER" -> 7
@@ -694,18 +700,11 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
                 }
             }
             3 -> {
-                val g = runCatching { HybridDrumGenre.valueOf(decoded.genreName) }.getOrElse {
-                    runCatching { HybridDrumSynth.mapLegacyModalGenre(ModalDrumGenre.valueOf(decoded.genreName)) }
-                        .getOrElse { HybridDrumGenre.ANY }
-                }
+                val g = HybridDrumGenre.valueOf(decoded.genreName)
                 val resG = HybridDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
-                    val rawPads = if (decoded.engineTag.equals("MDL", ignoreCase = true)) {
-                        val legacyGenre = runCatching { ModalDrumGenre.valueOf(decoded.genreName) }.getOrElse { ModalDrumGenre.ANY }
-                        ModalDrumSynth.generateRandomModalKit(ModalDrumSynth.resolveGenre(legacyGenre, Random(seedInt xor 0x404B00)), decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
-                    } else {
-                        HybridDrumSynth.generateRandomHybridKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
-                    }
+                    val rawPads = HybridDrumSynth.generateAtTempo(resG, decoded.rootNote, decoded.scale,
+                        seededRandom, activePadIndices = emptySet(), tempo = decoded.bpm, checkCancelled = checkCancelled)
                     val shaped = shapeLegacyPads(rawPads)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }

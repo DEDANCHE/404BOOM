@@ -43,7 +43,7 @@ The five banks draw from the cross-engine `ANY` pool. `[CB]` includes synthesize
 
 ### Genre selection
 
-- `[VA]` TR-808/TR-909, `[808]`, `[FM]`, and `[ADD]` use a curated active menu and matching `ANY` pool. `[HYB]` exposes 12 concrete genres plus `ANY` (legacy `MDL` vault/share codes remain readable and map cleanly to the closest `[HYB]` genre).
+- `[VA]` TR-808/TR-909, `[808]`, `[FM]`, and `[ADD]` use a curated active menu and matching `ANY` pool. `[HYB]` exposes 12 concrete genres plus `ANY`.
 - `[PRC]`, `[LAT]`, `[AFR]` and `[ASI]` keep their **complete** genre lists. Their `ANY` pools include every concrete style.
 - Each acoustic genre applies an explicit profile over the renderer inputs—decay, drive, tone/cutoff, resonance, cavity/barrel response, pitch behavior and genre-specific excitation—before a bounded per-roll variation is applied.
 - `[MLT]` remains grouped by instrument, while `[CHP]`, `[OLD]` and `[ENG3]` keep their established catalogs.
@@ -166,7 +166,13 @@ See the [CHP implementation roadmap](docs/CHP-roadmap.md) for the shipped NES/Fa
 - **Layer 3 — Noise / Texture**: rate-invariant `WHITE`, `PINK`, `BROWN`, or `LFSR` chip noise routed through a resonant multimode SVF (`LP` / `BP` / `HP`).
 - **Output color**: continuous sub-protected SP-1200-style clock reduction & tape warmth drive, plus a 24 ms half-cosine fade-out on every render.
 
-12 concrete genres + `ANY`: `NY Boom Bap`, `SP-1200 Grime`, `Dusty Lo-Fi`, `Jazz Hop`, `UK Garage / 2-Step`, `Jungle / Breakbeat`, `Dub Techno`, `Industrial / EBM`, `Electro / Detroit`, `IDM / Glitch`, `Amapiano / Shatta`, and `Trap / Phonk`. Each pad exposes 8 voice-contextual knobs (`PITCH`, `DECAY`, `TONE` + 5 best params per family) and 4 quick-cycle pills in `[TWK]` (`[BODY]`, `[ATK]`, `[NOISE]`, `[FLT]`). Legacy `MDL` vault entries and share codes remain readable.
+12 concrete genres + `ANY`: `NY Boom Bap`, `SP-1200 Grime`, `Dusty Lo-Fi`, `Jazz Hop`, `UK Garage / 2-Step`, `Jungle / Breakbeat`, `Dub Techno`, `Industrial / EBM`, `Electro / Detroit`, `IDM / Glitch`, `Amapiano / Shatta`, and `Trap / Phonk`. Each pad exposes 8 voice-contextual knobs (`PITCH`, `DECAY`, `TONE` + 5 best params per family) and 4 quick-cycle pills in `[TWK]` (`[BODY]`, `[ATK]`, `[NOISE]`, `[FLT]`). `[HYB]` accepts only HYB kits. MDL vault entries, share codes and mixed MDL/HYB banks are unsupported.
+
+HYB uses the current BPM override when rolling a kit or a single pad. Otherwise each style uses its suggested tempo. The generator stores the resulting envelope times and sound profile in each patch. Changing the playback tempo leaves existing pads untouched. Roll again to use the new timing, or lock the sounds you want to keep.
+
+The ghost snare on pad 11 receives a 5–8 dB trim relative to the main snare's nominal gain, applied after level matching. The measured difference varies with the transient, drive and velocity. Open hats and cymbals use six inharmonic resonators. Claps combine staggered bursts with a second filtered strike. The GRIT control blends separate midrange and high-frequency saturation while the low band bypasses this stage.
+
+New rolls use the revised tuning and style settings. A seed alone may produce different results across versions. Use a HYB snapshot or WAV export to retain a specific performance.
 
 ### Caribbean & Engine Notes
 - `[HYB]`, `[PRC]`, `[LAT]`, `[AFR]`, `[VA]`, `[FM]`, `[ADD]`, and `[808]` include Shatta (99–110 BPM), Bèlè (100 BPM), and Gwo Ka (110 BPM) procedural kits and grooves (`[PRC]`, `[LAT]`, and `[AFR]` expose Bèlè/Gwo Ka in the active genre picker; `[HYB]` exposes `Amapiano / Shatta`).

@@ -239,7 +239,9 @@ object SynthKnobBank {
             )
             DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL, DrumVoice.SHAKER -> listOf(
                 spec("hyb.noise", "NOISE", 0f, 100f, "%"),
-                spec("hyb.fmrat", "FM RAT", 0.5f, 9.5f, ""),
+                if (p.transientMode == HybridTransientMode.FM_2OP && p.fmIndex > 0f)
+                    spec("hyb.fmrat", "FM RAT", 0.5f, 9.5f, "")
+                else spec("hyb.body", "BODY", 0f, 100f, "%"),
                 spec("hyb.atk", "ATK", 0f, 100f, "%"),
                 spec("hyb.q", "RES Q", 0.5f, 6.5f, "Q"),
                 spec("hyb.grit", "GRIT", 0f, 100f, "%")

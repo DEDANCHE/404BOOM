@@ -860,27 +860,16 @@ object AsciiGrooveSequencer {
                 FmDrumGenre.PC98_ARCADE_FM, FmDrumGenre.GABBER_DIST_FM, FmDrumGenre.TRANCE_PSY_FM -> FOUR_FLOOR_GROOVE
                 else -> TRAP_DRILL_GROOVE
             }
-            3 -> if (hybridGenre != null) {
-                when (hybridGenre) {
-                    HybridDrumGenre.UK_GARAGE -> UKG_2STEP_GROOVE
-                    HybridDrumGenre.JUNGLE_BREAK -> DNB_BREAK_GROOVE
-                    HybridDrumGenre.DUB_TECHNO,
-                    HybridDrumGenre.INDUSTRIAL_EBM,
-                    HybridDrumGenre.ELECTRO_DETROIT,
-                    HybridDrumGenre.IDM_GLITCH -> FOUR_FLOOR_GROOVE
-                    HybridDrumGenre.AMAPIANO_SHATTA -> AFRO_DEMBOW_GROOVE
-                    HybridDrumGenre.TRAP_PHONK -> TRAP_DRILL_GROOVE
-                    else -> BOOM_BAP_GROOVE
-                }
-            } else when (modalGenre) {
-                ModalDrumGenre.SHATTA -> SHATTA_GROOVE
-                ModalDrumGenre.BELE -> CaribbeanGrooves.pattern("BELE_DOU")
-                ModalDrumGenre.GWO_KA -> CaribbeanGrooves.pattern("LEWOZ")
-                ModalDrumGenre.NEO_SOUL_WOOD, ModalDrumGenre.ACOUSTIC_JAZZ_KIT, ModalDrumGenre.BOOM_BAP -> BOOM_BAP_GROOVE
-                ModalDrumGenre.TRAP -> TRAP_DRILL_GROOVE
-                ModalDrumGenre.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
-                ModalDrumGenre.INDUSTRIAL_PIPE -> FOUR_FLOOR_GROOVE
-                else -> AFRO_DEMBOW_GROOVE
+            3 -> when (hybridGenre) {
+                HybridDrumGenre.UK_GARAGE -> UKG_2STEP_GROOVE
+                HybridDrumGenre.JUNGLE_BREAK -> DNB_BREAK_GROOVE
+                HybridDrumGenre.DUB_TECHNO,
+                HybridDrumGenre.INDUSTRIAL_EBM,
+                HybridDrumGenre.ELECTRO_DETROIT,
+                HybridDrumGenre.IDM_GLITCH -> FOUR_FLOOR_GROOVE
+                HybridDrumGenre.AMAPIANO_SHATTA -> AFRO_DEMBOW_GROOVE
+                HybridDrumGenre.TRAP_PHONK -> TRAP_DRILL_GROOVE
+                else -> BOOM_BAP_GROOVE
             }
             4 -> when (chipGenre.registerStyle) {
                 RegisterChipStyle.ARCADE -> FOUR_FLOOR_GROOVE

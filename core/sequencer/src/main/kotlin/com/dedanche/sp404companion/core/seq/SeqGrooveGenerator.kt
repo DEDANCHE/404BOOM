@@ -270,7 +270,7 @@ object SeqGrooveGenerator {
     }
 
     private fun inferRole(pad: KitPad): SeqGenRole? {
-        val voice = pad.drumPatch?.voice ?: pad.fmPatch?.voice ?: pad.modalPatch?.voice ?:
+        val voice = pad.drumPatch?.voice ?: pad.fmPatch?.voice ?: pad.modalPatch?.voice ?: pad.hybridPatch?.voice ?:
             pad.chipPatch?.voice ?: pad.additivePatch?.voice
         if (voice != null) return when (voice) {
             DrumVoice.KICK -> SeqGenRole.KICK

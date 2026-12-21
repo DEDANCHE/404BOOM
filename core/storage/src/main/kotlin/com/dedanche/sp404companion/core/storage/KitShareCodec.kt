@@ -2,6 +2,7 @@ package com.dedanche.sp404companion.core.storage
 
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.GrooveTempo
+import com.dedanche.sp404companion.core.audio.HybridDrumGenre
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShaper
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
@@ -40,12 +41,12 @@ object KitShareCodec {
     private const val MAX_SNAPSHOT_BYTES = 256 * 1024
     private val VALID_PREFIXES = setOf(PREFIX, LEGACY_PREFIX, SNAPSHOT_PREFIX)
     private val VALID_ENGINE_TAGS = setOf(
-        "VA", "808", "FM", "MDL", "HYB", "CHP", "ADD", "LAT", "PER",
+        "VA", "808", "FM", "HYB", "CHP", "ADD", "LAT", "PER",
         "BD", "SN", "CB", "HH", "HC", "PRC", "DRM", "AFR", "ASI", "MLT", "OLD"
     )
     private val legacyShareEngines = setOf("MLT", "FM", "PRC", "OLD")
     private val snapshotEngines = setOf(
-        "VA", "808", "MDL", "HYB", "ADD", "LAT", "AFR", "ASI",
+        "VA", "808", "HYB", "ADD", "LAT", "AFR", "ASI",
         "BD", "SN", "CB", "HH", "HC", "CHP"
     ) + legacyShareEngines
 
@@ -55,8 +56,7 @@ object KitShareCodec {
         "CHP" -> pad.chipPatch != null
         "MLT" -> pad.malletPatch != null
         "FM" -> pad.fmPatch != null
-        "MDL" -> pad.modalPatch != null
-        "HYB" -> pad.hybridPatch != null
+        "HYB" -> pad.hybridPatch != null && pad.modalPatch == null
         "ADD" -> pad.additivePatch != null
         "LAT" -> pad.percPatch != null
         "PRC" -> pad.membranePatch != null
@@ -71,7 +71,7 @@ object KitShareCodec {
     fun isPortableCode(engineTag: String, code: String): Boolean {
         val tag = engineTag.uppercase(Locale.ROOT)
         return when {
-            code.isBlank() -> false
+            tag == "MDL" || code.isBlank() -> false
             tag !in snapshotEngines || code.startsWith("$SNAPSHOT_PREFIX|") -> true
             tag in legacyShareEngines -> code.startsWith("$PREFIX|$tag|") || code.startsWith("$LEGACY_PREFIX|$tag|")
             else -> false
@@ -132,6 +132,7 @@ object KitShareCodec {
         }
         val cleanEngine = engineTag.replace("|", "").replace("\r", "").replace("\n", "").trim()
         val cleanGenre = genreEnumName.replace("|", "").replace("\r", "").replace("\n", "").trim()
+        if (cleanEngine.equals("MDL", ignoreCase = true)) return ""
         val cleanSeed = seedHex.replace("|", "").replace("\r", "").replace("\n", "").trim()
         val keyName = Sub808Synth.noteName(rootNote)
         val maskHex = "%04X".format(Locale.ROOT, lockMask)
@@ -149,6 +150,7 @@ object KitShareCodec {
         if (engineTag !in VALID_ENGINE_TAGS) return null
         if (exact && engineTag !in snapshotEngines) return null
         val genreName = parts[2]
+        if (engineTag == "HYB" && HybridDrumGenre.entries.none { it.name == genreName }) return null
         if (engineTag == "OLD" && VintageDrumSynth.parseGenreOrNull(genreName) == null) return null
         if (!exact && engineTag == "CHP") return null
         val rootNote = parseKeyName(parts[3]) ?: 36

@@ -129,7 +129,12 @@ object Sp404LocalZipBuilder {
             appendLine("PAD %02d : %s%s".format(Locale.ROOT, idx + 1, padLabel, choke))
         }
         appendLine()
-        appendLine("Copy 16-bit 48kHz WAVs to SD card /IMPORT/. For Bank $bankChar, use the P01–P16 suffix to match each file to its pad.")
+        if (WavBitFormat.PCM_16BIT in activeFormats) {
+            appendLine("Copy the 16-bit 48 kHz WAVs to SD card /IMPORT/.")
+        } else {
+            appendLine("For 16-bit 48 kHz WAVs, export the kit again with that format selected.")
+        }
+        appendLine("For Bank $bankChar, match the P01–P16 field in each filename to its pad.")
     }
 
     fun sha256Stream(input: InputStream): String {
