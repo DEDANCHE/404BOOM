@@ -236,7 +236,7 @@ fun RandomPadGeneratorViewModel.rollModalKitImpl(initial: Boolean = false) {
     modalRollJob?.cancel()
     modalRollJob = launchRender launch@{
         val current = _state.value
-        val roll = GenerationCoordinator.prepare(current.selectedModalGenre, ModalDrumSynth::resolveGenre)
+        val roll = GenerationCoordinator.prepare(current.selectedHybridGenre, HybridDrumSynth::resolveGenre)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -249,7 +249,7 @@ fun RandomPadGeneratorViewModel.rollModalKitImpl(initial: Boolean = false) {
         if (unlocked.isEmpty()) return@launch
         val resolvedGenre = roll.resolvedGenre
         val renderPads = emptySet<Int>()
-        val rawGenerated = ModalDrumSynth.generateRandomModalKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
+        val rawGenerated = HybridDrumSynth.generateRandomHybridKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
         val shapedGenerated = shapeBank(
             rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked,
             onPadReady = { readyPad -> _state.update { st -> st.copy(modalPads = st.modalPads.withRolledPad(readyPad, unlocked)) } }
@@ -263,12 +263,12 @@ fun RandomPadGeneratorViewModel.rollModalKitImpl(initial: Boolean = false) {
             val (canPrev, canNext) = modalHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
             _state.update {
                 it.copy(
-                    resolvedModalGenre = resolvedGenre,
+                    resolvedHybridGenre = resolvedGenre,
                     modalSeedHex = seedHex,
                     modalPads = merged,
                     canPrevModalKit = canPrev,
                     canNextModalKit = canNext,
-                    statusMessage = if (it.activeTab == 3) "MDL: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                    statusMessage = if (it.activeTab == 3) "HYB: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
                 )
             }
         }
@@ -851,7 +851,7 @@ fun RandomPadGeneratorViewModel.stepPrevKitImpl() {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedFmGenre = if (it.selectedFmGenre == FmDrumGenre.ANY) FmDrumGenre.ANY else e.genre, resolvedFmGenre = e.genre, fmSeedHex = e.seedHex, fmPads = e.pads, canPrevFmKit = prev, canNextFmKit = next, statusMessage = "PREV FM: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         } }
         3 -> modalHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedModalGenre = if (it.selectedModalGenre == ModalDrumGenre.ANY) ModalDrumGenre.ANY else e.genre, resolvedModalGenre = e.genre, modalSeedHex = e.seedHex, modalPads = e.pads, canPrevModalKit = prev, canNextModalKit = next, statusMessage = "PREV MDL: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedHybridGenre = if (it.selectedHybridGenre == HybridDrumGenre.ANY) HybridDrumGenre.ANY else e.genre, resolvedHybridGenre = e.genre, modalSeedHex = e.seedHex, modalPads = e.pads, canPrevModalKit = prev, canNextModalKit = next, statusMessage = "PREV HYB: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         } }
         4 -> chipHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedChipGenre = if (it.selectedChipGenre == ChipDrumGenre.ANY) ChipDrumGenre.ANY else e.genre, resolvedChipGenre = e.genre, chipSeedHex = e.seedHex, chipPads = e.pads, canPrevChipKit = prev, canNextChipKit = next, statusMessage = "PREV CHP: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
@@ -918,7 +918,7 @@ fun RandomPadGeneratorViewModel.stepNextKitImpl() {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedFmGenre = if (it.selectedFmGenre == FmDrumGenre.ANY) FmDrumGenre.ANY else e.genre, resolvedFmGenre = e.genre, fmSeedHex = e.seedHex, fmPads = e.pads, canPrevFmKit = prev, canNextFmKit = next, statusMessage = "NEXT FM: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         } }
         3 -> modalHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedModalGenre = if (it.selectedModalGenre == ModalDrumGenre.ANY) ModalDrumGenre.ANY else e.genre, resolvedModalGenre = e.genre, modalSeedHex = e.seedHex, modalPads = e.pads, canPrevModalKit = prev, canNextModalKit = next, statusMessage = "NEXT MDL: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedHybridGenre = if (it.selectedHybridGenre == HybridDrumGenre.ANY) HybridDrumGenre.ANY else e.genre, resolvedHybridGenre = e.genre, modalSeedHex = e.seedHex, modalPads = e.pads, canPrevModalKit = prev, canNextModalKit = next, statusMessage = "NEXT HYB: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         } }
         4 -> chipHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedChipGenre = if (it.selectedChipGenre == ChipDrumGenre.ANY) ChipDrumGenre.ANY else e.genre, resolvedChipGenre = e.genre, chipSeedHex = e.seedHex, chipPads = e.pads, canPrevChipKit = prev, canNextChipKit = next, statusMessage = "NEXT CHP: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }

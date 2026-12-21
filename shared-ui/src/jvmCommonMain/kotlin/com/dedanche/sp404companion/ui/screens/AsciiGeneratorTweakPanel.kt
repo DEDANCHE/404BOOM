@@ -180,6 +180,10 @@ fun AsciiGeneratorTweakPanel(
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadFm(p, op)
                         },
+                        onCycleHybrid = { target ->
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadHybrid(target)
+                        },
                         onCycleMalletInstrument = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadMalletInstrument()

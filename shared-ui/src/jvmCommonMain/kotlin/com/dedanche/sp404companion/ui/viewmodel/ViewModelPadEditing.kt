@@ -770,6 +770,57 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadMalletArticulation() = transform
     kp.copy(name = baseName + suffix, malletPatch = nextPatch, pcm = ShortArray(0)) to "MLT ART -> ${next.label.uppercase()}"
 }
 
+enum class HybridCycleTarget {
+    BODY,
+    TRANSIENT,
+    NOISE,
+    FILTER
+}
+
+/** Cycles one of the 3-layer mode selectors on the selected pad if it uses `[HYB]`. */
+fun RandomPadGeneratorViewModel.cycleSelectedPadHybrid(target: HybridCycleTarget) = transformSelectedPadPatch { kp ->
+    val p = kp.hybridPatch ?: return@transformSelectedPadPatch null
+    val (nextPatch, label) = when (target) {
+        HybridCycleTarget.BODY -> {
+            val modes = HybridBodyMode.entries
+            val next = modes[(modes.indexOf(p.bodyMode) + 1) % modes.size]
+            val tag = when (next) {
+                HybridBodyMode.VA_SINE -> "SIN"
+                HybridBodyMode.VA_TRI -> "TRI"
+                HybridBodyMode.VA_SAW -> "SAW"
+                HybridBodyMode.MODAL_COMB -> "MOD"
+            }
+            p.copy(bodyMode = next).validated() to "HYB BODY -> $tag"
+        }
+        HybridCycleTarget.TRANSIENT -> {
+            val modes = HybridTransientMode.entries
+            val next = modes[(modes.indexOf(p.transientMode) + 1) % modes.size]
+            val tag = when (next) {
+                HybridTransientMode.FM_2OP -> "FM2"
+                HybridTransientMode.HP_CLICK -> "CLK"
+            }
+            p.copy(transientMode = next).validated() to "HYB ATK -> $tag"
+        }
+        HybridCycleTarget.NOISE -> {
+            val modes = HybridNoiseMode.entries
+            val next = modes[(modes.indexOf(p.noiseMode) + 1) % modes.size]
+            val tag = when (next) {
+                HybridNoiseMode.WHITE -> "WHT"
+                HybridNoiseMode.PINK -> "PNK"
+                HybridNoiseMode.BROWN -> "BRN"
+                HybridNoiseMode.LFSR -> "LFS"
+            }
+            p.copy(noiseMode = next).validated() to "HYB NOISE -> $tag"
+        }
+        HybridCycleTarget.FILTER -> {
+            val modes = HybridFilterMode.entries
+            val next = modes[(modes.indexOf(p.filterMode) + 1) % modes.size]
+            p.copy(filterMode = next).validated() to "HYB FLT -> ${next.name}"
+        }
+    }
+    kp.copy(hybridPatch = nextPatch, pcm = ShortArray(0), preserveRenderedAudio = false) to label
+}
+
 /** Cycles [AdditiveSpectralMode] on the selected pad if it uses `[ADD]`. */
 fun RandomPadGeneratorViewModel.cycleSelectedPadAdditiveMode() = transformSelectedPadPatch { kp ->
     val p = kp.additivePatch ?: return@transformSelectedPadPatch null
@@ -924,8 +975,8 @@ fun RandomPadGeneratorViewModel.rerollSelectedPad() {
                 if (snap.selectedFmGenre != FmDrumGenre.ANY) snap.selectedFmGenre else snap.resolvedFmGenre,
                 snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
             )
-            3 -> ModalDrumSynth.generateRandomModalKit(
-                if (snap.selectedModalGenre != ModalDrumGenre.ANY) snap.selectedModalGenre else snap.resolvedModalGenre,
+            3 -> HybridDrumSynth.generateRandomHybridKit(
+                if (snap.selectedHybridGenre != HybridDrumGenre.ANY) snap.selectedHybridGenre else snap.resolvedHybridGenre,
                 snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
             )
             4 -> ChipDrumSynth.generateRandomChipKit(

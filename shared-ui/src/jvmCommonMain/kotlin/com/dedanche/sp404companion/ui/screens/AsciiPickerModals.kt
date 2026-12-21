@@ -280,8 +280,8 @@ fun AsciiGenrePickerModal(
                                 .clickable { viewModel.selectFmGenre(genre); onDismiss() }.padding(8.dp)
                         )
                     }
-                    3 -> items(viewModel.availableModalGenres, key = { it.name }) { genre ->
-                        val selected = genre == state.selectedModalGenre
+                    3 -> items(viewModel.availableHybridGenres, key = { it.name }) { genre ->
+                        val selected = genre == state.selectedHybridGenre
                         val itemColor = if (isPrism) fg else accent
                         Text(
                             text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
@@ -289,7 +289,7 @@ fun AsciiGenrePickerModal(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 13.sp,
                             modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
-                                .clickable { viewModel.selectModalGenre(genre); onDismiss() }.padding(8.dp)
+                                .clickable { viewModel.selectHybridGenre(genre); onDismiss() }.padding(8.dp)
                         )
                     }
                     4 -> when {

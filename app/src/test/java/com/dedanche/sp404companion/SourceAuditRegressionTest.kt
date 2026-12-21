@@ -98,4 +98,43 @@ class SourceAuditRegressionTest {
         }
         assertEquals(listOf(40, 42), notes)
     }
+
+    @Test
+    fun hybridPatchRoundTripsThroughStorageAndShareSnapshot() {
+        val kit = HybridDrumSynth.generateRandomHybridKit(
+            genre = HybridDrumGenre.UK_GARAGE,
+            rootNote = 36,
+            scale = MusicalScale.NATURAL_MINOR,
+            random = Random(1999),
+            activePadIndices = emptySet()
+        )
+        val patch = requireNotNull(kit[0].hybridPatch)
+        val bare = KitPad(0, "HYB KICK 1", shortArrayOf(1, 2), hybridPatch = patch)
+        val restored = PadPatchStorage.restore(bare.copy(hybridPatch = null), PadPatchStorage.encode(bare))
+        assertEquals(patch, restored.hybridPatch)
+
+        val recipe = KitShapingConfig()
+        val slots = KitShaper.shapeKit(kit, recipe.dynamics, recipe.tailLimit, recipe.seed)
+            .map { PadSlotUi(it.padIndex, it, isLocked = it.padIndex == 0) }
+        val code = KitShareCodec.encodeSnapshot(
+            "HYB", HybridDrumGenre.UK_GARAGE.name, 36, MusicalScale.NATURAL_MINOR, 134, "0B0B", slots, recipe
+        )
+        val decoded = requireNotNull(KitShareCodec.decode(code))
+        val snapPad = requireNotNull(decoded.padSnapshot)[0]
+        assertEquals("HYB", decoded.engineTag)
+        assertEquals(134, decoded.bpm)
+        assertTrue(snapPad.slot.isLocked)
+        assertEquals(patch, snapPad.slot.kitPad.hybridPatch)
+
+        val groove = AsciiGrooveSequencer.patternForTab(
+            activeTab = 3,
+            drumGenre = KitFlavor.BOOM_BAP,
+            fmGenre = FmDrumGenre.DIGITONE_CLUB,
+            modalGenre = ModalDrumGenre.AMAPIANO_LOG,
+            chipGenre = ChipDrumGenre.GAMEBOY_DMG,
+            additiveGenre = AdditiveDrumGenre.CRYSTAL_GLASS,
+            hybridGenre = HybridDrumGenre.UK_GARAGE
+        )
+        assertEquals("UKG 2-STEP", groove.name)
+    }
 }

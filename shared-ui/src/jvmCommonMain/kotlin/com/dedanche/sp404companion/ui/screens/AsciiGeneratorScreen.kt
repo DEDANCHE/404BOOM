@@ -291,7 +291,7 @@ fun AsciiGeneratorScreen(
                     val eng1Tabs = listOf(
                         Triple(0, "[VA]", fg),
                         Triple(2, "[FM]", if (isPrism) prismColors.prismAt(2) else fg),
-                        Triple(3, "[MDL]", if (isPrism) prismColors.prismAt(3) else accent),
+                        Triple(3, "[HYB]", if (isPrism) prismColors.prismAt(3) else accent),
                         Triple(5, "[ADD]", if (isPrism) prismColors.prismAt(5) else accent),
                         Triple(1, "[808]", accent),
                         Triple(4, "[CHP]", if (isPrism) prismColors.prismAt(4) else accent)

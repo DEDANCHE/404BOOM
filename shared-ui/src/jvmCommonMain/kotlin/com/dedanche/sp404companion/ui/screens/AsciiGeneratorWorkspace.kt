@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,7 +91,7 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                 isPads -> "B${state.activeCollectorBankIndex + 1} $collectorFilledCount/16"
                 is808 -> state.selected808Genre.shortLabel.uppercase()
                 isFm -> state.selectedFmGenre.shortLabel.uppercase()
-                isModal -> state.selectedModalGenre.shortLabel.uppercase()
+                isModal -> state.selectedHybridGenre.shortLabel.uppercase()
                 isChip -> state.selectedChipGenre.shortLabel.uppercase()
                 isAdditive -> state.selectedAdditiveGenre.shortLabel.uppercase()
                 isPerc -> state.selectedPercGenre.shortLabel.uppercase()
@@ -110,7 +111,7 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                 isPads -> "CLEAN B${state.activeCollectorBankIndex + 1}"
                 is808 -> "ROLL 808"
                 isFm -> "ROLL FM"
-                isModal -> "ROLL MDL"
+                isModal -> "ROLL HYB"
                 isChip -> "ROLL CHP"
                 isAdditive -> "ROLL ADD"
                 isPerc -> "ROLL LAT"
@@ -412,81 +413,81 @@ private fun AndroidPadQuickBar(
             .fillMaxWidth()
             .border(1.dp, accent)
             .background(bg)
-            .padding(horizontal = 6.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = "[TWK] %02d: %s".format(Locale.ROOT, idx + 1, padName),
             color = if (canTwk) accent else dim,
             fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .weight(1f)
                 .border(1.dp, if (canTwk) accent else dim.copy(alpha = 0.45f))
-                .clickable(enabled = canTwk) {
+                .clickable(enabled = canTwk, role = Role.Button) {
                     viewModel.selectPadForTweaking(idx)
                     onOpenPadTweak(idx)
                 }
-                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .padding(horizontal = 5.dp, vertical = 5.dp)
         )
         val canUndo = canTwk && state.canUndoSelectedPad
         val comparingOrig = state.isAbComparingOriginal
         Text(
-            text = if (comparingOrig) "[A*]" else "[A/B]",
+            text = if (comparingOrig) "A*" else "A/B",
             color = if (canUndo) (if (comparingOrig) bg else accent) else dim.copy(alpha = 0.45f),
             fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
+            fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
             modifier = Modifier
                 .then(if (canUndo && comparingOrig) Modifier.background(accent) else Modifier)
                 .border(1.dp, if (canUndo) accent else dim.copy(alpha = 0.45f))
-                .clickable(enabled = canUndo) { viewModel.toggleSelectedPadAB() }
-                .padding(horizontal = 6.dp, vertical = 6.dp)
+                .clickable(enabled = canUndo, role = Role.Button) { viewModel.toggleSelectedPadAB() }
+                .padding(horizontal = 4.dp, vertical = 5.dp)
         )
         Text(
-            text = "[UND]",
+            text = "UNDO",
             color = if (canUndo) fg else dim.copy(alpha = 0.45f),
             fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
+            fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
             modifier = Modifier
                 .border(1.dp, if (canUndo) fg else dim.copy(alpha = 0.45f))
-                .clickable(enabled = canUndo) { viewModel.undoSelectedPadEdit() }
-                .padding(horizontal = 6.dp, vertical = 6.dp)
+                .clickable(enabled = canUndo, role = Role.Button) { viewModel.undoSelectedPadEdit() }
+                .padding(horizontal = 4.dp, vertical = 5.dp)
         )
         Text(
-            text = "[RE/ROLL]",
+            text = "REROLL",
             color = if (canEdit) fg else dim.copy(alpha = 0.45f),
             fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
+            fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
             modifier = Modifier
                 .border(1.dp, if (canEdit) fg else dim.copy(alpha = 0.45f))
-                .clickable(enabled = canEdit) { viewModel.rerollPadForActions(idx) }
-                .padding(horizontal = 6.dp, vertical = 6.dp)
+                .clickable(enabled = canEdit, role = Role.Button) { viewModel.rerollPadForActions(idx) }
+                .padding(horizontal = 4.dp, vertical = 5.dp)
         )
         Text(
-            text = "[MUTATE]",
+            text = "MUTATE",
             color = if (canEdit) fg else dim.copy(alpha = 0.45f),
             fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
+            fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
             modifier = Modifier
                 .border(1.dp, if (canEdit) fg else dim.copy(alpha = 0.45f))
-                .clickable(enabled = canEdit) { viewModel.mutatePadForActions(idx) }
-                .padding(horizontal = 6.dp, vertical = 6.dp)
+                .clickable(enabled = canEdit, role = Role.Button) { viewModel.mutatePadForActions(idx) }
+                .padding(horizontal = 4.dp, vertical = 5.dp)
         )
     }
 }

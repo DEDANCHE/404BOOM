@@ -12,7 +12,7 @@ enum class EngineTab(val tabId: Int, val tag: String, internal val storagePrefix
     VA(0, "VA", "drum"),
     SUB808(1, "808", "sub808"),
     FM(2, "FM", "fm"),
-    MDL(3, "MDL", "modal"),
+    HYB(3, "HYB", "modal"),
     CHP(4, "CHP", "chip"),
     ADD(5, "ADD", "additive"),
     LAT(7, "LAT", "perc"),

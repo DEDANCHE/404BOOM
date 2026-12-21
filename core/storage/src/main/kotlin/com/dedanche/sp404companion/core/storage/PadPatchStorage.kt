@@ -14,6 +14,7 @@ object PadPatchStorage {
         pad.sub808Patch?.let { data.put("sub808Patch", JSONObject(gson.toJson(it))) }
         pad.fmPatch?.let { data.put("fmPatch", JSONObject(gson.toJson(it))) }
         pad.modalPatch?.let { data.put("modalPatch", JSONObject(gson.toJson(it))) }
+        pad.hybridPatch?.let { data.put("hybridPatch", JSONObject(gson.toJson(it))) }
         pad.chipPatch?.let { data.put("chipPatch", JSONObject(gson.toJson(it))) }
         pad.additivePatch?.let { data.put("additivePatch", JSONObject(gson.toJson(it))) }
         pad.percPatch?.let { data.put("percPatch", JSONObject(gson.toJson(it))) }
@@ -54,6 +55,7 @@ object PadPatchStorage {
                 sub808Patch = decode(data, "sub808Patch", Sub808Patch::class.java)?.validated(),
                 fmPatch = decode(data, "fmPatch", FmDrumPatch::class.java)?.validated(),
                 modalPatch = decode(data, "modalPatch", ModalDrumPatch::class.java)?.validated(),
+                hybridPatch = decode(data, "hybridPatch", HybridDrumPatch::class.java)?.validated(),
                 chipPatch = decode(data, "chipPatch", ChipDrumPatch::class.java)?.validated(),
                 additivePatch = decode(data, "additivePatch", AdditiveDrumPatch::class.java)?.validated(),
                 percPatch = decode(data, "percPatch", HandPercPatch::class.java)?.validated(),

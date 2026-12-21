@@ -4,7 +4,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 enum class EngineTweakKind {
-    VA, SUB808, FM, MODAL, ADDITIVE, CHIP, LAT, PRC, AFR, ASI, MALLET, VINTAGE
+    VA, SUB808, FM, MODAL, HYBRID, ADDITIVE, CHIP, LAT, PRC, AFR, ASI, MALLET, VINTAGE
 }
 
 data class EngineTweakParameter(
@@ -26,6 +26,7 @@ object EngineTweakRegistry {
         pad?.sub808Patch != null -> EngineTweakKind.SUB808
         pad?.fmPatch != null -> EngineTweakKind.FM
         pad?.modalPatch != null -> EngineTweakKind.MODAL
+        pad?.hybridPatch != null -> EngineTweakKind.HYBRID
         pad?.additivePatch != null -> EngineTweakKind.ADDITIVE
         pad?.chipPatch != null -> EngineTweakKind.CHIP
         pad?.percPatch != null -> EngineTweakKind.LAT
@@ -65,6 +66,13 @@ object EngineTweakRegistry {
             Triple("STIFF", "", 0f to 0.15f), Triple("ROOM", "%", 0f to 50f),
             Triple("BEND", "st", -18f to 24f), Triple("POS", "%", 5f to 50f),
             Triple("DAMP", "%", 0f to 100f)
+        ))
+        EngineTweakKind.HYBRID -> parameters(listOf(
+            Triple("BODY", "%", 0f to 100f), Triple("ATK", "%", 0f to 100f),
+            Triple("NOISE", "%", 0f to 100f), Triple("COMB", "%", 0f to 100f),
+            Triple("GRIT", "%", 0f to 100f), Triple("FM IDX", "", 0f to 10f),
+            Triple("FM RAT", "", 0.5f to 9.5f), Triple("POCKET", "ms", 0f to 18f),
+            Triple("Q", "Q", 0.5f to 6.5f)
         ))
         EngineTweakKind.ADDITIVE -> parameters(listOf(
             Triple("PARTS", "", 4f to 24f), Triple("STRETCH", "", -0.35f to 1.5f),
@@ -145,6 +153,13 @@ object EngineTweakRegistry {
                     0 -> it.resonanceQ; 1 -> it.malletHardness * 100f; 2 -> it.wireMix * 100f
                     3 -> it.waveguideFeedback; 4 -> it.stiffness; 5 -> it.shellRoomMix * 100f
                     6 -> it.pitchBendSemi; 7 -> it.strikePosition * 100f; else -> it.damping * 100f
+                }
+            }
+            EngineTweakKind.HYBRID -> pad?.hybridPatch?.let {
+                when (index) {
+                    0 -> it.bodyMix * 100f; 1 -> it.attackMix * 100f; 2 -> it.noiseMix * 100f
+                    3 -> it.combMix * 100f; 4 -> it.grit * 100f; 5 -> it.fmIndex
+                    6 -> it.fmRatio; 7 -> it.microDelayMs; else -> it.filterQ
                 }
             }
             EngineTweakKind.ADDITIVE -> pad?.additivePatch?.let {

@@ -261,6 +261,7 @@ object KitShaper {
     // Start longer/heavier voices early so a late tail doesn't hold up the whole parallel batch.
     private fun estimatedRenderCost(pad: KitPad): Float {
         if (pad.modalPatch != null || pad.additivePatch != null) return pad.modalAdditiveCost()
+        pad.hybridPatch?.let { return it.decayMs * (if (it.bodyMode == HybridBodyMode.MODAL_COMB) 1.3f else 1.0f) }
         pad.sub808Patch?.let { sub ->
             val heavy = sub.drive > 0.35f || sub.driveCharacter == DriveCharacter.WAVEFOLD
             return sub.decayMs * (if (heavy) 4f else 2f)
@@ -419,7 +420,7 @@ object KitShaper {
             return pad.copy(pcm = mono, stereoPcm = pcm.takeIf { channels == 2 }, renderRecipe = recipe)
         }
         val stereo = pad.stereoPcm
-        val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?: pad.vintageDrumPatch?.level ?: pad.sub808Patch?.level ?: 1f
+        val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.hybridPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?: pad.vintageDrumPatch?.level ?: pad.sub808Patch?.level ?: 1f
         if (stereo != null && stereo.isNotEmpty() && (!hasPatch(pad) || vel == 127)) {
             val rate = DrumSynth.SAMPLE_RATE
             val frames = stereo.size / 2
@@ -443,6 +444,7 @@ object KitShaper {
                 pad.drumPatch != null -> DrumSynth.render(pad.drumPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.fmPatch != null -> FmDrumSynth.render(pad.fmPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.modalPatch != null -> ModalDrumSynth.render(pad.modalPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                pad.hybridPatch != null -> HybridDrumSynth.render(pad.hybridPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.chipPatch != null -> ChipDrumSynth.render(pad.chipPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.additivePatch != null -> AdditiveDrumSynth.render(pad.additivePatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.percPatch != null -> HandPercSynth.render(pad.percPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
@@ -486,6 +488,7 @@ object KitShaper {
         val voice = pad.drumPatch?.voice
             ?: pad.fmPatch?.voice
             ?: pad.modalPatch?.voice
+            ?: pad.hybridPatch?.voice
             ?: pad.chipPatch?.voice
             ?: pad.additivePatch?.voice
             ?: return null
@@ -579,6 +582,7 @@ object KitShaper {
         val voice = pad.drumPatch?.voice
             ?: pad.fmPatch?.voice
             ?: pad.modalPatch?.voice
+            ?: pad.hybridPatch?.voice
             ?: pad.chipPatch?.voice
             ?: pad.additivePatch?.voice
         return when (voice) {
@@ -643,7 +647,7 @@ object KitShaper {
     }
 
     fun hasPatch(pad: KitPad): Boolean =
-        pad.drumPatch != null || pad.fmPatch != null || pad.modalPatch != null ||
+        pad.drumPatch != null || pad.fmPatch != null || pad.modalPatch != null || pad.hybridPatch != null ||
             pad.chipPatch != null || pad.additivePatch != null ||
             pad.percPatch != null ||
             pad.membranePatch != null ||
@@ -660,6 +664,7 @@ object KitShaper {
         pad.drumPatch?.let { return VaVoiceRenderer.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
         pad.fmPatch?.let { return FmVoiceRenderer.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
         pad.modalPatch?.let { return ModalVoiceRenderer.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
+        pad.hybridPatch?.let { return HybridDrumSynth.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
         pad.additivePatch?.let { return AdditiveVoiceRenderer.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
         pad.vintageDrumPatch?.let { return VintageDrumSynth.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
         val render: () -> ShortArray = {
@@ -803,7 +808,7 @@ object KitShaper {
         val colored = MasterColorProcessor.processFloat(
             polished, recipe?.masterColor ?: cfg.masterColor, sampleRate, checkCancelled, inPlace = true
         )
-        val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?: pad.vintageDrumPatch?.level ?: pad.sub808Patch?.level ?: 1f
+        val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.hybridPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?: pad.vintageDrumPatch?.level ?: pad.sub808Patch?.level ?: 1f
         val scaled = KitHeadroom.matchHeadroomFloat(colored, targetRmsDbfs = targetDbfs,
             postGain = padGain.toDouble().coerceIn(0.0, 1.0), checkCancelled = checkCancelled, inPlace = true)
         pad.fmPatch?.takeIf { it.refined }?.let { fm ->

@@ -40,12 +40,12 @@ object KitShareCodec {
     private const val MAX_SNAPSHOT_BYTES = 256 * 1024
     private val VALID_PREFIXES = setOf(PREFIX, LEGACY_PREFIX, SNAPSHOT_PREFIX)
     private val VALID_ENGINE_TAGS = setOf(
-        "VA", "808", "FM", "MDL", "CHP", "ADD", "LAT", "PER",
+        "VA", "808", "FM", "MDL", "HYB", "CHP", "ADD", "LAT", "PER",
         "BD", "SN", "CB", "HH", "HC", "PRC", "DRM", "AFR", "ASI", "MLT", "OLD"
     )
     private val legacyShareEngines = setOf("MLT", "FM", "PRC", "OLD")
     private val snapshotEngines = setOf(
-        "VA", "808", "MDL", "ADD", "LAT", "AFR", "ASI",
+        "VA", "808", "MDL", "HYB", "ADD", "LAT", "AFR", "ASI",
         "BD", "SN", "CB", "HH", "HC", "CHP"
     ) + legacyShareEngines
 
@@ -56,6 +56,7 @@ object KitShareCodec {
         "MLT" -> pad.malletPatch != null
         "FM" -> pad.fmPatch != null
         "MDL" -> pad.modalPatch != null
+        "HYB" -> pad.hybridPatch != null
         "ADD" -> pad.additivePatch != null
         "LAT" -> pad.percPatch != null
         "PRC" -> pad.membranePatch != null

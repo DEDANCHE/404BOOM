@@ -75,6 +75,125 @@ class SynthKnobProfileTest {
     }
 
     @Test
+    fun hybridEngineRendersNonSilentAudioAndAllEightKnobsAffectOutput() {
+        val genres = listOf(
+            HybridDrumGenre.BOOM_BAP_NY,
+            HybridDrumGenre.SP1200_GRIME,
+            HybridDrumGenre.INDUSTRIAL_EBM,
+            HybridDrumGenre.UK_GARAGE
+        )
+        for (genre in genres) {
+            val kit = HybridDrumSynth.generateRandomHybridKit(
+                genre = genre,
+                rootNote = 36,
+                scale = MusicalScale.NATURAL_MINOR,
+                random = kotlin.random.Random(1993 + genre.ordinal),
+                activePadIndices = setOf(0, 2, 4)
+            )
+            assertEquals("16 pads for $genre", 16, kit.size)
+            for (idx in listOf(0, 2, 4)) {
+                val pcm = kit[idx].pcm
+                assertTrue("$genre pad $idx non-empty", pcm.isNotEmpty())
+                val peak = pcm.maxOf { kotlin.math.abs(it.toInt()) }
+                assertTrue("$genre pad $idx non-silent (peak=$peak)", peak > 200)
+                assertTrue("$genre pad $idx anti-click end (${pcm.last()})", kotlin.math.abs(pcm.last().toInt()) < 16)
+            }
+        }
+        val longTail = HybridDrumSynth.render(
+            HybridDrumPatch(voice = DrumVoice.KICK, baseHz = 50f, decayMs = 2400f, toneHz = 1800f, seed = 7)
+        )
+        assertTrue("long tail anti-click end (${longTail.last()})", kotlin.math.abs(longTail.last().toInt()) < 16)
+
+        val modalOnly = HybridDrumSynth.render(
+            HybridDrumPatch(
+                voice = DrumVoice.SNARE,
+                baseHz = 190f,
+                decayMs = 180f,
+                toneHz = 3600f,
+                bodyMode = HybridBodyMode.MODAL_COMB,
+                bodyMix = 0.9f,
+                attackMix = 0f,
+                noiseMix = 0f,
+                grit = 0f,
+                seed = 123
+            )
+        )
+        val modalPeak = modalOnly.maxOf { kotlin.math.abs(it.toInt()) }
+        assertTrue("MODAL_COMB body alone is audible (peak=$modalPeak)", modalPeak > 400)
+
+        val kickPad = padWith(
+            hybridPatch = HybridDrumPatch(
+                voice = DrumVoice.KICK,
+                baseHz = 55f,
+                decayMs = 260f,
+                toneHz = 2200f,
+                bodyMode = HybridBodyMode.VA_SINE,
+                transientMode = HybridTransientMode.HP_CLICK,
+                pitchEnvSemis = 24f,
+                noiseMix = 0.25f,
+                grit = 0.35f,
+                seed = 101
+            )
+        )
+        val snare = HybridDrumPatch(
+            voice = DrumVoice.SNARE,
+            baseHz = 190f,
+            decayMs = 150f,
+            toneHz = 3600f,
+            bodyMode = HybridBodyMode.MODAL_COMB,
+            bodyMix = 0.6f,
+            transientMode = HybridTransientMode.FM_2OP,
+            attackMix = 0.5f,
+            noiseMode = HybridNoiseMode.PINK,
+            filterMode = HybridFilterMode.BP,
+            noiseMix = 0.5f,
+            grit = 0.4f,
+            seed = 404
+        )
+        val hatPad = padWith(
+            hybridPatch = HybridDrumPatch(
+                voice = DrumVoice.CLOSED_HAT,
+                baseHz = 4400f,
+                decayMs = 55f,
+                toneHz = 8200f,
+                bodyMode = HybridBodyMode.MODAL_COMB,
+                transientMode = HybridTransientMode.FM_2OP,
+                noiseMode = HybridNoiseMode.WHITE,
+                filterMode = HybridFilterMode.HP,
+                attackMix = 0.5f,
+                noiseMix = 0.7f,
+                filterQ = 1.6f,
+                grit = 0.3f,
+                seed = 505
+            )
+        )
+        val snarePad = padWith(hybridPatch = snare).copy(pcm = ShortArray(16) { 1000 })
+        for ((label, pad) in listOf("KICK" to kickPad, "SNARE" to snarePad, "HAT" to hatPad)) {
+            val specs = SynthKnobBank.knobsForPad(pad)
+            assertEquals("$label 8 contextual knobs", 8, specs.size)
+            for (spec in specs) {
+                val lowPad = SynthKnobBank.applyNormalized(pad, spec.id, 0.1f)
+                val highPad = SynthKnobBank.applyNormalized(pad, spec.id, 0.9f)
+                assertTrue("$label.${spec.id} clears pcm", lowPad.pcm.isEmpty() && highPad.pcm.isEmpty())
+                val lowPcm = HybridDrumSynth.render(requireNotNull(lowPad.hybridPatch))
+                val highPcm = HybridDrumSynth.render(requireNotNull(highPad.hybridPatch))
+                val minLen = minOf(lowPcm.size, highPcm.size)
+                var diff = 0L
+                for (i in 0 until minLen) diff += kotlin.math.abs(lowPcm[i].toInt() - highPcm[i].toInt())
+                assertTrue("HYB $label knob ${spec.id} changes audio (diff=$diff)", diff > 0L)
+            }
+        }
+        val r48 = OfflineRenderRate.at(OfflineRenderRate.STANDARD) { HybridDrumSynth.renderFloat(snare) }
+        val r96 = OfflineRenderRate.at(OfflineRenderRate.HIGH) { HybridDrumSynth.renderFloat(snare) }
+        assertTrue("48k finite", r48.all { it.isFinite() })
+        assertTrue("96k finite", r96.all { it.isFinite() })
+        val rms48 = kotlin.math.sqrt(r48.sumOf { (it * it).toDouble() } / r48.size).coerceAtLeast(1e-9)
+        val rms96 = kotlin.math.sqrt(r96.sumOf { (it * it).toDouble() } / r96.size).coerceAtLeast(1e-9)
+        val dbDiff = kotlin.math.abs(20.0 * kotlin.math.log10(rms96 / rms48))
+        assertTrue("48k vs 96k RMS within 2.0 dB (diff=$dbDiff)", dbDiff < 2.0)
+    }
+
+    @Test
     fun allSevenVintageMachinesExposeEightValidUniqueKnobs() {
         val machines = listOf(
             "OLD.DMX" to DmxSynthBank.FIRST_ID,
@@ -98,6 +217,7 @@ class SynthKnobProfileTest {
             assertValidBank("VA.$v", padWith(drumPatch = DrumPatch.default(v)))
             assertValidBank("FM.$v", padWith(fmPatch = FmDrumPatch(voice = v, carrierHz = 120f, decayMs = 200f)))
             assertValidBank("MDL.$v", padWith(modalPatch = ModalDrumPatch(voice = v, fundamentalHz = 120f, decayMs = 200f)))
+            assertValidBank("HYB.$v", padWith(hybridPatch = HybridDrumPatch(voice = v, baseHz = 120f, decayMs = 200f, toneHz = 4000f)))
             assertValidBank("ADD.$v", padWith(additivePatch = AdditiveDrumPatch(voice = v, fundamentalHz = 120f, decayMs = 200f)))
         }
         assertValidBank("808", padWith(sub808Patch = Sub808Patch()))

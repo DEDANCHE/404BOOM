@@ -65,6 +65,22 @@ object PadTweakEngine {
                 }
                 kp.copy(fmPatch = q.validated(), pcm = ShortArray(0))
             }
+            kp.hybridPatch != null -> {
+                val p = kp.hybridPatch ?: return kp
+                val q = when (parameter) {
+                    0 -> p.copy(bodyMix = (p.bodyMix + amount * 0.1f).coerceIn(0f, 1f))
+                    1 -> p.copy(attackMix = (p.attackMix + amount * 0.1f).coerceIn(0f, 1f))
+                    2 -> p.copy(noiseMix = (p.noiseMix + amount * 0.1f).coerceIn(0f, 1f))
+                    3 -> p.copy(combMix = (p.combMix + amount * 0.1f).coerceIn(0f, 1f))
+                    4 -> p.copy(grit = (p.grit + amount * 0.1f).coerceIn(0f, 1f))
+                    5 -> p.copy(fmIndex = (p.fmIndex + amount * 0.8f).coerceIn(0f, 10f))
+                    6 -> p.copy(fmRatio = (p.fmRatio + amount * 0.25f).coerceIn(0.5f, 9.5f))
+                    7 -> p.copy(microDelayMs = (p.microDelayMs + amount * 2f).coerceIn(0f, 18f))
+                    8 -> p.copy(filterQ = (p.filterQ + amount * 0.5f).coerceIn(0.5f, 6.5f))
+                    else -> p
+                }
+                kp.copy(hybridPatch = q, pcm = ShortArray(0))
+            }
             kp.modalPatch != null -> {
                 val p = kp.modalPatch ?: return kp
                 val q = when (parameter) {
@@ -335,6 +351,18 @@ object PadTweakEngine {
                         "FMKick " + Sub808Synth.noteName(updatedMidi)
                     } else kp.name
                     kp.copy(name = updatedName, fmPatch = p, pcm = ShortArray(0))
+                }
+                kp.hybridPatch != null -> {
+                    val h = kp.hybridPatch ?: return kp
+                    val p = h.copy(
+                        baseHz = (h.baseHz * pitchRatio).coerceIn(28f, 14000f),
+                        decayMs = (h.decayMs * decayMult).coerceIn(20f, 2400f),
+                        toneHz = (h.toneHz * toneMult).coerceIn(120f, 19000f),
+                        grit = (h.grit + driveDelta).coerceIn(0f, 1f),
+                        attackMix = (h.attackMix + punchDelta * 0.5f).coerceIn(0f, 1f),
+                        filterQ = (h.filterQ + resDelta * 1.2f).coerceIn(0.5f, 6.5f)
+                    )
+                    kp.copy(hybridPatch = p, pcm = ShortArray(0))
                 }
                 modalPatch != null -> {
                     val nominalMidi = (69.0 + 12.0 * kotlin.math.log2(modalPatch.fundamentalHz / 440.0)).roundToInt()
@@ -696,6 +724,25 @@ object PadTweakEngine {
                         seed = newSeed
                     ).validated()
                     kp.copy(fmPatch = p, pcm = ShortArray(0))
+                }
+                kp.hybridPatch != null -> {
+                    val h = kp.hybridPatch ?: return kp
+                    val p = h.copy(
+                        baseHz = (h.baseHz * (0.92f + rng.nextFloat() * 0.16f)).coerceIn(28f, 14000f),
+                        decayMs = (h.decayMs * (0.78f + rng.nextFloat() * 0.44f)).coerceIn(20f, 2400f),
+                        toneHz = (h.toneHz * (0.72f + rng.nextFloat() * 0.62f)).coerceIn(120f, 19000f),
+                        bodyMix = (h.bodyMix + (rng.nextFloat() - 0.5f) * 0.25f).coerceIn(0f, 1f),
+                        attackMix = (h.attackMix + (rng.nextFloat() - 0.5f) * 0.28f).coerceIn(0f, 1f),
+                        noiseMix = (h.noiseMix + (rng.nextFloat() - 0.5f) * 0.28f).coerceIn(0f, 1f),
+                        combMix = (h.combMix + (rng.nextFloat() - 0.5f) * 0.22f).coerceIn(0f, 1f),
+                        filterQ = (h.filterQ + (rng.nextFloat() - 0.5f) * 0.8f).coerceIn(0.5f, 6.5f),
+                        grit = (h.grit + (rng.nextFloat() - 0.5f) * 0.24f).coerceIn(0f, 1f),
+                        fmRatio = (h.fmRatio + (rng.nextFloat() - 0.5f) * 0.65f).coerceIn(0.5f, 9.5f),
+                        fmIndex = (h.fmIndex + (rng.nextFloat() - 0.5f) * 1.4f).coerceIn(0f, 10f),
+                        microDelayMs = (h.microDelayMs + (rng.nextFloat() - 0.5f) * 4f).coerceIn(0f, 18f),
+                        seed = newSeed
+                    )
+                    kp.copy(hybridPatch = p, pcm = ShortArray(0))
                 }
                 modalPatch != null -> {
                     val orig = modalPatch

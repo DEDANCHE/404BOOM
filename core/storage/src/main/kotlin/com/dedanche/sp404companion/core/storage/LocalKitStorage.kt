@@ -350,6 +350,7 @@ class LocalKitStorage(private val filesDir: File) {
             val sub808Genre = enumOrDefault(json.optString("selected808Genre"), Sub808Genre.TRAP_DRILL)
             val fmGenre = enumOrDefault(json.optString("selectedFmGenre"), FmDrumGenre.DIGITONE_CLUB)
             val modalGenre = enumOrDefault(json.optString("selectedModalGenre"), ModalDrumGenre.AMAPIANO_LOG)
+            val hybridGenre = enumOrDefault(json.optString("selectedHybridGenre"), HybridDrumGenre.BOOM_BAP_NY)
             val chipGenre = enumOrDefault(json.optString("selectedChipGenre"), ChipDrumGenre.GAMEBOY_DMG)
             val additiveGenre = enumOrDefault(json.optString("selectedAdditiveGenre"), AdditiveDrumGenre.CRYSTAL_GLASS)
             val percGenre = enumOrDefault(json.optString("selectedPercGenre"), HandPercGenre.SALSA_CUBANA)
@@ -397,6 +398,7 @@ class LocalKitStorage(private val filesDir: File) {
                 resolved808Genre = runCatching { Sub808Genre.valueOf(json.optString("resolved808Genre")) }.getOrNull(),
                 resolvedFmGenre = runCatching { FmDrumGenre.valueOf(json.optString("resolvedFmGenre")) }.getOrNull(),
                 resolvedModalGenre = runCatching { ModalDrumGenre.valueOf(json.optString("resolvedModalGenre")) }.getOrNull(),
+                resolvedHybridGenre = runCatching { HybridDrumGenre.valueOf(json.optString("resolvedHybridGenre")) }.getOrNull(),
                 resolvedChipGenre = runCatching { ChipDrumGenre.valueOf(json.optString("resolvedChipGenre")) }.getOrNull(),
                 resolvedAdditiveGenre = runCatching { AdditiveDrumGenre.valueOf(json.optString("resolvedAdditiveGenre")) }.getOrNull(),
                 resolvedPercGenre = runCatching { HandPercGenre.valueOf(json.optString("resolvedPercGenre")) }.getOrNull(),
@@ -413,6 +415,7 @@ class LocalKitStorage(private val filesDir: File) {
                 selected808Genre = sub808Genre,
                 selectedFmGenre = fmGenre,
                 selectedModalGenre = modalGenre,
+                selectedHybridGenre = hybridGenre,
                 selectedChipGenre = chipGenre,
                 selectedAdditiveGenre = additiveGenre,
                 selectedPercGenre = percGenre,

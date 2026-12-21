@@ -175,7 +175,7 @@ fun RandomPadGeneratorViewModel.buildActiveKitShareCodeImpl(current: GeneratorUi
     val (tag, genreName, seed) = when (current.activeTab) {
         1 -> Triple("808", current.resolved808Genre.name, current.sub808SeedHex)
         2 -> Triple("FM", current.resolvedFmGenre.name, current.fmSeedHex)
-        3 -> Triple("MDL", current.resolvedModalGenre.name, current.modalSeedHex)
+        3 -> Triple("HYB", current.resolvedHybridGenre.name, current.modalSeedHex)
         4 -> Triple("CHP", current.resolvedChipGenre.name, current.chipSeedHex)
         5 -> Triple("ADD", current.resolvedAdditiveGenre.name, current.additiveSeedHex)
         7 -> Triple("LAT", current.resolvedPercGenre.name, current.percSeedHex)
@@ -286,7 +286,7 @@ fun RandomPadGeneratorViewModel.buildVaultKitSaveRequest(
     val (tag, genreShort, genreEnumName) = when (current.activeTab) {
         1 -> Triple("808", current.resolved808Genre.shortLabel, current.resolved808Genre.name)
         2 -> Triple("FM", current.resolvedFmGenre.shortLabel, current.resolvedFmGenre.name)
-        3 -> Triple("MDL", current.resolvedModalGenre.shortLabel, current.resolvedModalGenre.name)
+        3 -> Triple("HYB", current.resolvedHybridGenre.shortLabel, current.resolvedHybridGenre.name)
         4 -> Triple("CHP", current.resolvedChipGenre.shortLabel, current.resolvedChipGenre.name)
         5 -> Triple("ADD", current.resolvedAdditiveGenre.shortLabel, current.resolvedAdditiveGenre.name)
         7 -> Triple("LAT", current.resolvedPercGenre.shortLabel, current.resolvedPercGenre.name)
@@ -377,7 +377,7 @@ fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
             "VA", "DRM_VA" -> 0
             "808" -> 1
             "FM" -> 2
-            "MDL" -> 3
+            "MDL", "HYB" -> 3
             "CHP" -> 4
             "ADD" -> 5
             "LAT", "PER" -> 7
@@ -432,10 +432,13 @@ fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
                 }
                 3 -> {
                     modalRollJob?.cancel()
-                    val sel = runCatching { ModalDrumGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedModalGenre }
-                    val g = ModalDrumSynth.resolveGenre(sel)
+                    val sel = runCatching { HybridDrumGenre.valueOf(decodedGenreName) }.getOrElse {
+                        runCatching { HybridDrumSynth.mapLegacyModalGenre(ModalDrumGenre.valueOf(decodedGenreName)) }
+                            .getOrElse { snap.resolvedHybridGenre }
+                    }
+                    val g = HybridDrumSynth.resolveGenre(sel)
                     val (canPrev, canNext) = modalHistory.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
-                    _state.update { it.copy(activeTab = 3, selectedModalGenre = sel, resolvedModalGenre = g, modalSeedHex = kit.seedHex, modalPads = loadedPads, canPrevModalKit = canPrev, canNextModalKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED MDL: ${kit.name.uppercase()}") }
+                    _state.update { it.copy(activeTab = 3, selectedHybridGenre = sel, resolvedHybridGenre = g, modalSeedHex = kit.seedHex, modalPads = loadedPads, canPrevModalKit = canPrev, canNextModalKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED HYB: ${kit.name.uppercase()}") }
                 }
                 4 -> {
                     chipRollJob?.cancel()
@@ -603,7 +606,7 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
         "VA" -> 0
         "808" -> 1
         "FM" -> 2
-        "MDL" -> 3
+        "MDL", "HYB" -> 3
         "CHP" -> 4
         "ADD" -> 5
         "LAT", "PER" -> 7
@@ -691,17 +694,25 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
                 }
             }
             3 -> {
-                val g = runCatching { ModalDrumGenre.valueOf(decoded.genreName) }.getOrElse { ModalDrumGenre.ANY }
-                val resG = ModalDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
+                val g = runCatching { HybridDrumGenre.valueOf(decoded.genreName) }.getOrElse {
+                    runCatching { HybridDrumSynth.mapLegacyModalGenre(ModalDrumGenre.valueOf(decoded.genreName)) }
+                        .getOrElse { HybridDrumGenre.ANY }
+                }
+                val resG = HybridDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
-                    val rawPads = ModalDrumSynth.generateRandomModalKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
+                    val rawPads = if (decoded.engineTag.equals("MDL", ignoreCase = true)) {
+                        val legacyGenre = runCatching { ModalDrumGenre.valueOf(decoded.genreName) }.getOrElse { ModalDrumGenre.ANY }
+                        ModalDrumSynth.generateRandomModalKit(ModalDrumSynth.resolveGenre(legacyGenre, Random(seedInt xor 0x404B00)), decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
+                    } else {
+                        HybridDrumSynth.generateRandomHybridKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
+                    }
                     val shaped = shapeLegacyPads(rawPads)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }
                 withContext(Dispatchers.Main.immediate) {
                     cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
                     val (canPrev, canNext) = modalHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
-                    _state.update { it.copy(activeTab = 3, selectedModalGenre = g, resolvedModalGenre = resG, modalSeedHex = decoded.seedHex, modalPads = slots, canPrevModalKit = canPrev, canNextModalKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED MDL: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
+                    _state.update { it.copy(activeTab = 3, selectedHybridGenre = g, resolvedHybridGenre = resG, modalSeedHex = decoded.seedHex, modalPads = slots, canPrevModalKit = canPrev, canNextModalKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, grooveBpmOverride = decoded.bpm, statusMessage = "IMPORTED HYB: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                 }
             }
             4 -> {

@@ -245,8 +245,8 @@ fun PadSlotUi.isFreeCollectorSlot(): Boolean = isEmptyCollectorSlot() && collect
 
 enum class MixtapeTemplate(val label: String, val defaultBpm: Int) {
     TRAP_DRILL("TRAP / DRILL (VA+808+FM)", 140),
-    BOOMBAP_LOFI("BOOM BAP / LO-FI (VA+808+MDL)", 92),
-    AFRO_AMAPIANO("AFRO / AMAPIANO (AFR+808+MDL+LAT)", 114),
+    BOOMBAP_LOFI("BOOM BAP / LO-FI (VA+808+HYB)", 92),
+    AFRO_AMAPIANO("AFRO / AMAPIANO (AFR+808+HYB+LAT)", 114),
     CLUB_RAVE("CLUB / RAVE (VA+FM+ADD)", 128),
     DUB_SOUNDSYSTEM("DUB SOUND SYSTEM (VA+808+LAT)", 136),
     CINEMA_WORLD("WORLD / CINEMA (ASI+PRC+LAT+AFR)", 118)
@@ -261,7 +261,7 @@ enum class MutateIntensity(val label: String, val passes: Int) {
 }
 
 data class GeneratorUiState(
-    val activeTab: Int = 0, // 0=VA, 1=808, 2=FM, 3=MDL, 4=CHP, 5=ADD, 7=LAT, 12=PRC, 17=AFR, 18=ASI, 19=OPT, 20=PADS
+    val activeTab: Int = 0, // 0=VA, 1=808, 2=FM, 3=HYB, 4=CHP, 5=ADD, 7=LAT, 12=PRC, 17=AFR, 18=ASI, 19=OPT, 20=PADS
     // Tab 0: Virtual Analog Drum Synth State
     val selectedDrumGenre: KitFlavor = KitFlavor.TR808_TRAP_DRILL,
     val resolvedDrumGenre: KitFlavor = KitFlavor.TR808_TRAP_DRILL,
@@ -286,6 +286,8 @@ data class GeneratorUiState(
     // Tab 3: Physical Modeling Modal Engine State
     val selectedModalGenre: ModalDrumGenre = ModalDrumGenre.AMAPIANO_LOG,
     val resolvedModalGenre: ModalDrumGenre = ModalDrumGenre.AMAPIANO_LOG,
+    val selectedHybridGenre: HybridDrumGenre = HybridDrumGenre.BOOM_BAP_NY,
+    val resolvedHybridGenre: HybridDrumGenre = HybridDrumGenre.BOOM_BAP_NY,
     val modalSeedHex: String = "0D04",
     val modalPads: List<PadSlotUi> = emptyList(),
     val canPrevModalKit: Boolean = false,
@@ -548,7 +550,7 @@ data class GeneratorUiState(
         get() = grooveBpmOverride ?: when (activeTab) {
             1 -> resolved808Genre.suggestedBpm()
             2 -> resolvedFmGenre.suggestedBpm()
-            3 -> resolvedModalGenre.suggestedBpm()
+            3 -> resolvedHybridGenre.suggestedBpm()
             4 -> resolvedChipGenre.suggestedBpm()
             5 -> resolvedAdditiveGenre.suggestedBpm()
             7 -> resolvedPercGenre.suggestedBpm()

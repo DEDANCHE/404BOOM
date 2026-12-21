@@ -72,7 +72,7 @@ fun RandomPadGeneratorViewModel.queueActiveKitToBankImpl(bankChar: Char) {
     val (tag, genreLabel, seed) = when (tab) {
         1 -> Triple("808", current.resolved808Genre.shortLabel, current.sub808SeedHex)
         2 -> Triple("FM", current.resolvedFmGenre.shortLabel, current.fmSeedHex)
-        3 -> Triple("MDL", current.resolvedModalGenre.shortLabel, current.modalSeedHex)
+        3 -> Triple("HYB", current.resolvedHybridGenre.shortLabel, current.modalSeedHex)
         4 -> Triple("CHP", current.resolvedChipGenre.shortLabel, current.chipSeedHex)
         5 -> Triple("ADD", current.resolvedAdditiveGenre.shortLabel, current.additiveSeedHex)
         7 -> Triple("LAT", current.resolvedPercGenre.shortLabel, current.percSeedHex)
@@ -150,12 +150,12 @@ private fun MixtapeTemplate.slots(): List<MixSlot> = when (this) {
     MixtapeTemplate.BOOMBAP_LOFI -> listOf(
         MixSlot('A', "VA", "Boom-Bap", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.BOOM_BAP, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
         MixSlot('B', "808", "Boom-Bap 808", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.BOOM_BAP, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-        MixSlot('C', "MDL", "Boom-Bap Mdl", false) { r, rn, sc, cc -> ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.BOOM_BAP, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('C', "HYB", "Boom-Bap Hyb", false) { r, rn, sc, cc -> HybridDrumSynth.generateRandomHybridKit(HybridDrumGenre.BOOM_BAP_NY, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
     )
     MixtapeTemplate.AFRO_AMAPIANO -> listOf(
         MixSlot('A', "AFR", "Afrobeat", false) { r, rn, sc, cc -> AfricanPercSynth.generateRandomAfricanPercKit(AfricanPercGenre.AFROBEAT_LAGOS, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
         MixSlot('B', "808", "Amapiano Log", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.AMAPIANO_LOG, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-        MixSlot('C', "MDL", "Amapiano Mdl", false) { r, rn, sc, cc -> ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.AMAPIANO_LOG, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('C', "HYB", "Amapiano Hyb", false) { r, rn, sc, cc -> HybridDrumSynth.generateRandomHybridKit(HybridDrumGenre.AMAPIANO_SHATTA, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
         MixSlot('D', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.SALSA_CUBANA, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) }
     )
     MixtapeTemplate.CLUB_RAVE -> listOf(
@@ -464,7 +464,7 @@ fun RandomPadGeneratorViewModel.buildKitFolderName(
     val rawGenre = when (tab) {
         1 -> st.resolved808Genre.shortLabel
         2 -> st.resolvedFmGenre.shortLabel
-        3 -> st.resolvedModalGenre.shortLabel
+        3 -> st.resolvedHybridGenre.shortLabel
         4 -> st.resolvedChipGenre.shortLabel
         5 -> st.resolvedAdditiveGenre.shortLabel
         7 -> st.resolvedPercGenre.shortLabel
@@ -504,7 +504,7 @@ fun RandomPadGeneratorViewModel.buildKitFolderName(
     val prefix = when (tab) {
         1 -> "SP404_808"
         2 -> "SP404_FM"
-        3 -> "SP404_MDL"
+        3 -> "SP404_HYB"
         4 -> "SP404_CHIP"
         5 -> "SP404_ADD"
         7 -> "SP404_LAT"
@@ -537,7 +537,7 @@ fun RandomPadGeneratorViewModel.writeUnzippedKitToFolderImpl(folder: PlatformFol
     val (genreLabel, baseBpm, kindTag) = when (tab) {
         1 -> Triple("808_${current.resolved808Genre.shortLabel}", current.resolved808Genre.suggestedBpm(), "808")
         2 -> Triple("FM_${current.resolvedFmGenre.shortLabel}", current.resolvedFmGenre.suggestedBpm(), "FM")
-        3 -> Triple("MDL_${current.resolvedModalGenre.shortLabel}", current.resolvedModalGenre.suggestedBpm(), "MDL")
+        3 -> Triple("HYB_${current.resolvedHybridGenre.shortLabel}", current.resolvedHybridGenre.suggestedBpm(), "HYB")
         4 -> Triple("CHIP_${current.resolvedChipGenre.shortLabel}", current.resolvedChipGenre.suggestedBpm(), "CHIP")
         5 -> Triple("ADD_${current.resolvedAdditiveGenre.shortLabel}", current.resolvedAdditiveGenre.suggestedBpm(), "ADD")
         7 -> Triple("LAT_${current.resolvedPercGenre.shortLabel}", current.resolvedPercGenre.suggestedBpm(), "LAT")
@@ -873,7 +873,7 @@ fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String? {
     val rawGenre = when (tab) {
         1 -> current.resolved808Genre.shortLabel
         2 -> current.resolvedFmGenre.shortLabel
-        3 -> current.resolvedModalGenre.shortLabel
+        3 -> current.resolvedHybridGenre.shortLabel
         4 -> current.resolvedChipGenre.shortLabel
         5 -> current.resolvedAdditiveGenre.shortLabel
         7 -> current.resolvedPercGenre.shortLabel
@@ -913,7 +913,7 @@ fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String? {
     val prefix = when (tab) {
         1 -> "SP404_808"
         2 -> "SP404_FM"
-        3 -> "SP404_MDL"
+        3 -> "SP404_HYB"
         4 -> "SP404_CHIP"
         5 -> "SP404_ADD"
         7 -> "SP404_LAT"
@@ -952,7 +952,7 @@ fun RandomPadGeneratorViewModel.writeLocalZipImpl(destination: PlatformZipDestin
     val (genreLabel, baseBpm, kindTag) = when (tab) {
         1 -> Triple("808_${current.resolved808Genre.shortLabel}", current.resolved808Genre.suggestedBpm(), "808")
         2 -> Triple("FM_${current.resolvedFmGenre.shortLabel}", current.resolvedFmGenre.suggestedBpm(), "FM")
-        3 -> Triple("MDL_${current.resolvedModalGenre.shortLabel}", current.resolvedModalGenre.suggestedBpm(), "MDL")
+        3 -> Triple("HYB_${current.resolvedHybridGenre.shortLabel}", current.resolvedHybridGenre.suggestedBpm(), "HYB")
         4 -> Triple("CHIP_${current.resolvedChipGenre.shortLabel}", current.resolvedChipGenre.suggestedBpm(), "CHIP")
         5 -> Triple("ADD_${current.resolvedAdditiveGenre.shortLabel}", current.resolvedAdditiveGenre.suggestedBpm(), "ADD")
         7 -> Triple("LAT_${current.resolvedPercGenre.shortLabel}", current.resolvedPercGenre.suggestedBpm(), "LAT")
@@ -1021,7 +1021,7 @@ fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsbExport, d
     val (baseBpm, genreTag, kindTag) = when (tab) {
         1 -> Triple(current.resolved808Genre.suggestedBpm(), "808_${current.resolved808Genre.shortLabel}", "808")
         2 -> Triple(current.resolvedFmGenre.suggestedBpm(), "FM_${current.resolvedFmGenre.shortLabel}", "FM")
-        3 -> Triple(current.resolvedModalGenre.suggestedBpm(), "MDL_${current.resolvedModalGenre.shortLabel}", "MDL")
+        3 -> Triple(current.resolvedHybridGenre.suggestedBpm(), "HYB_${current.resolvedHybridGenre.shortLabel}", "HYB")
         4 -> Triple(current.resolvedChipGenre.suggestedBpm(), "CHIP_${current.resolvedChipGenre.shortLabel}", "CHIP")
         5 -> Triple(current.resolvedAdditiveGenre.suggestedBpm(), "ADD_${current.resolvedAdditiveGenre.shortLabel}", "ADD")
         7 -> Triple(current.resolvedPercGenre.suggestedBpm(), "LAT_${current.resolvedPercGenre.shortLabel}", "LAT")

@@ -6,7 +6,7 @@ fun KitPad.hatPriority(): Int {
         9, 31 -> return 2 // R-100/TR-707 closed hi-hat cuts open hi-hat.
         10, 32 -> return 1
     }
-    val voice = drumPatch?.voice ?: fmPatch?.voice ?: modalPatch?.voice ?: chipPatch?.voice ?: additivePatch?.voice
+    val voice = drumPatch?.voice ?: fmPatch?.voice ?: modalPatch?.voice ?: hybridPatch?.voice ?: chipPatch?.voice ?: additivePatch?.voice
         ?: vintageDrumPatch?.let { VintageDrumSynth.drumVoice(it.presetId) }
     val articulation = drumPatch?.articulation ?: fmPatch?.articulation ?: modalPatch?.articulation
         ?: chipPatch?.articulation ?: additivePatch?.articulation

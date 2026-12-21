@@ -83,6 +83,7 @@ fun AsciiRotaryKnobPanel(
             it.drumPatch?.let { p -> append("VA:").append(p.voice.ordinal).append(':').append(p.rhythmModel?.ordinal ?: -1).append(';') }
             it.fmPatch?.let { p -> append("FM:").append(p.voice.ordinal).append(';') }
             it.modalPatch?.let { p -> append("MDL:").append(p.voice.ordinal).append(';') }
+            it.hybridPatch?.let { p -> append("HYB:").append(p.voice.ordinal).append(':').append(p.bodyMode.ordinal).append(':').append(p.transientMode.ordinal).append(';') }
             it.chipPatch?.let { p ->
                 append("CHP:").append(p.voice.ordinal)
                     .append(':').append(p.dmgApu)

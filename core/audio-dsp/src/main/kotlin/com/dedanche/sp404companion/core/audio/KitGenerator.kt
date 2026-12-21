@@ -11,6 +11,7 @@ data class KitPad(
     val sub808Patch: Sub808Patch? = null,
     val fmPatch: FmDrumPatch? = null,
     val modalPatch: ModalDrumPatch? = null,
+    val hybridPatch: HybridDrumPatch? = null,
     val chipPatch: ChipDrumPatch? = null,
     val additivePatch: AdditiveDrumPatch? = null,
     val percPatch: HandPercPatch? = null,
@@ -92,6 +93,7 @@ data class KitPad(
             sub808Patch = sub808Patch?.copy(level = 1f),
             fmPatch = fmPatch?.let { it.copy(level = 1f, chordSemitones = it.chordSemitones.toList()) },
             modalPatch = modalPatch?.copy(level = 1f),
+            hybridPatch = hybridPatch?.copy(level = 1f),
             chipPatch = chipPatch?.let { it.copy(level = 1f, arpSemitones = it.arpSemitones.copyOf()) },
             additivePatch = additivePatch?.copy(level = 1f),
             percPatch = percPatch?.copy(level = 1f),
@@ -123,6 +125,7 @@ data class KitPad(
             sub808Patch == other.sub808Patch &&
             fmPatch == other.fmPatch &&
             modalPatch == other.modalPatch &&
+            hybridPatch == other.hybridPatch &&
             chipPatch == other.chipPatch &&
             additivePatch == other.additivePatch &&
             percPatch == other.percPatch &&
@@ -147,6 +150,7 @@ data class KitPad(
         result = 31 * result + (sub808Patch?.hashCode() ?: 0)
         result = 31 * result + (fmPatch?.hashCode() ?: 0)
         result = 31 * result + (modalPatch?.hashCode() ?: 0)
+        result = 31 * result + (hybridPatch?.hashCode() ?: 0)
         result = 31 * result + (chipPatch?.hashCode() ?: 0)
         result = 31 * result + (additivePatch?.hashCode() ?: 0)
         result = 31 * result + (percPatch?.hashCode() ?: 0)

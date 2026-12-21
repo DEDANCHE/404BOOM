@@ -46,7 +46,8 @@ fun RandomPadGeneratorViewModel.resolveActiveGroovePatternImpl(st: GeneratorUiSt
                 }
             } else null,
             malletRootNote = st.rootNote,
-            vintageDrumGenre = st.resolvedVintageDrumGenre
+            vintageDrumGenre = st.resolvedVintageDrumGenre,
+            hybridGenre = st.resolvedHybridGenre
         )
     val steps = st.customGrooveSteps ?: base.steps
     val swing = st.grooveSwingOverride ?: base.swingPercent

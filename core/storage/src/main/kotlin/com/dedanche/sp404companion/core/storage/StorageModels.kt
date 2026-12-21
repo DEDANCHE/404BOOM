@@ -39,7 +39,7 @@ object StoredEngineDescriptors {
         StoredEngineDescriptor(0, "VA", "drumPads", "drum"),
         StoredEngineDescriptor(1, "808", "sub808Pads", "sub808"),
         StoredEngineDescriptor(2, "FM", "fmPads", "fm"),
-        StoredEngineDescriptor(3, "MDL", "modalPads", "modal"),
+        StoredEngineDescriptor(3, "HYB", "modalPads", "modal"),
         StoredEngineDescriptor(4, "CHP", "chipPads", "chip"),
         StoredEngineDescriptor(5, "ADD", "additivePads", "additive"),
         StoredEngineDescriptor(7, "LAT", "percPads", "perc"),

@@ -95,7 +95,7 @@ enum class DrumHitBank(val tab: Int, val tag: String, val label: String) {
 
         addSource("VA", CuratedGenreSets.va808 + CuratedGenreSets.va909, KitGenerator::generateRandomKit)
         addSource("FM", CuratedGenreSets.fm, FmDrumSynth::generateRandomFmKit)
-        addSource("MDL", CuratedGenreSets.modal, ModalDrumSynth::generateRandomModalKit)
+        addSource("HYB", HybridDrumGenre.entries.filterNot { it == HybridDrumGenre.ANY }, HybridDrumSynth::generateRandomHybridKit)
         addSource("ADD", CuratedGenreSets.additive, AdditiveDrumSynth::generateRandomAdditiveKit)
         addSource("CHP", ChipDrumGenre.entries.filterNot { it == ChipDrumGenre.ANY }, ChipDrumSynth::generateRandomChipKit)
         if (group != Group.PEDAL_HAT) {
@@ -203,7 +203,7 @@ enum class DrumHitBank(val tab: Int, val tag: String, val label: String) {
 }
 
 fun KitPad.drumVoice(): DrumVoice? = drumPatch?.voice ?: fmPatch?.voice
-    ?: modalPatch?.voice ?: chipPatch?.voice ?: additivePatch?.voice ?: vintageDrumVoice()
+    ?: modalPatch?.voice ?: hybridPatch?.voice ?: chipPatch?.voice ?: additivePatch?.voice ?: vintageDrumVoice()
 
 private fun KitPad.vintageDrumVoice(): DrumVoice? {
     val patch = vintageDrumPatch ?: return null

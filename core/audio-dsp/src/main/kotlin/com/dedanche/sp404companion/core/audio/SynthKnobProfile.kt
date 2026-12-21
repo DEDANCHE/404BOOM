@@ -40,6 +40,7 @@ object SynthKnobBank {
         pad.sub808Patch != null -> true
         pad.fmPatch != null -> true
         pad.modalPatch != null -> true
+        pad.hybridPatch != null -> true
         pad.additivePatch != null -> true
         pad.chipPatch != null -> true
         pad.percPatch != null -> true
@@ -58,6 +59,7 @@ object SynthKnobBank {
             ?: pad.sub808Patch?.let(::sub808Knobs)
             ?: pad.fmPatch?.let(::fmKnobs)
             ?: pad.modalPatch?.let(::modalKnobs)
+            ?: pad.hybridPatch?.let(::hybridKnobs)
             ?: pad.additivePatch?.let(::additiveKnobs)
             ?: pad.chipPatch?.let(::chipKnobs)
             ?: pad.percPatch?.let(::latKnobs)
@@ -214,6 +216,51 @@ object SynthKnobBank {
                 spec("fm.sweep", "SWEEP", -24f, 42f, "st", bipolar = true),
                 spec("fm.drive", "DRIVE", 0f, 100f, "%")
             )
+        }
+        return head + tail
+    }
+
+    private fun hybridKnobs(p: HybridDrumPatch): List<SynthKnobSpec> {
+        val isHatFamily = p.voice in setOf(DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL, DrumVoice.SHAKER)
+        val minPitch = if (isHatFamily) 400f else 28f
+        val maxPitch = if (isHatFamily) 12000f else 2400f
+        val head = listOf(
+            spec("pitch", "PITCH", minPitch, maxPitch, "Hz", logScale = true),
+            spec("decay", "DECAY", 20f, 1800f, "ms", logScale = true),
+            spec("tone", "TONE", 160f, 18000f, "Hz", logScale = true)
+        )
+        val tail = when (p.voice) {
+            DrumVoice.KICK, DrumVoice.TOM -> listOf(
+                spec("hyb.sweep", "SWEEP", 0f, 48f, "st"),
+                spec("hyb.body", "BODY", 0f, 100f, "%"),
+                spec("hyb.atk", "ATK", 0f, 100f, "%"),
+                spec("hyb.noise", "NOISE", 0f, 100f, "%"),
+                spec("hyb.grit", "GRIT", 0f, 100f, "%")
+            )
+            DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL, DrumVoice.SHAKER -> listOf(
+                spec("hyb.noise", "NOISE", 0f, 100f, "%"),
+                spec("hyb.fmrat", "FM RAT", 0.5f, 9.5f, ""),
+                spec("hyb.atk", "ATK", 0f, 100f, "%"),
+                spec("hyb.q", "RES Q", 0.5f, 6.5f, "Q"),
+                spec("hyb.grit", "GRIT", 0f, 100f, "%")
+            )
+            else -> if (p.bodyMode == HybridBodyMode.MODAL_COMB) {
+                listOf(
+                    spec("hyb.body", "BODY", 0f, 100f, "%"),
+                    spec("hyb.comb", "COMB", 0f, 100f, "%"),
+                    spec("hyb.atk", "ATK", 0f, 100f, "%"),
+                    spec("hyb.noise", "NOISE", 0f, 100f, "%"),
+                    spec("hyb.grit", "GRIT", 0f, 100f, "%")
+                )
+            } else {
+                listOf(
+                    spec("hyb.body", "BODY", 0f, 100f, "%"),
+                    spec("hyb.atk", "ATK", 0f, 100f, "%"),
+                    spec("hyb.noise", "NOISE", 0f, 100f, "%"),
+                    spec("hyb.q", "RES Q", 0.5f, 6.5f, "Q"),
+                    spec("hyb.grit", "GRIT", 0f, 100f, "%")
+                )
+            }
         }
         return head + tail
     }
@@ -654,6 +701,22 @@ object SynthKnobBank {
                 else -> 0f
             }
         }
+        pad.hybridPatch?.let { p ->
+            return when (id) {
+                "pitch" -> p.baseHz
+                "decay" -> p.decayMs
+                "tone" -> p.toneHz
+                "hyb.sweep" -> p.pitchEnvSemis
+                "hyb.comb" -> p.combMix * 100f
+                "hyb.fmrat" -> p.fmRatio
+                "hyb.body" -> p.bodyMix * 100f
+                "hyb.atk" -> p.attackMix * 100f
+                "hyb.noise" -> p.noiseMix * 100f
+                "hyb.q" -> p.filterQ
+                "hyb.grit" -> p.grit * 100f
+                else -> 0f
+            }
+        }
         pad.modalPatch?.let { p ->
             return when (id) {
                 "pitch" -> p.fundamentalHz
@@ -954,6 +1017,23 @@ object SynthKnobBank {
                 else -> p
             }.validated()
             return pad.copy(fmPatch = q, pcm = ShortArray(0), preserveRenderedAudio = false)
+        }
+        pad.hybridPatch?.let { p ->
+            val q = when (specId) {
+                "pitch" -> p.copy(baseHz = value.coerceIn(28f, 14000f))
+                "decay" -> p.copy(decayMs = value.coerceIn(20f, 2400f))
+                "tone" -> p.copy(toneHz = value.coerceIn(120f, 19000f))
+                "hyb.sweep" -> p.copy(pitchEnvSemis = value.coerceIn(0f, 48f))
+                "hyb.comb" -> p.copy(combMix = (value / 100f).coerceIn(0f, 1f))
+                "hyb.fmrat" -> p.copy(fmRatio = value.coerceIn(0.5f, 9.5f))
+                "hyb.body" -> p.copy(bodyMix = (value / 100f).coerceIn(0f, 1f))
+                "hyb.atk" -> p.copy(attackMix = (value / 100f).coerceIn(0f, 1f))
+                "hyb.noise" -> p.copy(noiseMix = (value / 100f).coerceIn(0f, 1f))
+                "hyb.q" -> p.copy(filterQ = value.coerceIn(0.5f, 6.5f))
+                "hyb.grit" -> p.copy(grit = (value / 100f).coerceIn(0f, 1f))
+                else -> return pad
+            }.validated()
+            return pad.copy(hybridPatch = q, pcm = ShortArray(0), preserveRenderedAudio = false)
         }
         pad.modalPatch?.let { p ->
             val q = when (specId) {

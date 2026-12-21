@@ -32,6 +32,7 @@ object PadWavNames {
         pad.sub808Patch != null -> "808"
         pad.fmPatch != null -> "FM"
         pad.modalPatch != null -> "MDL"
+        pad.hybridPatch != null -> "HYB"
         pad.chipPatch != null -> "CHP"
         pad.additivePatch != null -> "ADD"
         pad.percPatch != null -> "LAT"

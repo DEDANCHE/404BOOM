@@ -90,6 +90,7 @@ fun AsciiPadTweakBar(
     onCycleChipBitDepth: () -> Unit = {},
     onCycleChipClockMode: () -> Unit = {},
     onCycleFm: (FmPadParameter, Int) -> Unit = { _, _ -> },
+    onCycleHybrid: (HybridCycleTarget) -> Unit = {},
     onCycleMalletInstrument: () -> Unit = {},
     onCycleMalletBuzz: () -> Unit = {},
     onCycleMalletArticulation: () -> Unit = {},
@@ -444,6 +445,28 @@ fun AsciiPadTweakBar(
             }
             activePad?.fmPatch?.let { patch ->
                 FmPadTimbreControls(patch, idx, fg, dim, accent, canTweak, onCycleFm)
+            }
+            activePad?.hybridPatch?.let { hyb ->
+                val bodyTag = when (hyb.bodyMode) {
+                    HybridBodyMode.VA_SINE -> "SIN"
+                    HybridBodyMode.VA_TRI -> "TRI"
+                    HybridBodyMode.VA_SAW -> "SAW"
+                    HybridBodyMode.MODAL_COMB -> "MOD"
+                }
+                val atkTag = when (hyb.transientMode) {
+                    HybridTransientMode.FM_2OP -> "FM2"
+                    HybridTransientMode.HP_CLICK -> "CLK"
+                }
+                val noiseTag = when (hyb.noiseMode) {
+                    HybridNoiseMode.WHITE -> "WHT"
+                    HybridNoiseMode.PINK -> "PNK"
+                    HybridNoiseMode.BROWN -> "BRN"
+                    HybridNoiseMode.LFSR -> "LFS"
+                }
+                PadTimbreControl("[BODY: $bodyTag]", accent, accent, canTweak) { onCycleHybrid(HybridCycleTarget.BODY) }
+                PadTimbreControl("[ATK: $atkTag]", fg, dim, canTweak) { onCycleHybrid(HybridCycleTarget.TRANSIENT) }
+                PadTimbreControl("[NOISE: $noiseTag]", fg, dim, canTweak) { onCycleHybrid(HybridCycleTarget.NOISE) }
+                PadTimbreControl("[FLT: ${hyb.filterMode.name}]", fg, dim, canTweak) { onCycleHybrid(HybridCycleTarget.FILTER) }
             }
             val malletPatch = activePad?.malletPatch
             if (malletPatch != null) {

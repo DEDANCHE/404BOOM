@@ -782,7 +782,8 @@ object AsciiGrooveSequencer {
         malletGenre: MalletGenre = MalletGenre.ANY,
         malletNotes: List<Int?>? = null,
         malletRootNote: Int = 60,
-        vintageDrumGenre: VintageDrumGenre = VintageDrumGenre.DMX_SYNTH
+        vintageDrumGenre: VintageDrumGenre = VintageDrumGenre.DMX_SYNTH,
+        hybridGenre: HybridDrumGenre? = null
     ): GroovePattern {
         if (activeTab == DrumHitBank.BASS_DRUM.tab) return BASS_DRUM_GROOVE
         if (activeTab == DrumHitBank.SNARE_DRUM.tab) return SNARE_DRUM_GROOVE
@@ -859,7 +860,19 @@ object AsciiGrooveSequencer {
                 FmDrumGenre.PC98_ARCADE_FM, FmDrumGenre.GABBER_DIST_FM, FmDrumGenre.TRANCE_PSY_FM -> FOUR_FLOOR_GROOVE
                 else -> TRAP_DRILL_GROOVE
             }
-            3 -> when (modalGenre) {
+            3 -> if (hybridGenre != null) {
+                when (hybridGenre) {
+                    HybridDrumGenre.UK_GARAGE -> UKG_2STEP_GROOVE
+                    HybridDrumGenre.JUNGLE_BREAK -> DNB_BREAK_GROOVE
+                    HybridDrumGenre.DUB_TECHNO,
+                    HybridDrumGenre.INDUSTRIAL_EBM,
+                    HybridDrumGenre.ELECTRO_DETROIT,
+                    HybridDrumGenre.IDM_GLITCH -> FOUR_FLOOR_GROOVE
+                    HybridDrumGenre.AMAPIANO_SHATTA -> AFRO_DEMBOW_GROOVE
+                    HybridDrumGenre.TRAP_PHONK -> TRAP_DRILL_GROOVE
+                    else -> BOOM_BAP_GROOVE
+                }
+            } else when (modalGenre) {
                 ModalDrumGenre.SHATTA -> SHATTA_GROOVE
                 ModalDrumGenre.BELE -> CaribbeanGrooves.pattern("BELE_DOU")
                 ModalDrumGenre.GWO_KA -> CaribbeanGrooves.pattern("LEWOZ")

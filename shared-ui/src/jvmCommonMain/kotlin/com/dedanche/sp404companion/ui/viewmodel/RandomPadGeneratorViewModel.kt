@@ -218,7 +218,7 @@ class RandomPadGeneratorViewModel(
     val drumHistory = EngineHistory<KitFlavor>(MAX_HISTORY)
     val sub808History = EngineHistory<Sub808Genre>(MAX_HISTORY)
     val fmHistory = EngineHistory<FmDrumGenre>(MAX_HISTORY)
-    val modalHistory = EngineHistory<ModalDrumGenre>(MAX_HISTORY)
+    val modalHistory = EngineHistory<HybridDrumGenre>(MAX_HISTORY)
     val chipHistory = EngineHistory<ChipDrumGenre>(MAX_HISTORY)
     val additiveHistory = EngineHistory<AdditiveDrumGenre>(MAX_HISTORY)
     val percHistory = EngineHistory<HandPercGenre>(MAX_HISTORY)
@@ -281,7 +281,7 @@ class RandomPadGeneratorViewModel(
             KitFlavor.TR909_FACTORY + CuratedGenreSets.va909
     val available808Genres: List<Sub808Genre> = listOf(Sub808Genre.ANY) + CuratedGenreSets.sub808
     val availableFmGenres: List<FmDrumGenre> = listOf(FmDrumGenre.ANY) + CuratedGenreSets.fm
-    val availableModalGenres: List<ModalDrumGenre> = listOf(ModalDrumGenre.ANY) + CuratedGenreSets.modal
+    val availableHybridGenres: List<HybridDrumGenre> = listOf(HybridDrumGenre.ANY) + HybridDrumGenre.entries.filter { it != HybridDrumGenre.ANY }
     val availableChipGenres: List<ChipDrumGenre> = ChipDrumGenre.entries.toList()
     val availableAdditiveGenres: List<AdditiveDrumGenre> = listOf(AdditiveDrumGenre.ANY) + CuratedGenreSets.additive
     val availablePercGenres: List<HandPercGenre> = HandPercGenre.entries.toList()
@@ -321,6 +321,7 @@ class RandomPadGeneratorViewModel(
                 val res808 = restored.resolved808Genre ?: (if (restored.selected808Genre == Sub808Genre.ANY) Sub808Genre.TRAP_DRILL else restored.selected808Genre)
                 val resFm = restored.resolvedFmGenre ?: (if (restored.selectedFmGenre == FmDrumGenre.ANY) FmDrumGenre.DIGITONE_CLUB else restored.selectedFmGenre)
                 val resModal = restored.resolvedModalGenre ?: (if (restored.selectedModalGenre == ModalDrumGenre.ANY) ModalDrumGenre.AMAPIANO_LOG else restored.selectedModalGenre)
+                val resHybrid = restored.resolvedHybridGenre ?: (if (restored.selectedHybridGenre == HybridDrumGenre.ANY) HybridDrumGenre.BOOM_BAP_NY else restored.selectedHybridGenre)
                 val resChip = restored.resolvedChipGenre ?: (if (restored.selectedChipGenre == ChipDrumGenre.ANY) ChipDrumGenre.GAMEBOY_DMG else restored.selectedChipGenre)
                 val resAdditive = restored.resolvedAdditiveGenre ?: (if (restored.selectedAdditiveGenre == AdditiveDrumGenre.ANY) AdditiveDrumGenre.CRYSTAL_GLASS else restored.selectedAdditiveGenre)
                 val resPerc = restored.resolvedPercGenre ?: (if (restored.selectedPercGenre == HandPercGenre.ANY) HandPercGenre.SALSA_CUBANA else restored.selectedPercGenre)
@@ -355,6 +356,8 @@ class RandomPadGeneratorViewModel(
                         fmSeedHex = restored.fmSeedHex,
                         selectedModalGenre = restored.selectedModalGenre,
                         resolvedModalGenre = resModal,
+                        selectedHybridGenre = restored.selectedHybridGenre,
+                        resolvedHybridGenre = resHybrid,
                         modalSeedHex = restored.modalSeedHex,
                         selectedChipGenre = restored.selectedChipGenre,
                         resolvedChipGenre = resChip,
@@ -545,7 +548,7 @@ class RandomPadGeneratorViewModel(
                 0 -> "VA: ${current.resolvedDrumGenre.shortLabel.uppercase()} #${current.drumSeedHex}"
                 1 -> "808: ${current.resolved808Genre.shortLabel.uppercase()} #${current.sub808SeedHex}"
                 2 -> "FM: ${current.resolvedFmGenre.shortLabel.uppercase()} #${current.fmSeedHex}"
-                3 -> "MDL: ${current.resolvedModalGenre.shortLabel.uppercase()} #${current.modalSeedHex}"
+                3 -> "HYB: ${current.resolvedHybridGenre.shortLabel.uppercase()} #${current.modalSeedHex}"
                 4 -> "CHP: ${current.resolvedChipGenre.shortLabel.uppercase()} #${current.chipSeedHex}"
                 5 -> "ADD: ${current.resolvedAdditiveGenre.shortLabel.uppercase()} #${current.additiveSeedHex}"
                 7 -> "LAT: ${current.resolvedPercGenre.shortLabel.uppercase()} #${current.percSeedHex}"
@@ -633,7 +636,7 @@ class RandomPadGeneratorViewModel(
         when (tab) {
             EngineTab.SUB808 -> install(sub808History, current.sub808SeedHex, current.resolved808Genre) { it.copy(sub808Pads = pads) }
             EngineTab.FM -> install(fmHistory, current.fmSeedHex, current.resolvedFmGenre) { it.copy(fmPads = pads) }
-            EngineTab.MDL -> install(modalHistory, current.modalSeedHex, current.resolvedModalGenre) { it.copy(modalPads = pads) }
+            EngineTab.HYB -> install(modalHistory, current.modalSeedHex, current.resolvedHybridGenre) { it.copy(modalPads = pads) }
             EngineTab.CHP -> install(chipHistory, current.chipSeedHex, current.resolvedChipGenre) { it.copy(chipPads = pads) }
             EngineTab.ADD -> install(additiveHistory, current.additiveSeedHex, current.resolvedAdditiveGenre) { it.copy(additivePads = pads) }
             EngineTab.LAT -> install(percHistory, current.percSeedHex, current.resolvedPercGenre) { it.copy(percPads = pads) }
@@ -714,13 +717,13 @@ class RandomPadGeneratorViewModel(
         if (_state.value.autoRollOnGenreChange) rollFmKit() else persistAsync()
     }
 
-    fun selectModalGenre(genre: ModalDrumGenre) {
+    fun selectHybridGenre(genre: HybridDrumGenre) {
         cancelRollForTab(3)
         tweakJob?.cancel()
         clearPadUndoForTab(3)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.modalPads else current.modalPads.map { it.copy(isLocked = false) }
-            current.copy(selectedModalGenre = genre, modalPads = updatedPads, grooveBpmOverride = null, statusMessage = "MDL GENRE: ${genre.shortLabel.uppercase()}")
+            current.copy(selectedHybridGenre = genre, modalPads = updatedPads, grooveBpmOverride = null, statusMessage = "HYB GENRE: ${genre.shortLabel.uppercase()}")
         }
         if (_state.value.autoRollOnGenreChange) rollModalKit() else persistAsync()
     }
@@ -858,7 +861,7 @@ class RandomPadGeneratorViewModel(
                 3 -> {
                     val updated = current.modalPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
                     modalHistory.updateCurrentPads(updated)
-                    current.copy(modalPads = updated, statusMessage = "MDL PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
+                    current.copy(modalPads = updated, statusMessage = "HYB PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED", updated.count { it.isLocked }))
                 }
                 4 -> {
                     val updated = current.chipPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }

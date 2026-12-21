@@ -21,6 +21,7 @@ fun KitPad.telemetrySummary(): String {
     val sub808Patch = sub808Patch
     val fmPatch = fmPatch
     val modalPatch = modalPatch
+    val hybridPatch = hybridPatch
     val chipPatch = chipPatch
     val additivePatch = additivePatch
     val percPatch = percPatch
@@ -88,6 +89,26 @@ fun KitPad.telemetrySummary(): String {
             modalPatch.fundamentalHz.roundToInt(),
             modalPatch.decayMs.roundToInt(),
             modalPatch.toneHz / 1000f
+        )
+    }
+    hybridPatch != null -> {
+        val bodyTag = when (hybridPatch.bodyMode) {
+            HybridBodyMode.VA_SINE -> "SIN"
+            HybridBodyMode.VA_TRI -> "TRI"
+            HybridBodyMode.VA_SAW -> "SAW"
+            HybridBodyMode.MODAL_COMB -> "MOD"
+        }
+        val trTag = when (hybridPatch.transientMode) {
+            HybridTransientMode.FM_2OP -> "FM2"
+            HybridTransientMode.HP_CLICK -> "CLK"
+        }
+        "%s/%s | %dHZ | %dMS | %.1fK".format(
+            Locale.ROOT,
+            bodyTag,
+            trTag,
+            hybridPatch.baseHz.roundToInt(),
+            hybridPatch.decayMs.roundToInt(),
+            hybridPatch.toneHz / 1000f
         )
     }
     chipPatch != null -> {
@@ -249,6 +270,7 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues {
     val sub808Patch = sub808Patch
     val fmPatch = fmPatch
     val modalPatch = modalPatch
+    val hybridPatch = hybridPatch
     val chipPatch = chipPatch
     val additivePatch = additivePatch
     val percPatch = percPatch
@@ -289,6 +311,14 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues {
         drv = "%d%%".format(Locale.ROOT, (modalPatch.drive * 100f).roundToInt()),
         pnc = "%d%%".format(Locale.ROOT, (modalPatch.transientPunch * 100f).roundToInt()),
         res = "Q%d".format(Locale.ROOT, modalPatch.resonanceQ.roundToInt())
+    )
+    hybridPatch != null -> TweakDisplayValues(
+        pit = formatCompactHz(hybridPatch.baseHz),
+        dec = formatCompactMs(hybridPatch.decayMs),
+        ton = formatCompactHz(hybridPatch.toneHz),
+        drv = "%d%%".format(Locale.ROOT, (hybridPatch.grit * 100f).roundToInt()),
+        pnc = "%d%%".format(Locale.ROOT, (hybridPatch.attackMix * 100f).roundToInt()),
+        res = "%.1f".format(Locale.ROOT, hybridPatch.filterQ)
     )
     chipPatch != null -> TweakDisplayValues(
         pit = formatCompactHz(chipPitchControlHz(chipPatch),
