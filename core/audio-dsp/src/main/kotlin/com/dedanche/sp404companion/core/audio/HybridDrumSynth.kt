@@ -235,8 +235,8 @@ object HybridDrumSynth {
         val combDampAlpha = 1.0 - exp(-TWO_PI * (toneHz * 0.9).coerceIn(800.0, 14000.0) / renderRate)
         val combFb = (0.35 + patch.combMix * 0.48).coerceIn(0.2, 0.88)
         val effectiveCombMix = if (patch.voice in setOf(DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL, DrumVoice.SHAKER)) {
-            patch.combMix * 0.12
-        } else patch.combMix
+            patch.combMix.toDouble() * 0.12
+        } else patch.combMix.toDouble()
         val strikeTicks = maxOf(8, (0.0012 * renderRate).roundToInt())
 
         // Layer 2 state: 2-op FM pair + rate-invariant HP click filter
@@ -287,7 +287,7 @@ object HybridDrumSynth {
 
         val postChain = PostChainProcessor(
             drive = grit * 0.72,
-            driveCharacter = DriveCharacter.SOFT_TAPE,
+            driveCharacter = DriveCharacter.TAPE_WARMTH,
             vintageMode = if (grit > 0.15) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT,
             filterType = AntiAliasFilter.BUTTERWORTH_IIR,
             sampleRate = sr,
