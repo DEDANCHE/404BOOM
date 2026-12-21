@@ -19,8 +19,8 @@ internal enum class HybridVoicing(
 ) {
     //                                    tone  ghost   OH   cym   ring   clap  bell   drive bias
     BOOM(1, HybridDrumGenre.BOOM_BAP_NY,   .85f, -7f, 1.35f, 2.8f, .34, 10.8, 1.52, 1.8, .08),
-    GRIME(2, HybridDrumGenre.SP1200_GRIME, .78f, -6f, 1.12f, 2.4f, .45,  8.4, 1.41, 2.3, .12),
-    DUST(3, HybridDrumGenre.DUSTY_LOFI,    .65f, -8f, 1.25f, 2.5f, .22, 12.5, 1.33, 1.6, .14),
+    GRIME(2, HybridDrumGenre.SP1200_GRIME, 1.0f, -6f, 1.12f, 2.4f, .45,  8.4, 1.41, 2.3, .12),
+    DUST(3, HybridDrumGenre.DUSTY_LOFI,    1.0f, -8f, 1.25f, 2.5f, .22, 12.5, 1.33, 1.6, .14),
     JAZZ(4, HybridDrumGenre.JAZZ_HOP,      .84f, -8f, 1.65f, 3.2f, .42, 13.0, 1.59, 1.1, .02),
     UKG(5, HybridDrumGenre.UK_GARAGE,     1.10f, -6f,  .94f, 2.3f, .48,  7.0, 1.72, 1.3, .02),
     JUNGLE(6, HybridDrumGenre.JUNGLE_BREAK,1.04f,-5f, 1.10f, 2.7f, .55,  6.4, 1.46, 1.9, .06),
@@ -38,6 +38,13 @@ internal enum class HybridVoicing(
         val beat = 60000f / tempo.coerceIn(40, 300)
         val time = (beat / 500f).pow(.35f).coerceIn(.75f, 1.24f)
         val ghost = slot == 10 && p.voice == DrumVoice.SNARE
+        val hat = p.voice == DrumVoice.OPEN_HAT || p.voice == DrumVoice.CLOSED_HAT
+        val calibrationDb = when {
+            hat && (this == GRIME || this == DETROIT) -> .8f
+            hat && this == JAZZ -> 1.5f
+            p.voice == DrumVoice.SNARE && (this == DUST || this == DUB) -> -1.5f
+            else -> 0f
+        }
         val trimDb = when {
             ghost -> ghostDb
             else -> when (p.voice) {
@@ -70,7 +77,7 @@ internal enum class HybridVoicing(
         val variation = if (this == IDM) .29f else .105f
         val base = p.copy(
             voicingId = id,
-            level = p.level * 10f.pow(trimDb / 20f),
+            level = p.level * 10f.pow((trimDb + calibrationDb) / 20f),
             decayMs = minOf(p.decayMs * time * vary(variation), ceiling),
             toneHz = p.toneHz * brightness * vary(variation),
             attackMix = p.attackMix * vary(variation),
@@ -91,7 +98,6 @@ internal enum class HybridVoicing(
         }
         val snare = p.voice == DrumVoice.SNARE
         val kick = p.voice == DrumVoice.KICK
-        val hat = p.voice == DrumVoice.OPEN_HAT || p.voice == DrumVoice.CLOSED_HAT
         val voiced = when (this) {
             BOOM -> when {
                 snare -> base.copy(bodyMix = .86f, noiseMix = .65f, modalQ = 29f, combMix = .37f)
@@ -103,14 +109,15 @@ internal enum class HybridVoicing(
                 snare -> base.copy(transientMode = HybridTransientMode.HP_CLICK, attackMix = .74f)
                 else -> base
             }
-            DUST -> base.copy(attackMix = base.attackMix * .67f, filterMode = HybridFilterMode.LP,
+            DUST -> base.copy(attackMix = base.attackMix * .67f,
                 noiseMode = if (kick) HybridNoiseMode.BROWN else HybridNoiseMode.PINK)
             JAZZ -> if (hat || snare || p.voice == DrumVoice.SHAKER)
                 base.copy(transientMode = HybridTransientMode.HP_CLICK, attackMix = .14f,
                     noiseMode = HybridNoiseMode.PINK, filterMode = HybridFilterMode.BP, filterQ = .72f)
                 else base.copy(grit = .12f)
             UKG -> when {
-                hat -> base.copy(filterMode = HybridFilterMode.BP, filterQ = 1.75f, noiseMix = .72f)
+                hat -> base.copy(filterMode = HybridFilterMode.BP, filterQ = 1.75f,
+                    toneHz = base.toneHz * 1.10f, noiseMix = .72f)
                 p.voice == DrumVoice.RIMSHOT -> base.copy(fmRatio = 2.83f, fmIndex = 5f, fmDecayMs = 7f)
                 kick -> base.copy(bodyMode = HybridBodyMode.VA_SINE, pitchEnvMs = 9f)
                 else -> base

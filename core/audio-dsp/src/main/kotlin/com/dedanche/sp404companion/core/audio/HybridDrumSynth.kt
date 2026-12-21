@@ -41,7 +41,7 @@ enum class HybridFilterMode {
 
 enum class HybridDrumGenre(val displayName: String, val shortLabel: String, val description: String) {
     BOOM_BAP_NY("NY Boom Bap", "Boom Bap", "SP-1200/MPC60 punchy kicks, modal snares & gritty filtered hats"),
-    SP1200_GRIME("SP-1200 Grime", "SP-1200", "26.04 kHz 12-bit crunch, tight knocks & gritty breaks"),
+    SP1200_GRIME("SP-1200 Grime", "SP-1200", "Tight knocks, sharp attacks & gritty breaks"),
     DUSTY_LOFI("Dusty Lo-Fi", "Lo-Fi", "Warm pink/brown noise & soft tape drive"),
     JAZZ_HOP("Jazz Hop", "Jazz Hop", "Acoustic modal snares, brushed hats & gentle swing texture"),
     UK_GARAGE("UK Garage / 2-Step", "UKG", "Tight FM 2-op rims, round VA kicks & crisp BP hats"),
@@ -278,14 +278,12 @@ object HybridDrumSynth {
         // Smooth sub-protected clock reduction blend below 25.5 kHz
         val minClock = patch.sampleRateReductionHz.toDouble()
         val effClockHz = when (style) {
-            HybridVoicing.GRIME -> minClock
-            HybridVoicing.DUST -> minClock
             HybridVoicing.IDM -> minClock
             else -> if (grit > 0.08) 48000.0 - grit * (48000.0 - minClock) else 48000.0
         }
         val clockWet = when (style) {
-            HybridVoicing.GRIME, HybridVoicing.IDM -> (grit * 1.25).coerceIn(0.0, .92)
-            HybridVoicing.DUST -> grit * .85
+            HybridVoicing.GRIME, HybridVoicing.DUST -> 0.0
+            HybridVoicing.IDM -> (grit * 1.25).coerceIn(0.0, .92)
             else -> ((25500.0 - effClockHz) / 4000.0).coerceIn(0.0, 1.0) * ((grit - 0.10) / 0.25).coerceIn(0.0, 1.0)
         }
         val clockStep = (effClockHz / renderRate).coerceIn(0.04, 1.0)
@@ -299,17 +297,17 @@ object HybridDrumSynth {
         val postChain = PostChainProcessor(
             drive = grit * 0.72,
             driveCharacter = DriveCharacter.TAPE_WARMTH,
-            vintageMode = if (grit > 0.15) VintageMode.VINTAGE_12BIT else VintageMode.CLEAN_16BIT,
+            // HYB grit controls saturation independently of the SP-1200 output chain.
+            vintageMode = VintageMode.CLEAN_16BIT,
             filterType = AntiAliasFilter.BUTTERWORTH_IIR,
             sampleRate = sr,
             oversample = oversample,
             subProtect = isKick && grit > 0.05,
             subCutoffHz = 68.0,
             dcCutoffHz = 6.0,
-            applyVintageQuantize = grit > 0.15
+            applyVintageQuantize = false
         ).apply {
             outputHeadroom = 0.90
-            if (isKick || patch.voice == DrumVoice.TOM) limitVintageColorToTonalBand()
         }
 
         val character = style?.let { HybridColor(it, renderRate, grit, patch.seed) }
@@ -641,9 +639,11 @@ object HybridDrumSynth {
         val style = HybridVoicing.entries.single { it.genre == target }
         val bpm = tempo ?: target.suggestedBpm()
         val kitClock = when (target) {
-            HybridDrumGenre.SP1200_GRIME -> 20000f + random.nextFloat() * 6040f
+            HybridDrumGenre.SP1200_GRIME, HybridDrumGenre.DUSTY_LOFI -> {
+                random.nextFloat() // Preserve the seeded sequence for the remaining patch parameters.
+                48000f
+            }
             HybridDrumGenre.BOOM_BAP_NY -> 23500f + random.nextFloat() * 5500f
-            HybridDrumGenre.DUSTY_LOFI -> 16500f + random.nextFloat() * 8000f
             HybridDrumGenre.JUNGLE_BREAK -> 24000f + random.nextFloat() * 8000f
             HybridDrumGenre.INDUSTRIAL_EBM -> 14000f + random.nextFloat() * 9000f
             HybridDrumGenre.IDM_GLITCH -> 12000f + random.nextFloat() * 16000f

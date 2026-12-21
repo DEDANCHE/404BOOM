@@ -586,7 +586,12 @@ object KitShaper {
             ?: pad.chipPatch?.voice
             ?: pad.additivePatch?.voice
         return when (voice) {
-            DrumVoice.KICK -> -13.5f
+            // Raise the RMS target here because the main HYB kick already approaches unity gain.
+            DrumVoice.KICK -> -13.5f + when (pad.hybridPatch?.voicingId) {
+                HybridVoicing.JUNGLE.id -> .7f
+                HybridVoicing.PHONK.id -> .8f
+                else -> 0f
+            }
             DrumVoice.SNARE, DrumVoice.CLAP -> -14.5f
             DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.SHAKER, DrumVoice.CYMBAL -> -18.5f
             else -> -15.5f
