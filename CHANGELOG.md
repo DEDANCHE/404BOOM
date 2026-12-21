@@ -2,12 +2,23 @@
 
 ## Unreleased
 
-- Removed the dedicated CUI and CLG banks. OLD now ships fourteen synthesized kits across seven machines. Removed the recorded sample and EPROM assets.
-- Desktop sequencer saves use file-backed storage, including patterns larger than a Java Preferences value.
-- Fixed desktop single-kit ZIP and folder exports, active kit pack preparation, and SP-404 SD sample import. Desktop ZIP export stages the archive before replacing its destination.
-- Auto-roll preserves the current seed and resolved genre when every pad is locked.
-- Disabled incomplete TR‑Xs hardware kit transfer on desktop. Use the kit file and SD ZIP workflows.
-- Added GitHub Actions builds for an Android debug APK and a Windows x64 MSI.
+- **New `[HYB]` 3-Layer Hybrid Drum Engine (replaces `[MDL]`)**:
+  - Architecture: Layer 1 Body (`VA_SINE`/`VA_TRI`/`VA_SAW` with PolyBLEP or lazy 4-mode + damped comb resonator with sustained tonal/cowbell core), Layer 2 Transient (`FM_2OP` Nyquist-clamped or rate-invariant `HP_CLICK`, bypassing body LPF on kicks), Layer 3 Noise (`WHITE`/`PINK`/`BROWN`/`LFSR` rate-invariant through resonant multimode SVF `LP`/`BP`/`HP`), plus sub-protected SP-1200-style grit/drive and 24 ms anti-click tail fade.
+  - 12 concrete genres (`NY Boom Bap`, `SP-1200 Grime`, `Dusty Lo-Fi`, `Jazz Hop`, `UK Garage / 2-Step`, `Jungle / Breakbeat`, `Dub Techno`, `Industrial / EBM`, `Electro / Detroit`, `IDM / Glitch`, `Amapiano / Shatta`, `Trap / Phonk`) + `ANY`, root-note-tuned kicks, dedicated `AMAPIANO_SHATTA` log drum & `TRAP_PHONK` cowbell/snare recipes, and matched Groove Sequencer patterns.
+  - Voice-contextual 8-knob panel (`PITCH`, `DECAY`, `TONE` + 5 best params per voice; vinyl crackle/`DUST` removed) and 4 quick-cycle pills (`[BODY]`, `[ATK]`, `[NOISE]`, `[FLT]`).
+  - Wired across `KitShaper`, `PadPatchStorage`, `KitShareCodec`, `DrumHitBank`, `MixtapeTemplate`, and `StoredEngineDescriptors` while keeping legacy `MDL` vault/share imports readable and `ModalDrumSynth.renderAfrican` intact for `[AFR]`.
+- **UI, Controls & Editing**:
+  - Removed the `[SEQ]` sequencer UI and obsolete `docs/SEQ-roadmap.md`.
+  - Added 8 TR-style rotary knobs on Android (`TrRotaryArcCanvas` with optimistic `pendingNorm` drag) and 8 flat sliders on Desktop across all engines including `[OLD]`.
+  - Compacted Android `AndroidPadQuickBar` (`[TWK]`, `A/B`, `UNDO`, `REROLL`, `MUTATE`) onto a single row above the 4×4 pad grid.
+  - Added multi-level per-pad Undo/Redo (10 snapshots/pad, `Ctrl+Shift+Z` on Desktop), whole-bank A/B snapshots, `MutateIntensity` (`SUBTLE`/`MEDIUM`/`WILD`), and Android MIDI CC `1..8` mapping with live readout.
+- **Slicer Studio (`[SLICER]`)**:
+  - Shared Android & Windows Slicer Studio with draggable waveform, 16 square audition pads, waveform thumbnails, stereo audio, per-pad reverse, session persistence, 16-bit 48 kHz ZIP export, and confirmed direct SP-404MKII bank transfers on Android.
+- **Performance & Windows Desktop Portable**:
+  - Fast 48 kHz / `2×` interactive preview across all engines, 8-worker parallel roll with progressive `onPadReady` updates, and `RawSynthCache` (LRU 64).
+  - Bundled `boom_audio.dll` with static MSVC runtime (`/MT`), WASAPI `eMultimedia`/`GetMixFormat()` fallback, hardened JavaSound fallback, TR Manager desktop theme, and isolated desktop MIDI inputs.
+  - Removed the dedicated CUI and CLG banks; `[OLD]` ships fourteen synthesized kits across seven machines.
+  - Desktop saves use file-backed storage, staged ZIP exports, and Windows portable ZIP packaging via GitHub Actions.
 
 ## 2026-12-08
 
