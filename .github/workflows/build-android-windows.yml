@@ -2,7 +2,7 @@ name: Windows Desktop Portable
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, audit/android-desktop-404boom ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -63,4 +63,4 @@ jobs:
           name: 404BOOM-windows-x64-portable
           path: desktopApp/build/404BOOM-windows-x64-portable.zip
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 3

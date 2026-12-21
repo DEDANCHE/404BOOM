@@ -2,14 +2,22 @@ name: Android CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, audit/android-desktop-404boom ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   android:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -25,6 +33,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Restore fixed debug keystore (optional)
+        if: github.ref == 'refs/heads/main'
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
@@ -36,16 +45,18 @@ jobs:
 
       - name: Ensure NDK and CMake
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1"
 
       - name: Run JVM unit tests and build debug APK
-        run: ./gradlew :core:audio-dsp:test :core:storage:test :core:sequencer:test :core:trxs:test testDebugUnitTest assembleDebug --no-daemon
+        run: ./gradlew :core:audio-dsp:test :core:storage:test :core:sequencer:test :core:trxs:test testDebugUnitTest assembleDebug :app:assembleDebugAndroidTest :app:lintDebug --continue --no-daemon
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: 404BOOM-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 3
 
   native-core-tests:
     runs-on: ubuntu-latest

@@ -8,6 +8,12 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
+data class SliceMix(
+    val pitch: Int = 0, val gain: Int = 0, val pan: Int = 0,
+    val attack: Int = 2, val release: Int = 8, val normalize: Boolean = true,
+    val mode: String = "SHOT"
+)
+
 /**
  * Slices and resamples imported audio ([DecodedAudio]) into SP-404MKII-ready [KitPad] slots.
  */
@@ -109,17 +115,14 @@ object SampleSlicer {
         return result.distinct().sorted().toIntArray()
     }
 
-    fun sliceIntoPads(
+    fun detectBoundaries(
         decoded: DecodedAudio,
-        baseName: String,
         mode: ChopMode = ChopMode.TRANSIENT_AUTO,
         sensitivity: Float = 0.5f,
-        pitchSemitones: Float = 0f,
-        colorMode: MasterColorMode = MasterColorMode.CLEAN,
-        chokeGroup: Int = 1,
         maxPads: Int = 16,
-        checkCancelled: () -> Unit = {}
-    ): List<KitPad> {
+        checkCancelled: () -> Unit = {},
+        focus: String = "ALL"
+    ): List<Pair<Int, Int>> {
         require(decoded.channels in 1..2 && decoded.sampleRate == DrumSynth.SAMPLE_RATE) { "Invalid import audio format" }
         require(decoded.pcmData.size % decoded.channels == 0) { "Incomplete PCM frame" }
         if (maxPads <= 0) return emptyList()
@@ -130,7 +133,7 @@ object SampleSlicer {
         checkCancelled()
         val high = decoded.pcmFloat?.takeIf { it.size == decoded.pcmData.size }
         val maxSliceCount = maxPads.coerceIn(1, 16)
-        val boundaries: List<Pair<Int, Int>> = when (mode) {
+        return when (mode) {
             ChopMode.SINGLE_PAD -> {
                 val trimStart = trimLeadingSilenceFrame(decoded.pcmData, high, ch, totalFrames, checkCancelled)
                 val trimEnd = trimTrailingSilenceFrame(decoded.pcmData, high, ch, totalFrames, trimStart, checkCancelled)
@@ -143,11 +146,20 @@ object SampleSlicer {
                 val channelOnsets = (0 until ch).flatMap { channel ->
                     checkCancelled()
                     var hasSignal = false
+                    var low = 0f
+                    var upper = 0f
                     val signal = FloatArray(totalFrames) { frame ->
                         if (frame % 4096 == 0) checkCancelled()
                         val sample = high?.get(frame * ch + channel) ?: (decoded.pcmData[frame * ch + channel] / 32768.0f)
-                        if (abs(sample) > 1e-5f) hasSignal = true
-                        sample
+                        low += .025f * (sample - low)
+                        upper += .48f * (sample - upper)
+                        val filtered = when (focus) {
+                            "KICK" -> low
+                            "SNARE" -> upper - low
+                            else -> sample
+                        }
+                        if (abs(filtered) > 1e-5f) hasSignal = true
+                        filtered
                     }
                     if (hasSignal) detectTransientFrames(signal, decoded.sampleRate, sensitivity, maxSliceCount, checkCancelled).toList()
                     else emptyList()
@@ -178,30 +190,80 @@ object SampleSlicer {
                 }
             }
         }
+    }
+
+    fun sliceIntoPads(
+        decoded: DecodedAudio,
+        baseName: String,
+        mode: ChopMode = ChopMode.TRANSIENT_AUTO,
+        sensitivity: Float = 0.5f,
+        pitchSemitones: Float = 0f,
+        colorMode: MasterColorMode = MasterColorMode.CLEAN,
+        chokeGroup: Int = 1,
+        maxPads: Int = 16,
+        markers: List<Int>? = null,
+        reversedPads: Set<Int> = emptySet(),
+        mixes: List<SliceMix> = emptyList(),
+        order: List<Int> = emptyList(),
+        checkCancelled: () -> Unit = {}
+    ): List<KitPad> {
+        require(decoded.channels in 1..2 && decoded.sampleRate == DrumSynth.SAMPLE_RATE) { "Invalid import audio format" }
+        require(decoded.pcmData.size % decoded.channels == 0) { "Incomplete PCM frame" }
+        if (maxPads <= 0) return emptyList()
+        val ch = decoded.channels
+        val totalFrames = minOf(decoded.totalFrames, decoded.pcmData.size / ch).coerceAtLeast(0)
+        if (totalFrames <= 0 || decoded.pcmData.isEmpty()) return emptyList()
+
+        checkCancelled()
+        val high = decoded.pcmFloat?.takeIf { it.size == decoded.pcmData.size }
+        val maxSliceCount = maxPads.coerceIn(1, 16)
+        val boundaries = if (markers == null) {
+            detectBoundaries(decoded, mode, sensitivity, maxSliceCount, checkCancelled)
+        } else {
+            require(markers.size in 2..(maxSliceCount + 1) && markers.first() >= 0 && markers.last() <= totalFrames)
+            markers.zipWithNext().also { spans ->
+                require(spans.all { (start, end) -> end.toLong() - start >= 64 }) { "Invalid slice boundaries" }
+            }
+        }
 
         val cleanBase = baseName.replace(Regex("[^A-Za-z0-9_-]"), "").take(10).ifEmpty { "SMP" }
         val maxPadFrames = decoded.sampleRate * 8 // cap individual imported pad slice at 8 seconds
 
         var outIdx = 0
-        return boundaries.mapNotNull { (rawStart, rawEnd) ->
+        val slots = order.ifEmpty { boundaries.indices.toList() }
+        require(slots.sorted() == boundaries.indices.toList())
+        return slots.mapNotNull { source ->
+            val (rawStart, rawEnd) = boundaries[source]
             checkCancelled()
-            val start = rawStart.coerceIn(0, totalFrames - 1)
-            val end = min(rawEnd.coerceIn(start + 1, totalFrames), start + maxPadFrames)
+            val mix = mixes.getOrNull(source)
+            val reverse = source in reversedPads
+            val left = rawStart.coerceIn(0, totalFrames - 1)
+            val right = rawEnd.coerceIn(left + 1, totalFrames)
+            // Bound the first eight seconds in playback order, including for backwards cues.
+            val start = if (reverse) maxOf(left, right - maxPadFrames) else left
+            val end = if (reverse) right else min(right, left + maxPadFrames)
             val sliceFrames = end - start
             if (sliceFrames < 64) return@mapNotNull null
 
-            if (high != null) {
-                val slice = high.copyOfRange(start * ch, end * ch)
-                val pitched = if (pitchSemitones.isFinite() && abs(pitchSemitones) >= 0.05f) {
-                    val rate = (48000 * Math.pow(2.0, pitchSemitones.coerceIn(-48f, 48f) / 12.0)).roundToInt()
+            if (high != null || mix != null) {
+                val semitones = mix?.pitch?.toFloat() ?: pitchSemitones
+                fun read(i: Int) = high?.get(i) ?: (decoded.pcmData[i] / 32768f)
+                val slice = if (!reverse) FloatArray(sliceFrames * ch) { read(start * ch + it) } else {
+                    val result = FloatArray(sliceFrames * ch)
+                    copyBackwards(start, end, ch, checkCancelled) { dst, src -> result[dst] = read(src) }
+                    result
+                }
+                val pitched = if (semitones.isFinite() && abs(semitones) >= 0.05f) {
+                    val rate = (48000 * Math.pow(2.0, semitones.coerceIn(-48f, 48f) / 12.0)).roundToInt()
                     WavFileDecoder.resampleFloat(slice, ch, rate, 48000, checkCancelled, maxOutputFrames = maxPadFrames)
                 } else slice
                 val pitchedFrames = pitched.size / ch
-                val fadeIn = min(96, pitchedFrames / 8)
-                val fadeOut = min(384, pitchedFrames / 3)
+                val fadeIn = mix?.let { min(it.attack * 48, pitchedFrames / 2) } ?: min(96, pitchedFrames / 8)
+                val fadeOut = mix?.let { min(it.release * 48, pitchedFrames / 2) } ?: min(384, pitchedFrames / 3)
                 for (f in 0 until pitchedFrames) {
                     if (f % 4096 == 0) checkCancelled()
-                    val gain = minOf(1f, f.toFloat() / fadeIn.coerceAtLeast(1), (pitchedFrames - 1 - f).toFloat() / fadeOut.coerceAtLeast(1))
+                    val gain = minOf(1f, if (fadeIn == 0) 1f else f.toFloat() / fadeIn,
+                        if (fadeOut == 0) 1f else (pitchedFrames - 1 - f).toFloat() / fadeOut)
                     for (c in 0 until ch) pitched[f * ch + c] *= gain
                 }
                 val colored = when {
@@ -213,10 +275,13 @@ object SampleSlicer {
                     else -> MasterColorProcessor.processFloat(pitched, colorMode, decoded.sampleRate, checkCancelled)
                 }
                 checkCancelled()
-                val normalized = KitHeadroom.matchHeadroomFloat(colored, -14f)
+                val normalized = if (mix?.normalize == false) colored else KitHeadroom.matchHeadroomFloat(colored, -14f)
+                val level = Math.pow(10.0, (mix?.gain ?: 0) / 20.0).toFloat()
+                val balance = (mix?.pan ?: 0) / 100f
                 for (i in normalized.indices) {
                     if (i % 4096 == 0) checkCancelled()
-                    normalized[i] = if (normalized[i].isFinite()) normalized[i].coerceIn(-1f, 1f) else 0f
+                    val panGain = if (ch == 1) 1f else min(1f, 1f + if (i % 2 == 0) -balance else balance)
+                    normalized[i] = if (normalized[i].isFinite()) (normalized[i] * level * panGain).coerceIn(-1f, 1f) else 0f
                 }
                 val mono = if (ch == 2) FloatArray(normalized.size / 2) { (normalized[it * 2] + normalized[it * 2 + 1]) * 0.5f } else normalized
                 fun quantize(a: FloatArray) = ShortArray(a.size) { (a[it] * 32768f).roundToInt().coerceIn(-32768, 32767).toShort() }
@@ -227,7 +292,11 @@ object SampleSlicer {
             }
 
             val slicePcm = ShortArray(sliceFrames * ch)
-            System.arraycopy(decoded.pcmData, start * ch, slicePcm, 0, sliceFrames * ch)
+            if (reverse) {
+                copyBackwards(start, end, ch, checkCancelled) { dst, src -> slicePcm[dst] = decoded.pcmData[src] }
+            } else {
+                System.arraycopy(decoded.pcmData, start * ch, slicePcm, 0, sliceFrames * ch)
+            }
 
             val rawPitched = if (abs(pitchSemitones) >= 0.05f) {
                 PcmResampler.pitchShiftPcm(slicePcm, ch, pitchSemitones, checkCancelled)
@@ -269,6 +338,17 @@ object SampleSlicer {
                 stereoPcm = stereoOut,
                 muteGroup = chokeGroup.coerceIn(0, 10)
             )
+        }
+    }
+
+    // Reverse the frame order while retaining left/right order within every frame.
+    private inline fun copyBackwards(
+        start: Int, end: Int, channels: Int, checkCancelled: () -> Unit, copy: (Int, Int) -> Unit
+    ) {
+        for (frame in 0 until (end - start)) {
+            if (frame % 4096 == 0) checkCancelled()
+            val source = (end - 1 - frame) * channels
+            for (channel in 0 until channels) copy(frame * channels + channel, source + channel)
         }
     }
 

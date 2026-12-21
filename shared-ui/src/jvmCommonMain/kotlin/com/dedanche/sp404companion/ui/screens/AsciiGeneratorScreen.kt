@@ -117,6 +117,13 @@ fun AsciiGeneratorScreen(
     onLaunchTrXsFolderImport: () -> Unit = {}
 ) {
     val state by viewModel.state.collectAsState()
+    val slicing = state.activeTab == EngineTab.SLICER_TAB_ID
+    val studio = remember(state.importedSampleAudio?.pcmData) {
+        SlicerSession(state.importedSampleAudio?.totalFrames ?: 0).apply {
+            state.importedSampleAudio?.sourceCuts?.takeIf { it.isNotEmpty() }?.let { marks = it }
+            bpm = state.importedEstimatedBpm?.toInt()?.coerceIn(30, 300) ?: 120
+        }
+    }
     val haptics = LocalHapticFeedback.current
     val theme = if (isDesktopPlatform && state.asciiTheme == AsciiTheme.PRISM) {
         AsciiTheme.TR8S_MACHINE
@@ -220,8 +227,18 @@ fun AsciiGeneratorScreen(
         if (state.showSampleChopModal) viewModel.dismissSampleChopModal()
     }
 
-    val pressedPadKeys = remember { mutableSetOf<Key>() }
-    val hasOpenModal = showGenrePicker || showScalePicker || showBankPicker ||
+    PlatformBackHandler(enabled = slicing && studio.full && !studio.showExport) {
+        if (!studio.saving && !studio.analysing) studio.full = false
+    }
+    val pressedPadKeys = remember(state.activeTab, studio) { mutableSetOf<Key>() }
+    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(windowFocused, studio.showExport, showOptionsPopup) {
+        if (!windowFocused || studio.showExport || showOptionsPopup) {
+            pressedPadKeys.clear()
+            if (slicing) studio.stopPreview?.invoke()
+        }
+    }
+    val hasOpenModal = showOptionsPopup || studio.showExport || showGenrePicker || showScalePicker || showBankPicker ||
         showVaultModal || showBatchModal || showBlendModal || showPadTweakPopup ||
         padActionPopupIndex != null || state.showSampleChopModal
 
@@ -247,18 +264,19 @@ fun AsciiGeneratorScreen(
             .onPreviewKeyEvent { event ->
                 val padIdx = padIndexForKey(event.key) ?: return@onPreviewKeyEvent false
                 if (event.type == KeyEventType.KeyUp) {
-                    pressedPadKeys.remove(event.key)
+                    if (pressedPadKeys.remove(event.key) && slicing) studio.releasePad?.invoke(padIdx)
                     return@onPreviewKeyEvent false
                 }
                 if (event.type != KeyEventType.KeyDown ||
                     hasOpenModal ||
-                    !(state.isEngineTab || state.isPadsTab) ||
+                    !(state.isEngineTab || state.isPadsTab || slicing) ||
                     event.isCtrlPressed || event.isAltPressed || event.isMetaPressed
                 ) {
                     return@onPreviewKeyEvent false
                 }
                 if (pressedPadKeys.add(event.key)) {
-                    viewModel.previewActivePad(padIdx, velocity = 127)
+                    if (slicing) studio.trigger?.invoke(padIdx)
+                    else viewModel.previewActivePad(padIdx, velocity = 127)
                 }
                 true
             }
@@ -269,7 +287,8 @@ fun AsciiGeneratorScreen(
     ) {
         val screenWidth = maxWidth
         val isWideScreen = screenWidth >= 900.dp
-        val isLandscape = screenWidth > maxHeight || isWideScreen
+        // The desktop inspector lives in the side panel, including in tall windows.
+        val isLandscape = isDesktopPlatform || screenWidth > maxHeight || isWideScreen
         LaunchedEffect(
             state.activeTab,
             isLandscape,
@@ -285,6 +304,11 @@ fun AsciiGeneratorScreen(
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
+            if (slicing && studio.full) {
+                SlicerStudio(state, studio, viewModel, fg, bg, accent, prismColors, onLaunchAudioImport, onRequestUsbPermission,
+                    Modifier.fillMaxSize())
+                return@Column
+            }
             ScreenSection {
                 // === TOP TAB HEADER: 2-ROW CATEGORY SWITCHER + PINNED [OPT] ===
                 val categories = remember(isPrism, fg, accent, prismColors) {
@@ -371,10 +395,21 @@ fun AsciiGeneratorScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            @Composable
+                            fun CategoryTab(label: String, selected: Boolean, fg: Color, bg: Color, click: () -> Unit) {
+                                if (isDesktopPlatform || screenWidth >= 400.dp) {
+                                    AsciiTabButton(label, selected, fg, bg, onClick = click)
+                                } else {
+                                    Text(label, color = if (selected) bg else fg, fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.background(if (selected) fg else bg)
+                                            .clickable(onClick = click).padding(horizontal = 2.dp, vertical = 10.dp))
+                                }
+                            }
                             categories.forEach { (catIdx, catLabel, catTabs) ->
                                 val isCatSelected = state.isEngineTab && selectedCategory == catIdx
                                 val catColor = if (catIdx == 0) fg else if (isPrism) prismColors[(catIdx + 1) % prismColors.size] else accent
-                                AsciiTabButton(
+                                CategoryTab(
                                     label = catLabel,
                                     selected = isCatSelected,
                                     fg = catColor,
@@ -386,7 +421,7 @@ fun AsciiGeneratorScreen(
                                     }
                                 }
                             }
-                            AsciiTabButton(
+                            CategoryTab(
                                 label = "[PADS]",
                                 selected = state.isPadsSection,
                                 fg = if (isPrism) prismColors[4 % prismColors.size] else accent,
@@ -394,6 +429,10 @@ fun AsciiGeneratorScreen(
                             ) {
                                 viewModel.setTab(lastPadsSubTab)
                             }
+                            CategoryTab(
+                                label = if (isDesktopPlatform) "[SLICER STUDIO]" else "[SLICER]",
+                                selected = slicing, fg = accent, bg = bg
+                            ) { viewModel.setTab(EngineTab.SLICER_TAB_ID) }
                         }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -432,7 +471,20 @@ fun AsciiGeneratorScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp, if (isLandscape) Alignment.Start else Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (state.isPadsSection) {
+                        if (slicing) {
+                            AsciiTabButton("[IMPORT]", false, fg, bg) {
+                                if (!state.isChoppingSample && !studio.saving && !studio.analysing) {
+                                    studio.stopPreview?.invoke()
+                                    onLaunchAudioImport()
+                                }
+                            }
+                            val canExport = studio.count > 0 && !studio.analysing && !studio.saving && !state.isChoppingSample && !state.isExporting
+                            AsciiTabButton("[EXPORT]", studio.showExport, if (canExport) accent else dim, bg) {
+                                if (canExport) studio.showExport = true
+                            }
+                            Text(state.importedSampleName.ifBlank { "SAMPLE SLICER" }.take(26),
+                                color = fg, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                        } else if (state.isPadsSection) {
                             AsciiTabButton(
                                 label = "[SP404MK2]",
                                 selected = state.isPadsTab,
@@ -577,7 +629,7 @@ fun AsciiGeneratorScreen(
                         accent = trSurface?.signal ?: accent,
                         modifier = Modifier.weight(1f)
                     )
-                    previewControls()
+                    if (!slicing) previewControls()
                 }
             }
 
@@ -638,6 +690,12 @@ fun AsciiGeneratorScreen(
                     onClearKit = viewModel::clearActiveTrXsKit,
                     modifier = Modifier.weight(1f).padding(top = 6.dp)
                 )
+                return@Column
+            }
+
+            if (slicing) {
+                SlicerStudio(state, studio, viewModel, fg, bg, accent, prismColors, onLaunchAudioImport, onRequestUsbPermission,
+                    Modifier.weight(1f).fillMaxWidth())
                 return@Column
             }
 

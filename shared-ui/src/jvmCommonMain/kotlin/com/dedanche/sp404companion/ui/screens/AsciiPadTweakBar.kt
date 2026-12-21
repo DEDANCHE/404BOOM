@@ -23,6 +23,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -119,7 +121,7 @@ fun AsciiPadTweakBar(
     val canTweak = hasPad && !state.isExporting
     val disabledColor = dim.copy(alpha = 0.45f)
     val panelSize = when {
-        isDesktopPlatform -> Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        isDesktopPlatform -> Modifier.fillMaxSize().panelScroll(key(state.activeTab, idx) { rememberScrollState() }, accent)
         isLandscape -> Modifier.heightIn(max = 144.dp).verticalScroll(rememberScrollState())
         else -> Modifier
     }
@@ -270,7 +272,7 @@ fun AsciiPadTweakBar(
                             fg = fg,
                             dim = dim,
                             accent = accent,
-                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            modifier = Modifier.fillMaxWidth().height(40.dp),
                             enabled = canTweak
                         )
                     }
@@ -629,12 +631,31 @@ fun AsciiPadTweakBar(
                     fg = fg,
                     dim = dim,
                     accent = accent,
-                    modifier = Modifier.fillMaxWidth().height(if (isDesktopPlatform) 46.dp else 48.dp),
+                    modifier = Modifier.fillMaxWidth().height(if (isDesktopPlatform) 40.dp else 48.dp),
                     enabled = canTweak
                 )
             }
         }
     }
+}
+
+internal fun Modifier.panelScroll(scroll: ScrollState, color: Color): Modifier {
+    if (!isDesktopPlatform) return verticalScroll(scroll)
+    return drawWithContent {
+        drawContent()
+        val range = scroll.maxValue
+        if (range > 0 && range != Int.MAX_VALUE && size.height > 0f) {
+            val thumb = (size.height * size.height / (size.height + range))
+                .coerceIn(minOf(20.dp.toPx(), size.height), size.height)
+            val top = (size.height - thumb) * scroll.value / range
+            drawRoundRect(
+                color = color.copy(alpha = 0.75f),
+                topLeft = Offset(size.width - 6.dp.toPx(), top),
+                size = Size(3.dp.toPx(), thumb),
+                cornerRadius = CornerRadius(2.dp.toPx())
+            )
+        }
+    }.verticalScroll(scroll)
 }
 
 private fun estimateNormalizedTweakValue(label: String, raw: String): Float {
@@ -677,7 +698,7 @@ private fun formatDesktopKnobValue(normalized: Float, spec: SynthKnobSpec): Stri
 }
 
 @Composable
-private fun TweakSliderRow(
+internal fun TweakSliderRow(
     parameter: TweakParameter,
     fg: Color,
     dim: Color,
@@ -936,7 +957,7 @@ private fun TweakSliderRow(
     }
 }
 
-private data class TweakParameter(
+internal data class TweakParameter(
     val label: String,
     val value: String,
     val minus: () -> Unit,

@@ -38,6 +38,7 @@ import com.dedanche.sp404companion.core.trxs.MachineType
 import com.dedanche.sp404companion.core.trxs.TrXsAudioBackend
 import com.dedanche.sp404companion.core.trxs.TrXsMidiBackend
 import com.dedanche.sp404companion.core.trxs.TrXsMidiDevice
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,6 +68,7 @@ import javax.sound.midi.MidiDevice
 import javax.sound.midi.MidiMessage
 import javax.sound.midi.MidiSystem
 import javax.sound.midi.Receiver
+import javax.sound.midi.Sequencer
 import javax.sound.midi.ShortMessage
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
@@ -130,26 +132,25 @@ class DesktopAudioPlatformBridge(
         gain: Float,
         routingMode: PreviewAudioRouting
     ) {
-        fallbackAudio.play(pcm, sampleRate, channels, gain)
+        fallbackAudio.playAndWait(pcm, sampleRate, channels, gain)
     }
 }
 
 class DesktopKeyValueStore(paths: PlatformPaths, namespace: String) : KeyValueStore {
     private val safeNamespace = namespace.replace(Regex("[^A-Za-z0-9_-]"), "_")
     private val atomicFile = JvmAtomicFile(File(File(paths.filesDir, "prefs"), "$safeNamespace.json"))
-    private val lock = Any()
+    // Multiple services can open the same preferences file.
+    private val lock = atomicFile.baseFile.canonicalPath.intern()
     override val identityKey: Any = atomicFile.baseFile.absolutePath
 
     private fun readJsonLocked(): JSONObject {
         if (!atomicFile.exists()) return JSONObject()
-        return runCatching {
-            val raw = atomicFile.openRead().use { it.readBytes().toString(Charsets.UTF_8) }
-            if (raw.isBlank()) JSONObject() else JSONObject(raw)
-        }.getOrElse { JSONObject() }
+        return JSONObject(atomicFile.openRead().bufferedReader().use { it.readText() })
     }
 
     override fun all(): Map<String, Any?> = synchronized(lock) {
-        val json = readJsonLocked()
+        // Default on read, but never overwrite an unreadable project on commit.
+        val json = runCatching { readJsonLocked() }.getOrElse { JSONObject() }
         val keys = json.keys()
         buildMap(json.length()) {
             while (keys.hasNext()) {
@@ -449,14 +450,19 @@ class JvmSp404UsbBackend(
 class JvmAudioDecoder : AudioDecoderBackend {
     override suspend fun decode(source: PlatformDocumentSource): Result<DecodedAudio> = withContext(Dispatchers.IO) {
         runCatching {
+            val limit = 48 * 1024 * 1024
+            require((source.sizeBytes ?: 0L) <= limit) { "Audio source exceeds 48 MiB" }
             val stream = source.openInputStream()
                 ?: error("Cannot open audio source: ${source.displayName}")
-            val bytes = stream.use { it.readBytes() }
+            val bytes = stream.use { PcmStorageIo.readBoundedBytes(it, limit) }
+                ?: error("Audio source exceeds 48 MiB")
             WavFileDecoder.decodeOrNull(bytes) { }?.let { return@runCatching it }
 
             try {
                 AudioSystem.getAudioInputStream(ByteArrayInputStream(bytes)).use { ais ->
                     val baseFormat = ais.format
+                    require(baseFormat.channels in 1..2) { "Only mono and stereo imports are supported" }
+                    require(baseFormat.sampleRate in 8000f..192000f) { "Unsupported sample rate" }
                     val targetFormat = AudioFormat(
                         AudioFormat.Encoding.PCM_SIGNED,
                         baseFormat.sampleRate,
@@ -467,26 +473,28 @@ class JvmAudioDecoder : AudioDecoderBackend {
                         false
                     )
                     AudioSystem.getAudioInputStream(targetFormat, ais).use { pcmStream ->
-                        val rawBytes = pcmStream.readBytes()
+                        val rawBytes = PcmStorageIo.readBoundedBytes(pcmStream, limit)
+                            ?: error("Decoded audio exceeds 48 MiB")
+                        require(rawBytes.isNotEmpty()) { "Decoded audio stream is empty" }
                         val channels = targetFormat.channels.coerceAtLeast(1)
                         val totalShorts = rawBytes.size / 2
                         val frames = totalShorts / channels
-                        val mono = ShortArray(frames)
-                        val buf = ByteBuffer.wrap(rawBytes).order(ByteOrder.LITTLE_ENDIAN)
-                        for (f in 0 until frames) {
-                            var sum = 0
-                            for (c in 0 until channels) sum += buf.short.toInt()
-                            mono[f] = (sum / channels).coerceIn(-32768, 32767).toShort()
+                        require(frames > 0 && rawBytes.size % (channels * 2) == 0) { "Incomplete audio frame" }
+                        require(frames.toLong() * 48000 / targetFormat.sampleRate.roundToInt() * channels * 2 <= limit) {
+                            "Resampled audio exceeds 48 MiB"
                         }
+                        val pcm = ShortArray(totalShorts)
+                        ByteBuffer.wrap(rawBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm)
                         val sr = targetFormat.sampleRate.roundToInt().coerceIn(8000, 192000)
-                        val resampled = if (sr == 48000) mono else PcmResampler.resample(mono, 1, sr, 48000)
+                        val resampled = PcmResampler.resample(pcm, channels, sr, 48000)
+                        val outputFrames = resampled.size / channels
                         DecodedAudio(
                             pcmData = resampled,
-                            channels = 1,
+                            channels = channels,
                             sampleRate = 48000,
-                            totalFrames = resampled.size,
-                            durationMs = (resampled.size * 1000L) / 48000L,
-                            peaks = generateWaveformPeaks(resampled, 1, 200)
+                            totalFrames = outputFrames,
+                            durationMs = outputFrames / 48L,
+                            peaks = generateWaveformPeaks(resampled, channels, 4096)
                         )
                     }
                 }
@@ -503,35 +511,63 @@ class JvmAudioDecoder : AudioDecoderBackend {
             tempFile.writeBytes(bytes)
             val process = try {
                 ProcessBuilder(
-                    "ffmpeg", "-v", "error", "-i", tempFile.absolutePath,
-                    "-f", "s16le", "-acodec", "pcm_s16le", "-ac", "1", "-ar", "48000", "pipe:1"
-                ).start()
+                    "ffmpeg", "-nostdin", "-v", "error", "-i", tempFile.absolutePath,
+                    "-map", "0:a:0", "-f", "s16le", "-acodec", "pcm_s16le", "-ac", "2", "-ar", "48000", "pipe:1"
+                ).redirectError(ProcessBuilder.Redirect.DISCARD).start()
             } catch (e: Exception) {
                 error("Unsupported audio format '$displayName' (install ffmpeg for MP3/FLAC/OGG): ${e.message}")
             }
-            val rawBytes = process.inputStream.use { PcmStorageIo.readBoundedBytes(it, 32 * 1024 * 1024) }
-                ?: error("Decoded audio exceeds 32 MB limit for '$displayName'")
-            val errText = process.errorStream.bufferedReader().use { it.readText() }.trim()
-            val exitCode = process.waitFor()
-            if (exitCode != 0 || rawBytes.size < 2) {
-                error("Audio decode failed for '$displayName': ${errText.ifBlank { "ffmpeg exit $exitCode" }}")
+            val rawBytes = try {
+                val pcm = process.inputStream.use { PcmStorageIo.readBoundedBytes(it, 32 * 1024 * 1024) }
+                    ?: error("Decoded audio exceeds 32 MB limit for '$displayName'")
+                val exitCode = process.waitFor()
+                check(exitCode == 0 && pcm.size >= 4 && pcm.size % 4 == 0) { "Audio decode failed for '$displayName' (ffmpeg exit $exitCode)" }
+                pcm
+            } finally {
+                if (process.isAlive) process.destroyForcibly()
             }
-            val frames = rawBytes.size / 2
-            val mono = ShortArray(frames)
-            val buf = ByteBuffer.wrap(rawBytes).order(ByteOrder.LITTLE_ENDIAN)
-            for (f in 0 until frames) {
-                mono[f] = buf.short
-            }
+            val frames = rawBytes.size / 4
+            val pcm = ShortArray(frames * 2)
+            ByteBuffer.wrap(rawBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm)
             return DecodedAudio(
-                pcmData = mono,
-                channels = 1,
+                pcmData = pcm,
+                channels = 2,
                 sampleRate = 48000,
-                totalFrames = mono.size,
-                durationMs = (mono.size * 1000L) / 48000L,
-                peaks = generateWaveformPeaks(mono, 1, 200)
+                totalFrames = frames,
+                durationMs = frames / 48L,
+                peaks = generateWaveformPeaks(pcm, 2, 4096)
             )
         } finally {
             tempFile.delete()
+        }
+    }
+}
+
+// Convert only the next block so a retrigger can interrupt a long preview promptly.
+internal fun streamPreviewPcm(
+    samples: ShortArray, channels: Int, outputChannels: Int, gain: Float,
+    isCurrent: () -> Boolean, write: (ByteArray, Int, Int) -> Int
+) {
+    require(channels in 1..2 && outputChannels in channels..2)
+    val frameBytes = outputChannels * 2
+    val block = ByteArray(4096)
+    val end = samples.size - samples.size % channels
+    var index = 0
+    while (index < end && isCurrent()) {
+        var size = 0
+        while (index < end && size < block.size) {
+            val value = (samples[index++] * gain).roundToInt().coerceIn(-32768, 32767)
+            repeat(outputChannels / channels) {
+                block[size++] = value.toByte()
+                block[size++] = (value shr 8).toByte()
+            }
+        }
+        var offset = 0
+        while (offset < size && isCurrent()) {
+            val written = write(block, offset, size - offset)
+            if (written == 0) return
+            check(written in 1..(size - offset) && written % frameBytes == 0)
+            offset += written
         }
     }
 }
@@ -552,29 +588,62 @@ class JvmTrXsAudioBackend : TrXsAudioBackend {
         preferredMixerName = name?.takeIf { it.isNotBlank() }
     }
 
+    private var streamingDone: CompletableDeferred<Unit>? = null
+
+    suspend fun playAndWait(audio: ShortArray, sampleRate: Int, channels: Int, gain: Float) {
+        val done = CompletableDeferred<Unit>()
+        if (!startPlayback(audio, sampleRate, channels, gain, done)) return
+        try {
+            done.await()
+        } finally {
+            // Cancellation of an old cue must never stop its replacement.
+            synchronized(this) {
+                if (streamingDone === done) {
+                    if (!done.isCompleted) stop()
+                    streamingDone = null
+                }
+            }
+        }
+    }
+
     override fun play(audio: ShortArray, sampleRate: Int, channels: Int, gain: Float) {
-        if (audio.isEmpty() || released) return
+        startPlayback(audio, sampleRate, channels, gain, null)
+    }
+
+    @Synchronized
+    private fun startPlayback(audio: ShortArray, sampleRate: Int, channels: Int, gain: Float,
+                              done: CompletableDeferred<Unit>?): Boolean {
+        if (audio.isEmpty() || released || !gain.isFinite()) return false
         val safeSr = sampleRate.coerceIn(8000, 96000)
         val safeCh = channels.coerceIn(1, 2)
         val safeGain = gain.coerceIn(0f, 1.5f)
         val snapshot = audio.clone()
         val gen = playGen.incrementAndGet()
         stopActiveLine()
+        streamingDone = done
         executor.execute {
             if (released || playGen.get() != gen) return@execute
             runCatching {
                 val targetMixerName = preferredMixerName
                 fun openLineFor(format: AudioFormat): SourceDataLine {
                     val info = DataLine.Info(SourceDataLine::class.java, format)
-                    val preferred = if (targetMixerName != null) {
-                        val mixerInfo = AudioSystem.getMixerInfo().firstOrNull { it.name == targetMixerName }
-                        if (mixerInfo != null) {
-                            runCatching { AudioSystem.getMixer(mixerInfo).getLine(info) as SourceDataLine }.getOrNull()
-                        } else null
-                    } else null
-                    val line = preferred ?: (AudioSystem.getLine(info) as SourceDataLine)
-                    line.open(format)
-                    return line
+                    fun open(line: SourceDataLine): SourceDataLine {
+                        try {
+                            line.open(format)
+                            return line
+                        } catch (failure: Exception) {
+                            runCatching { line.close() }
+                            throw failure
+                        }
+                    }
+                    if (targetMixerName != null) {
+                        val preferred = runCatching {
+                            val mixer = AudioSystem.getMixerInfo().first { it.name == targetMixerName }
+                            open(AudioSystem.getMixer(mixer).getLine(info) as SourceDataLine)
+                        }.getOrNull()
+                        if (preferred != null) return preferred
+                    }
+                    return open(AudioSystem.getLine(info) as SourceDataLine)
                 }
 
                 var outCh = safeCh
@@ -590,38 +659,12 @@ class JvmTrXsAudioBackend : TrXsAudioBackend {
                         throw IllegalStateException("No audio line available for $monoFormat")
                     }
                 }
-                line.start()
                 activeLine = line
                 try {
-                    val bytes = if (outCh == safeCh) {
-                        ByteArray(snapshot.size * 2).also { out ->
-                            for (i in snapshot.indices) {
-                                val v = (snapshot[i] * safeGain).roundToInt().coerceIn(-32768, 32767)
-                                out[i * 2] = (v and 0xFF).toByte()
-                                out[i * 2 + 1] = ((v ushr 8) and 0xFF).toByte()
-                            }
-                        }
-                    } else {
-                        ByteArray(snapshot.size * 4).also { out ->
-                            for (i in snapshot.indices) {
-                                val v = (snapshot[i] * safeGain).roundToInt().coerceIn(-32768, 32767)
-                                val lo = (v and 0xFF).toByte()
-                                val hi = ((v ushr 8) and 0xFF).toByte()
-                                val base = i * 4
-                                out[base] = lo
-                                out[base + 1] = hi
-                                out[base + 2] = lo
-                                out[base + 3] = hi
-                            }
-                        }
-                    }
-                    var offset = 0
-                    val chunk = 4096
-                    while (offset < bytes.size && !released && playGen.get() == gen) {
-                        val len = minOf(chunk, bytes.size - offset)
-                        line.write(bytes, offset, len)
-                        offset += len
-                    }
+                    if (released || playGen.get() != gen) return@execute
+                    line.start()
+                    streamPreviewPcm(snapshot, safeCh, outCh, safeGain,
+                        { !released && playGen.get() == gen }, line::write)
                     if (playGen.get() == gen) line.drain()
                 } finally {
                     runCatching { line.stop() }
@@ -629,9 +672,14 @@ class JvmTrXsAudioBackend : TrXsAudioBackend {
                     if (activeLine === line) activeLine = null
                 }
             }.onFailure { err ->
-                System.err.println("404BOOM audio fallback error: ${err.message}")
+                if (playGen.get() == gen) {
+                    done?.completeExceptionally(err)
+                    System.err.println("404BOOM audio fallback error: ${err.message}")
+                }
             }
+            done?.complete(Unit)
         }
+        return true
     }
 
     override fun playRomPreview(padId: String, tune: Int, decay: Int, level: Int) {
@@ -649,11 +697,13 @@ class JvmTrXsAudioBackend : TrXsAudioBackend {
         play(pcm, sampleRate = sr, channels = 1, gain = level.coerceIn(0, 127) / 127f)
     }
 
+    @Synchronized
     override fun stop() {
         playGen.incrementAndGet()
         stopActiveLine()
     }
 
+    @Synchronized
     override fun release() {
         released = true
         stop()
@@ -661,14 +711,13 @@ class JvmTrXsAudioBackend : TrXsAudioBackend {
     }
 
     private fun stopActiveLine() {
-        runCatching {
-            activeLine?.let {
-                it.stop()
-                it.flush()
-                it.close()
-            }
-            activeLine = null
-        }
+        streamingDone?.complete(Unit)
+        streamingDone = null
+        val line = activeLine ?: return
+        activeLine = null
+        runCatching { line.stop() }
+        runCatching { line.flush() }
+        runCatching { line.close() }
     }
 }
 
@@ -679,7 +728,7 @@ class JvmMidiService {
         MidiSystem.getMidiDeviceInfo().mapNotNull { info ->
             runCatching {
                 val dev = MidiSystem.getMidiDevice(info)
-                if (dev.maxReceivers != 0) MidiPort(info.name ?: "MIDI Out", info.vendor ?: "", info) else null
+                if (dev !is Sequencer && dev.maxReceivers != 0) MidiPort(info.name ?: "MIDI Out", info.vendor ?: "", info) else null
             }.getOrNull()
         }
 
@@ -690,12 +739,30 @@ class JvmMidiService {
             if (!wasOpen) dev.open()
             try {
                 val msg = ShortMessage(ShortMessage.NOTE_ON, channel.coerceIn(0, 15), note.coerceIn(0, 127), velocity.coerceIn(1, 127))
-                dev.receiver.send(msg, -1L)
+                dev.receiver.use { it.send(msg, -1L) }
                 true
             } finally {
                 if (!wasOpen) dev.close()
             }
         }.getOrDefault(false)
+}
+
+internal class DesktopMidiInputReceiver(
+    onNoteOn: (SeqAddress, Int, Long) -> Unit,
+    onControlChange: ((Int, Int, Int) -> Unit)?
+) : Receiver {
+    // Running status and partial messages belong to one physical input only.
+    private val parser = SeqMidiInputParser(onNoteOn, onControlChange)
+    @Volatile private var closed = false
+
+    @Synchronized
+    override fun send(message: MidiMessage, timeStamp: Long) {
+        if (closed) return
+        val bytes = message.message
+        parser.feed(bytes, 0, bytes.size, System.nanoTime())
+    }
+
+    override fun close() { closed = true }
 }
 
 class JvmSeqMidiInputBackend(
@@ -704,42 +771,44 @@ class JvmSeqMidiInputBackend(
 ) : SeqMidiInputBackend {
     private val _connectedDevices = MutableStateFlow<List<String>>(emptyList())
     override val connectedDevices: StateFlow<List<String>> = _connectedDevices.asStateFlow()
-    private val openDevices = mutableListOf<MidiDevice>()
-    private val parser = SeqMidiInputParser(onNoteOn)
+    private val inputs = mutableListOf<() -> Unit>()
 
+    @Synchronized
     override fun start() {
         close()
         val names = mutableListOf<String>()
         for (info in MidiSystem.getMidiDeviceInfo()) {
             runCatching {
                 val dev = MidiSystem.getMidiDevice(info)
-                if (dev.maxTransmitters != 0) {
-                    dev.open()
-                    dev.transmitter.receiver = object : Receiver {
-                        override fun send(message: MidiMessage, timeStamp: Long) {
-                            val bytes = message.message
-                            parser.feed(bytes, 0, bytes.size, System.nanoTime())
-                            val ccHandler = onControlChange
-                            if (ccHandler != null && bytes.size >= 3 && (bytes[0].toInt() and 0xF0) == ShortMessage.CONTROL_CHANGE) {
-                                val ch = bytes[0].toInt() and 0x0F
-                                val cc = bytes[1].toInt() and 0x7F
-                                val value = bytes[2].toInt() and 0x7F
-                                ccHandler(ch, cc, value)
-                            }
-                        }
-                        override fun close() {}
-                    }
-                    openDevices += dev
+                if (dev is Sequencer || dev.maxTransmitters == 0) return@runCatching
+                val receiver = DesktopMidiInputReceiver(onNoteOn, onControlChange)
+                val owned = !dev.isOpen
+                var transmitter: javax.sound.midi.Transmitter? = null
+                val cleanup = {
+                    receiver.close()
+                    runCatching { transmitter?.close() }
+                    if (owned) runCatching { dev.close() }
+                    Unit
+                }
+                try {
+                    if (owned) dev.open()
+                    transmitter = dev.transmitter
+                    transmitter.receiver = receiver
+                    inputs += cleanup
                     names += (info.name ?: "MIDI In")
+                } catch (failure: Exception) {
+                    cleanup()
+                    throw failure
                 }
             }
         }
         _connectedDevices.value = names
     }
 
+    @Synchronized
     override fun close() {
-        openDevices.forEach { runCatching { it.close() } }
-        openDevices.clear()
+        inputs.forEach { it() }
+        inputs.clear()
         _connectedDevices.value = emptyList()
     }
 }
@@ -779,8 +848,8 @@ class JvmSp404MidiBackend(
         return runCatching {
             val dev = MidiSystem.getMidiDevice(port.info)
             if (!dev.isOpen) dev.open()
-            val receiver = dev.receiver
             openDevice = dev
+            val receiver = dev.receiver
             openReceiver = receiver
             receiver
         }.getOrElse {

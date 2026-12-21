@@ -6,6 +6,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -98,13 +99,13 @@ class AndroidAudioPlatformBridge(context: Context) : AudioPlatformBridge {
     private fun preferredDevice(routingMode: PreviewAudioRouting): AudioDeviceInfo? {
         if (routingMode == PreviewAudioRouting.SYSTEM_USB) return null
         val outputs = manager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
-        val types = intArrayOf(
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-            AudioDeviceInfo.TYPE_WIRED_HEADSET,
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_BLE_HEADSET,
-            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-        )
+        val types = buildList {
+            add(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
+            add(AudioDeviceInfo.TYPE_WIRED_HEADSET)
+            add(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(AudioDeviceInfo.TYPE_BLE_HEADSET)
+            add(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        }
         return types.asSequence().mapNotNull { type -> outputs.firstOrNull { it.type == type } }.firstOrNull()
     }
 

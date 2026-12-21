@@ -36,6 +36,7 @@ import java.io.File
 import java.util.Locale
 
 class LocalKitStorage(private val filesDir: File) {
+    val slicerDirectory get() = File(filesDir, "slicer")
     companion object {
         const val COLLECTOR_PCM_LIMIT_BYTES = 48 * 1024 * 1024L
 

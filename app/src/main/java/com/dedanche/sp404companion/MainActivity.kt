@@ -123,9 +123,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private val importAudioLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        viewModel.importAudioSample(uri?.asDocumentSource(this, "SAMPLE"))
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        viewModel.importAudioFiles(uris.map { it.asDocumentSource(this, "SAMPLE") })
     }
 
     private val pullSmpTreeLauncher = registerForActivityResult(

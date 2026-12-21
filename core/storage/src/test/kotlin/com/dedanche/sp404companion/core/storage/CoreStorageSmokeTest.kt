@@ -11,6 +11,28 @@ import java.nio.file.Files
 
 class CoreStorageSmokeTest {
     @Test
+    fun missingStagedFileCannotErasePreviousCommit() {
+        val dir = Files.createTempDirectory("atomic_failure").toFile()
+        try {
+            val file = File(dir, "state")
+            file.writeText("previous")
+            val atomic = JvmAtomicFile(file)
+            val stream = atomic.startWrite()
+            stream.write(42)
+            // Simulate losing the staged file just before replacement.
+            stream.close()
+            assertTrue(File(dir, "state.new").delete())
+            val replacement = File(dir, "other").outputStream()
+            val failure = runCatching { atomic.finishWrite(replacement) }.exceptionOrNull()
+            atomic.failWrite(stream)
+            assertTrue(failure is java.io.IOException)
+            assertArrayEquals("previous".toByteArray(), atomic.openRead().use { it.readBytes() })
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun jvmAtomicFileWritesAndReadsBack() {
         val dir = Files.createTempDirectory("404boom_atomic_test").toFile()
         try {

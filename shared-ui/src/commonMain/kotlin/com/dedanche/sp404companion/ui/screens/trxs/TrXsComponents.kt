@@ -446,8 +446,8 @@ private fun TrXsDrumPadItem(
 
     Box(
         modifier = Modifier
-            .aspectRatio(if (isLandscape) (if (padCount == 6) 1.75f else 1.45f) else 1.25f)
-            .heightIn(min = 48.dp)
+            .fillMaxWidth()
+            .aspectRatio(1f)
             .background(animatedBg)
             .border(borderWidth, borderColor)
             .pointerInput(slot.index, slot.padId) {

@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -70,563 +69,599 @@ fun AsciiOptionsTab(
 ) {
     val previewPerformance by viewModel.previewPerformance.collectAsState()
     val tr = LocalTrManagerSurface.current
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(tr?.window ?: Color.Transparent)
-            .verticalScroll(rememberScrollState())
-            .padding(if (tr != null) 10.dp else 0.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        OptionRow(
-            label = "EXPORT MODE",
-            value = "[${state.exportTarget.label}]",
-            fg = fg,
-            valueColor = accent,
-            dim = dim
-        ) {
-            val modes = UsbExportTarget.entries
-            val next = modes[(modes.indexOf(state.exportTarget) + 1) % modes.size]
-            viewModel.updateOptions(exportTarget = next)
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().border(1.dp, dim).padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("TARGET PROJECT", color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "[-]", color = accent, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.border(1.dp, dim).clickable {
-                        val prevProj = if (state.targetProject <= 1) 16 else state.targetProject - 1
-                        viewModel.updateOptions(targetProject = prevProj)
-                    }.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-                Text(
-                    "[PROJECT %02d]".format(Locale.ROOT, state.targetProject),
-                    color = accent, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold
-                )
-                Text(
-                    "[+]", color = accent, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.border(1.dp, dim).clickable {
-                        val nextProj = if (state.targetProject >= 16) 1 else state.targetProject + 1
-                        viewModel.updateOptions(targetProject = nextProj)
-                    }.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
+    var selectedMidiPort by remember { mutableStateOf(if (isDesktopPlatform) viewModel.selectedMidiOutputPortName() else null) }
+    var section by remember { mutableStateOf(0) }
+    Column(Modifier.fillMaxSize().background(tr?.window ?: Color.Transparent)) {
+        if (isDesktopPlatform) {
+            DialogHeading("Options", "Changes are saved automatically")
+            Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Kit & export", "Audio", "MIDI & SD", "Appearance").forEachIndexed { index, name ->
+                    DialogChoice(name, Modifier.weight(1f), active = section == index) { section = index }
+                }
             }
         }
-
-        OptionRow(
-            label = "MASTER COLOR FX",
-            value = "[${state.masterColorMode.label}]",
-            fg = fg,
-            valueColor = accent,
-            dim = dim
-        ) {
-            val modes = MasterColorMode.entries
-            val next = modes[(modes.indexOf(state.masterColorMode) + 1) % modes.size]
-            viewModel.updateOptions(masterColorMode = next)
-        }
-
-        OptionRow(
-            label = "BUS FX ROUTING",
-            value = "[${state.busFxMode.label}]",
-            fg = fg,
-            valueColor = accent,
-            dim = dim
-        ) {
-            val modes = BusFxRoutingMode.entries
-            val next = modes[(modes.indexOf(state.busFxMode) + 1) % modes.size]
-            viewModel.updateOptions(busFxMode = next)
-        }
-
-        OptionRow(
-            label = "USB MIDI LIVE",
-            value = "[${state.midiLiveTarget.label}]",
-            fg = fg,
-            valueColor = accent,
-            dim = dim
-        ) {
-            val targets = UsbMidiLiveTarget.entries
-            val next = targets[(targets.indexOf(state.midiLiveTarget) + 1) % targets.size]
-            viewModel.updateOptions(midiLiveTarget = next)
-        }
-
-        OptionRow(
-            label = "MIDI CLOCK SYNC (24PPQ)",
-            value = if (state.midiClockSyncEnabled) "[ON (${state.activeBpm} BPM)]" else "[OFF]",
-            fg = fg,
-            valueColor = if (state.midiClockSyncEnabled) accent else dim,
-            dim = dim
-        ) {
-            viewModel.toggleMidiClockSync()
-        }
-
-        // Hardware SP-404MKII Live Companion: Bus FX CCs, Bank Volume, Ch16 Chromatic & Bank Scan
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, accent)
-                .padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.fillMaxWidth().weight(1f)
+                .panelScroll(key(section) { rememberScrollState() }, accent)
+                .padding(end = if (isDesktopPlatform) 10.dp else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = "+-- 404MKII HARDWARE LIVE MIDI & INSPECTOR --+",
-                color = accent,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold
-            )
-            val usbReady = state.usbConnected
-            val midiFg = if (usbReady) fg else dim.copy(alpha = 0.5f)
-            val midiAccent = if (usbReady) accent else dim.copy(alpha = 0.5f)
-            val volBankIdx = state.midiLiveTarget.bankIndex ?: (state.hardwareInspectBank - 'A').coerceIn(0, 9)
-            val volBankChar = 'A' + volBankIdx
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = if (state.hardwareBus1FxOn) "[BUS1:ON]" else "[BUS1:BYP]",
-                    color = if (usbReady && state.hardwareBus1FxOn) bg else midiFg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .weight(1f)
-                        .background(if (usbReady && state.hardwareBus1FxOn) accent else bg)
-                        .border(1.dp, midiAccent)
-                        .clickable(enabled = usbReady) { viewModel.toggleHardwareBusFx(Sp404FxBus.BUS_1) }
-                        .padding(vertical = 6.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
-                Text(
-                    text = if (state.hardwareBus2FxOn) "[BUS2:ON]" else "[BUS2:BYP]",
-                    color = if (usbReady && state.hardwareBus2FxOn) bg else midiFg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .weight(1f)
-                        .background(if (usbReady && state.hardwareBus2FxOn) accent else bg)
-                        .border(1.dp, midiAccent)
-                        .clickable(enabled = usbReady) { viewModel.toggleHardwareBusFx(Sp404FxBus.BUS_2) }
-                        .padding(vertical = 6.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
-                Text(
-                    text = "[VOL $volBankChar:${state.hardwareBankVolume}]",
-                    color = midiFg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    modifier = Modifier
-                        .border(1.dp, midiFg)
-                        .clickable(enabled = usbReady) {
-                            val levels = listOf(40, 75, 100, 127)
-                            val cur = levels.indexOfFirst { it >= state.hardwareBankVolume }
-                            val next = levels[(cur + 1) % levels.size]
-                            viewModel.setHardwareBankVolume(volBankIdx, next)
-                        }
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                )
-                Text(
-                    text = "[CH16:${Sub808Synth.noteName(state.rootNote)}]",
-                    color = midiAccent,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    modifier = Modifier
-                        .border(1.dp, dim)
-                        .clickable(enabled = usbReady) { viewModel.triggerChromaticNote(state.rootNote) }
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                )
+            if (!isDesktopPlatform || section == 0) {
+                OptionRow(
+                    label = "EXPORT MODE",
+                    value = when {
+                        !isDesktopPlatform -> "[${state.exportTarget.label}]"
+                        state.exportAsZip -> "[ZIP ARCHIVE]"
+                        else -> "[WAV FOLDER]"
+                    },
+                    fg = fg,
+                    valueColor = accent,
+                    dim = dim
+                ) {
+                    if (isDesktopPlatform) {
+                        viewModel.toggleExportAsZip()
+                    } else {
+                        val modes = UsbExportTarget.entries
+                        val next = modes[(modes.indexOf(state.exportTarget) + 1) % modes.size]
+                        viewModel.updateOptions(exportTarget = next)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().border(1.dp, dim).padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("TARGET PROJECT", color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "[-]", color = accent, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.border(1.dp, dim).clickable {
+                                val prevProj = if (state.targetProject <= 1) 16 else state.targetProject - 1
+                                viewModel.updateOptions(targetProject = prevProj)
+                            }.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                        Text(
+                            "[PROJECT %02d]".format(Locale.ROOT, state.targetProject),
+                            color = accent, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "[+]", color = accent, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.border(1.dp, dim).clickable {
+                                val nextProj = if (state.targetProject >= 16) 1 else state.targetProject + 1
+                                viewModel.updateOptions(targetProject = nextProj)
+                            }.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                OptionRow(
+                    label = "MASTER COLOR FX",
+                    value = "[${state.masterColorMode.label}]",
+                    fg = fg,
+                    valueColor = accent,
+                    dim = dim
+                ) {
+                    val modes = MasterColorMode.entries
+                    val next = modes[(modes.indexOf(state.masterColorMode) + 1) % modes.size]
+                    viewModel.updateOptions(masterColorMode = next)
+                }
             }
-            var fxCtrlIdx by remember { mutableIntStateOf(1) }
-            var fxBusSel by remember { mutableStateOf(Sp404FxBus.BUS_1) }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = if (fxBusSel == Sp404FxBus.BUS_1) "[B1]" else "[B2]",
-                    color = midiAccent,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
+            if (!isDesktopPlatform || section == 2) {
+                OptionRow(
+                    label = "BUS FX ROUTING",
+                    value = "[${state.busFxMode.label}]",
+                    fg = fg,
+                    valueColor = accent,
+                    dim = dim
+                ) {
+                    val modes = BusFxRoutingMode.entries
+                    val next = modes[(modes.indexOf(state.busFxMode) + 1) % modes.size]
+                    viewModel.updateOptions(busFxMode = next)
+                }
+
+                if (isDesktopPlatform) {
+                    OptionRow("MIDI OUT PORT", selectedMidiPort ?: "AUTO", fg, fg, dim) {
+                        val options = listOf<String?>(null) + viewModel.listMidiOutputPorts()
+                        selectedMidiPort = options[(options.indexOf(selectedMidiPort) + 1) % options.size]
+                        viewModel.selectMidiOutputPort(selectedMidiPort)
+                    }
+                }
+                OptionRow(
+                    label = "USB MIDI LIVE",
+                    value = "[${state.midiLiveTarget.label}]",
+                    fg = fg,
+                    valueColor = accent,
+                    dim = dim
+                ) {
+                    val targets = UsbMidiLiveTarget.entries
+                    val next = targets[(targets.indexOf(state.midiLiveTarget) + 1) % targets.size]
+                    viewModel.updateOptions(midiLiveTarget = next)
+                }
+
+                OptionRow(
+                    label = "MIDI CLOCK SYNC (24PPQ)",
+                    value = if (state.midiClockSyncEnabled) "[ON (${state.activeBpm} BPM)]" else "[OFF]",
+                    fg = fg,
+                    valueColor = if (state.midiClockSyncEnabled) accent else dim,
+                    dim = dim
+                ) {
+                    viewModel.toggleMidiClockSync()
+                }
+
+                // Hardware SP-404MKII Live Companion: Bus FX CCs, Bank Volume, Ch16 Chromatic & Bank Scan
+                Column(
                     modifier = Modifier
-                        .border(1.dp, dim)
-                        .clickable { fxBusSel = if (fxBusSel == Sp404FxBus.BUS_1) Sp404FxBus.BUS_2 else Sp404FxBus.BUS_1 }
-                        .padding(horizontal = 6.dp, vertical = 5.dp)
-                )
-                Text(
-                    text = "[CTRL$fxCtrlIdx]",
-                    color = midiFg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    modifier = Modifier
-                        .border(1.dp, dim)
-                        .clickable { fxCtrlIdx = if (fxCtrlIdx >= 6) 1 else fxCtrlIdx + 1 }
-                        .padding(horizontal = 6.dp, vertical = 5.dp)
-                )
-                HARDWARE_CC_PRESETS.forEach { v ->
+                        .fillMaxWidth()
+                        .border(1.dp, accent)
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Text(
-                        text = "[$v]",
-                        color = midiAccent,
+                        text = if (isDesktopPlatform) "SP-404MKII  /  MIDI & SD" else "+-- 404MKII HARDWARE LIVE MIDI & INSPECTOR --+",
+                        color = accent,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    val usbReady = state.usbConnected
+                    val midiFg = if (usbReady) fg else dim.copy(alpha = 0.5f)
+                    val midiAccent = if (usbReady) accent else dim.copy(alpha = 0.5f)
+                    val volBankIdx = state.midiLiveTarget.bankIndex ?: (state.hardwareInspectBank - 'A').coerceIn(0, 9)
+                    val volBankChar = 'A' + volBankIdx
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = if (state.hardwareBus1FxOn) "[BUS1:ON]" else "[BUS1:BYP]",
+                            color = if (usbReady && state.hardwareBus1FxOn) bg else midiFg,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(if (usbReady && state.hardwareBus1FxOn) accent else bg)
+                                .border(1.dp, midiAccent)
+                                .clickable(enabled = usbReady) { viewModel.toggleHardwareBusFx(Sp404FxBus.BUS_1) }
+                                .padding(vertical = 6.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        Text(
+                            text = if (state.hardwareBus2FxOn) "[BUS2:ON]" else "[BUS2:BYP]",
+                            color = if (usbReady && state.hardwareBus2FxOn) bg else midiFg,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(if (usbReady && state.hardwareBus2FxOn) accent else bg)
+                                .border(1.dp, midiAccent)
+                                .clickable(enabled = usbReady) { viewModel.toggleHardwareBusFx(Sp404FxBus.BUS_2) }
+                                .padding(vertical = 6.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        Text(
+                            text = "[VOL $volBankChar:${state.hardwareBankVolume}]",
+                            color = midiFg,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            modifier = Modifier
+                                .border(1.dp, midiFg)
+                                .clickable(enabled = usbReady) {
+                                    val levels = listOf(40, 75, 100, 127)
+                                    val cur = levels.indexOfFirst { it >= state.hardwareBankVolume }
+                                    val next = levels[(cur + 1) % levels.size]
+                                    viewModel.setHardwareBankVolume(volBankIdx, next)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
+                        Text(
+                            text = "[CH16:${Sub808Synth.noteName(state.rootNote)}]",
+                            color = midiAccent,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            modifier = Modifier
+                                .border(1.dp, dim)
+                                .clickable(enabled = usbReady) { viewModel.triggerChromaticNote(state.rootNote) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
+                    }
+                    var fxCtrlIdx by remember { mutableIntStateOf(1) }
+                    var fxBusSel by remember { mutableStateOf(Sp404FxBus.BUS_1) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = if (fxBusSel == Sp404FxBus.BUS_1) "[B1]" else "[B2]",
+                            color = midiAccent,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            modifier = Modifier
+                                .border(1.dp, dim)
+                                .clickable { fxBusSel = if (fxBusSel == Sp404FxBus.BUS_1) Sp404FxBus.BUS_2 else Sp404FxBus.BUS_1 }
+                                .padding(horizontal = 6.dp, vertical = 5.dp)
+                        )
+                        Text(
+                            text = "[CTRL$fxCtrlIdx]",
+                            color = midiFg,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            modifier = Modifier
+                                .border(1.dp, dim)
+                                .clickable { fxCtrlIdx = if (fxCtrlIdx >= 6) 1 else fxCtrlIdx + 1 }
+                                .padding(horizontal = 6.dp, vertical = 5.dp)
+                        )
+                        HARDWARE_CC_PRESETS.forEach { v ->
+                            Text(
+                                text = "[$v]",
+                                color = midiAccent,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .border(1.dp, dim)
+                                    .clickable(enabled = usbReady) { viewModel.sendHardwareBusFxParam(fxBusSel, fxCtrlIdx, v) }
+                                    .padding(vertical = 5.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                    }
+                    val inspectBank = state.hardwareInspectBank
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "[BANK $inspectBank]",
+                            color = fg,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .border(1.dp, fg)
+                                .clickable {
+                                    val next = if (inspectBank >= 'J') 'A' else (inspectBank + 1)
+                                    viewModel.selectHardwareInspectBank(next)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
+                        if (!isDesktopPlatform) {
+                            Text(
+                                text = "[SCAN 404 USB]",
+                                color = bg,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(accent)
+                                    .clickable(enabled = !state.isExporting) {
+                                        viewModel.scanHardwareBank(inspectBank) { device ->
+                                            onRequestHardwareScanUsbPermission(device, inspectBank)
+                                        }
+                                    }
+                                    .padding(vertical = 6.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                        Text(
+                            text = "[PULL .SMP DIR]",
+                            color = fg,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .weight(1f)
+                                .border(1.dp, accent)
+                                .clickable(enabled = !state.isExporting) {
+                                    onLaunchSmpBankPull()
+                                }
+                                .padding(vertical = 6.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+                    if (state.hardwareInspectResults.isNotEmpty()) {
+                        val summary = remember(state.hardwareInspectResults) {
+                            state.hardwareInspectResults
+                                .chunked(4)
+                                .joinToString("\n") { row ->
+                                    row.joinToString(" | ") { meta ->
+                                        val idx1 = (meta.padId and 0x0F) + 1
+                                        val label = if (meta.isEmpty) "---" else meta.name.take(7)
+                                        "%02d:%-7s".format(Locale.ROOT, idx1, label)
+                                    }
+                                }
+                        }
+                        Text(
+                            text = summary,
+                            color = fg,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.sp
+                        )
+                    }
+                }
+            }
+            if (!isDesktopPlatform || section == 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().border(1.dp, dim).padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("ROOT KEY (808/BASS)", color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "[-]", color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.border(1.dp, dim).clickable {
+                                val prevNote = if (state.rootNote <= 36) 47 else state.rootNote - 1
+                                viewModel.updateOptions(rootNote = prevNote)
+                            }.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                        Text(
+                            "[${Sub808Synth.noteName(state.rootNote)}]",
+                            color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "[+]", color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.border(1.dp, dim).clickable {
+                                val nextNote = if (state.rootNote >= 47) 36 else state.rootNote + 1
+                                viewModel.updateOptions(rootNote = nextNote)
+                            }.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                OptionRow(
+                    label = "MUSICAL SCALE",
+                    value = "[${state.selectedScale.shortAsciiLabel()}]",
+                    fg = fg,
+                    valueColor = fg,
+                    dim = dim
+                ) {
+                    val scales = MusicalScale.entries
+                    val next = scales[(scales.indexOf(state.selectedScale) + 1) % scales.size]
+                    viewModel.updateOptions(selectedScale = next)
+                }
+
+                OptionRow(
+                    label = "MAX SAMPLE TAIL",
+                    value = "[${state.tailLimitMode.label}]",
+                    fg = fg,
+                    valueColor = fg,
+                    dim = dim
+                ) {
+                    val modes = TailLimitMode.entries
+                    val next = modes[(modes.indexOf(state.tailLimitMode) + 1) % modes.size]
+                    viewModel.updateOptions(tailLimitMode = next)
+                }
+
+                OptionRow(
+                    label = "KIT DYNAMICS",
+                    value = "[${state.dynamicsMode.label}]",
+                    fg = fg,
+                    valueColor = fg,
+                    dim = dim
+                ) {
+                    val modes = KitDynamicsMode.entries
+                    val next = modes[(modes.indexOf(state.dynamicsMode) + 1) % modes.size]
+                    viewModel.updateOptions(dynamicsMode = next)
+                }
+
+                OptionRow(
+                    label = "KEEP LOCKS ON GENRE",
+                    value = if (state.keepLocksOnGenreChange) "[YES]" else "[NO]",
+                    fg = fg,
+                    valueColor = fg,
+                    dim = dim
+                ) {
+                    viewModel.updateOptions(keepLocks = !state.keepLocksOnGenreChange)
+                }
+
+                OptionRow(
+                    label = "AUTO-ROLL ON GENRE",
+                    value = if (state.autoRollOnGenreChange) "[ON]" else "[OFF]",
+                    fg = fg,
+                    valueColor = fg,
+                    dim = dim
+                ) {
+                    viewModel.updateOptions(autoRoll = !state.autoRollOnGenreChange)
+                }
+            }
+            if (!isDesktopPlatform) {
+                OptionRow(
+                    label = "SCREEN LAYOUT",
+                    value = "[${state.orientationMode.label}]",
+                    fg = fg,
+                    valueColor = fg,
+                    dim = dim
+                ) {
+                    val modes = ScreenOrientationMode.entries
+                    val next = modes[(modes.indexOf(state.orientationMode) + 1) % modes.size]
+                    viewModel.updateOptions(orientationMode = next)
+                }
+            } else if (section == 1) {
+                var selectedAudioDevice by remember { mutableStateOf(viewModel.selectedAudioOutputDeviceName()) }
+                OptionRow(
+                    label = "AUDIO OUT DEVICE",
+                    value = "[${selectedAudioDevice ?: "DEFAULT"}]",
+                    fg = fg,
+                    valueColor = fg,
+                    dim = dim
+                ) {
+                    val options = listOf<String?>(null) + viewModel.listAudioOutputDevices()
+                    val idx = options.indexOf(selectedAudioDevice)
+                    val next = options[(idx + 1) % options.size]
+                    selectedAudioDevice = next
+                    viewModel.selectAudioOutputDevice(next)
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, accent)
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = "AUDIO ENGINE",
+                        color = accent,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "ENGINE: ${previewPerformance.engineMode}",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 13.sp
+                    )
+                    Text(
+                        text = "BUFFER: ${previewPerformance.bufferFrames} FRAMES  •  XRUNS: ${previewPerformance.underruns}",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 13.sp
+                    )
+                    Text(
+                        text = "[REFRESH I/O]",
+                        color = bg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
                         modifier = Modifier
-                            .weight(1f)
-                            .border(1.dp, dim)
-                            .clickable(enabled = usbReady) { viewModel.sendHardwareBusFxParam(fxBusSel, fxCtrlIdx, v) }
-                            .padding(vertical = 5.dp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            .fillMaxWidth()
+                            .background(accent)
+                            .clickable {
+                                viewModel.refreshIoDevices()
+                                selectedMidiPort = viewModel.selectedMidiOutputPortName()
+                                selectedAudioDevice = viewModel.selectedAudioOutputDeviceName()
+                            }
+                            .padding(vertical = 7.dp),
+                        textAlign = TextAlign.Center
                     )
                 }
             }
-            val inspectBank = state.hardwareInspectBank
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = "[BANK $inspectBank]",
-                    color = fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .border(1.dp, fg)
-                        .clickable {
-                            val next = if (inspectBank >= 'J') 'A' else (inspectBank + 1)
-                            viewModel.selectHardwareInspectBank(next)
-                        }
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                )
-                Text(
-                    text = "[SCAN 404 USB]",
-                    color = bg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .weight(1f)
-                        .background(accent)
-                        .clickable(enabled = !state.isExporting) {
-                            viewModel.scanHardwareBank(inspectBank) { device ->
-                                onRequestHardwareScanUsbPermission(device, inspectBank)
+            if (isDesktopPlatform && section == 3) {
+                val current = state.asciiTheme.desktopTheme()
+                Text("COLOR THEME", color = dim, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                desktopThemes.chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { theme ->
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(Modifier.fillMaxWidth().height(5.dp)) {
+                                    listOf(theme.fgHex, theme.accentHex, theme.signalHex).forEach {
+                                        Box(Modifier.weight(1f).fillMaxHeight().background(Color(it)))
+                                    }
+                                }
+                                DialogChoice(theme.label, Modifier.fillMaxWidth(), current == theme) {
+                                    viewModel.updateOptions(theme = theme)
+                                }
                             }
                         }
-                        .padding(vertical = 6.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
-                Text(
-                    text = "[PULL .SMP DIR]",
-                    color = fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .weight(1f)
-                        .border(1.dp, accent)
-                        .clickable(enabled = !state.isExporting) {
-                            onLaunchSmpBankPull()
-                        }
-                        .padding(vertical = 6.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
-            }
-            if (state.hardwareInspectResults.isNotEmpty()) {
-                val summary = remember(state.hardwareInspectResults) {
-                    state.hardwareInspectResults
-                        .chunked(4)
-                        .joinToString("\n") { row ->
-                            row.joinToString(" | ") { meta ->
-                                val idx1 = (meta.padId and 0x0F) + 1
-                                val label = if (meta.isEmpty) "---" else meta.name.take(7)
-                                "%02d:%-7s".format(Locale.ROOT, idx1, label)
-                            }
-                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
                 }
-                Text(
-                    text = summary,
-                    color = fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().border(1.dp, dim).padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("ROOT KEY (808/BASS)", color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "[-]", color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.border(1.dp, dim).clickable {
-                        val prevNote = if (state.rootNote <= 36) 47 else state.rootNote - 1
-                        viewModel.updateOptions(rootNote = prevNote)
-                    }.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-                Text(
-                    "[${Sub808Synth.noteName(state.rootNote)}]",
-                    color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold
-                )
-                Text(
-                    "[+]", color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.border(1.dp, dim).clickable {
-                        val nextNote = if (state.rootNote >= 47) 36 else state.rootNote + 1
-                        viewModel.updateOptions(rootNote = nextNote)
-                    }.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-            }
-        }
-
-        OptionRow(
-            label = "MUSICAL SCALE",
-            value = "[${state.selectedScale.shortAsciiLabel()}]",
-            fg = fg,
-            valueColor = fg,
-            dim = dim
-        ) {
-            val scales = MusicalScale.entries
-            val next = scales[(scales.indexOf(state.selectedScale) + 1) % scales.size]
-            viewModel.updateOptions(selectedScale = next)
-        }
-
-        OptionRow(
-            label = "MAX SAMPLE TAIL",
-            value = "[${state.tailLimitMode.label}]",
-            fg = fg,
-            valueColor = fg,
-            dim = dim
-        ) {
-            val modes = TailLimitMode.entries
-            val next = modes[(modes.indexOf(state.tailLimitMode) + 1) % modes.size]
-            viewModel.updateOptions(tailLimitMode = next)
-        }
-
-        OptionRow(
-            label = "KIT DYNAMICS",
-            value = "[${state.dynamicsMode.label}]",
-            fg = fg,
-            valueColor = fg,
-            dim = dim
-        ) {
-            val modes = KitDynamicsMode.entries
-            val next = modes[(modes.indexOf(state.dynamicsMode) + 1) % modes.size]
-            viewModel.updateOptions(dynamicsMode = next)
-        }
-
-        OptionRow(
-            label = "KEEP LOCKS ON GENRE",
-            value = if (state.keepLocksOnGenreChange) "[YES]" else "[NO]",
-            fg = fg,
-            valueColor = fg,
-            dim = dim
-        ) {
-            viewModel.updateOptions(keepLocks = !state.keepLocksOnGenreChange)
-        }
-
-        OptionRow(
-            label = "AUTO-ROLL ON GENRE",
-            value = if (state.autoRollOnGenreChange) "[ON]" else "[OFF]",
-            fg = fg,
-            valueColor = fg,
-            dim = dim
-        ) {
-            viewModel.updateOptions(autoRoll = !state.autoRollOnGenreChange)
-        }
-
-        if (!isDesktopPlatform) {
-            OptionRow(
-                label = "SCREEN LAYOUT",
-                value = "[${state.orientationMode.label}]",
-                fg = fg,
-                valueColor = fg,
-                dim = dim
-            ) {
-                val modes = ScreenOrientationMode.entries
-                val next = modes[(modes.indexOf(state.orientationMode) + 1) % modes.size]
-                viewModel.updateOptions(orientationMode = next)
-            }
-        } else {
-            var selectedMidiPort by remember { mutableStateOf(viewModel.selectedMidiOutputPortName()) }
-            OptionRow(
-                label = "MIDI OUT PORT",
-                value = "[${selectedMidiPort ?: "AUTO"}]",
-                fg = fg,
-                valueColor = fg,
-                dim = dim
-            ) {
-                val options = listOf<String?>(null) + viewModel.listMidiOutputPorts()
-                val idx = options.indexOf(selectedMidiPort)
-                val next = options[(idx + 1) % options.size]
-                selectedMidiPort = next
-                viewModel.selectMidiOutputPort(next)
-            }
-            var selectedAudioDevice by remember { mutableStateOf(viewModel.selectedAudioOutputDeviceName()) }
-            OptionRow(
-                label = "AUDIO OUT DEVICE",
-                value = "[${selectedAudioDevice ?: "DEFAULT"}]",
-                fg = fg,
-                valueColor = fg,
-                dim = dim
-            ) {
-                val options = listOf<String?>(null) + viewModel.listAudioOutputDevices()
-                val idx = options.indexOf(selectedAudioDevice)
-                val next = options[(idx + 1) % options.size]
-                selectedAudioDevice = next
-                viewModel.selectAudioOutputDevice(next)
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, accent)
-                    .padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Text(
-                    text = "+-- DESKTOP AUDIO/MIDI DIAGNOSTICS --+",
-                    color = accent,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "ENGINE: ${previewPerformance.engineMode}",
-                    color = fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp
-                )
-                Text(
-                    text = "BUFFER: ${previewPerformance.bufferFrames} FRAMES  •  XRUNS: ${previewPerformance.underruns}",
-                    color = fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp
-                )
-                Text(
-                    text = "[REFRESH I/O]",
-                    color = bg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
+                Text("Ctrl + Tab switches themes in the main window. Add Shift to go back.",
+                    color = dim, fontSize = 13.sp)
+            } else if (!isDesktopPlatform) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(accent)
+                        .border(1.dp, if (prismColors.isNotEmpty()) accent else dim)
                         .clickable {
-                            viewModel.refreshIoDevices()
-                            selectedMidiPort = viewModel.selectedMidiOutputPortName()
-                            selectedAudioDevice = viewModel.selectedAudioOutputDeviceName()
+                            val themes = AsciiTheme.entries.filter {
+                                it != AsciiTheme.TR8S_MACHINE && it != AsciiTheme.TR6S_MACHINE && it != AsciiTheme.ASCII_DARK
+                            }
+                            val next = themes[(themes.indexOf(state.asciiTheme) + 1) % themes.size]
+                            viewModel.updateOptions(theme = next)
                         }
-                        .padding(vertical = 7.dp),
-                    textAlign = TextAlign.Center
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("COLOR THEME", color = fg, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                        if (prismColors.isNotEmpty()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                prismColors.forEach { c ->
+                                    Text("■", color = c, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                                }
+                            }
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("■", color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                                Text("■", color = accent, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                                Text("■", color = dim, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                    Text(
+                        text = "[${state.asciiTheme.label}]",
+                        color = accent,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            if (!isDesktopPlatform || section == 1) {
+                OptionRow(
+                    label = "PREVIEW AUDIO OUT",
+                    value = "[${state.previewAudioRouting.label}]",
+                    fg = fg,
+                    valueColor = accent,
+                    dim = dim
+                ) {
+                    viewModel.togglePreviewAudioRouting()
+                }
+
+                OptionRow(
+                    label = "NATIVE C++ SVF MACRO",
+                    value = "[${state.liveMacroFilter.label}]",
+                    fg = fg,
+                    valueColor = accent,
+                    dim = dim
+                ) {
+                    viewModel.cycleLiveMacroFilter()
+                }
+            }
+            if (!isDesktopPlatform) {
+                OptionRow(
+                    label = "HAPTIC FEEDBACK",
+                    value = if (state.hapticsEnabled) "[ON]" else "[OFF]",
+                    fg = fg,
+                    valueColor = fg,
+                    dim = dim
+                ) {
+                    viewModel.updateOptions(haptics = !state.hapticsEnabled)
+                }
+            }
+            if (!isDesktopPlatform || section == 0) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, fg)
+                        .clickable { viewModel.unlockAllPads() }
+                        .padding(10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "[ UNLOCK ALL PADS (ALL ENGINES) ]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Text(
+                    text = if (isDesktopPlatform) "Arrow keys select a pad. Ctrl + L toggles its lock." else "TIP: MULTI-TOUCH TO CHORD / HOLD 0.4S TO LOCK",
+                    color = dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(top = 4.dp)
                 )
             }
         }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, if (prismColors.isNotEmpty()) accent else dim)
-                .clickable {
-                    val themes = if (isDesktopPlatform) {
-                        AsciiTheme.entries
-                    } else {
-                        AsciiTheme.entries.filter {
-                            it != AsciiTheme.TR8S_MACHINE &&
-                                it != AsciiTheme.TR6S_MACHINE &&
-                                it != AsciiTheme.ASCII_DARK
-                        }
-                    }
-                    val next = themes[(themes.indexOf(state.asciiTheme) + 1) % themes.size]
-                    viewModel.updateOptions(theme = next)
-                }
-                .padding(10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text("COLOR THEME", color = fg, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-                if (prismColors.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        prismColors.forEach { c ->
-                            Text("■", color = c, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                        }
-                    }
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("■", color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                        Text("■", color = accent, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                        Text("■", color = dim, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                    }
-                }
-            }
-            Text(
-                text = "[${state.asciiTheme.label}]",
-                color = accent,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        OptionRow(
-            label = "PREVIEW AUDIO OUT",
-            value = "[${state.previewAudioRouting.label}]",
-            fg = fg,
-            valueColor = accent,
-            dim = dim
-        ) {
-            viewModel.togglePreviewAudioRouting()
-        }
-
-        OptionRow(
-            label = "NATIVE C++ SVF MACRO",
-            value = "[${state.liveMacroFilter.label}]",
-            fg = fg,
-            valueColor = accent,
-            dim = dim
-        ) {
-            viewModel.cycleLiveMacroFilter()
-        }
-
-        OptionRow(
-            label = "HAPTIC FEEDBACK",
-            value = if (state.hapticsEnabled) "[ON]" else "[OFF]",
-            fg = fg,
-            valueColor = fg,
-            dim = dim
-        ) {
-            viewModel.updateOptions(haptics = !state.hapticsEnabled)
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, fg)
-                .clickable { viewModel.unlockAllPads() }
-                .padding(10.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "[ UNLOCK ALL PADS (ALL ENGINES) ]",
-                color = fg,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        Text(
-            text = "TIP: MULTI-TOUCH TO CHORD / HOLD 0.4S TO LOCK",
-            color = dim,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
-            modifier = Modifier.padding(top = 4.dp)
-        )
     }
 }
 

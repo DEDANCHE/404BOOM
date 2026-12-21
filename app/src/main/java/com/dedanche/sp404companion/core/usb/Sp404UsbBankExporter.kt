@@ -358,7 +358,6 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
         return identity
     }
 
-    private val exportSeqLock = Any()
     private val exportPrefs by lazy {
         appContext.getSharedPreferences("sp404_export_prefs", Context.MODE_PRIVATE)
     }
@@ -373,6 +372,7 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
     }
 
     companion object {
+        private val exportSeqLock = Any()
         private const val FLASH_OWNER_CLEANUP_PREFIX = Sp404UsbTransport.FLASH_OWNER_CLEANUP_PREFIX
 
         internal fun sha256Key(value: String): String =
@@ -394,9 +394,12 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
     private fun reserveExportSequenceStart(count: Int): Long {
         if (count <= 0) return 1L
         synchronized(exportSeqLock) {
-            val start = exportPrefs.getLong("export_wav_seq", 0L) + 1L
-            exportPrefs.edit().putLong("export_wav_seq", start + count - 1L).commit()
-            return start
+            val previous = exportPrefs.getLong("export_wav_seq", 0L)
+            val last = Math.addExact(previous, count.toLong())
+            check(exportPrefs.edit().putLong("export_wav_seq", last).commit()) {
+                "Cannot reserve WAV export numbers"
+            }
+            return previous + 1L
         }
     }
 

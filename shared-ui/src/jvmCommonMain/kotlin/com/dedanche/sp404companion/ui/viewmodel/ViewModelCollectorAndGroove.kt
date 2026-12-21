@@ -9,6 +9,8 @@ import com.dedanche.sp404companion.core.usb.Sp404FxBus
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel.Companion.VALID_ENGINE_TABS
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
 import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
+import com.dedanche.sp404companion.core.usb.WavBitFormat
+import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -696,21 +698,84 @@ fun RandomPadGeneratorViewModel.commitBlendedPadImpl(
     }
 }
 
-fun RandomPadGeneratorViewModel.importAudioSampleImpl(source: PlatformDocumentSource?) {
-    sampleChopJob?.cancel()
+/** Two bars at 120 BPM. Keep the demo in memory, separate from the user's banks. */
+fun RandomPadGeneratorViewModel.loadSlicerDemo() {
+    if (_state.value.isChoppingSample) return
+    sampleImportJob?.cancel()
+    sampleImportJob = viewModelScope.launch(Dispatchers.Default) {
+        val random = kotlin.random.Random(404)
+        var previous = 0.0
+        val pcm = ShortArray(16 * 12000) { frame ->
+            val beat = frame / 12000
+            val t = (frame % 12000) / 48000.0
+            val noise = random.nextDouble(-1.0, 1.0)
+            val hat = (noise - previous) * kotlin.math.exp(-t * 58.0)
+            previous = noise
+            val hit = when (beat % 4) {
+                0 -> kotlin.math.sin(2 * Math.PI * (54 * t + 1.9 * (1 - kotlin.math.exp(-t * 44)))) * kotlin.math.exp(-t * 17)
+                2 -> (noise + .42 * kotlin.math.sin(2 * Math.PI * 185 * t)) * kotlin.math.exp(-t * 22)
+                else -> hat * if (beat % 8 == 7) .52 else .32
+            }
+            (hit * 19000).roundToInt().coerceIn(-32768, 32767).toShort()
+        }
+        val demo = DecodedAudio(pcm, 1, 48000, pcm.size, 4000, generateWaveformPeaks(pcm, 1, 512))
+        withContext(Dispatchers.Main.immediate) {
+            ensureActive()
+            _state.update { current ->
+                if (current.activeTab != EngineTab.SLICER_TAB_ID) current else current.copy(
+                    importedSampleAudio = demo, importedSampleName = "404 DEMO", importedEstimatedBpm = 120f,
+                    sampleChopError = null, statusMessage = "DEMO LOOP • 120 BPM • 2 BARS"
+                )
+            }
+        }
+    }
+}
+
+fun RandomPadGeneratorViewModel.importAudioSampleImpl(source: PlatformDocumentSource?, files: List<PlatformDocumentSource> = emptyList()) {
+    if (_state.value.isChoppingSample) return
     if (source == null) {
         sampleImportJob?.cancel()
         _state.update { it.copy(statusMessage = "SAMPLE IMPORT CANCELLED") }
         return
     }
-    val displayName = source.displayName
     sampleImportJob?.cancel()
     sampleImportJob = viewModelScope.launch(Dispatchers.IO) {
+        // Android document providers may block while resolving metadata.
+        val displayName = if (files.isEmpty()) runCatchingCancellable { source.displayName }.getOrDefault("SAMPLE")
+            else "${files.size} SAMPLES"
+        ensureActive()
         _state.update { it.copy(statusMessage = "DECODING $displayName...") }
-        val result = audioDecoder.decode(source)
+        val result = runCatchingCancellable {
+            if (files.isEmpty()) return@runCatchingCancellable audioDecoder.decode(source).getOrThrow()
+            require(files.size <= 16) { "SELECT UP TO 16 FILES" }
+            val cuts = mutableListOf(0)
+            val chunks = files.map { file ->
+                ensureActive()
+                val part = audioDecoder.decode(file).getOrThrow()
+                require(part.sampleRate == 48000 && part.channels in 1..2 && part.totalFrames in 64..384000) {
+                    "${file.displayName} — EXPECTED 64 FRAMES TO 8 SECONDS"
+                }
+                require(part.pcmData.size == part.totalFrames * part.channels) { "INCOMPLETE AUDIO FRAMES" }
+                cuts.add(cuts.last() + part.totalFrames)
+                part.pcmData to part.channels
+            }
+            val channels = chunks.maxOf { it.second }
+            val pcm = ShortArray(cuts.last() * channels)
+            chunks.forEachIndexed { index, (data, ch) ->
+                ensureActive()
+                val offset = cuts[index] * channels
+                if (ch == channels) data.copyInto(pcm, offset)
+                else for (i in data.indices) {
+                    pcm[offset + 2 * i] = data[i]
+                    pcm[offset + 2 * i + 1] = data[i]
+                }
+            }
+            DecodedAudio(pcm, channels, 48000, cuts.last(), cuts.last() / 48L,
+                generateWaveformPeaks(pcm, channels, 4096), sourceCuts = cuts)
+        }
         val decoded = result.getOrNull()
         val importContext = coroutineContext
-        val bpmEst = decoded?.let {
+        val bpmEst = decoded?.takeIf { files.isEmpty() }?.let {
             runCatchingCancellable {
                 estimateAudioBpm(it.pcmData, it.channels, it.sampleRate, importContext::ensureActive)
             }.getOrNull()
@@ -724,7 +789,7 @@ fun RandomPadGeneratorViewModel.importAudioSampleImpl(source: PlatformDocumentSo
             } else {
                 _state.update {
                     it.copy(
-                        showSampleChopModal = true,
+                        showSampleChopModal = it.activeTab != EngineTab.SLICER_TAB_ID,
                         importedSampleName = displayName,
                         importedSampleAudio = decoded,
                         importedEstimatedBpm = bpmEst,
@@ -738,19 +803,46 @@ fun RandomPadGeneratorViewModel.importAudioSampleImpl(source: PlatformDocumentSo
     }
 }
 
+data class SlicerExport(
+    val bank: Char,
+    val stereo: Boolean,
+    val requestUsb: ((UsbSamplerDevice) -> Unit)? = null
+) {
+    val zipFormats = setOf(WavBitFormat.PCM_16BIT)
+}
+
 fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
     mode: ChopMode,
     sensitivity: Float,
     pitchSemitones: Float,
     colorMode: MasterColorMode,
     chokeGroup: Int,
-    applyEstimatedBpm: Boolean
+    applyEstimatedBpm: Boolean,
+    markers: List<Int>? = null,
+    export: SlicerExport? = null,
+    reversedPads: Set<Int> = emptySet(),
+    mixes: List<SliceMix> = emptyList(),
+    order: List<Int> = emptyList(),
+    tempo: Int? = null
 ) {
     val request = _state.value
     if (sampleChopJob?.isActive == true || request.isExporting) return
+    if (export != null && (export.bank !in 'A'..'J' || pendingKitFileExport != null || pendingKitUsbExport != null)) {
+        _state.update { it.copy(statusMessage = "FINISH THE CURRENT EXPORT FIRST") }
+        return
+    }
+    val expectedDevice = if (export?.requestUsb != null) exporter.findSp404SamplerDevice() else null
+    if (export?.requestUsb != null && expectedDevice == null) {
+        _state.update { it.copy(statusMessage = "ERR: USB SP-404MKII NOT FOUND") }
+        return
+    }
     val decoded = request.importedSampleAudio ?: return
+    if (sampleImportJob?.isActive == true) {
+        _state.update { it.copy(statusMessage = "WAIT FOR AUDIO IMPORT TO FINISH") }
+        return
+    }
     val name = request.importedSampleName.ifBlank { "SMP" }
-    val estBpm = request.importedEstimatedBpm
+    val estBpm = tempo?.toFloat() ?: request.importedEstimatedBpm
     _state.update {
         it.copy(
             isChoppingSample = true,
@@ -771,12 +863,24 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                     pitchSemitones = pitchSemitones,
                     colorMode = colorMode,
                     chokeGroup = chokeGroup,
+                    markers = markers,
+                    reversedPads = reversedPads, mixes = mixes, order = order,
                     checkCancelled = chopContext::ensureActive
                 )
             }
             withContext(Dispatchers.Main.immediate) {
                 ensureActive()
-                if (_state.value.importedSampleAudio !== decoded) return@withContext
+                val liveState = _state.value
+                if (liveState.importedSampleAudio !== decoded) return@withContext
+                if (markers != null && (liveState.activeTab != EngineTab.SLICER_TAB_ID ||
+                        liveState.isExporting || pendingKitUsbExport != null || pendingKitFileExport != null)) {
+                    _state.update { it.copy(isChoppingSample = false, statusMessage = "SLICER RENDER CANCELLED") }
+                    return@withContext
+                }
+                if (expectedDevice != null && exporter.findSp404SamplerDevice() != expectedDevice) {
+                    _state.update { it.copy(isChoppingSample = false, statusMessage = "USB DEVICE CHANGED. RETRY EXPORT") }
+                    return@withContext
+                }
                 if (pads.isEmpty()) {
                     _state.update {
                         it.copy(
@@ -791,7 +895,20 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                     val p = pads.getOrNull(idx) ?: KitPad(idx, "---", ShortArray(0))
                     PadSlotUi(idx, p.copy(padIndex = idx), isLocked = false)
                 }
-                if (!placeSlotsIntoCollectorBank(slots, "CHOPPED ${pads.size} PADS (${mode.label}) -> [SP404MK2]")) {
+                if (export != null && export.requestUsb == null) {
+                    _state.update { it.copy(isChoppingSample = false, statusMessage = "SAVE SLICER ZIP • BANK ${export.bank}") }
+                    // Snapshot the render without registering a collector bank for cleanup.
+                    launchKitFilePicker(PendingKitFileExport(
+                        request.copy(exportAsZip = true, importedSampleAudio = null,
+                            importedEstimatedBpm = estBpm, grooveBpmOverride = null,
+                            exportWavFormats = export.zipFormats,
+                            exportStereo = export.stereo),
+                        export.bank, EngineTab.SLICER_TAB_ID, -1, slots
+                    ))
+                    return@withContext
+                }
+                val method = if (markers != null) "SLICER" else mode.label
+                if (!placeSlotsIntoCollectorBank(slots, "CHOPPED ${pads.size} PADS ($method) -> [SP404MK2]")) {
                     val errMsg = _state.value.statusMessage
                     _state.update { it.copy(isChoppingSample = false, sampleChopError = errMsg) }
                     return@withContext
@@ -799,13 +916,24 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                 _state.update {
                     it.copy(
                         showSampleChopModal = false,
-                        importedSampleAudio = null,
+                        // Keep Slicer edits available when returning from PADS or a USB transfer.
+                        importedSampleAudio = if (markers != null) decoded else null,
+                        importedSampleName = if (markers != null) name else "",
+                        importedEstimatedBpm = if (markers != null) request.importedEstimatedBpm else null,
                         isChoppingSample = false,
                         sampleChopError = null,
                         grooveBpmOverride = if (applyEstimatedBpm && estBpm != null) GrooveTempo.clamp(estBpm.roundToInt()) else it.grooveBpmOverride
                     )
                 }
                 previewPlayer.releaseAll()
+                if (export?.requestUsb != null) {
+                    // USB recovery requires a real, persisted source bank. Never use a generator fallback.
+                    val live = _state.value
+                    val snapshot = live.copy(exportTarget = UsbExportTarget.DIRECT_BANK,
+                        targetProject = request.targetProject, exportStereo = export.stereo)
+                    requestPreparedKitUsb(PendingKitFileExport(snapshot, export.bank, EngineTab.COLLECTOR_TAB_ID,
+                        live.activeCollectorBankIndex, live.currentCollectorBank), false, export.requestUsb, expectedDevice)
+                }
             }
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
@@ -846,6 +974,8 @@ fun RandomPadGeneratorViewModel.dismissSampleChopModalImpl() {
         it.copy(
             showSampleChopModal = false,
             importedSampleAudio = null,
+            importedSampleName = "",
+            importedEstimatedBpm = null,
             isChoppingSample = false,
             sampleChopError = null
         )
