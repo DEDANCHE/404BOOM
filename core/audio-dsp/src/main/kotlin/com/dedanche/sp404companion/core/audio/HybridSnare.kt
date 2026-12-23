@@ -4,7 +4,7 @@ import kotlin.math.exp
 import kotlin.random.Random
 
 /** Both articulations use the same head tuning. Strike position and wire excitation vary per hit. */
-internal fun HybridVoicing.snarePatch(p: HybridDrumPatch, ghost: Boolean, rng: Random): HybridDrumPatch {
+internal fun HybridVoicing.snarePatch(p: HybridDrumPatch, ghost: Boolean, rng: Random, snareSeed: Int): HybridDrumPatch {
     fun spread(amount: Float) = 1f + (rng.nextFloat() * 2f - 1f) * amount
 
     fun hit(
@@ -33,7 +33,17 @@ internal fun HybridVoicing.snarePatch(p: HybridDrumPatch, ghost: Boolean, rng: R
     )
 
     val voiced = when (this) {
-        HybridVoicing.BOOM -> hit(.96f, 3150f, .91f, .66f, .65f, 3.5f, .09f)
+        // Same shell for the backbeat and ghost, independent strike variation.
+        HybridVoicing.BOOM -> when (Random(snareSeed xor 0x534E).nextInt(8)) {
+            0 -> hit(1.11f, 2560f, .86f, .82f, .78f, 3.5f, .08f)
+            1 -> hit(.85f, 2920f, .98f, .51f, .42f, 2.2f, .12f)
+            2 -> hit(1.43f, 3360f, .58f, .84f, .96f, 4.6f, .18f)
+            3 -> hit(1.08f, 4220f, .73f, .56f, .90f, 3.1f, .14f)
+            4 -> hit(.96f, 3080f, .91f, .66f, .68f, 3.5f, .09f)
+            5 -> hit(1.25f, 2240f, .79f, .90f, .49f, 2.6f, .22f)
+            6 -> hit(.91f, 3720f, .78f, .39f, .96f, 1.7f, .06f)
+            else -> hit(1.02f, 2670f, .93f, .73f, .53f, 5.2f, .15f)
+        }
         HybridVoicing.GRIME -> hit(1.03f, 4250f, .76f, .71f, .83f, 4.4f, .18f)
         HybridVoicing.DUST -> hit(.90f, 2460f, .84f, .37f, .72f, 2.4f, .07f)
         HybridVoicing.JAZZ -> hit(1.04f, 3680f, .70f, .26f, .89f, 1.8f, .26f)
@@ -47,7 +57,15 @@ internal fun HybridVoicing.snarePatch(p: HybridDrumPatch, ghost: Boolean, rng: R
         HybridVoicing.AMA -> hit(1.24f, 3440f, .83f, .59f, .56f, 3.1f, .22f)
         HybridVoicing.PHONK -> hit(1.06f, 4950f, .81f, .72f, .87f, 4.8f, .11f)
     }
-    return voiced.validated()
+    if (this != HybridVoicing.BOOM) return voiced.validated()
+    val touch = Random(snareSeed xor 0x57495245)
+    val strike = when (touch.nextInt(4)) {
+        0 -> voiced.copy(attackMix = voiced.attackMix * .76f, toneHz = voiced.toneHz * .81f)
+        1 -> voiced.copy(noiseDecayRatio = voiced.noiseDecayRatio * .76f, filterQ = 1.22f)
+        2 -> voiced.copy(toneHz = voiced.toneHz * 1.31f, noiseMix = voiced.noiseMix * 1.13f)
+        else -> voiced.copy(attackMix = voiced.attackMix * 1.14f, noiseMix = voiced.noiseMix * .75f)
+    }
+    return strike.copy(baseHz = strike.baseHz * (.95f + touch.nextFloat() * .10f)).validated()
 }
 
 /** A short bright contact followed by a lower, broader buzz. The caller applies the wire decay. */

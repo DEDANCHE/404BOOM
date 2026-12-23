@@ -18,7 +18,7 @@ internal enum class HybridVoicing(
 ) {
     // Decay in ms: kick, snare, clap, closed hat, open hat, tom, cymbal.
     BOOM(1, HybridDrumGenre.BOOM_BAP_NY, .85f, -7f,
-        HybridDecay(44, 31, 29, 22, 82, 52, 148), .34, 10.8, 1.52, 1.8, .08),
+        HybridDecay(57, 34, 29, 22, 82, 52, 148), .34, 10.8, 1.52, 1.8, .08),
     GRIME(2, HybridDrumGenre.SP1200_GRIME, 1.0f, -6f,
         HybridDecay(46, 34, 32, 23, 85, 54, 151), .45, 8.4, 1.41, 2.3, .12),
     DUST(3, HybridDrumGenre.DUSTY_LOFI, 1.0f, -8f,
@@ -42,7 +42,7 @@ internal enum class HybridVoicing(
     PHONK(12, HybridDrumGenre.TRAP_PHONK, .93f, -7f,
         HybridDecay(53, 33, 28, 21, 69, 51, 127), .51, 8.7, 1.49, 2.7, .23);
 
-    fun shape(p: HybridDrumPatch, slot: Int, tempo: Int): HybridDrumPatch {
+    fun shape(p: HybridDrumPatch, slot: Int, tempo: Int, pairSeed: Int): HybridDrumPatch {
         // Independent random stream keeps the other slots stable during a partial reroll.
         val rng = Random(p.seed xor (id shl 20))
         fun vary(amount: Float) = 1f + (2f * rng.nextFloat() - 1f) * amount
@@ -78,7 +78,7 @@ internal enum class HybridVoicing(
             DrumVoice.KICK -> .42f
             DrumVoice.TOM -> .36f
             DrumVoice.SNARE -> (if (ghost) .80f else 1f) * when (this) {
-                BOOM -> .68f
+                BOOM -> .98f
                 GRIME -> .76f
                 DUST -> .72f
                 JAZZ -> .91f
@@ -110,7 +110,9 @@ internal enum class HybridVoicing(
             modalQ = p.modalQ * vary(.17f),
             pitchEnvMs = p.pitchEnvMs * vary(.14f)
         )
-        if (p.voice == DrumVoice.SNARE) return snarePatch(base, ghost, rng)
+        if (p.voice == DrumVoice.SNARE) return snarePatch(base, ghost, rng, pairSeed)
+        if (hat && this == BOOM) return boomHat(base, slot, pairSeed, beat, rng)
+        if (this == BOOM) boomPercussion(base, slot, pairSeed, beat, rng)?.let { return it.validated() }
         // A matched pair of skins. The Amapiano bass log has its own articulation below.
         if (p.voice == DrumVoice.TOM && slot != 1) {
             val low = slot == 8
@@ -125,7 +127,7 @@ internal enum class HybridVoicing(
                 grit = base.grit * .64f
             )
             return when (this) {
-                BOOM -> leather.copy(toneHz = base.toneHz * .77f, attackMix = .46f, modalQ = 8f)
+                BOOM -> leather
                 GRIME -> leather.copy(attackMix = .49f, grit = base.grit, noiseMix = .31f)
                 DUST -> leather.copy(attackMix = .21f, noiseMode = HybridNoiseMode.PINK, noiseMix = .35f)
                 JAZZ -> leather.copy(attackMix = .19f, pitchEnvSemis = 2.4f, modalQ = 18f, noiseMix = .32f)
@@ -154,8 +156,7 @@ internal enum class HybridVoicing(
         }
         val kick = p.voice == DrumVoice.KICK
         val voiced = when (this) {
-            BOOM -> if (kick) base.copy(attackMix = .43f, pitchEnvMs = 9f,
-                pitchEnvSemis = base.pitchEnvSemis * .82f, grit = .36f) else base
+            BOOM -> if (kick) boomKick(base, rng, pairSeed, slot) else base
             GRIME -> if (kick) base.copy(pitchEnvSemis = 30f, pitchEnvMs = 10f) else base
             DUST -> base.copy(attackMix = base.attackMix * .67f,
                 noiseMode = if (kick) HybridNoiseMode.BROWN else HybridNoiseMode.PINK)
@@ -194,6 +195,84 @@ internal enum class HybridVoicing(
             }
         }
         return voiced.validated()
+    }
+
+    // One cymbal pair per kit, three articulations. Keep the draw stream local to each pad.
+    private fun boomHat(p: HybridDrumPatch, slot: Int, pairSeed: Int, beat: Float, rng: Random): HybridDrumPatch {
+        val pair = Random(pairSeed xor 0x4848)
+        val plate = BoomPlate.entries[pair.nextInt(BoomPlate.entries.size)]
+        val pitch = plate.hz * (.93f + pair.nextFloat() * .14f)
+        val pedal = slot == 5
+        val open = p.voice == DrumVoice.OPEN_HAT
+        val touch = rng.nextInt(4)
+        val pressure = .82f + rng.nextFloat() * .36f
+        val decay = when {
+            open -> minOf(plate.openMs * pressure * 1.14f, beat * .26f)
+            pedal -> minOf(plate.closedMs * .72f * pressure, beat * .064f)
+            else -> minOf(plate.closedMs * pressure, beat * .103f)
+        }
+        val tone = plate.tone * .84f * when {
+            pedal -> .76f
+            touch == 0 -> .85f
+            touch == 1 -> 1.15f
+            else -> 1f
+        }
+        return p.copy(
+            baseHz = pitch, toneHz = tone, decayMs = decay, noiseDecayRatio = 1f,
+            bodyMode = HybridBodyMode.MODAL_COMB, bodyMix = if (pedal) .34f else .18f,
+            modalQ = plate.ring, combMix = if (open) .36f else .12f,
+            transientMode = if (pedal || touch == 2) HybridTransientMode.HP_CLICK else HybridTransientMode.FM_2OP,
+            attackMix = if (pedal) .21f else .19f + rng.nextFloat() * .18f,
+            fmIndex = if (touch == 3) 4.7f else 2.3f, fmDecayMs = if (open) 8f else 4f,
+            noiseMode = HybridNoiseMode.WHITE, noiseMix = if (pedal) .74f else .93f,
+            filterMode = HybridFilterMode.BP, filterQ = if (touch == 3) 1.45f else .88f,
+            microDelayMs = if (pedal) .15f else .35f, grit = p.grit * .64f
+        ).validated()
+    }
+
+    private enum class BoomPlate(val hz: Float, val tone: Float, val ring: Float,
+                                val closedMs: Float, val openMs: Float) {
+        DARK(2700f, 1950f, 15f, 49f, 111f),
+        BRUSHED(3300f, 2900f, 19f, 58f, 126f),
+        DRY(3900f, 3650f, 12f, 27f, 78f),
+        SOFT(4200f, 4400f, 23f, 48f, 120f),
+        BRASS(4800f, 5300f, 34f, 40f, 105f),
+        CRISP(5200f, 6600f, 27f, 32f, 86f),
+        EDGE(5900f, 7900f, 31f, 36f, 94f),
+        AIR(6600f, 9800f, 41f, 45f, 113f)
+    }
+
+    // Keep the kit root and tempo ceiling. Vary beater, pitch drop and shell together.
+    private fun boomKick(p: HybridDrumPatch, rng: Random, pairSeed: Int, slot: Int): HybridDrumPatch {
+        val main = Random(pairSeed xor 0x4B49).nextInt(8)
+        val family = if (slot == 0) main else (main + 1 + rng.nextInt(7)) % 8
+        fun strike(mode: HybridBodyMode, length: Float, bend: Float, sweep: Float,
+                   beater: Float, dust: Float, drive: Float) = p.copy(
+            bodyMode = mode, decayMs = p.decayMs * length,
+            pitchEnvSemis = p.pitchEnvSemis * bend, pitchEnvMs = sweep,
+            attackMix = beater, noiseMix = dust, grit = drive,
+            noiseMode = HybridNoiseMode.WHITE, filterMode = HybridFilterMode.BP,
+            toneHz = p.toneHz * .56f, fmDecayMs = 6f
+        )
+        val shell = when (family) {
+            0 -> strike(HybridBodyMode.VA_SINE, .86f, .73f, 7f, .45f, .14f, .30f)
+            1 -> strike(HybridBodyMode.VA_TRI, .93f, .82f, 9f, .56f, .22f, .42f)
+            2 -> strike(HybridBodyMode.VA_SINE, .91f, 1.05f, 13f, .61f, .18f, .52f)
+            3 -> strike(HybridBodyMode.VA_SINE, 1f, .57f, 11f, .28f, .11f, .26f)
+            4 -> strike(HybridBodyMode.VA_TRI, 1f, .68f, 8f, .71f, .34f, .57f)
+            5 -> strike(HybridBodyMode.VA_SINE, .98f, .42f, 6f, .33f, .26f, .18f)
+            6 -> strike(HybridBodyMode.VA_TRI, .82f, .97f, 5f, .64f, .18f, .49f)
+            else -> strike(HybridBodyMode.VA_SINE, .96f, .84f, 15f, .52f, .31f, .41f)
+        }
+        val beater = when (rng.nextInt(4)) {
+            0 -> shell.copy(noiseMode = HybridNoiseMode.PINK, attackMix = shell.attackMix * .65f)
+            1 -> shell.copy(toneHz = shell.toneHz * .62f, noiseMix = shell.noiseMix * 1.55f)
+            2 -> shell.copy(toneHz = shell.toneHz * 1.72f, attackMix = shell.attackMix * 1.23f)
+            else -> shell.copy(transientMode = HybridTransientMode.FM_2OP,
+                fmRatio = 2.3f + rng.nextFloat() * 2.8f, fmIndex = 3.8f, fmDecayMs = 4f)
+        }
+        return beater.copy(pitchEnvMs = beater.pitchEnvMs * (.88f + rng.nextFloat() * .24f),
+            filterQ = .66f + rng.nextFloat() * .8f)
     }
 }
 

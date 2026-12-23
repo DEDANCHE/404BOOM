@@ -7,6 +7,56 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HybridArticulationTest {
+    @Test fun boomPercussionSharesTomShellAndVariesArticulations() {
+        val shells = mutableSetOf<Float>()
+        val hands = mutableSetOf<Float>()
+        val rims = mutableSetOf<Float>()
+        val plates = mutableSetOf<Float>()
+        for (seed in 404..531) {
+            val kit = patches(HybridDrumGenre.BOOM_BAP_NY, seed)
+            assertEquals(kit[8].modalQ, kit[9].modalQ, 0f)
+            assertEquals(kit[8].decayMs * .74f, kit[9].decayMs, .01f)
+            shells.add(kit[8].modalQ)
+            hands.add(kit[3].microDelayMs)
+            rims.add(kit[7].modalQ)
+            plates.add(kit[15].baseHz)
+        }
+        for (choices in listOf(shells, hands, rims, plates)) assertTrue(choices.size >= 8)
+    }
+
+    @Test fun boomHatsShareThePairAndChokeGroupAcrossArticulations() {
+        val plates = mutableSetOf<Float>()
+        for (seed in 404..531) {
+            val kit = HybridDrumSynth.generateRandomHybridKit(
+                HybridDrumGenre.BOOM_BAP_NY, 36, MusicalScale.NATURAL_MINOR, Random(seed)
+            )
+            val hats = kit.slice(4..6)
+            assertTrue(hats.all { it.muteGroup == 1 })
+            val (closed, pedal, open) = hats.map { requireNotNull(it.hybridPatch) }
+            assertEquals(closed.baseHz, pedal.baseHz, 0f)
+            assertEquals(closed.baseHz, open.baseHz, 0f)
+            assertTrue(open.decayMs > maxOf(closed.decayMs, pedal.decayMs))
+            plates.add(closed.modalQ)
+        }
+        assertEquals(8, plates.size)
+    }
+
+    @Test fun boomBapPairsAreRepeatableAndCoverAllShells() {
+        val kicks = mutableSetOf<Pair<HybridBodyMode, Float>>()
+        val snares = mutableSetOf<Float>()
+        for (seed in 404..531) {
+            val kit = patches(HybridDrumGenre.BOOM_BAP_NY, seed)
+            assertEquals(kit, patches(HybridDrumGenre.BOOM_BAP_NY, seed))
+            val main = kit[0].bodyMode to kit[0].grit
+            assertTrue(main != (kit[1].bodyMode to kit[1].grit))
+            kicks.add(main)
+            snares.add(kit[2].bodyMix)
+            assertTrue(kit[10].baseHz / kit[2].baseHz in .99f..1.01f)
+        }
+        assertTrue(kicks.size >= 8)
+        assertTrue(snares.size >= 8)
+    }
+
     private fun patches(genre: HybridDrumGenre, seed: Int, root: Int = 36, scale: MusicalScale = MusicalScale.NATURAL_MINOR) =
         HybridDrumSynth.generateRandomHybridKit(genre, root, scale, Random(seed))
             .map { requireNotNull(it.hybridPatch) }
