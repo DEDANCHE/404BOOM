@@ -1417,7 +1417,7 @@ def load_wav_at_rate(path, target_hz=25000):
     peak = float(np.max(np.abs(x))) if len(x) else 0.0
     if peak > 0.99:
         x = x * (0.98 / peak)
-    return quantize_tr505(x)
+    return x
 
 
 def decode_drumulator_mulaw(code):

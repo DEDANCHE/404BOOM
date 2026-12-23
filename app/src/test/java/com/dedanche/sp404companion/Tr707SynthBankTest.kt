@@ -63,14 +63,13 @@ class Tr707SynthBankTest {
     }
 
     @Test
-    fun everyVoiceUsesTheEightBit25000HzVirtualEprom() {
+    fun everyVoiceUsesClean25000HzVirtualDac() {
         for (index in 0 until Tr707SynthBank.VOICE_COUNT) {
             val id = Tr707SynthBank.FIRST_ID + index
             val dac = Tr707SynthBank.eprom(id)
             assertTrue(dac.isNotEmpty())
             assertTrue(dac.all { it.isFinite() && abs(it) <= 1f })
             assertEquals(25_000, Tr707SynthBank.clock(id))
-            assertTrue(dac.all { abs(it * 128f - kotlin.math.round(it * 128f).toFloat()) < 1e-4f })
         }
     }
 

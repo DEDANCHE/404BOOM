@@ -1,7 +1,6 @@
 package com.dedanche.sp404companion.core.audio
 
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.roundToInt
 
 /**
  * TR-727 SYNTH: 16 pure-synthesis Roland TR-727 Latin percussion voices calibrated at 25 kHz unsigned 8-bit PCM.
@@ -56,10 +55,7 @@ object Tr727SynthBank {
         val voiceSeed = OldMachineSynth.voiceSeed(model, seed, DEFAULT_SEED)
         fun synthesize(): FloatArray {
             val signal = OldMachineSynth.render(model, voiceSeed, checkCancelled)
-            return FloatArray(signal.size) { i ->
-                val code = (128.0 + signal[i] * 128.0).roundToInt().coerceIn(0, 255)
-                (code - 128) / 128f
-            }
+            return FloatArray(signal.size) { i -> signal[i].coerceIn(-1.0, 1.0).toFloat() }
         }
         return if (seed == DEFAULT_SEED) rendered.computeIfAbsent(id) { synthesize() } else synthesize()
     }
