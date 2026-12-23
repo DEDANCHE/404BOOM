@@ -5,7 +5,7 @@ import com.dedanche.sp404companion.core.audio.DrumtraksSynthBank
 import com.dedanche.sp404companion.core.audio.Lm2SynthBank
 import com.dedanche.sp404companion.core.audio.DrumulatorSynthBank
 import com.dedanche.sp404companion.core.audio.Tr626SynthBank
-import com.dedanche.sp404companion.core.audio.Tr505SynthBank
+import com.dedanche.sp404companion.core.audio.Tr727SynthBank
 import com.dedanche.sp404companion.core.audio.OfflineRenderRate
 import com.dedanche.sp404companion.core.audio.OberheimEprom
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
@@ -28,7 +28,7 @@ class DrumtraksSynthBankTest {
             VintageDrumSynth.menuBanksFor(VintageMachineGroup.DRUMTRAKS_SYNTH)
         )
         assertEquals(
-            Tr505SynthBank.FIRST_ID + Tr505SynthBank.VOICE_COUNT,
+            Tr727SynthBank.FIRST_ID + Tr727SynthBank.VOICE_COUNT,
             VintageDrumSynth.PRESET_COUNT
         )
         val (resolved, pads) = VintageDrumSynth.generateRandomKit(

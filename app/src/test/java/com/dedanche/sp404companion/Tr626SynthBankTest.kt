@@ -3,7 +3,7 @@ package com.dedanche.sp404companion
 import com.dedanche.sp404companion.core.audio.OfflineRenderRate
 import com.dedanche.sp404companion.core.audio.Tr626Hardware
 import com.dedanche.sp404companion.core.audio.Tr626SynthBank
-import com.dedanche.sp404companion.core.audio.Tr505SynthBank
+import com.dedanche.sp404companion.core.audio.Tr727SynthBank
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumPatch
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
@@ -39,7 +39,7 @@ class Tr626SynthBankTest {
             VintageDrumSynth.menuBanksFor(VintageMachineGroup.TR626_SYNTH)
         )
         assertEquals(
-            Tr505SynthBank.FIRST_ID + Tr505SynthBank.VOICE_COUNT,
+            Tr727SynthBank.FIRST_ID + Tr727SynthBank.VOICE_COUNT,
             VintageDrumSynth.PRESET_COUNT
         )
         val seen = mutableSetOf<Int>()

@@ -36,7 +36,7 @@ from pathlib import Path
 
 import numpy as np
 from scipy.optimize import nnls
-from scipy.signal import lfilter
+from scipy.signal import lfilter, resample_poly
 from scipy.sparse import block_diag, csr_matrix, diags, hstack, identity
 from scipy.sparse.linalg import spsolve
 
@@ -203,6 +203,48 @@ TR505_VOICES = (
     (329, "9500457257", "COWBELL LO", 5, 12),
     (330, "1158580836", "RIDE", 3, 16),
     (331, "1413894291", "CRASH", 3, 16),
+)
+
+# --- Roland TR-707 -------------------------------------------------------------
+# (voice index, WAV filename, label, family, max partials)
+TR707_VOICES = (
+    (0, "00_bd1.wav", "BD 1", 0, 6),
+    (1, "01_bd2.wav", "BD 2", 0, 6),
+    (2, "02_sd1.wav", "SD 1", 1, 8),
+    (3, "03_clap.wav", "CLAP", 4, 8),
+    (4, "04_chh.wav", "CHH", 3, 12),
+    (5, "05_sd2.wav", "SD 2", 1, 8),
+    (6, "06_ohh.wav", "OHH", 3, 16),
+    (7, "07_rim.wav", "RIM", 7, 6),
+    (8, "08_tom_hi.wav", "TOM HI", 2, 8),
+    (9, "09_tom_mid.wav", "TOM MID", 2, 8),
+    (10, "10_tom_lo.wav", "TOM LO", 2, 8),
+    (11, "11_cowbell.wav", "COWBELL", 5, 12),
+    (12, "12_chh2.wav", "CHH 2", 3, 12),
+    (13, "13_tamb.wav", "TAMB", 6, 12),
+    (14, "14_ride.wav", "RIDE", 3, 16),
+    (15, "15_crash.wav", "CRASH", 3, 16),
+)
+
+# --- Roland TR-727 -------------------------------------------------------------
+# (voice index, WAV filename, label, family, max partials)
+TR727_VOICES = (
+    (0, "00_conga_lo.wav", "CONGA LO", 2, 8),
+    (1, "01_bongo_lo.wav", "BONGO LO", 2, 8),
+    (2, "02_timbale_hi.wav", "TIMBAL H", 2, 12),
+    (3, "03_quijada.wav", "QUIJADA", 6, 12),
+    (4, "04_cabasa.wav", "CABASA", 6, 12),
+    (5, "05_maracas.wav", "MARACAS", 6, 12),
+    (6, "06_conga_open.wav", "CONGA OP", 2, 8),
+    (7, "07_conga_mute.wav", "CONGA MT", 2, 8),
+    (8, "08_bongo_hi.wav", "BONGO HI", 2, 8),
+    (9, "09_timbale_lo.wav", "TIMBAL L", 2, 12),
+    (10, "10_whistle_short.wav", "WHISTL S", 5, 12),
+    (11, "11_agogo_hi.wav", "AGOGO HI", 5, 12),
+    (12, "12_agogo_lo.wav", "AGOGO LO", 5, 12),
+    (13, "13_whistle_long.wav", "WHISTL L", 5, 12),
+    (14, "14_star_chime.wav", "CHIME", 3, 16),
+    (15, "15_conga_open2.wav", "CONGA OP2", 2, 8),
 )
 
 TR505_REFINE_PARTIALS = {
@@ -1083,6 +1125,221 @@ def quantize_lm2_recorded(x):
     return np.clip(np.rint(np.asarray(x) * 32768.0), -32768.0, 32767.0) / 32768.0
 
 
+def read_osm_models(source, expected_tag):
+    """Read serialized OSM1 parameters for audit and refinement."""
+    lines = iter(line for line in source.read_text().splitlines() if line and not line.startswith("#"))
+    expected_header = f"OSM1 {expected_tag}"
+    if next(lines) != expected_header:
+        raise ValueError(f"Expected an {expected_header} model")
+    for header in lines:
+        tag, *fields = header.split()
+        if tag != "voice":
+            raise ValueError(f"Expected voice header: {header}")
+        vid, clock, length, seed, count = map(int, fields)
+
+        def read(tag):
+            actual, *values = next(lines).split()
+            if actual != tag:
+                raise ValueError(f"Voice {vid}: expected {tag}, got {actual}")
+            return values
+
+        def codes(tag):
+            return np.frombuffer(bytes.fromhex(read(tag)[0]), dtype=np.uint8).astype(int)
+
+        partials = [dict(freq=list(map(int, read("f"))), amp=codes("a"), phase=codes("q"))
+                    for _ in range(count)]
+        onset, *gains = read("t")
+        model = dict(clock=clock, length=length, seed=seed, partials=partials,
+                     transient=(int(onset), np.array(gains, dtype=float)),
+                     noise=np.array([codes("n") for _ in range(BANDS)]))
+        yield vid, model
+
+
+def recalibrate_tr707_727(machine, source, output, report_only, excluded, deep_refine=False):
+    """Pass-2 audit and refinement for TR-707 / TR-727 pure-synthesis models."""
+    is_707 = machine == "tr707"
+    tag = "TR707" if is_707 else "TR727"
+    subdir = "tr707" if is_707 else "tr727"
+    voices = TR707_VOICES if is_707 else TR727_VOICES
+    seed_base = 1985 if is_707 else 1986
+    increased = (
+        {3: 10, 4: 20, 6: 24, 7: 10, 12: 20, 13: 18, 14: 24, 15: 24}
+        if is_707
+        else {2: 16, 3: 18, 4: 16, 5: 16, 13: 12, 14: 24}
+    )
+    references = {vid: (fn, label, family, max_partials)
+                  for vid, fn, label, family, max_partials in voices}
+    models = []
+    print("  id voice       clock   env dB before/after   spec dB before/after   part")
+    for vid, model in read_osm_models(source, tag):
+        clock, length = model["clock"], model["length"]
+        fn, label, family, _max_partials = references[vid]
+        ref = load_wav_at_rate(RES / subdir / fn, 25000)
+        if clock != 25000 or length != len(ref):
+            raise ValueError(f"Voice {vid}: {tag} clock or length mismatch ({clock}/{length} vs 25000/{len(ref)})")
+
+        before = scores(ref, quantize_tr505(synth(model)), clock)
+        best, best_scores = model, before
+
+        if not report_only and vid not in excluded:
+            ref_energy = np.dot(ref, ref)
+
+            def shift(codes, steps):
+                return np.where(codes == SILENT_CODE, SILENT_CODE,
+                                np.clip(codes + steps, 0, 254))
+
+            def try_candidate(candidate, base_scores, base_model, tol=0.005, min_gain=0.0005):
+                signal = quantize_tr505(synth(candidate))
+                energy_db = 10 * np.log10(np.dot(signal, signal) / ref_energy)
+                if abs(energy_db) >= 1.45:
+                    return base_model, base_scores
+                result = scores(ref, signal, clock)
+                if (result[0] <= before[0] + tol
+                        and result[1] <= before[1] + tol
+                        and sum(result) < sum(base_scores) - min_gain):
+                    return candidate, result
+                return base_model, base_scores
+
+            if deep_refine:
+                if sum(best_scores) > 0.20:
+                    # 1) Single-band spectral descent across all 32 ERB bands.
+                    for band in range(BANDS):
+                        if np.all(best["noise"][band] == SILENT_CODE):
+                            continue
+                        base = best
+                        for steps in (-6, -4, -2, -1, 1, 2, 4, 6):
+                            candidate = dict(base)
+                            candidate["noise"] = base["noise"].copy()
+                            candidate["noise"][band] = shift(base["noise"][band], steps)
+                            best, best_scores = try_candidate(candidate, best_scores, best)
+
+                    # 2) Temporal-window envelope descent (8 time slices across frames).
+                    n_frames = best["noise"].shape[1]
+                    if n_frames >= 8:
+                        edges = np.linspace(0, n_frames, 9, dtype=int)
+                        for w in range(8):
+                            s0, s1 = int(edges[w]), int(edges[w + 1])
+                            if s1 <= s0 or np.all(best["noise"][:, s0:s1] == SILENT_CODE):
+                                continue
+                            base = best
+                            for steps in (-4, -2, -1, 1, 2, 4):
+                                candidate = dict(base)
+                                candidate["noise"] = base["noise"].copy()
+                                candidate["noise"][:, s0:s1] = shift(base["noise"][:, s0:s1], steps)
+                                best, best_scores = try_candidate(candidate, best_scores, best)
+
+                    # 3) Per-partial amplitude descent.
+                    for idx in range(len(best["partials"])):
+                        base = best
+                        for steps in (-2, -1, 1, 2):
+                            candidate = dict(base)
+                            parts = list(base["partials"])
+                            parts[idx] = dict(parts[idx], amp=shift(parts[idx]["amp"], steps))
+                            candidate["partials"] = parts
+                            best, best_scores = try_candidate(candidate, best_scores, best)
+
+                    # 4) Deeper deterministic seed search + final polish on higher-error voices.
+                    if sum(best_scores) > 0.50:
+                        candidate, _out, c_env, c_spec = refine_noise_seed(
+                            dict(best), ref, quantize_tr505, 256
+                        )
+                        c_scores = (c_env, c_spec)
+                        if (c_env <= before[0] + 0.005
+                                and c_spec <= before[1] + 0.005
+                                and sum(c_scores) < sum(best_scores) - 0.0005):
+                            best, best_scores = candidate, c_scores
+
+                        # Final polish pass: single-band + 8-window temporal descent.
+                        for band in range(BANDS):
+                            if np.all(best["noise"][band] == SILENT_CODE):
+                                continue
+                            base = best
+                            for steps in (-2, -1, 1, 2):
+                                candidate = dict(base)
+                                candidate["noise"] = base["noise"].copy()
+                                candidate["noise"][band] = shift(base["noise"][band], steps)
+                                best, best_scores = try_candidate(candidate, best_scores, best)
+                        n_frames = best["noise"].shape[1]
+                        if n_frames >= 8:
+                            edges = np.linspace(0, n_frames, 9, dtype=int)
+                            for w in range(8):
+                                s0, s1 = int(edges[w]), int(edges[w + 1])
+                                if s1 <= s0 or np.all(best["noise"][:, s0:s1] == SILENT_CODE):
+                                    continue
+                                base = best
+                                for steps in (-2, -1, 1, 2):
+                                    candidate = dict(base)
+                                    candidate["noise"] = base["noise"].copy()
+                                    candidate["noise"][:, s0:s1] = shift(base["noise"][:, s0:s1], steps)
+                                    best, best_scores = try_candidate(candidate, best_scores, best)
+            else:
+                # 1) Richer partial budget for high-error / metallic / percussion voices.
+                if vid in increased:
+                    base = analyse(ref, clock, increased[vid], (vid + 1) * 7919 + seed_base, family)
+                    for blend in NOISE_BLENDS:
+                        candidate = fit_noise(dict(base), ref, quantize_tr505, blend=blend)
+                        candidate, _out, c_env, c_spec = refine_noise_seed(
+                            candidate, ref, quantize_tr505, 96
+                        )
+                        c_scores = (c_env, c_spec)
+                        if (c_env <= before[0] + 0.005
+                                and c_spec <= before[1] + 0.005
+                                and sum(c_scores) < sum(best_scores) - 0.001):
+                            signal = quantize_tr505(synth(candidate))
+                            energy_db = 10 * np.log10(np.dot(signal, signal) / ref_energy)
+                            if abs(energy_db) < 1.45:
+                                best, best_scores = candidate, c_scores
+
+                # 2) Deterministic noise-seed refinement (deeper search on noisier voices).
+                seed_budget = 128 if sum(best_scores) > 0.35 else 64
+                candidate, _out, c_env, c_spec = refine_noise_seed(
+                    dict(best), ref, quantize_tr505, seed_budget
+                )
+                c_scores = (c_env, c_spec)
+                if (c_env <= before[0] + 0.001
+                        and c_spec <= before[1] + 0.001
+                        and sum(c_scores) < sum(best_scores) - 0.001):
+                    best, best_scores = candidate, c_scores
+
+                # 3) Coordinate-descent gain refinement (global, 3 broad bands, then 4-band fine).
+                noise_regions = [slice(0, 10), slice(10, 21), slice(21, BANDS)]
+                components = ["noise", "partials", "transient", *noise_regions]
+                if best_scores[1] > 0.35:
+                    components.extend(slice(b, min(b + 4, BANDS)) for b in range(0, BANDS, 4))
+
+                for component in components:
+                    base = best
+                    for steps in (-4, -2, -1, 1, 2, 4):
+                        candidate = dict(base)
+                        if component == "noise":
+                            candidate["noise"] = shift(base["noise"], steps)
+                        elif component == "partials":
+                            candidate["partials"] = [
+                                dict(p, amp=shift(p["amp"], steps)) for p in base["partials"]
+                            ]
+                        elif component == "transient":
+                            onset, gains = base["transient"]
+                            candidate["transient"] = onset, np.round(
+                                gains * 10 ** (-steps / 40), 5
+                            )
+                        else:
+                            candidate["noise"] = base["noise"].copy()
+                            candidate["noise"][component] = shift(
+                                base["noise"][component], steps
+                            )
+                        best, best_scores = try_candidate(candidate, best_scores, best, tol=0.001, min_gain=0.001)
+
+        print(f"{vid:>4} {label:<10} {clock:>6}     {before[0]:.3f} / {best_scores[0]:.3f}"
+              f"         {before[1]:.3f} / {best_scores[1]:.3f}   {len(model['partials']):>2}->{len(best['partials']):>2}",
+              flush=True)
+        models.append((vid, best))
+
+    if set(vid for vid, _ in models) != references.keys() or len(models) != len(references):
+        raise ValueError(f"{tag} model must contain all 16 voices exactly once")
+    if not report_only:
+        write_models(output, tag, models)
+
+
 def load_tr626(stem):
     path = RES / "tr626" / f"{stem}.dtc"
     with wave.open(str(path), "rb") as w:
@@ -1114,6 +1371,53 @@ def load_tr505(stem):
 def quantize_tr505(x):
     code = np.clip(np.rint(np.asarray(x) * 128.0) + 128.0, 0.0, 255.0)
     return (code - 128.0) / 128.0
+
+
+def load_wav_at_rate(path, target_hz=25000):
+    """Load an 8/16/24/32-bit mono/stereo WAV, remove DC, trim silence, resample to target_hz."""
+    from math import gcd
+    with wave.open(str(path), "rb") as w:
+        ch = w.getnchannels()
+        sw = w.getsampwidth()
+        sr = w.getframerate()
+        nf = w.getnframes()
+        raw = w.readframes(nf)
+    if sw == 1:
+        x = (np.frombuffer(raw, dtype=np.uint8).astype(np.float64) - 128.0) / 128.0
+    elif sw == 2:
+        x = np.frombuffer(raw, dtype="<i2").astype(np.float64) / 32768.0
+    elif sw == 3:
+        b = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3)
+        vals = (
+            b[:, 0].astype(np.int32)
+            | (b[:, 1].astype(np.int32) << 8)
+            | (b[:, 2].astype(np.int32) << 16)
+        )
+        vals = np.where(vals >= 0x800000, vals - 0x1000000, vals)
+        x = vals.astype(np.float64) / 8388608.0
+    elif sw == 4:
+        x = np.frombuffer(raw, dtype="<i4").astype(np.float64) / 2147483648.0
+    else:
+        raise ValueError(f"{path}: unsupported WAV sample width {sw}")
+    if ch > 1:
+        x = x.reshape(-1, ch).mean(axis=1)
+    # Remove small DC offset recorded by some audio interfaces
+    x = x - np.mean(x)
+    # Trim leading near-silence while keeping attack transient intact
+    loud = np.flatnonzero(np.abs(x) > 1e-3)
+    if len(loud) > 0 and loud[0] > 2:
+        x = x[max(0, loud[0] - 2):]
+    # Trim trailing dead silence (< -66 dB) after the sound ends
+    loud_end = np.flatnonzero(np.abs(x) > 5e-4)
+    if len(loud_end) > 0:
+        x = x[:min(len(x), loud_end[-1] + int(sr * 0.005))]
+    if sr != target_hz:
+        g = gcd(target_hz, sr)
+        x = resample_poly(x, target_hz // g, sr // g)
+    peak = float(np.max(np.abs(x))) if len(x) else 0.0
+    if peak > 0.99:
+        x = x * (0.98 / peak)
+    return quantize_tr505(x)
 
 
 def decode_drumulator_mulaw(code):
@@ -1171,7 +1475,7 @@ def drumulator_voices():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("machine", choices=["dmx", "sp12", "drumtraks", "lm2", "drumulator", "tr626", "tr505"])
+    parser.add_argument("machine", choices=["dmx", "sp12", "drumtraks", "lm2", "drumulator", "tr626", "tr505", "tr707", "tr727"])
     parser.add_argument("--report", action="store_true", help="print fit scores only; do not write the model")
     parser.add_argument("--wav", type=Path, help="write reference/synth WAV pairs to this folder")
     parser.add_argument("--voice", type=int, help="fit only this preset id")
@@ -1180,19 +1484,24 @@ def main():
     parser.add_argument("--keep-voice", type=int, action="append", default=[],
                         help="leave a preset unchanged during --refine-model")
     parser.add_argument("--refine-noise", action="store_true", help="refine Drumulator noise bands and seeds")
+    parser.add_argument("--deep-refine", action="store_true", help="deep per-band and temporal-window refinement for TR-707/TR-727")
     args = parser.parse_args()
     if args.refine_noise and (args.machine != "drumulator" or not args.refine_model):
         parser.error("--refine-noise requires --refine-model for Drumulator")
+    if args.deep_refine and (args.machine not in ("tr707", "tr727") or not args.refine_model):
+        parser.error("--deep-refine requires --refine-model for TR-707 or TR-727")
 
     if args.refine_model:
-        if args.machine not in ("dmx", "tr626", "drumulator") or args.voice is not None or args.wav is not None:
-            parser.error("--refine-model requires the complete DMX, TR-626 or Drumulator model")
+        if args.machine not in ("dmx", "tr626", "drumulator", "tr707", "tr727") or args.voice is not None or args.wav is not None:
+            parser.error("--refine-model requires the complete DMX, TR-626, Drumulator, TR-707 or TR-727 model")
         if not args.report and args.out is None:
             parser.error("--refine-model requires --out or --report")
         if args.machine == "dmx":
             recalibrate_dmx(args.refine_model, args.out, args.report, args.keep_voice)
         elif args.machine == "drumulator":
             recalibrate_drumulator(args.refine_model, args.out, args.report, args.keep_voice, args.refine_noise)
+        elif args.machine in ("tr707", "tr727"):
+            recalibrate_tr707_727(args.machine, args.refine_model, args.out, args.report, args.keep_voice, deep_refine=args.deep_refine)
         else:
             recalibrate_tr626(args.refine_model, args.out, args.report, args.keep_voice)
         return
@@ -1369,6 +1678,30 @@ def main():
                     w.setnchannels(1); w.setsampwidth(2); w.setframerate(clock)
                     w.writeframes((np.clip(out, -1, 1) * 32767).astype("<i2").tobytes())
             models.append((vid, model))
+    elif args.machine in ("tr707", "tr727"):
+        voices = TR707_VOICES if args.machine == "tr707" else TR727_VOICES
+        subdir = "tr707" if args.machine == "tr707" else "tr727"
+        seed_base = 1985 if args.machine == "tr707" else 1986
+        clock = 25000
+        for vid, filename, label, family, max_partials in voices:
+            if args.voice is not None and vid != args.voice:
+                continue
+            ref = load_wav_at_rate(RES / subdir / filename, clock)
+            base = analyse(ref, clock, max_partials, (vid + 1) * 7919 + seed_base, family)
+            best = None
+            for blend in NOISE_BLENDS:
+                model = fit_noise(dict(base), ref, quantize_tr505, blend=blend)
+                out = quantize_tr505(synth(model))
+                env_err, lsd = scores(ref, out, clock)
+                if best is None or env_err + lsd < best[0]:
+                    best = (env_err + lsd, model, out, env_err, lsd)
+            _, model, out, env_err, lsd = best
+            model, out, env_err, lsd = refine_noise_seed(
+                model, ref, quantize_tr505, DRUMTRAKS_SEED_SEARCH_COUNT
+            )
+            dur_ms = len(ref) * 1000.0 / clock
+            print(f"{vid:>4} {label:<10} {clock:>6} {len(model['partials']):>4} {env_err:>7.2f} {lsd:>7.2f} ({dur_ms:6.1f}ms)")
+            models.append((vid, model))
     elif args.machine == "tr626":
         for vid, stem, label, family, max_partials in TR626_VOICES:
             if args.voice is not None and vid != args.voice:
@@ -1398,8 +1731,8 @@ def main():
                     w.writeframes((np.clip(out, -1, 1) * 32767).astype("<i2").tobytes())
             models.append((vid, model))
     if not args.report:
-        name = {"dmx": "DMX", "sp12": "SP12", "drumtraks": "DRUMTRAKS", "lm2": "LM2", "drumulator": "DRUMULATOR", "tr626": "TR626", "tr505": "TR505"}[args.machine]
-        filename = {"dmx": "dmx.osm", "sp12": "sp12.osm", "drumtraks": "drumtraks.osm", "lm2": "lm2.osm", "drumulator": "drumulator.osm", "tr626": "tr626.osm", "tr505": "tr505.osm"}[args.machine]
+        name = {"dmx": "DMX", "sp12": "SP12", "drumtraks": "DRUMTRAKS", "lm2": "LM2", "drumulator": "DRUMULATOR", "tr626": "TR626", "tr505": "TR505", "tr707": "TR707", "tr727": "TR727"}[args.machine]
+        filename = {"dmx": "dmx.osm", "sp12": "sp12.osm", "drumtraks": "drumtraks.osm", "lm2": "lm2.osm", "drumulator": "drumulator.osm", "tr626": "tr626.osm", "tr505": "tr505.osm", "tr707": "tr707.osm", "tr727": "tr727.osm"}[args.machine]
         path = args.out or (RES / "synth" / filename)
         write_models(path, name, models)
 

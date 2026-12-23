@@ -183,6 +183,9 @@ enum class KitFlavor(
     DUB_REGGAE("Dub & Dancehall", "Dub/Dancehall", "One-drop & stepper kicks, roots ghost snares, woodblocks & dub bells"),
     ELECTRO_808("Electro / 808 Classic", "Electro 808", "Iconic analog 808 kicks, 808 ghost snares, claves & splash cymbals"),
     HOUSE_909("House & Club 909", "House/Club", "909 club punch, ghost snares, club claves & 909 splash cymbals"),
+    DETROIT_TECHNO("Detroit Techno 909", "Detroit 909", "Dry deep 909 kicks, tight claps, bright metallic rides & tuned toms"),
+    FRENCH_HOUSE("French Touch / Filter House", "French House", "Compressed punchy 909 kicks, wide claps, crispy open hats & disco rides"),
+    HARDCORE_909("90s Hardcore / Gabber 909", "Hardcore 909", "Overdriven saturated 909 kicks, snapping snares & aggressive crashes"),
     INDUSTRIAL_EBM("Industrial / EBM 80s", "EBM", "Punched 12-bit EBM kicks, metallic gated snares, anvil clangs & cold rides"),
     JERSEY_CLUB("Jersey Club", "Jersey", "Bouncy club kicks, tight snaps, 2-step blocks & club crashes"),
     LOFI_CHILL("Lo-Fi Chillhop", "Lo-Fi", "Warm tape wobble, brush ghost snares, tape wood & soft bells"),
@@ -220,8 +223,11 @@ enum class KitFlavor(
 
     TR909_CLASSIC("TR-909 Classic", "9X9", rhythmModel = VaRhythmModel.TR909),
     TR909_ACID_RAVE(VaRhythmModel.TR909, { ACID_RAVE }),
+    TR909_DETROIT_TECHNO(VaRhythmModel.TR909, { DETROIT_TECHNO }),
     TR909_DISCO_BOOGIE(VaRhythmModel.TR909, { DISCO_BOOGIE }),
     TR909_DNB_JUNGLE(VaRhythmModel.TR909, { DNB_JUNGLE }),
+    TR909_FRENCH_HOUSE(VaRhythmModel.TR909, { FRENCH_HOUSE }),
+    TR909_HARDCORE_909(VaRhythmModel.TR909, { HARDCORE_909 }),
     TR909_HOUSE_909(VaRhythmModel.TR909, { HOUSE_909 }),
     TR909_INDUSTRIAL_EBM(VaRhythmModel.TR909, { INDUSTRIAL_EBM }),
     TR909_JERSEY_CLUB(VaRhythmModel.TR909, { JERSEY_CLUB }),
@@ -329,7 +335,8 @@ object KitGenerator {
             KitFlavor.LOFI_CHILL -> Sub808Genre.BOOM_BAP
             KitFlavor.ELECTRO_808 -> Sub808Genre.ELECTRO_808
             KitFlavor.PHONK_DRIFT -> Sub808Genre.PHONK_DRIFT
-            KitFlavor.HOUSE_909 -> Sub808Genre.UK_GARAGE
+            KitFlavor.HOUSE_909, KitFlavor.DETROIT_TECHNO, KitFlavor.FRENCH_HOUSE -> Sub808Genre.UK_GARAGE
+            KitFlavor.HARDCORE_909 -> Sub808Genre.TECHNO_RUMBLE
             KitFlavor.DNB_JUNGLE -> Sub808Genre.DNB_ROLLER
             KitFlavor.UK_GARAGE -> Sub808Genre.UK_GARAGE
             KitFlavor.JERSEY_CLUB -> Sub808Genre.JERSEY_CLUB
@@ -456,7 +463,7 @@ object KitGenerator {
             KitFlavor.DRILL_UK_SLIDE -> "Drill Punch Kick"
             KitFlavor.INDUSTRIAL_EBM -> "EBM Punch Kick"
             KitFlavor.TECH_HOUSE_GROOVE -> "Tech House Kick"
-            KitFlavor.HOUSE_909, KitFlavor.DNB_JUNGLE -> "909 Kick"
+            KitFlavor.HOUSE_909, KitFlavor.DETROIT_TECHNO, KitFlavor.FRENCH_HOUSE, KitFlavor.HARDCORE_909, KitFlavor.DNB_JUNGLE -> "909 Kick"
             KitFlavor.TECHNO_CLUB -> "Warehouse Kick"
             KitFlavor.ELECTRO_808, KitFlavor.TRAP_DRILL, KitFlavor.PHONK_DRIFT -> "808 Kick"
             KitFlavor.JERSEY_CLUB -> "Jersey Kick"
@@ -487,7 +494,7 @@ object KitGenerator {
             KitFlavor.DISCO_BOOGIE -> "Disco Fat Snr"
             KitFlavor.DNB_JUNGLE -> "Break Snare"
             KitFlavor.DRILL_UK_SLIDE -> "Drill Counter"
-            KitFlavor.HOUSE_909 -> "909 Snare"
+            KitFlavor.HOUSE_909, KitFlavor.DETROIT_TECHNO, KitFlavor.FRENCH_HOUSE, KitFlavor.HARDCORE_909 -> "909 Snare"
             KitFlavor.INDUSTRIAL_EBM -> "EBM Gate Snr"
             KitFlavor.TECH_HOUSE_GROOVE -> "Tech Tight Snr"
             KitFlavor.TECHNO_CLUB -> "Industrial Snr"
@@ -528,7 +535,7 @@ object KitGenerator {
             ).validated()
         }
         val openHatLabel = when (targetFlavor) {
-            KitFlavor.HOUSE_909, KitFlavor.ACID_RAVE -> "909 Open Hat"
+            KitFlavor.HOUSE_909, KitFlavor.FRENCH_HOUSE, KitFlavor.ACID_RAVE -> "909 Open Hat"
             KitFlavor.TECHNO_CLUB -> "909 Offbeat Hat"
             KitFlavor.DISCO_BOOGIE -> "Disco Open Hat"
             KitFlavor.INDUSTRIAL_EBM -> "EBM Crisp Hat"
@@ -563,7 +570,7 @@ object KitGenerator {
         // Pad 8: Handclap
         val clap = DrumSynth.randomPatch(DrumVoice.CLAP, targetFlavor, random)
         val clapLabel = when (targetFlavor) {
-            KitFlavor.HOUSE_909, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE -> "909 Clap"
+            KitFlavor.HOUSE_909, KitFlavor.DETROIT_TECHNO, KitFlavor.FRENCH_HOUSE, KitFlavor.HARDCORE_909, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE -> "909 Clap"
             KitFlavor.DISCO_BOOGIE -> "Disco Handclap"
             KitFlavor.INDUSTRIAL_EBM -> "EBM Trash Clap"
             KitFlavor.WEST_COAST -> "G-Clap"
@@ -821,7 +828,7 @@ object KitGenerator {
             val splashLabel = when (targetFlavor) {
                 KitFlavor.DANCEHALL_90S -> "Yard Splash"
                 KitFlavor.DISCO_BOOGIE -> "Disco Splash"
-                KitFlavor.HOUSE_909 -> "909 Splash"
+                KitFlavor.HOUSE_909, KitFlavor.DETROIT_TECHNO, KitFlavor.FRENCH_HOUSE -> "909 Splash"
                 KitFlavor.INDUSTRIAL_EBM -> "EBM Crash"
                 KitFlavor.ELECTRO_808, KitFlavor.MIAMI_BASS -> "808 Splash"
                 KitFlavor.ACID_RAVE, KitFlavor.TECHNO_CLUB -> "Acid Crash"

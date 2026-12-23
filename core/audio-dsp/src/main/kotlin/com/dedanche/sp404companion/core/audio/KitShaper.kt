@@ -27,6 +27,9 @@ fun KitFlavor.suggestedBpm(): Int = when (this) {
     KitFlavor.ELECTRO_808 -> 124
     KitFlavor.PHONK_DRIFT -> 130
     KitFlavor.HOUSE_909 -> 126
+    KitFlavor.DETROIT_TECHNO -> 132
+    KitFlavor.FRENCH_HOUSE -> 124
+    KitFlavor.HARDCORE_909 -> 165
     KitFlavor.DNB_JUNGLE -> 174
     KitFlavor.UK_GARAGE -> 134
     KitFlavor.JERSEY_CLUB -> 140
@@ -81,24 +84,17 @@ fun Sub808Genre.suggestedBpm(): Int = when (this) {
 
 fun FmDrumGenre.suggestedBpm(): Int = when (this) {
     FmDrumGenre.DIGITONE_CLUB -> 128
+    FmDrumGenre.EFM_MINIMAL -> 128
+    FmDrumGenre.FS1R_FORMANT -> 118
     FmDrumGenre.VOLCA_METALLIC -> 132
+    FmDrumGenre.WEST_COAST_FM -> 124
     FmDrumGenre.DX_80S_ELECTRO -> 122
     FmDrumGenre.INDUSTRIAL_CLANG -> 138
-    FmDrumGenre.GLITCH_IDM -> 145
-    FmDrumGenre.DUB_TECHNO_STAB -> 120
-    FmDrumGenre.HYPER_ZAP -> 152
     FmDrumGenre.AMBIENT_BELL -> 90
     FmDrumGenre.LIQUID_DNB -> 174
-    FmDrumGenre.PC98_ARCADE_FM -> 132
     FmDrumGenre.DANCEHALL_90S -> 96
-    FmDrumGenre.AFRO_LOG_FM -> 113
-    FmDrumGenre.SY77_GARAGE -> 134
     FmDrumGenre.GABBER_DIST_FM -> 168
     FmDrumGenre.LOFI_TX81Z -> 86
-    FmDrumGenre.TRANCE_PSY_FM -> 142
-    FmDrumGenre.SHATTA -> 99
-    FmDrumGenre.BELE -> 100
-    FmDrumGenre.GWO_KA -> 110
     FmDrumGenre.ANY -> 126
 }
 
@@ -141,21 +137,18 @@ fun ChipDrumGenre.suggestedBpm(): Int = when (this) {
 }
 
 fun AdditiveDrumGenre.suggestedBpm(): Int = when (this) {
+    AdditiveDrumGenre.KAWAI_K5000 -> 124
+    AdditiveDrumGenre.GAMELAN_BRONZE -> 108
+    AdditiveDrumGenre.WOOD_MALLET_SPEC -> 114
+    AdditiveDrumGenre.COMB_TECHNO -> 132
     AdditiveDrumGenre.CRYSTAL_GLASS -> 124
     AdditiveDrumGenre.METALLIC_GONG -> 110
     AdditiveDrumGenre.LASER_SPECTRAL -> 148
     AdditiveDrumGenre.DUB_CHORD_PARTIAL -> 118
     AdditiveDrumGenre.AMBIENT_SHIMMER -> 88
     AdditiveDrumGenre.SYNTH_ORGAN_BASS -> 122
-    AdditiveDrumGenre.DANCEHALL_90S -> 96
     AdditiveDrumGenre.KOTO_PLUCK_SPEC -> 108
-    AdditiveDrumGenre.SUB_PHONK_COWBELL -> 132
     AdditiveDrumGenre.CHURCH_CARILLON -> 114
-    AdditiveDrumGenre.BOOM_BAP -> 90
-    AdditiveDrumGenre.TRAP -> 140
-    AdditiveDrumGenre.SHATTA -> 99
-    AdditiveDrumGenre.BELE -> 100
-    AdditiveDrumGenre.GWO_KA -> 110
     AdditiveDrumGenre.ANY -> 128
 }
 

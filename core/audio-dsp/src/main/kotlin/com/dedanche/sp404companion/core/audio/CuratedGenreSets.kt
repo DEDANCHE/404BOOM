@@ -9,6 +9,7 @@ object CuratedGenreSets {
         KitFlavor.TR808_BOOM_BAP,
         KitFlavor.TR808_DANCEHALL_90S,
         KitFlavor.TR808_DUB_REGGAE,
+        KitFlavor.TR808_ELECTRO_808,
         KitFlavor.TR808_MIAMI_BASS,
         KitFlavor.TR808_PHONK_DRIFT,
         KitFlavor.TR808_TRAP_DRILL,
@@ -18,16 +19,17 @@ object CuratedGenreSets {
 
     val va909 = listOf(
         KitFlavor.TR909_ACID_RAVE,
+        KitFlavor.TR909_DETROIT_TECHNO,
         KitFlavor.TR909_DISCO_BOOGIE,
         KitFlavor.TR909_DNB_JUNGLE,
+        KitFlavor.TR909_FRENCH_HOUSE,
+        KitFlavor.TR909_HARDCORE_909,
         KitFlavor.TR909_HOUSE_909,
         KitFlavor.TR909_INDUSTRIAL_EBM,
         KitFlavor.TR909_JERSEY_CLUB,
-        KitFlavor.TR909_REGGAETON,
         KitFlavor.TR909_TECH_HOUSE_GROOVE,
         KitFlavor.TR909_TECHNO_CLUB,
-        KitFlavor.TR909_UK_GARAGE,
-        KitFlavor.TR909_SHATTA
+        KitFlavor.TR909_UK_GARAGE
     )
 
     val sub808 = listOf(
@@ -45,17 +47,18 @@ object CuratedGenreSets {
     )
 
     val fm = listOf(
-        FmDrumGenre.AFRO_LOG_FM,
         FmDrumGenre.AMBIENT_BELL,
         FmDrumGenre.DANCEHALL_90S,
         FmDrumGenre.DIGITONE_CLUB,
-        FmDrumGenre.DUB_TECHNO_STAB,
         FmDrumGenre.DX_80S_ELECTRO,
-        FmDrumGenre.GLITCH_IDM,
+        FmDrumGenre.EFM_MINIMAL,
+        FmDrumGenre.FS1R_FORMANT,
+        FmDrumGenre.GABBER_DIST_FM,
         FmDrumGenre.INDUSTRIAL_CLANG,
+        FmDrumGenre.LIQUID_DNB,
         FmDrumGenre.LOFI_TX81Z,
         FmDrumGenre.VOLCA_METALLIC,
-        FmDrumGenre.SHATTA
+        FmDrumGenre.WEST_COAST_FM
     )
 
     val modal = listOf(
@@ -73,17 +76,18 @@ object CuratedGenreSets {
     )
 
     val additive = listOf(
-        AdditiveDrumGenre.AMBIENT_SHIMMER,
-        AdditiveDrumGenre.BOOM_BAP,
-        AdditiveDrumGenre.CRYSTAL_GLASS,
-        AdditiveDrumGenre.DANCEHALL_90S,
-        AdditiveDrumGenre.DUB_CHORD_PARTIAL,
-        AdditiveDrumGenre.KOTO_PLUCK_SPEC,
-        AdditiveDrumGenre.METALLIC_GONG,
-        AdditiveDrumGenre.SUB_PHONK_COWBELL,
+        AdditiveDrumGenre.KAWAI_K5000,
         AdditiveDrumGenre.SYNTH_ORGAN_BASS,
-        AdditiveDrumGenre.TRAP,
-        AdditiveDrumGenre.SHATTA
+        AdditiveDrumGenre.CHURCH_CARILLON,
+        AdditiveDrumGenre.METALLIC_GONG,
+        AdditiveDrumGenre.GAMELAN_BRONZE,
+        AdditiveDrumGenre.WOOD_MALLET_SPEC,
+        AdditiveDrumGenre.CRYSTAL_GLASS,
+        AdditiveDrumGenre.AMBIENT_SHIMMER,
+        AdditiveDrumGenre.KOTO_PLUCK_SPEC,
+        AdditiveDrumGenre.DUB_CHORD_PARTIAL,
+        AdditiveDrumGenre.COMB_TECHNO,
+        AdditiveDrumGenre.LASER_SPECTRAL
     )
 
 }

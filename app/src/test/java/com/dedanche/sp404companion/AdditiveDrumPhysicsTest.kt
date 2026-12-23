@@ -26,8 +26,8 @@ class AdditiveDrumPhysicsTest {
         }
     }
 
-    @Test fun caribbeanRandomPatchFallbackTerminatesForEveryVoice() {
-        for (genre in listOf(AdditiveDrumGenre.BELE, AdditiveDrumGenre.GWO_KA)) {
+    @Test fun randomPatchFallbackTerminatesForEveryVoice() {
+        for (genre in listOf(AdditiveDrumGenre.KAWAI_K5000, AdditiveDrumGenre.GAMELAN_BRONZE)) {
             for (voice in DrumVoice.entries) {
                 val patch = AdditiveKitGenerator.randomPatch(
                     voice, genre, 36, MusicalScale.NATURAL_MINOR, Random(voice.ordinal + genre.ordinal * 97)
@@ -78,14 +78,11 @@ class AdditiveDrumPhysicsTest {
         return sqrt(sum / (hi - lo))
     }
 
-    @Test fun allFifteenGenresRenderClickFreeWithZeroLevelSilenceAndCancellation() {
+    @Test fun allTwelveGenresRenderClickFreeWithZeroLevelSilenceAndCancellation() {
         val rng = Random(5050)
         for (genre in AdditiveDrumGenre.entries.filter { it != AdditiveDrumGenre.ANY }) {
-            val activePads = when (genre) {
-                AdditiveDrumGenre.CRYSTAL_GLASS, AdditiveDrumGenre.BELE, AdditiveDrumGenre.GWO_KA ->
-                    (0..15).toSet()
-                else -> setOf(0, 2, 4, 10, 11, 15)
-            }
+            val activePads = if (genre == AdditiveDrumGenre.CRYSTAL_GLASS) (0..15).toSet()
+                else setOf(0, 2, 4, 10, 11, 15)
             val kit = AdditiveDrumSynth.generateRandomAdditiveKit(
                 genre, 36, MusicalScale.NATURAL_MINOR, rng, activePads
             )
@@ -115,38 +112,32 @@ class AdditiveDrumPhysicsTest {
         }
     }
 
-    @Test fun additiveCaribbeanVoicesKeepTibwaUntunedAndShattaKicksFollowRootNote() {
-        val beleC = AdditiveDrumSynth.generateRandomAdditiveKit(
-            AdditiveDrumGenre.BELE, 36, MusicalScale.NATURAL_MINOR, Random(414), emptySet()
+    @Test fun newEmblematicAdditiveGenresExposeDistinctSpectralModesAndRootTuning() {
+        val k5C = AdditiveDrumSynth.generateRandomAdditiveKit(
+            AdditiveDrumGenre.KAWAI_K5000, 36, MusicalScale.NATURAL_MINOR, Random(414), setOf(0, 2, 10)
         )
-        val beleE = AdditiveDrumSynth.generateRandomAdditiveKit(
-            AdditiveDrumGenre.BELE, 40, MusicalScale.NATURAL_MINOR, Random(414), emptySet()
+        val k5E = AdditiveDrumSynth.generateRandomAdditiveKit(
+            AdditiveDrumGenre.KAWAI_K5000, 40, MusicalScale.NATURAL_MINOR, Random(414), emptySet()
         )
-        assertEquals(beleC[8].additivePatch?.fundamentalHz, beleE[8].additivePatch?.fundamentalHz)
-        assertNotEquals(beleC[0].additivePatch?.fundamentalHz, beleE[0].additivePatch?.fundamentalHz)
+        assertTrue("K5000 high partialCount", checkNotNull(k5C[0].additivePatch).partialCount >= 18)
+        assertNotEquals(k5C[0].additivePatch?.fundamentalHz, k5E[0].additivePatch?.fundamentalHz)
 
-        val gwoKaC = AdditiveDrumSynth.generateRandomAdditiveKit(
-            AdditiveDrumGenre.GWO_KA, 36, MusicalScale.NATURAL_MINOR, Random(414), emptySet()
+        val gamelan = AdditiveDrumSynth.generateRandomAdditiveKit(
+            AdditiveDrumGenre.GAMELAN_BRONZE, 36, MusicalScale.NATURAL_MINOR, Random(415), setOf(0, 10, 11, 15)
         )
-        val gwoKaE = AdditiveDrumSynth.generateRandomAdditiveKit(
-            AdditiveDrumGenre.GWO_KA, 40, MusicalScale.NATURAL_MINOR, Random(414), emptySet()
-        )
-        assertEquals(gwoKaC[14].additivePatch?.fundamentalHz, gwoKaE[14].additivePatch?.fundamentalHz)
-        assertNotEquals(gwoKaC[0].additivePatch?.fundamentalHz, gwoKaE[0].additivePatch?.fundamentalHz)
+        assertTrue("Gamelan harmonicStretch", checkNotNull(gamelan[11].additivePatch).harmonicStretch > 0.1f)
+        assertTrue("Gamelan partialBloomMs", checkNotNull(gamelan[15].additivePatch).partialBloomMs > 0f)
 
-        val shattaC = AdditiveDrumSynth.generateRandomAdditiveKit(
-            AdditiveDrumGenre.SHATTA, 36, MusicalScale.NATURAL_MINOR, Random(415), emptySet()
+        val wood = AdditiveDrumSynth.generateRandomAdditiveKit(
+            AdditiveDrumGenre.WOOD_MALLET_SPEC, 36, MusicalScale.NATURAL_MINOR, Random(416), setOf(0, 7, 10)
         )
-        val shattaE = AdditiveDrumSynth.generateRandomAdditiveKit(
-            AdditiveDrumGenre.SHATTA, 40, MusicalScale.NATURAL_MINOR, Random(415), emptySet()
+        assertEquals(AdditiveSpectralMode.ODD_HOLLOW_SQUARE, checkNotNull(wood[0].additivePatch).spectralMode)
+
+        val comb = AdditiveDrumSynth.generateRandomAdditiveKit(
+            AdditiveDrumGenre.COMB_TECHNO, 36, MusicalScale.NATURAL_MINOR, Random(417), setOf(0, 2, 4)
         )
-        val sub = checkNotNull(shattaC[0].additivePatch).fundamentalHz
-        val punch = checkNotNull(shattaC[1].additivePatch).fundamentalHz
-        assertTrue("Shatta sub kick outside natural sub register: $sub", sub in 38f..70f)
-        assertTrue("Shatta punch kick outside club register: $punch", punch in 49f..82f)
-        assertTrue("Shatta punch kick should sit above the sub kick: sub=$sub punch=$punch", punch > sub)
-        assertNotEquals(sub, shattaE[0].additivePatch?.fundamentalHz)
-        assertNotEquals(punch, shattaE[1].additivePatch?.fundamentalHz)
+        assertEquals(AdditiveSpectralMode.COMB_PHASER, checkNotNull(comb[0].additivePatch).spectralMode)
+        assertTrue("Comb techno combDepth", checkNotNull(comb[0].additivePatch).combDepth >= 0.4f)
     }
 
     @Test fun bellEigenmodesProduceTrueMinorThirdTierceAndGongBloomDelaysUpperShimmer() {
@@ -307,10 +298,10 @@ class AdditiveDrumPhysicsTest {
         assertTrue("Extreme wavefold RMS out of range: ${rms(extremeWavefold)}", rms(extremeWavefold) in 0.01..0.95)
 
         // 4. Genre voicing authenticity & clean tuning checks
-        val dhKit = AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.DANCEHALL_90S, 36, MusicalScale.NATURAL_MINOR, Random(5053), emptySet())
-        assertEquals(AdditiveSpectralMode.ODD_HOLLOW_SQUARE, dhKit[0].additivePatch!!.spectralMode)
-        assertEquals("Yard Rim", dhKit[7].name)
-        assertTrue("Dancehall signature perc missing formant sweep", abs(dhKit[10].additivePatch!!.formantSweep) >= 2.0f)
+        val k5kKit = AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.KAWAI_K5000, 36, MusicalScale.NATURAL_MINOR, Random(5053), emptySet())
+        assertEquals(AdditiveSpectralMode.FORMANT_RESONANT, k5kKit[0].additivePatch!!.spectralMode)
+        assertEquals("K5K Rim", k5kKit[7].name)
+        assertTrue("K5000 signature perc missing formant sweep", abs(k5kKit[10].additivePatch!!.formantSweep) >= 2.0f)
 
         val organKit = AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.SYNTH_ORGAN_BASS, 36, MusicalScale.NATURAL_MINOR, Random(5054), emptySet())
         assertEquals(0f, organKit[8].additivePatch!!.combDepth, 0f)

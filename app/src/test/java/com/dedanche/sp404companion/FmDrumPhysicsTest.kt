@@ -41,13 +41,10 @@ class FmDrumPhysicsTest {
         return if (total > 1e-12) sqrt(high / total) else 0.0
     }
 
-    @Test fun allNineteenGenresRenderClickFreeWithZeroLevelSilenceAndCancellation() {
+    @Test fun allTwelveGenresRenderClickFreeWithZeroLevelSilenceAndCancellation() {
         val rng = Random(7070)
         for (genre in FmDrumGenre.entries.filter { it != FmDrumGenre.ANY }) {
-            val activePads = when (genre) {
-                FmDrumGenre.BELE, FmDrumGenre.GWO_KA -> (0..15).toSet()
-                else -> setOf(0, 2, 4, 7, 11, 15)
-            }
+            val activePads = setOf(0, 2, 4, 7, 11, 15)
             val kit = FmDrumSynth.generateRandomFmKit(
                 genre, 36, MusicalScale.NATURAL_MINOR, rng, activePads
             )
@@ -77,79 +74,29 @@ class FmDrumPhysicsTest {
         }
     }
 
-    @Test fun fmCaribbeanVoicesKeepTibwaUntunedAndShattaKicksInTheSubRegister() {
-        val beleC = FmDrumSynth.generateRandomFmKit(
-            FmDrumGenre.BELE, 36, MusicalScale.NATURAL_MINOR, Random(414), emptySet()
+    @Test fun newEmblematicFmGenresExposeDistinctDspSignaturesAndRootTuning() {
+        val formantC = FmDrumSynth.generateRandomFmKit(
+            FmDrumGenre.FS1R_FORMANT, 36, MusicalScale.NATURAL_MINOR, Random(415), setOf(0, 2, 10)
         )
-        val beleE = FmDrumSynth.generateRandomFmKit(
-            FmDrumGenre.BELE, 40, MusicalScale.NATURAL_MINOR, Random(414), emptySet()
+        val formantE = FmDrumSynth.generateRandomFmKit(
+            FmDrumGenre.FS1R_FORMANT, 40, MusicalScale.NATURAL_MINOR, Random(415), emptySet()
         )
-        assertNotEquals(beleC[0].fmPatch?.carrierHz, beleE[0].fmPatch?.carrierHz)
-        assertEquals(beleC[8].fmPatch?.carrierHz, beleE[8].fmPatch?.carrierHz)
-        assertEquals(beleC[15].fmPatch?.carrierHz, beleE[15].fmPatch?.carrierHz)
+        assertTrue("FS1R kick resonance", checkNotNull(formantC[0].fmPatch).resonance >= 1.5f)
+        assertTrue("FS1R snare formant filterEnv", checkNotNull(formantC[2].fmPatch).filterEnvSemi >= 14f)
+        assertNotEquals(formantC[0].fmPatch?.carrierHz, formantE[0].fmPatch?.carrierHz)
 
-        val gwoKaC = FmDrumSynth.generateRandomFmKit(
-            FmDrumGenre.GWO_KA, 36, MusicalScale.NATURAL_MINOR, Random(414), emptySet()
+        val buchla = FmDrumSynth.generateRandomFmKit(
+            FmDrumGenre.WEST_COAST_FM, 36, MusicalScale.NATURAL_MINOR, Random(416), setOf(0, 2, 10)
         )
-        val gwoKaE = FmDrumSynth.generateRandomFmKit(
-            FmDrumGenre.GWO_KA, 40, MusicalScale.NATURAL_MINOR, Random(414), emptySet()
-        )
-        assertNotEquals(gwoKaC[0].fmPatch?.carrierHz, gwoKaE[0].fmPatch?.carrierHz)
-        assertEquals(gwoKaC[14].fmPatch?.carrierHz, gwoKaE[14].fmPatch?.carrierHz)
-        assertEquals(gwoKaC[15].fmPatch?.carrierHz, gwoKaE[15].fmPatch?.carrierHz)
+        assertEquals(DriveCharacter.WAVEFOLD, checkNotNull(buchla[2].fmPatch).driveCharacter)
+        assertEquals("FM Buchla Bongo", buchla[10].name)
 
-        val shattaC = FmDrumSynth.generateRandomFmKit(
-            FmDrumGenre.SHATTA, 36, MusicalScale.NATURAL_MINOR, Random(415), emptySet()
+        val efm = FmDrumSynth.generateRandomFmKit(
+            FmDrumGenre.EFM_MINIMAL, 36, MusicalScale.NATURAL_MINOR, Random(417), setOf(0, 4, 7)
         )
-        val shattaE = FmDrumSynth.generateRandomFmKit(
-            FmDrumGenre.SHATTA, 40, MusicalScale.NATURAL_MINOR, Random(415), emptySet()
-        )
-        val sub = checkNotNull(shattaC[0].fmPatch).carrierHz
-        val punch = checkNotNull(shattaC[1].fmPatch).carrierHz
-        assertTrue("FM Shatta sub kick outside natural sub register: $sub", sub in 38f..70f)
-        assertTrue("FM Shatta punch kick outside club register: $punch", punch in 49f..82f)
-        assertTrue("FM Shatta punch kick should sit above sub kick", punch > sub)
-        assertNotEquals(sub, shattaE[0].fmPatch?.carrierHz)
-        assertNotEquals(punch, shattaE[1].fmPatch?.carrierHz)
-    }
-
-    @Test fun fmCaribbeanRandomPatchPreservesEveryRequestedDrumVoice() {
-        for (genre in listOf(FmDrumGenre.BELE, FmDrumGenre.GWO_KA)) {
-            for (voice in DrumVoice.entries) {
-                val patch = FmDrumSynth.randomPatch(
-                    voice,
-                    genre,
-                    rootNote = 36,
-                    scale = MusicalScale.NATURAL_MINOR,
-                    random = Random(4040 + voice.ordinal)
-                )
-                assertEquals("$genre randomPatch(${voice.name})", voice, patch.voice)
-                assertTrue("$genre $voice carrier", patch.carrierHz in 28f..12000f)
-                assertTrue("$genre $voice finite decay", patch.decayMs in 20f..1400f)
-                if (genre == FmDrumGenre.BELE && voice == DrumVoice.SHAKER) {
-                    assertTrue("Bèlè shaker should be noise-rich: ${patch.noiseMix}", patch.noiseMix in 0.54f..0.80f)
-                    assertTrue("Bèlè shaker carrier: ${patch.carrierHz}", patch.carrierHz in 760f..1180f)
-                }
-            }
-        }
-
-        val kickC = FmDrumSynth.randomPatch(
-            DrumVoice.KICK,
-            FmDrumGenre.BELE,
-            rootNote = 36,
-            scale = MusicalScale.NATURAL_MINOR,
-            random = Random(414)
-        )
-        val kickE = FmDrumSynth.randomPatch(
-            DrumVoice.KICK,
-            FmDrumGenre.GWO_KA,
-            rootNote = 40,
-            scale = MusicalScale.NATURAL_MINOR,
-            random = Random(414)
-        )
-        assertTrue("Bèlè/Gwo Ka kick fallback left Caribbean sub register: ${kickC.carrierHz}", kickC.carrierHz in 38f..70f)
-        assertTrue("Bèlè/Gwo Ka kick fallback left Caribbean sub register: ${kickE.carrierHz}", kickE.carrierHz in 38f..70f)
-        assertNotEquals(kickC.carrierHz, kickE.carrierHz)
+        assertTrue("EFM kick tight decay", checkNotNull(efm[0].fmPatch).decayMs <= 170f)
+        assertTrue("EFM hat tight decay", checkNotNull(efm[4].fmPatch).decayMs <= 32f)
+        assertEquals("FM EFM Click", efm[7].name)
     }
 
     @Test fun fmGenresRepeatAndRerollOnlyTheRequestedPad() {
@@ -288,7 +235,7 @@ class FmDrumPhysicsTest {
         assertTrue("Cowbell ER tail clean", abs(hard.last().toInt()) < 32)
 
         val rng = Random(8088)
-        for (retroGenre in listOf(FmDrumGenre.DX_80S_ELECTRO, FmDrumGenre.PC98_ARCADE_FM, FmDrumGenre.DANCEHALL_90S)) {
+        for (retroGenre in listOf(FmDrumGenre.DX_80S_ELECTRO, FmDrumGenre.DANCEHALL_90S)) {
             val kit = FmDrumSynth.generateRandomFmKit(retroGenre, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 7, 11))
             assertEquals("$retroGenre should use VINTAGE_12BIT", VintageMode.VINTAGE_12BIT, kit[0].fmPatch!!.vintageMode)
             assertTrue("$retroGenre kick transientIndexBoost active", kit[0].fmPatch!!.transientIndexBoost > 0f)

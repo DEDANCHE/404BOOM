@@ -29,26 +29,19 @@ enum class FmDrumGenre(
     val shortLabel: String = label,
     val tagline: String = ""
 ) {
-    SHATTA("Shatta FM", "Shatta", "Deep punch and short digital percussion"),
-    BELE("Bèlè FM", "Bèlè", "FM tanbou and tibwa"),
-    GWO_KA("Gwo Ka FM", "Gwo Ka", "FM boula, makè and chacha"),
     ANY("Any FM Style (Wildcard)", "Any FM", "Surprise cross-style FM percussion roll"),
-    AFRO_LOG_FM("Afro & Amapiano Log FM", "Afro Log FM", "Woody hollow TX log kicks, talking drum pitch bends, shakers & rim clacks"),
     AMBIENT_BELL("Crystalline Bell & Glass", "Glass FM", "Pure inharmonic FM bells, glass shakers, dark ghosts & ride cymbals"),
     DANCEHALL_90S("90s Dancehall Digital FM", "90s Dancehall", "TX81Z bashment bass kicks, FM laser zaps, timbale rims & cabasa"),
     DIGITONE_CLUB("Digitone / Elektron Club", "Digitone", "Punchy FM kicks, tight ghost snares, cabasa shakers & metallic cymbals"),
-    DUB_TECHNO_STAB("Dub Techno Percussion FM", "Dub FM", "Deep sub-FM kicks, dark ghost snares, talk perc & ride cymbals"),
     DX_80S_ELECTRO("DX7 80s Electro", "DX Electro", "Classic 80s FM drums, digital ghosts, cabasa shakers & 80s crashes"),
+    EFM_MINIMAL("Machinedrum / EFM Minimal", "EFM Minimal", "Surgical minimal FM kicks, crisp micro-rims, rubbery pitch-mod toms & tight hats"),
+    FS1R_FORMANT("FS1R / Formant FM", "Formant FM", "Vocal formant-swept FM kicks, talking snares, hollow formant rims & airy shakers"),
     GABBER_DIST_FM("Gabber / Hardcore FM", "Gabber FM", "Clipped crunch FM kicks, screech clangs, harsh snares & trash hats"),
-    GLITCH_IDM("Glitch & Micro-FM", "Glitch FM", "Laser zaps, break ghosts, bit shakers & high-index FM crashes"),
-    HYPER_ZAP("Hyperpop / Laser FM", "Hyper FM", "Extreme pitch-drop zaps, zap ghosts, laser shakers & hyper crashes"),
     INDUSTRIAL_CLANG("Industrial Warehouse FM", "Industrial", "Hard distorted FM kicks, grit ghosts, pipe clangs & china trash"),
     LIQUID_DNB("Liquid DnB FM Breaks", "DnB FM", "Fast tight FM kicks, break ghosts, cabasa shakers & ride cymbals"),
     LOFI_TX81Z("Lo-Fi TX81Z / 12-Bit FM", "TX Lo-Fi", "Dusty 12-bit TX81Z kicks, warm tape ghosts, cabasa & mellow chimes"),
-    PC98_ARCADE_FM("PC-98 / OPN2 Arcade", "PC-98 FM", "Punchy YM2608 arcade drums, digital ghosts, bit shakers & syn toms"),
-    SY77_GARAGE("SY77 / UKG 2-Step FM", "UKG FM", "Tight skippy FM kicks, crisp 2-step rims, glass claps & pedal hats"),
-    TRANCE_PSY_FM("Psy & Acid Zap FM", "Psy FM", "Resonant squelch kicks, extreme laser zaps, sci-fi rims & metallic sweeps"),
-    VOLCA_METALLIC("Volca Drum Resonator", "Volca FM", "Waveguide-like inharmonic rims, agogo perc, grit shakers & china trash")
+    VOLCA_METALLIC("Volca Drum Resonator", "Volca FM", "Waveguide-like inharmonic rims, agogo perc, grit shakers & china trash"),
+    WEST_COAST_FM("Buchla / West Coast FM", "Buchla FM", "Complex-oscillator wavefolded kicks, LPG woody bongos, metallic strikes & resonant clacks")
 }
 
 data class FmDrumPatch(

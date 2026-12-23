@@ -839,7 +839,7 @@ object AsciiGrooveSequencer {
                 KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.NEO_SOUL, KitFlavor.WEST_COAST -> BOOM_BAP_GROOVE
                 KitFlavor.TR808_CLASSIC, KitFlavor.TR808_FACTORY, KitFlavor.TR808_SHORT,
                 KitFlavor.TR909_CLASSIC, KitFlavor.TR909_FACTORY,
-                KitFlavor.HOUSE_909, KitFlavor.TECH_HOUSE_GROOVE, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.ELECTRO_808, KitFlavor.SYNTHWAVE_80S, KitFlavor.MIAMI_BASS,
+                KitFlavor.HOUSE_909, KitFlavor.DETROIT_TECHNO, KitFlavor.FRENCH_HOUSE, KitFlavor.HARDCORE_909, KitFlavor.TECH_HOUSE_GROOVE, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.ELECTRO_808, KitFlavor.SYNTHWAVE_80S, KitFlavor.MIAMI_BASS,
                 KitFlavor.DISCO_BOOGIE, KitFlavor.INDUSTRIAL_EBM -> FOUR_FLOOR_GROOVE
                 KitFlavor.UK_GARAGE, KitFlavor.JERSEY_CLUB -> UKG_2STEP_GROOVE
                 KitFlavor.DNB_JUNGLE -> DNB_BREAK_GROOVE
@@ -848,16 +848,12 @@ object AsciiGrooveSequencer {
                 else -> TRAP_DRILL_GROOVE
             }
             2 -> when (fmGenre) {
-                FmDrumGenre.SHATTA -> SHATTA_GROOVE
-                FmDrumGenre.BELE -> CaribbeanGrooves.pattern("BELE_DOU")
-                FmDrumGenre.GWO_KA -> CaribbeanGrooves.pattern("LEWOZ")
                 FmDrumGenre.LIQUID_DNB -> DNB_BREAK_GROOVE
-                FmDrumGenre.AMBIENT_BELL, FmDrumGenre.LOFI_TX81Z -> BOOM_BAP_GROOVE
+                FmDrumGenre.AMBIENT_BELL, FmDrumGenre.LOFI_TX81Z, FmDrumGenre.FS1R_FORMANT -> BOOM_BAP_GROOVE
                 FmDrumGenre.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
-                FmDrumGenre.AFRO_LOG_FM -> AFRO_DEMBOW_GROOVE
-                FmDrumGenre.SY77_GARAGE -> UKG_2STEP_GROOVE
-                FmDrumGenre.DIGITONE_CLUB, FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.DUB_TECHNO_STAB, FmDrumGenre.DX_80S_ELECTRO,
-                FmDrumGenre.PC98_ARCADE_FM, FmDrumGenre.GABBER_DIST_FM, FmDrumGenre.TRANCE_PSY_FM -> FOUR_FLOOR_GROOVE
+                FmDrumGenre.WEST_COAST_FM -> AFRO_DEMBOW_GROOVE
+                FmDrumGenre.DIGITONE_CLUB, FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.DX_80S_ELECTRO,
+                FmDrumGenre.GABBER_DIST_FM, FmDrumGenre.EFM_MINIMAL -> FOUR_FLOOR_GROOVE
                 else -> TRAP_DRILL_GROOVE
             }
             3 -> when (hybridGenre) {
@@ -882,15 +878,12 @@ object AsciiGrooveSequencer {
                 else -> if (chipGenre == ChipDrumGenre.SID_6581_PAL) FOUR_FLOOR_GROOVE else TRAP_DRILL_GROOVE
             }
             5 -> when (additiveGenre) {
-                AdditiveDrumGenre.SHATTA -> SHATTA_GROOVE
-                AdditiveDrumGenre.BELE -> CaribbeanGrooves.pattern("BELE_DOU")
-                AdditiveDrumGenre.GWO_KA -> CaribbeanGrooves.pattern("LEWOZ")
                 AdditiveDrumGenre.CRYSTAL_GLASS, AdditiveDrumGenre.DUB_CHORD_PARTIAL,
-                AdditiveDrumGenre.SYNTH_ORGAN_BASS, AdditiveDrumGenre.CHURCH_CARILLON -> FOUR_FLOOR_GROOVE
-                AdditiveDrumGenre.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
+                AdditiveDrumGenre.SYNTH_ORGAN_BASS, AdditiveDrumGenre.CHURCH_CARILLON,
+                AdditiveDrumGenre.KAWAI_K5000, AdditiveDrumGenre.COMB_TECHNO -> FOUR_FLOOR_GROOVE
+                AdditiveDrumGenre.GAMELAN_BRONZE -> AFRO_DEMBOW_GROOVE
                 AdditiveDrumGenre.AMBIENT_SHIMMER, AdditiveDrumGenre.KOTO_PLUCK_SPEC,
-                AdditiveDrumGenre.BOOM_BAP -> BOOM_BAP_GROOVE
-                AdditiveDrumGenre.TRAP -> TRAP_DRILL_GROOVE
+                AdditiveDrumGenre.WOOD_MALLET_SPEC -> BOOM_BAP_GROOVE
                 else -> TRAP_DRILL_GROOVE
             }
             7 -> when (percGenre) {

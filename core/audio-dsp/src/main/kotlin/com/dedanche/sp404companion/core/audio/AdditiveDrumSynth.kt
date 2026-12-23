@@ -15,7 +15,7 @@ enum class AdditiveSpectralMode(val label: String) {
 }
 
 /**
- * 15 distinct sound-design genres (+ ANY wildcard) for the Spectral Additive Engine.
+ * 12 distinct emblematic genres (+ ANY wildcard) for the Spectral Additive Engine.
  */
 enum class AdditiveDrumGenre(
     val label: String,
@@ -23,21 +23,18 @@ enum class AdditiveDrumGenre(
     val tagline: String = ""
 ) {
     ANY("Any Additive Genre (Wildcard)", "Any ADD", "Picks a fresh spectral additive genre on each roll"),
-    AMBIENT_SHIMMER("Ambient Harmonic Shimmer", "Shimmer", "Unison-detuned crystalline tails, slow partials & airy clicks"),
-    BOOM_BAP("Boom-Bap 12-Bit Spectral", "Boom-Bap", "Warm 12-bit punchy kicks, dusty spectral snares, crisp hats & mellow chops"),
-    CHURCH_CARILLON("Cathedral Carillon & Bells", "Carillon", "True minor-3rd carillon bells, deep organ sub kicks & bronze crashes"),
-    CRYSTAL_GLASS("Crystal Glass & Ice", "Glass", "Pure harmonic partials, shimmering glass hits & bright hats"),
-    DANCEHALL_90S("90s Dancehall Formant / Zap", "90s Dancehall", "Formant-swept yard sirens, hollow organ sub kicks & crisp 12-bit rims"),
-    DUB_CHORD_PARTIAL("Dub Spectral Perc", "Dub Perc", "Formant-swept additive dub hits, warm rims & deep sub kicks"),
-    KOTO_PLUCK_SPEC("Koto Pluck & Bamboo Spectral", "Koto Spec", "Plucked harmonic strings, formant bamboo clacks & airy brushed snares"),
-    LASER_SPECTRAL("Laser & Spectral Zap", "Laser", "Ultra-fast harmonic chirp kicks, laser zaps & comb hats"),
-    METALLIC_GONG("Metallic Gong & Bronze", "Gong", "Stretched inharmonic partials, bronze resonance & dark chimes"),
-    SUB_PHONK_COWBELL("Phonk Spectral Cowbell & 808", "Phonk ADD", "Saturated hollow cowbells, gritty 12-bit snares & distorted sub kicks"),
+    KAWAI_K5000("Kawai K5000 / Digital Additive", "K5000 ADD", "Icy 128-partial additive kicks, spectral formant snares, harmonic hats & K5000 chimes"),
     SYNTH_ORGAN_BASS("Harmonic Organ & Sub", "Organ Sub", "Drawbar-stacked sub kicks, organ percussion & mallet hits"),
-    TRAP("Trap & Sub Spectral", "Trap", "Deep sub-harmonic kicks, tight snapping snares, razor hats & dark trap bells"),
-    SHATTA("Shatta Spectral", "Shatta"),
-    BELE("Bèlè Spectral", "Bèlè"),
-    GWO_KA("Gwo Ka Spectral", "Gwo Ka")
+    CHURCH_CARILLON("Cathedral Carillon & Bells", "Carillon", "True minor-3rd carillon bells, deep organ sub kicks & bronze crashes"),
+    METALLIC_GONG("Metallic Gong & Bronze", "Gong", "Stretched inharmonic partials, bronze resonance & dark chimes"),
+    GAMELAN_BRONZE("Gamelan & Balinese Bronze", "Gamelan", "Paired detuned bronze metallophones, deep kenong kicks, ceng-ceng cymbals & ombak shimmer"),
+    WOOD_MALLET_SPEC("Marimba & Wood Bars", "Wood Bars", "Euler-Bernoulli hollow wood kicks, rosewood marimba, vibraphone & crisp woodblock rims"),
+    CRYSTAL_GLASS("Crystal Glass & Ice", "Glass", "Pure harmonic partials, shimmering glass hits & bright hats"),
+    AMBIENT_SHIMMER("Ambient Harmonic Shimmer", "Shimmer", "Unison-detuned crystalline tails, slow partials & airy clicks"),
+    KOTO_PLUCK_SPEC("Koto Pluck & Bamboo Spectral", "Koto Spec", "Plucked harmonic strings, formant bamboo clacks & airy brushed snares"),
+    DUB_CHORD_PARTIAL("Dub Spectral Perc", "Dub Perc", "Formant-swept additive dub hits, warm rims & deep sub kicks"),
+    COMB_TECHNO("Razor / Comb-Phaser Techno", "Comb Tech", "Animated comb-notched club kicks, frequency-shifted snares, phased hats & industrial clangs"),
+    LASER_SPECTRAL("Laser & Spectral Zap", "Laser", "Ultra-fast harmonic chirp kicks, laser zaps & comb hats")
 }
 
 data class AdditiveDrumPatch(

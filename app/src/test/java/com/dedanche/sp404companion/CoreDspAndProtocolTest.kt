@@ -742,7 +742,7 @@ class CoreDspAndProtocolTest {
         assertTrue(subDonk[0].pcm.isNotEmpty())
 
         val fmUpperKit = FmDrumSynth.generateRandomFmKit(
-            FmDrumGenre.DUB_TECHNO_STAB, 36, MusicalScale.NATURAL_MINOR, rng, setOf(12, 13, 14, 15)
+            FmDrumGenre.DIGITONE_CLUB, 36, MusicalScale.NATURAL_MINOR, rng, setOf(12, 13, 14, 15)
         )
         for (idx in 12..15) {
             val fmPatch = fmUpperKit[idx].fmPatch
@@ -829,12 +829,10 @@ class CoreDspAndProtocolTest {
                 assertNull("ADD $genre pad $idx must not have sub808Patch", k[idx].sub808Patch)
                 assertTrue("ADD $genre pad $idx empty PCM", k[idx].pcm.isNotEmpty())
             }
-            if (genre !in setOf(AdditiveDrumGenre.BELE, AdditiveDrumGenre.GWO_KA)) {
-                assertEquals(DrumVoice.SNARE, k[12].additivePatch?.voice)
-                assertEquals(DrumVoice.SHAKER, k[13].additivePatch?.voice)
-                assertEquals(DrumVoice.PERC, k[14].additivePatch?.voice)
-                assertEquals(DrumVoice.CYMBAL, k[15].additivePatch?.voice)
-            }
+            assertEquals(DrumVoice.SNARE, k[12].additivePatch?.voice)
+            assertEquals(DrumVoice.SHAKER, k[13].additivePatch?.voice)
+            assertEquals(DrumVoice.PERC, k[14].additivePatch?.voice)
+            assertEquals(DrumVoice.CYMBAL, k[15].additivePatch?.voice)
         }
 
         // Verify non-808 drum grooves avoid Ghost Snare (Pad 12) on Beat 1 downbeat (step 0)

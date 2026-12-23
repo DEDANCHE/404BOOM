@@ -236,7 +236,7 @@ class AudioEngineRegressionTest {
         assertEquals(96, FmDrumGenre.DANCEHALL_90S.suggestedBpm())
         assertEquals(96, ModalDrumGenre.DANCEHALL_90S.suggestedBpm())
         assertEquals(96, ChipDrumGenre.DMG_DANCEHALL.suggestedBpm())
-        assertEquals(96, AdditiveDrumGenre.DANCEHALL_90S.suggestedBpm())
+        assertEquals(124, AdditiveDrumGenre.KAWAI_K5000.suggestedBpm())
 
         val rng = Random(1994)
         val dhGroove = AsciiGrooveSequencer.patternForPreset(GroovePreset.DANCEHALL_90S)
@@ -249,7 +249,7 @@ class AudioEngineRegressionTest {
             fmGenre = FmDrumGenre.DANCEHALL_90S,
             modalGenre = ModalDrumGenre.DANCEHALL_90S,
             chipGenre = ChipDrumGenre.DMG_DANCEHALL,
-            additiveGenre = AdditiveDrumGenre.DANCEHALL_90S
+            additiveGenre = AdditiveDrumGenre.KAWAI_K5000
         )
         assertEquals("90s DANCEHALL", tabPattern.name)
 
@@ -259,7 +259,7 @@ class AudioEngineRegressionTest {
             FmDrumSynth.generateRandomFmKit(FmDrumGenre.DANCEHALL_90S, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 14)),
             ModalDrumSynth.generateRandomModalKit(ModalDrumGenre.DANCEHALL_90S, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 7, 14)),
             ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.DMG_DANCEHALL, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 14)),
-            AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.DANCEHALL_90S, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 14))
+            AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.KAWAI_K5000, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 14))
         )
         kits.forEach { kit ->
             assertEquals(16, kit.size)
