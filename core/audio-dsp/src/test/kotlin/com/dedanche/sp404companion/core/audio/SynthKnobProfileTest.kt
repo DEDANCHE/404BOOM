@@ -208,7 +208,8 @@ class SynthKnobProfileTest {
             "OLD.TR707" to Tr707SynthBank.FIRST_ID,
             "OLD.TR727" to Tr727SynthBank.FIRST_ID,
             "OLD.DDD1" to Ddd1SynthBank.FIRST_ID,
-            "OLD.HR16" to Hr16SynthBank.FIRST_ID
+            "OLD.HR16" to Hr16SynthBank.FIRST_ID,
+            "OLD.RX5" to Rx5SynthBank.FIRST_ID
         )
         for ((name, id) in machines) {
             val pad = padWith(name = name, vintageDrumPatch = VintageDrumPatch(presetId = id))

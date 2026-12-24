@@ -2,6 +2,7 @@ package com.dedanche.sp404companion
 
 import com.dedanche.sp404companion.core.audio.Hr16Hardware
 import com.dedanche.sp404companion.core.audio.Hr16SynthBank
+import com.dedanche.sp404companion.core.audio.Rx5SynthBank
 import com.dedanche.sp404companion.core.audio.OfflineRenderRate
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumPatch
@@ -37,7 +38,7 @@ class Hr16SynthBankTest {
             VintageDrumSynth.menuBanksFor(VintageMachineGroup.HR16_SYNTH)
         )
         assertEquals(
-            Hr16SynthBank.FIRST_ID + Hr16SynthBank.VOICE_COUNT,
+            Rx5SynthBank.FIRST_ID + Rx5SynthBank.VOICE_COUNT,
             VintageDrumSynth.PRESET_COUNT
         )
         val (resolved, pads) = VintageDrumSynth.generateRandomKit(

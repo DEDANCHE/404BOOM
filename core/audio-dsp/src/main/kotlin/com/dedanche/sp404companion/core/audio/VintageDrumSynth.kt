@@ -20,7 +20,8 @@ enum class VintageMachineGroup(
     TR707_SYNTH("707 (1985)", "707 SYNTH"),
     TR727_SYNTH("727 (1985)", "727 SYNTH"),
     DDD1_SYNTH("DDD-1 (1986)", "DDD1 SYNTH"),
-    HR16_SYNTH("HR-16 (1987)", "HR16 SYNTH")
+    HR16_SYNTH("HR-16 (1987)", "HR16 SYNTH"),
+    RX5_SYNTH("RX5 (1986)", "RX5 SYNTH")
 }
 
 /**
@@ -73,7 +74,10 @@ enum class VintageDrumGenre(
     DDD1_SYNTH("DDD-1 SYNTH — Kit", "DDD1 SYNTH", "16-pad Korg DDD-1 kit by pure synthesis", 120, false, 0, VintageMachineGroup.DDD1_SYNTH, "Kit"),
 
     // Alesis HR-16 (1987) kit
-    HR16_SYNTH("HR-16 SYNTH — Kit", "HR16 SYNTH", "16-pad Alesis HR-16 kit by pure synthesis", 120, false, 0, VintageMachineGroup.HR16_SYNTH, "Kit");
+    HR16_SYNTH("HR-16 SYNTH — Kit", "HR16 SYNTH", "16-pad Alesis HR-16 kit by pure synthesis", 120, false, 0, VintageMachineGroup.HR16_SYNTH, "Kit"),
+
+    // Yamaha RX5 (1986) kit
+    RX5_SYNTH("RX5 SYNTH — Kit", "RX5 SYNTH", "16-pad Yamaha RX5 kit by pure synthesis", 118, false, 0, VintageMachineGroup.RX5_SYNTH, "Kit");
 
     fun suggestedBpm(): Int = suggestedBpmValue
 }
@@ -155,6 +159,7 @@ data class VintagePresetInfo(
             Tr727SynthBank.MACHINE -> "TR-727 SYNTH"
             Ddd1SynthBank.MACHINE -> "DDD-1 SYNTH"
             Hr16SynthBank.MACHINE -> "HR-16 SYNTH"
+            Rx5SynthBank.MACHINE -> "RX5 SYNTH"
             DmxSynthBank.MACHINE -> "DMX SYNTH"
             Sp12SynthBank.MACHINE -> "SP-12 SYNTH"
             DrumtraksSynthBank.MACHINE -> "DRUMTRAKS SYNTH"
@@ -165,7 +170,7 @@ data class VintagePresetInfo(
 /** [OLD] kit generation and playback. */
 object VintageDrumSynth {
     const val TAB: Int = 31
-    const val PRESET_COUNT: Int = Hr16SynthBank.FIRST_ID + Hr16SynthBank.VOICE_COUNT
+    const val PRESET_COUNT: Int = Rx5SynthBank.FIRST_ID + Rx5SynthBank.VOICE_COUNT
     val factoryBanks: List<VintageDrumGenre> = listOf(
         VintageDrumGenre.DMX_SYNTH,
         VintageDrumGenre.LM2_SYNTH,
@@ -184,7 +189,8 @@ object VintageDrumSynth {
         VintageDrumGenre.TR707_SYNTH,
         VintageDrumGenre.TR727_SYNTH,
         VintageDrumGenre.DDD1_SYNTH,
-        VintageDrumGenre.HR16_SYNTH
+        VintageDrumGenre.HR16_SYNTH,
+        VintageDrumGenre.RX5_SYNTH
     )
 
     fun menuBanksFor(machine: VintageMachineGroup): List<VintageDrumGenre> =
@@ -195,13 +201,13 @@ object VintageDrumSynth {
             DrumulatorSynthBank.contains(id) || Sp12SynthBank.contains(id) ||
             Tr505SynthBank.contains(id) || Tr626SynthBank.contains(id) ||
             Tr707SynthBank.contains(id) || Tr727SynthBank.contains(id) ||
-            Ddd1SynthBank.contains(id) || Hr16SynthBank.contains(id)
+            Ddd1SynthBank.contains(id) || Hr16SynthBank.contains(id) || Rx5SynthBank.contains(id)
 
     fun presetInfo(id: Int): VintagePresetInfo =
         DmxSynthBank.info(id) ?: Lm2SynthBank.info(id) ?: DrumtraksSynthBank.info(id)
             ?: DrumulatorSynthBank.info(id) ?: Sp12SynthBank.info(id) ?: Tr505SynthBank.info(id)
             ?: Tr626SynthBank.info(id) ?: Tr707SynthBank.info(id) ?: Tr727SynthBank.info(id)
-            ?: Ddd1SynthBank.info(id) ?: Hr16SynthBank.info(id)
+            ?: Ddd1SynthBank.info(id) ?: Hr16SynthBank.info(id) ?: Rx5SynthBank.info(id)
             ?: error("No active OLD preset for id $id")
 
     fun drumVoice(presetId: Int): DrumVoice? =
@@ -210,7 +216,7 @@ object VintageDrumSynth {
             ?: Sp12SynthBank.drumVoice(presetId) ?: Tr505SynthBank.drumVoice(presetId)
             ?: Tr626SynthBank.drumVoice(presetId) ?: Tr707SynthBank.drumVoice(presetId)
             ?: Tr727SynthBank.drumVoice(presetId) ?: Ddd1SynthBank.drumVoice(presetId)
-            ?: Hr16SynthBank.drumVoice(presetId)
+            ?: Hr16SynthBank.drumVoice(presetId) ?: Rx5SynthBank.drumVoice(presetId)
 
     fun parseGenreOrNull(name: String?): VintageDrumGenre? {
         if (name.isNullOrBlank()) return null
@@ -250,6 +256,7 @@ object VintageDrumSynth {
             VintageMachineGroup.TR727_SYNTH -> Tr727SynthBank.generateKit(activePadIndices, checkCancelled)
             VintageMachineGroup.DDD1_SYNTH -> Ddd1SynthBank.generateKit(activePadIndices, checkCancelled)
             VintageMachineGroup.HR16_SYNTH -> Hr16SynthBank.generateKit(activePadIndices, checkCancelled)
+            VintageMachineGroup.RX5_SYNTH -> Rx5SynthBank.generateKit(activePadIndices, checkCancelled)
         }
         return resolved to pads
     }
@@ -273,6 +280,7 @@ object VintageDrumSynth {
             Tr727SynthBank.contains(id) -> Tr727SynthBank.render(patch, rate, checkCancelled)
             Ddd1SynthBank.contains(id) -> Ddd1SynthBank.render(patch, rate, checkCancelled)
             Hr16SynthBank.contains(id) -> Hr16SynthBank.render(patch, rate, checkCancelled)
+            Rx5SynthBank.contains(id) -> Rx5SynthBank.render(patch, rate, checkCancelled)
             else -> error("No active OLD preset for id $id")
         }
         val tweaked = applyIndependentTweaks(output, patch, checkCancelled)
@@ -451,6 +459,16 @@ object VintageDrumSynth {
                 }
             }
             Hr16SynthBank.contains(id) -> {
+                if (a > 0.001f) {
+                    val tailMs = 40f + 360f * a
+                    VintageDacDsp.applyExponentialTailVcaInPlace(audio, sampleRate, tailMs)
+                }
+                if (b > 0.001f) {
+                    val hpfHz = 20f * (950f / 20f).pow(b)
+                    applyOnePoleHighPassInPlace(audio, sampleRate, hpfHz, checkCancelled)
+                }
+            }
+            Rx5SynthBank.contains(id) -> {
                 if (a > 0.001f) {
                     val tailMs = 40f + 360f * a
                     VintageDacDsp.applyExponentialTailVcaInPlace(audio, sampleRate, tailMs)
