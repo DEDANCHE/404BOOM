@@ -27,8 +27,8 @@ object Ddd1SynthBank {
     fun info(id: Int): VintagePresetInfo? {
         val sourceId = source(id) ?: return null
         val source = Ddd1Hardware.info(sourceId) ?: return null
-        val name = "DDD-1 SYNTH " + source.name.removePrefix("DDD-1 ")
-        val padLabel = "DDD1 SYNTH " + source.padLabel.removePrefix("DDD1 ")
+        val name = source.name
+        val padLabel = source.padLabel
         return source.copy(id = id, name = name, padLabel = padLabel, machineId = MACHINE)
     }
 

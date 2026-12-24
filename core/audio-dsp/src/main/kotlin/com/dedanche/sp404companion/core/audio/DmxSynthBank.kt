@@ -32,7 +32,7 @@ object DmxSynthBank {
 
     fun info(id: Int): VintagePresetInfo? {
         val source = DmxHardware.info(source(id) ?: return null) ?: return null
-        val label = source.name.replaceFirst("DMX ", "DMX SYNTH ")
+        val label = source.name
         return source.copy(id = id, name = label, padLabel = label, machineId = MACHINE)
     }
 

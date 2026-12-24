@@ -34,8 +34,8 @@ object DrumtraksSynthBank {
     fun info(id: Int): VintagePresetInfo? {
         val sourceId = source(id) ?: return null
         val sourceInfo = DrumtraksHardware.info(sourceId) ?: return null
-        val name = "DRUMTRAKS SYNTH " + sourceInfo.name.removePrefix("DRUMTRAKS ")
-        val padLabel = "SCI SYNTH " + sourceInfo.padLabel.removePrefix("SCI ")
+        val name = sourceInfo.name
+        val padLabel = sourceInfo.padLabel
         return sourceInfo.copy(id = id, name = name, padLabel = padLabel, machineId = MACHINE)
     }
 

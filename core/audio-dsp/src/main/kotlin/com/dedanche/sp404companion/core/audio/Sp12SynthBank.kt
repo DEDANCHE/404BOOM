@@ -34,8 +34,8 @@ object Sp12SynthBank {
     fun info(id: Int): VintagePresetInfo? {
         val sourceId = source(id) ?: return null
         val source = Sp12Hardware.info(sourceId) ?: return null
-        val name = "SP-12 SYNTH " + source.name.removePrefix("SP-12 ")
-        val padLabel = "SP12 SYNTH " + source.padLabel.removePrefix("SP12 ")
+        val name = source.name
+        val padLabel = source.padLabel
         return source.copy(id = id, name = name, padLabel = padLabel, machineId = MACHINE)
     }
 

@@ -30,8 +30,8 @@ object DrumulatorSynthBank {
     fun info(id: Int): VintagePresetInfo? {
         val sourceId = source(id) ?: return null
         val source = DrumulatorHardware.info(sourceId) ?: return null
-        val name = "DRUMULATOR SYNTH " + source.name.removePrefix("DRUMULATOR ")
-        val padLabel = "DRM SYNTH " + source.padLabel.removePrefix("DRM ")
+        val name = source.name
+        val padLabel = source.padLabel
         return source.copy(id = id, name = name, padLabel = padLabel, machineId = MACHINE)
     }
 

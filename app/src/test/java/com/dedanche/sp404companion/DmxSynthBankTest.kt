@@ -40,7 +40,7 @@ class DmxSynthBankTest {
             assertTrue(patch.isMachineVoice && patch.hasNativePitch)
             assertEquals(patch, patch.validated())
             assertEquals("DMX SYNTH", VintageDrumSynth.presetInfo(patch.presetId).machineTag)
-            assertTrue(pad.name.startsWith("DMX SYNTH "))
+            assertTrue(pad.name.startsWith("DMX "))
         }
         val remapped = AsciiGrooveSequencer.remapForVintageMachine(
             GroovePattern(name = "t", steps = List(16) { listOf(1) }), VintageDrumGenre.DMX_SYNTH

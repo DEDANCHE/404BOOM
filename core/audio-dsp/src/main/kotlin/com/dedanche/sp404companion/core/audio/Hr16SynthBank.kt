@@ -27,8 +27,8 @@ object Hr16SynthBank {
     fun info(id: Int): VintagePresetInfo? {
         val sourceId = source(id) ?: return null
         val source = Hr16Hardware.info(sourceId) ?: return null
-        val name = "HR-16 SYNTH " + source.name.removePrefix("HR-16 ")
-        val padLabel = "HR16 SYNTH " + source.padLabel.removePrefix("HR16 ")
+        val name = source.name
+        val padLabel = source.padLabel
         return source.copy(id = id, name = name, padLabel = padLabel, machineId = MACHINE)
     }
 

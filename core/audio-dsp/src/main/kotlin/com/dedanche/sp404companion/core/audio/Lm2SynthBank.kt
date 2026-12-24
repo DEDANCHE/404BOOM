@@ -30,8 +30,8 @@ object Lm2SynthBank {
     fun info(id: Int): VintagePresetInfo? {
         val sourceId = source(id) ?: return null
         val source = Lm2Hardware.info(sourceId) ?: return null
-        val name = "LM2 SYNTH " + source.name.removePrefix("LM2 ")
-        val padLabel = "LM2 SYNTH " + source.padLabel.removePrefix("LM2 ")
+        val name = source.name
+        val padLabel = source.padLabel
         return source.copy(id = id, name = name, padLabel = padLabel, machineId = MACHINE)
     }
 
