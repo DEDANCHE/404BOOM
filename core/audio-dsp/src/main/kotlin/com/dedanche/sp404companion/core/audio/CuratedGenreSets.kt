@@ -79,15 +79,15 @@ object CuratedGenreSets {
         AdditiveDrumGenre.KAWAI_K5000,
         AdditiveDrumGenre.SYNTH_ORGAN_BASS,
         AdditiveDrumGenre.CHURCH_CARILLON,
-        AdditiveDrumGenre.METALLIC_GONG,
+        AdditiveDrumGenre.SYNCLAVIER_RESYN,
         AdditiveDrumGenre.GAMELAN_BRONZE,
         AdditiveDrumGenre.WOOD_MALLET_SPEC,
         AdditiveDrumGenre.CRYSTAL_GLASS,
-        AdditiveDrumGenre.AMBIENT_SHIMMER,
+        AdditiveDrumGenre.VOCAL_FORMANT,
         AdditiveDrumGenre.KOTO_PLUCK_SPEC,
         AdditiveDrumGenre.DUB_CHORD_PARTIAL,
         AdditiveDrumGenre.COMB_TECHNO,
-        AdditiveDrumGenre.LASER_SPECTRAL
+        AdditiveDrumGenre.HANDPAN_STEEL
     )
 
 }

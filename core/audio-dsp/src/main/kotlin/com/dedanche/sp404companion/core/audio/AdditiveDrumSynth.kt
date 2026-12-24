@@ -26,15 +26,15 @@ enum class AdditiveDrumGenre(
     KAWAI_K5000("Kawai K5000 / Digital Additive", "K5000 ADD", "Icy 128-partial additive kicks, spectral formant snares, harmonic hats & K5000 chimes"),
     SYNTH_ORGAN_BASS("Harmonic Organ & Sub", "Organ Sub", "Drawbar-stacked sub kicks, organ percussion & mallet hits"),
     CHURCH_CARILLON("Cathedral Carillon & Bells", "Carillon", "True minor-3rd carillon bells, deep organ sub kicks & bronze crashes"),
-    METALLIC_GONG("Metallic Gong & Bronze", "Gong", "Stretched inharmonic partials, bronze resonance & dark chimes"),
+    SYNCLAVIER_RESYN("NED Synclavier / Fairlight", "Synclavier", "12-bit 80s resynthesis kicks, snappy brass/wood attacks & selective partial decay"),
     GAMELAN_BRONZE("Gamelan & Balinese Bronze", "Gamelan", "Paired detuned bronze metallophones, deep kenong kicks, ceng-ceng cymbals & ombak shimmer"),
     WOOD_MALLET_SPEC("Marimba & Wood Bars", "Wood Bars", "Euler-Bernoulli hollow wood kicks, rosewood marimba, vibraphone & crisp woodblock rims"),
     CRYSTAL_GLASS("Crystal Glass & Ice", "Glass", "Pure harmonic partials, shimmering glass hits & bright hats"),
-    AMBIENT_SHIMMER("Ambient Harmonic Shimmer", "Shimmer", "Unison-detuned crystalline tails, slow partials & airy clicks"),
+    VOCAL_FORMANT("Choir / Vowel Formant Perc", "Vocal Fmt", "Sweeping triple-formant vowels, spectral beatbox kicks, choir claps & airy breath"),
     KOTO_PLUCK_SPEC("Koto Pluck & Bamboo Spectral", "Koto Spec", "Plucked harmonic strings, formant bamboo clacks & airy brushed snares"),
     DUB_CHORD_PARTIAL("Dub Spectral Perc", "Dub Perc", "Formant-swept additive dub hits, warm rims & deep sub kicks"),
     COMB_TECHNO("Razor / Comb-Phaser Techno", "Comb Tech", "Animated comb-notched club kicks, frequency-shifted snares, phased hats & industrial clangs"),
-    LASER_SPECTRAL("Laser & Spectral Zap", "Laser", "Ultra-fast harmonic chirp kicks, laser zaps & comb hats")
+    HANDPAN_STEEL("Steel Pan & Handpan", "Handpan", "Tuned 1:2:3 steel plate harmonics, soft mallet ding, hang bass & calypso shimmer")
 }
 
 data class AdditiveDrumPatch(

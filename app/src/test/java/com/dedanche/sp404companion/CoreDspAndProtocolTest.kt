@@ -868,7 +868,7 @@ class CoreDspAndProtocolTest {
         assertEquals(18500f, clamped.toneHz, 0f)
 
         val rng = Random(8181)
-        val kit = AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.METALLIC_GONG, 36, MusicalScale.DORIAN, rng)
+        val kit = AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.GAMELAN_BRONZE, 36, MusicalScale.DORIAN, rng)
         assertEquals(16, kit.size)
         assertEquals(DrumVoice.KICK, kit[0].additivePatch?.voice)
         for (hat in 4..6) assertEquals(1, kit[hat].muteGroup)

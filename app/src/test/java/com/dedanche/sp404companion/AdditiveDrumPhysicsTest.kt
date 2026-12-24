@@ -138,6 +138,40 @@ class AdditiveDrumPhysicsTest {
         )
         assertEquals(AdditiveSpectralMode.COMB_PHASER, checkNotNull(comb[0].additivePatch).spectralMode)
         assertTrue("Comb techno combDepth", checkNotNull(comb[0].additivePatch).combDepth >= 0.4f)
+
+        val syncl = AdditiveDrumSynth.generateRandomAdditiveKit(
+            AdditiveDrumGenre.SYNCLAVIER_RESYN, 36, MusicalScale.NATURAL_MINOR, Random(418), setOf(0, 2, 11)
+        )
+        assertEquals(VintageMode.VINTAGE_12BIT, checkNotNull(syncl[0].additivePatch).vintageMode)
+        assertEquals("Syncl Snap", syncl[3].name)
+
+        val vocal = AdditiveDrumSynth.generateRandomAdditiveKit(
+            AdditiveDrumGenre.VOCAL_FORMANT, 36, MusicalScale.NATURAL_MINOR, Random(419), setOf(0, 3, 10)
+        )
+        assertTrue("Vocal formantDepth", checkNotNull(vocal[10].additivePatch).formantDepth >= 0.78f)
+        assertNotEquals(0f, checkNotNull(vocal[10].additivePatch).formantSweep)
+
+        val handpan = AdditiveDrumSynth.generateRandomAdditiveKit(
+            AdditiveDrumGenre.HANDPAN_STEEL, 36, MusicalScale.NATURAL_MINOR, Random(420), setOf(0, 10, 11)
+        )
+        assertEquals(AdditiveSpectralMode.HARMONIC_ORGAN, checkNotNull(handpan[10].additivePatch).spectralMode)
+        assertTrue("Handpan phaseCoupling", checkNotNull(handpan[10].additivePatch).phaseCoupling > 0.2f)
+
+        val clapNames = mutableSetOf<String>()
+        val tomLoNames = mutableSetOf<String>()
+        val shakerNames = mutableSetOf<String>()
+        for (g in CuratedGenreSets.additive) {
+            val k = AdditiveDrumSynth.generateRandomAdditiveKit(g, 36, MusicalScale.NATURAL_MINOR, Random(421), emptySet())
+            clapNames += k[3].name
+            tomLoNames += k[8].name
+            shakerNames += k[13].name
+            assertNotEquals("$g generic clap", "Spec Clap", k[3].name)
+            assertNotEquals("$g generic tom", "Harm Tom Lo", k[8].name)
+            assertNotEquals("$g generic shaker", "Spec Shaker", k[13].name)
+        }
+        assertEquals("All 12 ADD genres should have unique clap names", 12, clapNames.size)
+        assertEquals("All 12 ADD genres should have unique tom names", 12, tomLoNames.size)
+        assertEquals("All 12 ADD genres should have unique shaker names", 12, shakerNames.size)
     }
 
     @Test fun bellEigenmodesProduceTrueMinorThirdTierceAndGongBloomDelaysUpperShimmer() {
@@ -310,7 +344,7 @@ class AdditiveDrumPhysicsTest {
 
         val glassKit = AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.CRYSTAL_GLASS, 36, MusicalScale.NATURAL_MINOR, Random(5055), emptySet())
         assertEquals("Crystal Bell", glassKit[11].name)
-        assertEquals("Crystal Ping", glassKit[14].name)
+        assertEquals("Wineglass", glassKit[14].name)
         assertEquals(AdditiveSpectralMode.HARMONIC_ORGAN, glassKit[14].additivePatch!!.spectralMode)
     }
 }

@@ -880,9 +880,10 @@ object AsciiGrooveSequencer {
             5 -> when (additiveGenre) {
                 AdditiveDrumGenre.CRYSTAL_GLASS, AdditiveDrumGenre.DUB_CHORD_PARTIAL,
                 AdditiveDrumGenre.SYNTH_ORGAN_BASS, AdditiveDrumGenre.CHURCH_CARILLON,
-                AdditiveDrumGenre.KAWAI_K5000, AdditiveDrumGenre.COMB_TECHNO -> FOUR_FLOOR_GROOVE
-                AdditiveDrumGenre.GAMELAN_BRONZE -> AFRO_DEMBOW_GROOVE
-                AdditiveDrumGenre.AMBIENT_SHIMMER, AdditiveDrumGenre.KOTO_PLUCK_SPEC,
+                AdditiveDrumGenre.KAWAI_K5000, AdditiveDrumGenre.COMB_TECHNO,
+                AdditiveDrumGenre.SYNCLAVIER_RESYN -> FOUR_FLOOR_GROOVE
+                AdditiveDrumGenre.GAMELAN_BRONZE, AdditiveDrumGenre.HANDPAN_STEEL -> AFRO_DEMBOW_GROOVE
+                AdditiveDrumGenre.VOCAL_FORMANT, AdditiveDrumGenre.KOTO_PLUCK_SPEC,
                 AdditiveDrumGenre.WOOD_MALLET_SPEC -> BOOM_BAP_GROOVE
                 else -> TRAP_DRILL_GROOVE
             }
@@ -895,10 +896,8 @@ object AsciiGrooveSequencer {
                 else -> AFRO_DEMBOW_GROOVE
             }
             12 -> when (membraneGenre) {
-                MembraneDrumGenre.SHATTA -> SHATTA_GROOVE
-                MembraneDrumGenre.BELE -> CaribbeanGrooves.pattern("BELE_DOU")
-                MembraneDrumGenre.GWO_KA -> CaribbeanGrooves.pattern("LEWOZ")
-                MembraneDrumGenre.INDUSTRIAL_MEM, MembraneDrumGenre.MARCHING_CORPS -> FOUR_FLOOR_GROOVE
+                MembraneDrumGenre.INDUSTRIAL_MEM, MembraneDrumGenre.MARCHING_CORPS,
+                MembraneDrumGenre.ROTO_OCTOBAN -> FOUR_FLOOR_GROOVE
                 MembraneDrumGenre.FRAME_BODHRAN, MembraneDrumGenre.TABLA_DOHOL, MembraneDrumGenre.BRAZIL_BATUCADA,
                 MembraneDrumGenre.AFRO_DJEMBE_MEM, MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> AFRO_DEMBOW_GROOVE
                 MembraneDrumGenre.DUB_NYABINGHI_MEM -> DANCEHALL_90S_GROOVE

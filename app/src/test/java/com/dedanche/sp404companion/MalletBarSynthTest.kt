@@ -459,7 +459,7 @@ class MalletBarSynthTest {
         assertEquals(MalletGenre.MANDE_BALAFON.name, decoded.genreName)
         assertEquals("0B47", decoded.seedHex)
 
-        val cowbellPatch = AdditiveDrumSynth.randomPatch(DrumVoice.COWBELL, AdditiveDrumGenre.METALLIC_GONG, random = Random(99))
+        val cowbellPatch = AdditiveDrumSynth.randomPatch(DrumVoice.COWBELL, AdditiveDrumGenre.CHURCH_CARILLON, random = Random(99))
         assertEquals("Additive randomPatch(COWBELL) must not return KICK", DrumVoice.COWBELL, cowbellPatch.voice)
 
         val tempDir = Files.createTempDirectory("404boom_empty_fmt_test").toFile()

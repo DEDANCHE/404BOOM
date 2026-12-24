@@ -58,7 +58,13 @@ object MembraneVoiceRenderer {
         private val chachaRng = FastAudioRng(p.seed.toLong() xor 0x731F29L)
         private val chachaGourd = if (p.caribbeanChacha) ResonantSvf(p.fundamentalHz.toDouble(), 1.8, renderRate) else null
         private val wireRng = FastAudioRng(p.seed.toLong() xor 0x52A96F3471L)
-        private val ratios = p.reference?.ratios ?: if (rim) doubleArrayOf(1.0, 2.756, 5.404, 8.93, 12.1, 16.2, 20.1, 24.0) else DoubleArray(8) {
+        private val ratios = p.reference?.ratios ?: if (rim) {
+            if (p.driveCharacter == DriveCharacter.WAVEFOLD) {
+                doubleArrayOf(1.0, 1.54, 2.38, 3.41, 4.72, 6.18, 7.95, 9.82)
+            } else {
+                doubleArrayOf(1.0, 2.756, 5.404, 8.93, 12.1, 16.2, 20.1, 24.0)
+            }
+        } else DoubleArray(8) {
             RATIOS[it] + (HARMONICS[it] - RATIOS[it]) * p.syahiHarmonic
         }
         private val profile = p.reference?.weights ?: when (p.role) {

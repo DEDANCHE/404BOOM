@@ -261,7 +261,7 @@ class PresetVaultAndShareCodecTest {
         }
         val code = KitShareCodec.encode(
             engineTag = "ADD",
-            genreEnumName = AdditiveDrumGenre.METALLIC_GONG.name,
+            genreEnumName = AdditiveDrumGenre.GAMELAN_BRONZE.name,
             rootNote = 36,
             scale = MusicalScale.DORIAN,
             bpm = 110,
@@ -271,7 +271,7 @@ class PresetVaultAndShareCodecTest {
         val decoded = KitShareCodec.decode(code)
         assertNotNull(decoded)
         assertEquals("ADD", decoded!!.engineTag)
-        assertEquals(AdditiveDrumGenre.METALLIC_GONG.name, decoded.genreName)
+        assertEquals(AdditiveDrumGenre.GAMELAN_BRONZE.name, decoded.genreName)
         assertEquals((1 shl 0) or (1 shl 12), decoded.lockMask)
     }
 

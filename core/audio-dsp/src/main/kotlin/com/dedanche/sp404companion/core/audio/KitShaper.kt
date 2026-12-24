@@ -142,10 +142,10 @@ fun AdditiveDrumGenre.suggestedBpm(): Int = when (this) {
     AdditiveDrumGenre.WOOD_MALLET_SPEC -> 114
     AdditiveDrumGenre.COMB_TECHNO -> 132
     AdditiveDrumGenre.CRYSTAL_GLASS -> 124
-    AdditiveDrumGenre.METALLIC_GONG -> 110
-    AdditiveDrumGenre.LASER_SPECTRAL -> 148
+    AdditiveDrumGenre.SYNCLAVIER_RESYN -> 114
+    AdditiveDrumGenre.HANDPAN_STEEL -> 104
     AdditiveDrumGenre.DUB_CHORD_PARTIAL -> 118
-    AdditiveDrumGenre.AMBIENT_SHIMMER -> 88
+    AdditiveDrumGenre.VOCAL_FORMANT -> 108
     AdditiveDrumGenre.SYNTH_ORGAN_BASS -> 122
     AdditiveDrumGenre.KOTO_PLUCK_SPEC -> 108
     AdditiveDrumGenre.CHURCH_CARILLON -> 114
@@ -181,14 +181,11 @@ fun MembraneDrumGenre.suggestedBpm(): Int = when (this) {
     MembraneDrumGenre.INDUSTRIAL_MEM -> 136
     MembraneDrumGenre.MARCHING_CORPS -> 124
     MembraneDrumGenre.BRAZIL_BATUCADA -> 130
-    MembraneDrumGenre.TRIBAL_RITUAL -> 98
+    MembraneDrumGenre.ROTO_OCTOBAN -> 122
     MembraneDrumGenre.AFRO_DJEMBE_MEM -> 118
     MembraneDrumGenre.DUB_NYABINGHI_MEM -> 84
     MembraneDrumGenre.JAZZ_BRUSH_MEM -> 108
     MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> 116
-    MembraneDrumGenre.SHATTA -> 99
-    MembraneDrumGenre.BELE -> 100
-    MembraneDrumGenre.GWO_KA -> 110
     MembraneDrumGenre.ANY -> 112
 }
 

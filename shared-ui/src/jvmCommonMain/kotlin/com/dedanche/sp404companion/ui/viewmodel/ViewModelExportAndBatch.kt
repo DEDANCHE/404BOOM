@@ -161,7 +161,7 @@ private fun MixtapeTemplate.slots(): List<MixSlot> = when (this) {
     MixtapeTemplate.CLUB_RAVE -> listOf(
         MixSlot('A', "VA", "House 909", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.HOUSE_909, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
         MixSlot('B', "FM", "Club FM", false) { r, rn, sc, cc -> FmDrumSynth.generateRandomFmKit(FmDrumGenre.DIGITONE_CLUB, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
-        MixSlot('C', "ADD", "Laser ADD", false) { r, rn, sc, cc -> AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.LASER_SPECTRAL, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('C', "ADD", "Comb ADD", false) { r, rn, sc, cc -> AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.COMB_TECHNO, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
     )
     MixtapeTemplate.DUB_SOUNDSYSTEM -> listOf(
         MixSlot('A', "VA", "Dub Reggae", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.DUB_REGGAE, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },

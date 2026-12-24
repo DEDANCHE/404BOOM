@@ -23,10 +23,7 @@ enum class MembraneDrumGenre(
     ORCHESTRAL_TOM("Concert Toms & Timpani", "Timpani", "Tuned kettle resonators, pitch-bloom strikes & malleted rolls"),
     TABLA_DOHOL("Tabla, Dohol & Bass Drum", "Dohol", "High-tension center-weighted syahi modes & deep double-head thumps"),
     TAIKO_CINEMA("Taiko & Cinema Booms", "Taiko", "Massive cedar-shell taikos, tensioned booms & rim cracks"),
-    TRIBAL_RITUAL("Cavernous Ritual War Drums", "War Drums", "Huge hide skin booms, ensemble flam strikes & bone/rim clicks"),
-    BELE("Bèlè Martinique", "BÈLÈ"),
-    GWO_KA("Gwo Ka Guadeloupe", "GWO KA"),
-    SHATTA("Shatta Martinique", "SHATTA", "Short membrane kicks, dry rims and bright percussion")
+    ROTO_OCTOBAN("Roto-Toms & Octobans", "Roto/Octo", "Open-shell tuned concert toms, negative pitch bloom, dry attacks & prog rolls")
 }
 
 enum class MembranePadRole {
@@ -107,14 +104,11 @@ private fun MembraneDrumGenre.profile(): MembraneGenreProfile = when (this) {
     MembraneDrumGenre.INDUSTRIAL_MEM -> MembraneGenreProfile(1.04f, .12f, .16f, 1.16f, 1.22f, .16f, 1.08f, DriveCharacter.WAVEFOLD)
     MembraneDrumGenre.MARCHING_CORPS -> MembraneGenreProfile(.72f, .10f, .20f, 1.12f, 1.18f, .05f, .88f, DriveCharacter.WAVEFOLD)
     MembraneDrumGenre.BRAZIL_BATUCADA -> MembraneGenreProfile(1.05f, .04f, .08f, 1.02f, 1.08f, .03f, 1.12f)
-    MembraneDrumGenre.TRIBAL_RITUAL -> MembraneGenreProfile(1.35f, .16f, -.12f, .66f, .88f, .04f, 1.18f, DriveCharacter.TUBE_ASYMMETRIC)
+    MembraneDrumGenre.ROTO_OCTOBAN -> MembraneGenreProfile(.84f, -.04f, .14f, 1.18f, 1.16f, .04f, 1.15f, DriveCharacter.TAPE_WARMTH)
     MembraneDrumGenre.AFRO_DJEMBE_MEM -> MembraneGenreProfile(.88f, .02f, .06f, 1.12f, 1.08f, .02f, 1.04f, DriveCharacter.TUBE_ASYMMETRIC)
     MembraneDrumGenre.DUB_NYABINGHI_MEM -> MembraneGenreProfile(1.24f, .08f, -.10f, .70f, 1.04f, .03f, .88f, DriveCharacter.TAPE_WARMTH)
     MembraneDrumGenre.JAZZ_BRUSH_MEM -> MembraneGenreProfile(.94f, -.04f, -.14f, .76f, .82f, -.02f, .82f, DriveCharacter.TAPE_WARMTH)
     MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> MembraneGenreProfile(.82f, .06f, .18f, 1.14f, 1.26f, .02f, 1.10f)
-    MembraneDrumGenre.SHATTA -> MembraneGenreProfile(.74f, -.08f, .10f, 1.18f, 1.14f, .08f, 1.04f, DriveCharacter.TUBE_ASYMMETRIC)
-    MembraneDrumGenre.BELE -> MembraneGenreProfile(.86f, .04f, -.02f, 1.06f, 1.12f, 0f, 1.06f)
-    MembraneDrumGenre.GWO_KA -> MembraneGenreProfile(.94f, .06f, .04f, 1.12f, 1.18f, .02f, 1.10f)
 }
 
 private fun MembraneDrumPatch.withGenreProfile(genre: MembraneDrumGenre): MembraneDrumPatch {
@@ -173,12 +167,6 @@ object MembraneDrumSynth {
         random: Random = Random.Default
     ): MembraneDrumPatch {
         val g = resolveGenre(genre, random)
-        if (g == MembraneDrumGenre.BELE || g == MembraneDrumGenre.GWO_KA) {
-            val kit = generateRandomMembraneKit(g, rootNote, scale, random, activePadIndices = emptySet())
-            val matching = kit.mapNotNull { it.membranePatch }.filter { it.role == role }
-            return (if (matching.isNotEmpty()) matching[random.nextInt(matching.size)]
-                else kit.first().membranePatch!!.copy(role = role)).validated()
-        }
         val musicalRoot = 24 + Math.floorMod(rootNote, 12)
         val scalePool = List(24) { musicalRoot + (it / scale.intervals.size) * 12 + scale.intervals[it % scale.intervals.size] }
         val midi = scalePool[random.nextInt(scalePool.size)]
@@ -196,86 +184,18 @@ object MembraneDrumSynth {
         val checked = percussionCancellation(checkCancelled)
         checked()
         val g = resolveGenre(genre, random)
-        if (g == MembraneDrumGenre.BELE || g == MembraneDrumGenre.GWO_KA) {
-            val kitTuneMult = CaribbeanVoicing.semiJitter(CaribbeanVoicing.rootMultiplier(rootNote), 0.8, random)
-            return CaribbeanVoicing.specs(g == MembraneDrumGenre.BELE).mapIndexed { idx, v ->
-                checked()
-                val role = if (v.kind != 0) MembranePadRole.RIM_CLICK else MembranePadRole.DEEP_TOM
-                val baseRadius = when { v.kind != 0 -> if (v.stroke == 1) .85f else .55f; v.stroke == 1 -> .85f; v.stroke == 2 -> .55f; v.name.endsWith("Open") -> .42f; else -> .15f }
-                val baseHard = when { v.stroke == 1 -> .95f; v.kind == 0 && v.stroke == 2 -> .30f; v.kind == 0 && v.name.endsWith("Open") -> .55f; else -> .45f }
-                val patch = MembraneDrumPatch(
-                    role = role,
-                    fundamentalHz = CaribbeanVoicing.semiJitter(v.hz * kitTuneMult, 1.3, random),
-                    strikeRadius = (baseRadius + CaribbeanVoicing.range(-0.09, 0.09, random)).coerceIn(0.05f, 0.96f),
-                    tensionBloom = if (v.stroke == 3) CaribbeanVoicing.range(0.62, 0.94, random) else CaribbeanVoicing.range(0.06, 0.24, random),
-                    decayMs = CaribbeanVoicing.jitter(v.decay, 0.22, random),
-                    shellResonance = if (v.kind == 0) CaribbeanVoicing.range(0.40, 0.72, random) else CaribbeanVoicing.range(0.08, 0.26, random),
-                    wireBuzz = if (v.kind == 2) CaribbeanVoicing.range(0.50, 0.80, random) else 0f,
-                    malletHardness = (baseHard + CaribbeanVoicing.range(-0.12, 0.12, random)).coerceIn(0.18f, 0.98f),
-                    drive = CaribbeanVoicing.range(0.04, 0.20, random),
-                    seed = random.nextInt(1, Int.MAX_VALUE),
-                    bloomMs = if (v.stroke == 3) CaribbeanVoicing.jitter(85f, 0.24, random) else 0f,
-                    caribbeanHeel = v.kind == 0 && v.stroke == 3,
-                    caribbeanChacha = v.kind == 2,
-                    caribbeanCavity = v.kind == 0
-                ).withGenreProfile(g)
-                KitPad(idx, v.name, if (idx in activePadIndices) renderPad(patch, checkCancelled = checked)
-                    else ShortArray(0), membranePatch = patch)
-            }
-        }
-
+        val blueprint = membraneGenreBlueprint(g)
         val musicalRoot = 24 + Math.floorMod(rootNote, 12)
         val scalePool = List(24) { musicalRoot + (it / scale.intervals.size) * 12 + scale.intervals[it % scale.intervals.size] }
-        val roles = if (g == MembraneDrumGenre.SHATTA) {
-            listOf(
-                MembranePadRole.TAIKO_BOOM, MembranePadRole.TAIKO_BOOM,
-                MembranePadRole.SNARE_MEMBRANE, MembranePadRole.RIM_CLICK,
-                MembranePadRole.RIM_CLICK, MembranePadRole.RIM_CLICK, MembranePadRole.MID_FRAME,
-                MembranePadRole.HIGH_TABLA, MembranePadRole.DEEP_TOM, MembranePadRole.MID_FRAME,
-                MembranePadRole.HIGH_TABLA, MembranePadRole.SNARE_MEMBRANE, MembranePadRole.MALLET_ROLL,
-                MembranePadRole.RIM_CLICK, MembranePadRole.DEEP_TOM, MembranePadRole.TAIKO_BOOM
-            )
-        } else {
-            val lowRoles = listOf(
-                MembranePadRole.TAIKO_BOOM,
-                if (random.nextFloat() < 0.7f) MembranePadRole.TAIKO_BOOM else MembranePadRole.DEEP_TOM,
-                MembranePadRole.SNARE_MEMBRANE,
-                if (g == MembraneDrumGenre.MARCHING_CORPS || random.nextBoolean()) MembranePadRole.SNARE_MEMBRANE else MembranePadRole.DEEP_TOM
-            )
-            val midRoles = mutableListOf(
-                MembranePadRole.DEEP_TOM,
-                MembranePadRole.DEEP_TOM,
-                MembranePadRole.MID_FRAME,
-                MembranePadRole.MID_FRAME
-            ).apply { shuffle(random) }
-            val highRoles = mutableListOf(
-                MembranePadRole.HIGH_TABLA,
-                MembranePadRole.HIGH_TABLA,
-                MembranePadRole.RIM_CLICK,
-                MembranePadRole.RIM_CLICK
-            ).apply { shuffle(random) }
-            val topRoles = mutableListOf(
-                MembranePadRole.MALLET_ROLL,
-                MembranePadRole.MID_FRAME,
-                MembranePadRole.HIGH_TABLA,
-                if (random.nextBoolean()) MembranePadRole.TAIKO_BOOM else MembranePadRole.SNARE_MEMBRANE
-            ).apply { shuffle(random) }
-            lowRoles + midRoles + highRoles + topRoles
-        }
-
-        // Distinct scale-degree ladder across the 16 pads prevents duplicate adjacent pitches
-        val padScaleDegrees = intArrayOf(0, 3, 2, 4, 4, 6, 7, 9, 10, 12, 13, 15, 8, 11, 14, 5)
-        val pads = (0 until 16).map { idx ->
+        val pads = blueprint.slots.mapIndexed { idx, slot ->
             checked()
-            val role = roles[idx]
-            val baseDeg = padScaleDegrees[idx]
             val jitter = if (idx > 0 && random.nextFloat() < 0.35f) 1 else 0
-            val midi = scalePool[(baseDeg + jitter).coerceIn(0, scalePool.lastIndex)]
-            val patch = buildPatch(g, role, midi, idx, musicalRoot, scale, random).validated()
+            val midi = scalePool[(slot.scaleDegree + jitter).coerceIn(0, scalePool.lastIndex)]
+            val raw = buildPatch(g, slot.role, midi, idx, musicalRoot, scale, random)
+            val patch = raw.copy(decayMs = raw.decayMs * slot.decayMul).validated()
             val renderedMidi = (69.0 + 12.0 * log2(patch.fundamentalHz / 440.0)).roundToInt()
-            val name = buildName(g, role, renderedMidi, idx)
-            val pcm = ShortArray(0)
-            KitPad(padIndex = idx, name = name, pcm = pcm, membranePatch = patch)
+            val name = "${slot.label} ${Sub808Synth.noteName(renderedMidi)}"
+            KitPad(padIndex = idx, name = name, pcm = ShortArray(0), membranePatch = patch)
         }
         val render: (Int, KitPad) -> KitPad = { _, pad ->
             checked()
@@ -314,35 +234,7 @@ object MembraneDrumSynth {
             else -> 0.18f + rng.nextFloat() * 0.54f
         }
 
-        if (genre == MembraneDrumGenre.SHATTA) {
-            val kick = role == MembranePadRole.TAIKO_BOOM
-            val rim = role == MembranePadRole.RIM_CLICK
-            val snare = role == MembranePadRole.SNARE_MEMBRANE
-            return MembraneDrumPatch(
-                role = role,
-                fundamentalHz = if (kick) f0.coerceIn(42f, 65f) else f0,
-                strikeRadius = when {
-                    kick -> 0.09f + rng.nextFloat() * 0.08f
-                    rim -> 0.85f + rng.nextFloat() * 0.10f
-                    else -> 0.42f + rng.nextFloat() * 0.24f
-                },
-                tensionBloom = if (kick) 0.52f + rng.nextFloat() * 0.22f else 0.08f + rng.nextFloat() * 0.12f,
-                decayMs = when {
-                    kick -> 185f + rng.nextFloat() * 60f
-                    rim -> 52f + rng.nextFloat() * 28f
-                    snare -> 125f + rng.nextFloat() * 45f
-                    else -> 95f + rng.nextFloat() * 45f
-                },
-                shellResonance = if (kick) 0.30f + rng.nextFloat() * 0.16f else 0.12f + rng.nextFloat() * 0.12f,
-                wireBuzz = if (snare) 0.50f + rng.nextFloat() * 0.24f else if (rim) 0.15f + rng.nextFloat() * 0.15f else 0f,
-                malletHardness = 0.78f + rng.nextFloat() * 0.18f,
-                cutoffHz = if (kick) 2800f + rng.nextFloat() * 900f else 9200f + rng.nextFloat() * 2400f,
-                drive = if (kick) 0.26f + rng.nextFloat() * 0.14f else 0.08f + rng.nextFloat() * 0.10f,
-                bloomMs = if (kick) 28f + rng.nextFloat() * 18f else 0f,
-                bloomDirection = 1f,
-                seed = rng.nextInt(1, Int.MAX_VALUE)
-            ).withGenreProfile(genre)
-        }
+        val blueprint = membraneGenreBlueprint(genre)
         val (decayMs, bloom, wire, drive) = when (genre) {
             MembraneDrumGenre.TAIKO_CINEMA -> listOf(
                 if (role == MembranePadRole.TAIKO_BOOM) 760f + rng.nextFloat() * 380f else 320f + rng.nextFloat() * 240f,
@@ -386,11 +278,11 @@ object MembraneDrumSynth {
                 if (role == MembranePadRole.SNARE_MEMBRANE) 0.58f + rng.nextFloat() * 0.20f else 0.04f,
                 0.22f + rng.nextFloat() * 0.22f
             )
-            MembraneDrumGenre.TRIBAL_RITUAL -> listOf(
-                if (role == MembranePadRole.TAIKO_BOOM) 880f + rng.nextFloat() * 440f else 420f + rng.nextFloat() * 300f,
-                0.52f + rng.nextFloat() * 0.34f,
-                0.06f,
-                0.32f + rng.nextFloat() * 0.26f
+            MembraneDrumGenre.ROTO_OCTOBAN -> listOf(
+                if (role == MembranePadRole.RIM_CLICK) 90f + rng.nextFloat() * 45f else 185f + rng.nextFloat() * 165f,
+                0.56f + rng.nextFloat() * 0.30f,
+                if (role == MembranePadRole.SNARE_MEMBRANE) 0.34f else 0f,
+                0.18f + rng.nextFloat() * 0.16f
             )
             MembraneDrumGenre.AFRO_DJEMBE_MEM -> listOf(
                 if (role == MembranePadRole.TAIKO_BOOM) 320f + rng.nextFloat() * 180f else 140f + rng.nextFloat() * 180f,
@@ -416,7 +308,7 @@ object MembraneDrumSynth {
                 if (role == MembranePadRole.MID_FRAME || role == MembranePadRole.SNARE_MEMBRANE) 0.36f + rng.nextFloat() * 0.24f else 0.04f,
                 0.18f + rng.nextFloat() * 0.18f
             )
-            MembraneDrumGenre.SHATTA, MembraneDrumGenre.BELE, MembraneDrumGenre.GWO_KA, MembraneDrumGenre.ANY -> listOf(380f, 0.35f, 0.10f, 0.22f)
+            MembraneDrumGenre.ANY -> listOf(380f, 0.35f, 0.10f, 0.22f)
         }
 
         val arche = rng.nextInt(3)
@@ -442,12 +334,10 @@ object MembraneDrumSynth {
             }
             else -> decayMs
         }
-        val wireFreeGenre = genre in setOf(
-            MembraneDrumGenre.FRAME_BODHRAN,
-            MembraneDrumGenre.TABLA_DOHOL,
-            MembraneDrumGenre.TRIBAL_RITUAL
-        )
-        val effectiveWire = if (role == MembranePadRole.SNARE_MEMBRANE && !wireFreeGenre) maxOf(wire, 0.44f) else wire
+        val effectiveWire = if (role == MembranePadRole.SNARE_MEMBRANE && !blueprint.wireFree) maxOf(wire, 0.44f) else wire
+        val syahiValue = if (blueprint.syahiRange.endInclusive > 0.0 && role in setOf(MembranePadRole.HIGH_TABLA, MembranePadRole.MID_FRAME, MembranePadRole.DEEP_TOM)) {
+            rng.nextDouble(blueprint.syahiRange.start, blueprint.syahiRange.endInclusive).toFloat()
+        } else 0f
 
         val patch = MembraneDrumPatch(
             role = role,
@@ -457,32 +347,26 @@ object MembraneDrumSynth {
             decayMs = effectiveDecayMs,
             shellResonance = when {
                 role == MembranePadRole.RIM_CLICK -> 0.14f + rng.nextFloat() * 0.16f
-                genre == MembraneDrumGenre.TRIBAL_RITUAL -> 0.65f + rng.nextFloat() * 0.23f
-                else -> 0.28f + rng.nextFloat() * 0.56f
+                genre == MembraneDrumGenre.TAIKO_CINEMA -> 0.52f + rng.nextFloat() * 0.26f
+                else -> 0.28f + rng.nextFloat() * 0.52f
             },
             wireBuzz = effectiveWire,
             malletHardness = when {
                 role == MembranePadRole.RIM_CLICK -> 0.94f
-                genre == MembraneDrumGenre.TRIBAL_RITUAL -> 0.18f + rng.nextFloat() * 0.27f
                 genre == MembraneDrumGenre.JAZZ_BRUSH_MEM -> 0.22f + rng.nextFloat() * 0.38f
+                genre == MembraneDrumGenre.ROTO_OCTOBAN -> 0.64f + rng.nextFloat() * 0.26f
                 role == MembranePadRole.HIGH_TABLA -> 0.72f + rng.nextFloat() * 0.24f
                 role == MembranePadRole.SNARE_MEMBRANE -> 0.68f + rng.nextFloat() * 0.24f
                 genre in setOf(MembraneDrumGenre.MARCHING_CORPS, MembraneDrumGenre.MIDDLE_EAST_DARBUKA) -> 0.68f + rng.nextFloat() * 0.28f
                 else -> 0.28f + rng.nextFloat() * 0.64f
             },
-            syahiHarmonic = when {
-                role == MembranePadRole.HIGH_TABLA && genre !in setOf(MembraneDrumGenre.BRAZIL_BATUCADA, MembraneDrumGenre.MARCHING_CORPS, MembraneDrumGenre.ORCHESTRAL_TOM) ->
-                    0.64f + rng.nextFloat() * 0.28f
-                genre in setOf(MembraneDrumGenre.TABLA_DOHOL, MembraneDrumGenre.MIDDLE_EAST_DARBUKA) && role in setOf(MembranePadRole.MID_FRAME, MembranePadRole.DEEP_TOM) ->
-                    0.32f + rng.nextFloat() * 0.28f
-                else -> 0f
-            },
+            syahiHarmonic = syahiValue,
             cutoffHz = when {
                 role == MembranePadRole.RIM_CLICK -> 9800f
                 role == MembranePadRole.HIGH_TABLA -> 5800f + rng.nextFloat() * 4400f
-                genre == MembraneDrumGenre.TRIBAL_RITUAL -> 1600f + rng.nextFloat() * 2600f
                 genre == MembraneDrumGenre.DUB_NYABINGHI_MEM -> 1800f + rng.nextFloat() * 3400f
                 genre == MembraneDrumGenre.AFRO_DJEMBE_MEM -> 5200f + rng.nextFloat() * 5000f
+                genre == MembraneDrumGenre.ROTO_OCTOBAN -> 6200f + rng.nextFloat() * 4200f
                 else -> 2400f + rng.nextFloat() * 6400f
             },
             resonanceQ = 0.9f + rng.nextFloat() * 1.8f,
@@ -490,87 +374,17 @@ object MembraneDrumSynth {
             driveCharacter = driveChar,
             vintageMode = vintage,
             seed = rng.nextInt(1, 99999),
-            rollSpacingMs = if (role == MembranePadRole.MALLET_ROLL) rng.nextDouble(34.0, 56.0).toFloat() else 44f,
+            rollSpacingMs = if (role == MembranePadRole.MALLET_ROLL) {
+                rng.nextDouble(blueprint.rollSpacingRange.start, blueprint.rollSpacingRange.endInclusive).toFloat()
+            } else 44f,
             rollStrength = if (role == MembranePadRole.MALLET_ROLL) rng.nextDouble(.58, .88).toFloat() else .55f,
             bloomDirection = when (genre) {
-                MembraneDrumGenre.ORCHESTRAL_TOM, MembraneDrumGenre.TABLA_DOHOL, MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> -1f
+                MembraneDrumGenre.ORCHESTRAL_TOM, MembraneDrumGenre.TABLA_DOHOL,
+                MembraneDrumGenre.MIDDLE_EAST_DARBUKA, MembraneDrumGenre.ROTO_OCTOBAN -> -1f
                 else -> if (arche == 1 && role == MembranePadRole.DEEP_TOM) -1f else 1f
             }
         )
         return MembraneCalibration.apply(patch, genre, midi, root, scale).withGenreProfile(genre)
-    }
-
-    private fun buildName(genre: MembraneDrumGenre, role: MembranePadRole, midi: Int, idx: Int): String {
-        val note = Sub808Synth.noteName(midi)
-        return when (role) {
-            MembranePadRole.TAIKO_BOOM -> when (genre) {
-                MembraneDrumGenre.BRAZIL_BATUCADA -> "Surdo $note"
-                MembraneDrumGenre.MARCHING_CORPS -> "BassDrm $note"
-                MembraneDrumGenre.TRIBAL_RITUAL -> "WarBoom $note"
-                MembraneDrumGenre.TABLA_DOHOL -> "Dohol $note"
-                MembraneDrumGenre.FRAME_BODHRAN -> "Bodhran $note"
-                MembraneDrumGenre.ORCHESTRAL_TOM -> "TimpLo $note"
-                MembraneDrumGenre.AFRO_DJEMBE_MEM -> "Dunun $note"
-                MembraneDrumGenre.DUB_NYABINGHI_MEM -> "Fundeh $note"
-                MembraneDrumGenre.JAZZ_BRUSH_MEM -> "JazzBd $note"
-                MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> "Doum $note"
-                else -> "Odaiko $note"
-            }
-            MembranePadRole.DEEP_TOM -> when (genre) {
-                MembraneDrumGenre.MARCHING_CORPS -> "Quad $note"
-                MembraneDrumGenre.BRAZIL_BATUCADA -> "SurdoMid $note"
-                MembraneDrumGenre.ORCHESTRAL_TOM -> "Timpani $note"
-                MembraneDrumGenre.TABLA_DOHOL -> "Bayan $note"
-                MembraneDrumGenre.TAIKO_CINEMA -> "Nagado $note"
-                MembraneDrumGenre.AFRO_DJEMBE_MEM -> "Ashiko $note"
-                MembraneDrumGenre.DUB_NYABINGHI_MEM -> "DubTom $note"
-                MembraneDrumGenre.JAZZ_BRUSH_MEM -> "FloorTom $note"
-                MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> "Bendir $note"
-                else -> "MemTom $note"
-            }
-            MembranePadRole.MID_FRAME -> when (genre) {
-                MembraneDrumGenre.FRAME_BODHRAN -> "Frame $note"
-                MembraneDrumGenre.TAIKO_CINEMA -> "Hira $note"
-                MembraneDrumGenre.BRAZIL_BATUCADA -> "Timbal $note"
-                MembraneDrumGenre.AFRO_DJEMBE_MEM -> "Djembe $note"
-                MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> "RiqFrame $note"
-                MembraneDrumGenre.JAZZ_BRUSH_MEM -> "RackTom $note"
-                else -> "Frame $note"
-            }
-            MembranePadRole.SNARE_MEMBRANE -> when (genre) {
-                MembraneDrumGenre.MARCHING_CORPS -> "KevlarSn $note"
-                MembraneDrumGenre.BRAZIL_BATUCADA -> "Caixa $note"
-                MembraneDrumGenre.INDUSTRIAL_MEM -> "WireMem $note"
-                MembraneDrumGenre.JAZZ_BRUSH_MEM -> "BrushSn $note"
-                MembraneDrumGenre.DUB_NYABINGHI_MEM -> "DubSnr $note"
-                MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> "BendirBz $note"
-                else -> "SnrMem $note"
-            }
-            MembranePadRole.HIGH_TABLA -> when (genre) {
-                MembraneDrumGenre.BRAZIL_BATUCADA -> "Repiniq $note"
-                MembraneDrumGenre.MARCHING_CORPS -> "Spock $note"
-                MembraneDrumGenre.TAIKO_CINEMA -> "Shime $note"
-                MembraneDrumGenre.FRAME_BODHRAN -> "Tipper $note"
-                MembraneDrumGenre.AFRO_DJEMBE_MEM -> "DjmSlap $note"
-                MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> "TekSnap $note"
-                else -> "Dayan $note"
-            }
-            MembranePadRole.RIM_CLICK -> when (genre) {
-                MembraneDrumGenre.TAIKO_CINEMA -> "KaRim $note"
-                MembraneDrumGenre.TRIBAL_RITUAL -> "BoneRim $note"
-                MembraneDrumGenre.FRAME_BODHRAN -> "OakRim $note"
-                MembraneDrumGenre.JAZZ_BRUSH_MEM -> "MapleRim $note"
-                MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> "RiqClick $note"
-                else -> "MemRim ${idx + 1}"
-            }
-            MembranePadRole.MALLET_ROLL -> when (genre) {
-                MembraneDrumGenre.ORCHESTRAL_TOM -> "TimpRoll $note"
-                MembraneDrumGenre.MARCHING_CORPS -> "FlamRoll $note"
-                MembraneDrumGenre.JAZZ_BRUSH_MEM -> "BrushRll $note"
-                MembraneDrumGenre.AFRO_DJEMBE_MEM -> "DjmRoll $note"
-                else -> "Mallet $note"
-            }
-        }
     }
 
     fun renderPad(patch: MembraneDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray =

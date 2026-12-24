@@ -161,8 +161,9 @@ object AdditiveVoiceRenderer {
         val partialDriftInc = DoubleArray(partialCount)
         val partialDriftDepth = DoubleArray(partialCount)
 
-        val formantWidth = 1.45 + tilt * 2.65
         val effFormantMix = formantDepth
+        val formantNarrow = if (effFormantMix > 0.72) (1.0 - (effFormantMix - 0.72) * 1.45).coerceIn(0.55, 1.0) else 1.0
+        val formantWidth = (1.45 + tilt * 2.65) * formantNarrow
         val sweepFormantActive = formantSweep != 0.0 && effFormantMix > 0.0
         var activeCount = 0
         var energySumSq = 0.0
@@ -194,9 +195,18 @@ object AdditiveVoiceRenderer {
             val specHarm = specIdx + 1
 
             val rawRatio = when (patch.spectralMode) {
-                AdditiveSpectralMode.HARMONIC_ORGAN -> harmonicNum.toDouble()
+                AdditiveSpectralMode.HARMONIC_ORGAN -> {
+                    if (effPhaseCoupling > 0.20 && stretch in 0.01..0.06 && patch.voice != DrumVoice.KICK) {
+                        if (p <= 2) harmonicNum.toDouble()
+                        else harmonicNum.toDouble() * (1.0 + ratioJitter * 0.0045)
+                    } else {
+                        harmonicNum.toDouble()
+                    }
+                }
                 AdditiveSpectralMode.ODD_HOLLOW_SQUARE -> {
-                    if (stretch > 0.06 && (patch.voice == DrumVoice.PERC || patch.voice == DrumVoice.RIMSHOT)) {
+                    if (stretch > 0.06 && (patch.voice == DrumVoice.PERC || patch.voice == DrumVoice.RIMSHOT ||
+                            patch.voice == DrumVoice.COWBELL || patch.voice == DrumVoice.TOM)
+                    ) {
                         // Blend odd clarinet pipe harmonics with Euler-Bernoulli wooden bar eigenmodes
                         val barIdx = p / 2
                         val barR = if (barIdx < WOOD_BAR_RATIOS.size) WOOD_BAR_RATIOS[barIdx] else 18.6 + (barIdx - 5) * 5.8
