@@ -247,6 +247,48 @@ TR727_VOICES = (
     (15, "15_conga_open2.wav", "CONGA OP2", 2, 8),
 )
 
+# --- Korg DDD-1 (1986) ---------------------------------------------------------
+# (voice index, WAV filename, label, family, max partials)
+DDD1_VOICES = (
+    (0, "00_bd1.wav", "BD 1", 0, 6),
+    (1, "01_bd2.wav", "BD 2", 0, 6),
+    (2, "02_sd1.wav", "SD 1", 1, 8),
+    (3, "03_clap.wav", "CLAP", 4, 8),
+    (4, "04_chh.wav", "CHH", 3, 12),
+    (5, "05_sd2.wav", "SD 2", 1, 8),
+    (6, "06_ohh.wav", "OHH", 3, 16),
+    (7, "07_rim.wav", "RIM", 7, 6),
+    (8, "08_tom_hi.wav", "TOM HI", 2, 8),
+    (9, "09_tom_mid.wav", "TOM MID", 2, 8),
+    (10, "10_tom_lo.wav", "TOM LO", 2, 8),
+    (11, "11_cowbell.wav", "COWBELL", 5, 12),
+    (12, "12_cabasa.wav", "CABASA", 6, 12),
+    (13, "13_tamb.wav", "TAMB", 6, 12),
+    (14, "14_ride.wav", "RIDE", 3, 16),
+    (15, "15_crash.wav", "CRASH", 3, 16),
+)
+
+# --- Alesis HR-16 (1987) -------------------------------------------------------
+# (voice index, WAV filename, label, family, max partials)
+HR16_VOICES = (
+    (0, "00_bd1.wav", "BD 1", 0, 6),
+    (1, "01_bd2.wav", "BD 2", 0, 6),
+    (2, "02_sd1.wav", "SD 1", 1, 8),
+    (3, "03_clap.wav", "CLAP", 4, 8),
+    (4, "04_chh.wav", "CHH", 3, 12),
+    (5, "05_sd2.wav", "SD 2", 1, 8),
+    (6, "06_ohh.wav", "OHH", 3, 16),
+    (7, "07_rim.wav", "RIM", 7, 6),
+    (8, "08_tom_hi.wav", "TOM HI", 2, 8),
+    (9, "09_tom_mid.wav", "TOM MID", 2, 8),
+    (10, "10_tom_lo.wav", "TOM LO", 2, 8),
+    (11, "11_cowbell.wav", "COWBELL", 5, 12),
+    (12, "12_shaker.wav", "SHAKER", 6, 12),
+    (13, "13_tamb.wav", "TAMB", 6, 12),
+    (14, "14_ride.wav", "RIDE", 3, 16),
+    (15, "15_crash.wav", "CRASH", 3, 16),
+)
+
 TR505_REFINE_PARTIALS = {
     322: 18,
     321: 12,
@@ -1475,7 +1517,7 @@ def drumulator_voices():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("machine", choices=["dmx", "sp12", "drumtraks", "lm2", "drumulator", "tr626", "tr505", "tr707", "tr727"])
+    parser.add_argument("machine", choices=["dmx", "sp12", "drumtraks", "lm2", "drumulator", "tr626", "tr505", "tr707", "tr727", "ddd1", "hr16"])
     parser.add_argument("--report", action="store_true", help="print fit scores only; do not write the model")
     parser.add_argument("--wav", type=Path, help="write reference/synth WAV pairs to this folder")
     parser.add_argument("--voice", type=int, help="fit only this preset id")
@@ -1678,11 +1720,12 @@ def main():
                     w.setnchannels(1); w.setsampwidth(2); w.setframerate(clock)
                     w.writeframes((np.clip(out, -1, 1) * 32767).astype("<i2").tobytes())
             models.append((vid, model))
-    elif args.machine in ("tr707", "tr727"):
-        voices = TR707_VOICES if args.machine == "tr707" else TR727_VOICES
-        subdir = "tr707" if args.machine == "tr707" else "tr727"
-        seed_base = 1985 if args.machine == "tr707" else 1986
-        clock = 25000
+    elif args.machine in ("tr707", "tr727", "ddd1", "hr16"):
+        voices = {"tr707": TR707_VOICES, "tr727": TR727_VOICES, "ddd1": DDD1_VOICES, "hr16": HR16_VOICES}[args.machine]
+        subdir = args.machine
+        seed_base = {"tr707": 1985, "tr727": 1986, "ddd1": 1987, "hr16": 1988}[args.machine]
+        clock = 32000 if args.machine in ("ddd1", "hr16") else 25000
+        clean_dac = lambda x: x
         for vid, filename, label, family, max_partials in voices:
             if args.voice is not None and vid != args.voice:
                 continue
@@ -1690,14 +1733,14 @@ def main():
             base = analyse(ref, clock, max_partials, (vid + 1) * 7919 + seed_base, family)
             best = None
             for blend in NOISE_BLENDS:
-                model = fit_noise(dict(base), ref, quantize_tr505, blend=blend)
-                out = quantize_tr505(synth(model))
+                model = fit_noise(dict(base), ref, clean_dac, blend=blend)
+                out = clean_dac(synth(model))
                 env_err, lsd = scores(ref, out, clock)
                 if best is None or env_err + lsd < best[0]:
                     best = (env_err + lsd, model, out, env_err, lsd)
             _, model, out, env_err, lsd = best
             model, out, env_err, lsd = refine_noise_seed(
-                model, ref, quantize_tr505, DRUMTRAKS_SEED_SEARCH_COUNT
+                model, ref, clean_dac, DRUMTRAKS_SEED_SEARCH_COUNT
             )
             dur_ms = len(ref) * 1000.0 / clock
             print(f"{vid:>4} {label:<10} {clock:>6} {len(model['partials']):>4} {env_err:>7.2f} {lsd:>7.2f} ({dur_ms:6.1f}ms)")
@@ -1731,8 +1774,8 @@ def main():
                     w.writeframes((np.clip(out, -1, 1) * 32767).astype("<i2").tobytes())
             models.append((vid, model))
     if not args.report:
-        name = {"dmx": "DMX", "sp12": "SP12", "drumtraks": "DRUMTRAKS", "lm2": "LM2", "drumulator": "DRUMULATOR", "tr626": "TR626", "tr505": "TR505", "tr707": "TR707", "tr727": "TR727"}[args.machine]
-        filename = {"dmx": "dmx.osm", "sp12": "sp12.osm", "drumtraks": "drumtraks.osm", "lm2": "lm2.osm", "drumulator": "drumulator.osm", "tr626": "tr626.osm", "tr505": "tr505.osm", "tr707": "tr707.osm", "tr727": "tr727.osm"}[args.machine]
+        name = {"dmx": "DMX", "sp12": "SP12", "drumtraks": "DRUMTRAKS", "lm2": "LM2", "drumulator": "DRUMULATOR", "tr626": "TR626", "tr505": "TR505", "tr707": "TR707", "tr727": "TR727", "ddd1": "DDD1", "hr16": "HR16"}[args.machine]
+        filename = {"dmx": "dmx.osm", "sp12": "sp12.osm", "drumtraks": "drumtraks.osm", "lm2": "lm2.osm", "drumulator": "drumulator.osm", "tr626": "tr626.osm", "tr505": "tr505.osm", "tr707": "tr707.osm", "tr727": "tr727.osm", "ddd1": "ddd1.osm", "hr16": "hr16.osm"}[args.machine]
         path = args.out or (RES / "synth" / filename)
         write_models(path, name, models)
 

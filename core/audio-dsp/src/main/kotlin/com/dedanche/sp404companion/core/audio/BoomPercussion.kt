@@ -5,29 +5,30 @@ import kotlin.random.Random
 // Each row links a decay time constant to a noise band and the impact/texture balance.
 private class Strike(val ms: Int, val hz: Int, val attack: Float, val noise: Float)
 
+// Pass-2 calibrated to C:\Users\andre\Desktop\BOOMBAP (1,114 clean one-shot WAVs).
 private val hands = listOf(
-    Strike(30, 950, .15f, .85f), Strike(41, 1260, .28f, .94f),
-    Strike(52, 1410, .22f, .87f), Strike(61, 1520, .19f, .98f),
-    Strike(57, 1750, .29f, .91f), Strike(68, 1930, .35f, .95f),
-    Strike(83, 2240, .25f, .90f), Strike(97, 2660, .30f, .85f)
+    Strike(19, 1080, .15f, .85f), Strike(23, 1340, .28f, .94f),
+    Strike(27, 1520, .22f, .87f), Strike(31, 1680, .19f, .98f),
+    Strike(33, 1890, .29f, .91f), Strike(37, 2120, .35f, .95f),
+    Strike(41, 2460, .25f, .90f), Strike(46, 2860, .30f, .85f)
 )
 private val sticks = listOf(
-    Strike(23, 1640, .34f, .19f), Strike(27, 2040, .58f, .31f),
-    Strike(32, 2350, .62f, .43f), Strike(39, 2910, .43f, .49f),
-    Strike(24, 3250, .67f, .41f), Strike(32, 3750, .42f, .37f),
-    Strike(42, 4180, .56f, .50f), Strike(49, 4860, .60f, .46f)
+    Strike(16, 1680, .34f, .19f), Strike(18, 2080, .58f, .31f),
+    Strike(20, 2420, .62f, .43f), Strike(22, 2980, .43f, .49f),
+    Strike(24, 3360, .67f, .41f), Strike(26, 3840, .42f, .37f),
+    Strike(29, 4280, .56f, .50f), Strike(34, 4920, .60f, .46f)
 )
 private val shells = listOf(
-    Strike(65, 1100, .34f, .12f), Strike(82, 1540, .56f, .17f),
-    Strike(98, 1820, .46f, .20f), Strike(117, 2070, .48f, .24f),
-    Strike(132, 2370, .54f, .23f), Strike(143, 2660, .41f, .31f),
-    Strike(161, 2970, .61f, .38f), Strike(180, 3280, .66f, .49f)
+    Strike(44, 850, .34f, .12f), Strike(54, 1080, .56f, .17f),
+    Strike(64, 1280, .46f, .20f), Strike(74, 1480, .48f, .24f),
+    Strike(84, 1680, .54f, .23f), Strike(94, 1860, .41f, .31f),
+    Strike(104, 2060, .61f, .38f), Strike(116, 2250, .66f, .49f)
 )
 private val cymbals = listOf(
-    Strike(135, 6200, .34f, .86f), Strike(189, 4800, .53f, .74f),
-    Strike(224, 2450, .41f, .64f), Strike(278, 3560, .37f, .79f),
-    Strike(327, 4400, .32f, .84f), Strike(382, 5210, .39f, .92f),
-    Strike(474, 3100, .30f, .77f), Strike(569, 6950, .33f, .97f)
+    Strike(92, 6200, .34f, .86f), Strike(112, 4800, .53f, .74f),
+    Strike(128, 3200, .41f, .64f), Strike(146, 3960, .37f, .79f),
+    Strike(164, 4680, .32f, .84f), Strike(186, 5420, .39f, .92f),
+    Strike(212, 4100, .30f, .77f), Strike(245, 7100, .33f, .97f)
 )
 
 internal fun boomPercussion(p: HybridDrumPatch, slot: Int, pairSeed: Int, beat: Float, rng: Random): HybridDrumPatch? {
@@ -54,14 +55,14 @@ internal fun boomPercussion(p: HybridDrumPatch, slot: Int, pairSeed: Int, beat: 
     )
     return when (p.voice) {
         DrumVoice.CLAP -> base.copy(
-            decayMs = minOf(base.decayMs * .88f, beat * .17f), noiseDecayRatio = .94f,
-            toneHz = base.toneHz * .77f, attackMix = base.attackMix * .58f,
+            decayMs = minOf(base.decayMs * .95f, beat * .17f), noiseDecayRatio = .94f,
+            toneHz = base.toneHz * .95f, attackMix = base.attackMix * .58f,
             microDelayMs = .75f + index * .68f, bodyMix = .14f + rng.nextFloat() * .19f,
             filterQ = 1.7f + rng.nextFloat() * .95f
         )
         DrumVoice.RIMSHOT -> base.copy(
-            baseHz = (315f + index * 95f) * vary(), bodyMix = .53f,
-            decayMs = minOf(base.decayMs * .88f, beat * .075f), noiseDecayRatio = .78f,
+            baseHz = (360f + index * 110f) * vary(), bodyMix = .53f,
+            decayMs = minOf(base.decayMs * .92f, beat * .075f), noiseDecayRatio = .78f,
             noiseMix = base.noiseMix * 1.55f, filterQ = 1.44f * vary(),
             modalQ = 9f + 3f * index, combMix = .15f + rng.nextFloat() * .37f,
             transientMode = if (index % 3 == 0) HybridTransientMode.FM_2OP else HybridTransientMode.HP_CLICK,
@@ -76,7 +77,7 @@ internal fun boomPercussion(p: HybridDrumPatch, slot: Int, pairSeed: Int, beat: 
         )
         DrumVoice.CYMBAL -> base.copy(
             baseHz = (1570f + index * 320f) * vary(), bodyMix = .25f,
-            toneHz = base.toneHz * .85f,
+            toneHz = base.toneHz * 1.05f,
             decayMs = minOf(base.decayMs, beat * .92f), noiseDecayRatio = 1.10f,
             filterQ = 1.95f * vary(), combMix = if (index in 1..3) .88f else .38f,
             modalQ = if (index in 1..3) 87f else 38f,

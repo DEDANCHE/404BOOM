@@ -16,9 +16,9 @@ internal enum class HybridVoicing(
     val drive: Double,
     val bias: Double
 ) {
-    // Decay in ms: kick, snare, clap, closed hat, open hat, tom, cymbal.
-    BOOM(1, HybridDrumGenre.BOOM_BAP_NY, .85f, -7f,
-        HybridDecay(57, 34, 29, 22, 82, 52, 148), .34, 10.8, 1.52, 1.8, .08),
+    // Decay in ms (calibrated to 1,114 one-shot NY Boom Bap WAVs): kick, snare, clap, closed hat, open hat, tom, cymbal.
+    BOOM(1, HybridDrumGenre.BOOM_BAP_NY, .92f, -7f,
+        HybridDecay(38, 38, 31, 24, 81, 76, 148), .34, 11.2, 1.52, 1.85, .08),
     GRIME(2, HybridDrumGenre.SP1200_GRIME, 1.0f, -6f,
         HybridDecay(46, 34, 32, 23, 85, 54, 151), .45, 8.4, 1.41, 2.3, .12),
     DUST(3, HybridDrumGenre.DUSTY_LOFI, 1.0f, -8f,
@@ -78,7 +78,7 @@ internal enum class HybridVoicing(
             DrumVoice.KICK -> .42f
             DrumVoice.TOM -> .36f
             DrumVoice.SNARE -> (if (ghost) .80f else 1f) * when (this) {
-                BOOM -> .98f
+                BOOM -> .96f
                 GRIME -> .76f
                 DUST -> .72f
                 JAZZ -> .91f
@@ -211,7 +211,7 @@ internal enum class HybridVoicing(
             pedal -> minOf(plate.closedMs * .72f * pressure, beat * .064f)
             else -> minOf(plate.closedMs * pressure, beat * .103f)
         }
-        val tone = plate.tone * .84f * when {
+        val tone = plate.tone * .96f * when {
             pedal -> .76f
             touch == 0 -> .85f
             touch == 1 -> 1.15f
@@ -232,14 +232,14 @@ internal enum class HybridVoicing(
 
     private enum class BoomPlate(val hz: Float, val tone: Float, val ring: Float,
                                 val closedMs: Float, val openMs: Float) {
-        DARK(2700f, 1950f, 15f, 49f, 111f),
-        BRUSHED(3300f, 2900f, 19f, 58f, 126f),
-        DRY(3900f, 3650f, 12f, 27f, 78f),
-        SOFT(4200f, 4400f, 23f, 48f, 120f),
-        BRASS(4800f, 5300f, 34f, 40f, 105f),
-        CRISP(5200f, 6600f, 27f, 32f, 86f),
-        EDGE(5900f, 7900f, 31f, 36f, 94f),
-        AIR(6600f, 9800f, 41f, 45f, 113f)
+        DARK(2700f, 2250f, 15f, 44f, 128f),
+        BRUSHED(3300f, 3200f, 19f, 52f, 146f),
+        DRY(3900f, 3950f, 12f, 28f, 92f),
+        SOFT(4200f, 4700f, 23f, 46f, 138f),
+        BRASS(4800f, 5600f, 34f, 40f, 122f),
+        CRISP(5200f, 6900f, 27f, 34f, 102f),
+        EDGE(5900f, 8200f, 31f, 38f, 114f),
+        AIR(6600f, 10200f, 41f, 48f, 136f)
     }
 
     // Keep the kit root and tempo ceiling. Vary beater, pitch drop and shell together.

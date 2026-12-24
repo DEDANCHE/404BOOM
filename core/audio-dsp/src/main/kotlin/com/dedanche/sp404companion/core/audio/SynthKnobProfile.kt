@@ -631,6 +631,8 @@ object SynthKnobBank {
             Tr626SynthBank.contains(pid) -> "BITS" to "LPF"
             Tr707SynthBank.contains(pid) -> "VCA" to "HPF"
             Tr727SynthBank.contains(pid) -> "VCA" to "BRIGHT"
+            Ddd1SynthBank.contains(pid) -> "VCA" to "HPF"
+            Hr16SynthBank.contains(pid) -> "VCA" to "HPF"
             else -> "CLOCK" to "CHAR"
         }
         val specA = if (labelA == "BITS") {

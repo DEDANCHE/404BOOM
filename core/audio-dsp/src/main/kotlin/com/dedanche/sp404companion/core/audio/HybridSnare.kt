@@ -34,15 +34,16 @@ internal fun HybridVoicing.snarePatch(p: HybridDrumPatch, ghost: Boolean, rng: R
 
     val voiced = when (this) {
         // Same shell for the backbeat and ghost, independent strike variation.
+        // Calibrated to C:\Users\andre\Desktop\BOOMBAP (226 snares: dom=210Hz, cent=7.6kHz, hi2k=44%).
         HybridVoicing.BOOM -> when (Random(snareSeed xor 0x534E).nextInt(8)) {
-            0 -> hit(1.11f, 2560f, .86f, .82f, .78f, 3.5f, .08f)
-            1 -> hit(.85f, 2920f, .98f, .51f, .42f, 2.2f, .12f)
-            2 -> hit(1.43f, 3360f, .58f, .84f, .96f, 4.6f, .18f)
-            3 -> hit(1.08f, 4220f, .73f, .56f, .90f, 3.1f, .14f)
-            4 -> hit(.96f, 3080f, .91f, .66f, .68f, 3.5f, .09f)
-            5 -> hit(1.25f, 2240f, .79f, .90f, .49f, 2.6f, .22f)
-            6 -> hit(.91f, 3720f, .78f, .39f, .96f, 1.7f, .06f)
-            else -> hit(1.02f, 2670f, .93f, .73f, .53f, 5.2f, .15f)
+            0 -> hit(1.11f, 2860f, .86f, .82f, .78f, 3.5f, .08f)
+            1 -> hit(.85f, 3240f, .98f, .51f, .42f, 2.2f, .12f)
+            2 -> hit(1.43f, 3760f, .58f, .84f, .96f, 4.6f, .18f)
+            3 -> hit(1.08f, 4680f, .73f, .56f, .90f, 3.1f, .14f)
+            4 -> hit(.96f, 3440f, .91f, .66f, .68f, 3.5f, .09f)
+            5 -> hit(1.25f, 2520f, .79f, .90f, .49f, 2.6f, .22f)
+            6 -> hit(.91f, 4120f, .78f, .39f, .96f, 1.7f, .06f)
+            else -> hit(1.02f, 2980f, .93f, .73f, .53f, 5.2f, .15f)
         }
         HybridVoicing.GRIME -> hit(1.03f, 4250f, .76f, .71f, .83f, 4.4f, .18f)
         HybridVoicing.DUST -> hit(.90f, 2460f, .84f, .37f, .72f, 2.4f, .07f)
