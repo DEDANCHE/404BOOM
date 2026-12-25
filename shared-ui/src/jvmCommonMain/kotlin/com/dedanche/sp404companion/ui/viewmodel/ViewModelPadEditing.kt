@@ -222,6 +222,9 @@ fun RandomPadGeneratorViewModel.recallBankSnapshot(isSlotB: Boolean): Boolean {
         return false
     }
     if (tab == 3 && !acceptsBankPads(tab, target)) return false
+    cancelRollForTab(tab)
+    tweakJob?.cancel()
+    clearPadUndoForTab(tab)
     val restored = target.map { it.copy(kitPad = it.kitPad.deepCopyAudio()) }
     synchronized(padUndoLock) { bankAbShowingB[tab] = isSlotB }
     val slotLabel = if (isSlotB) "B" else "A"
@@ -244,6 +247,12 @@ fun RandomPadGeneratorViewModel.recallBankSnapshot(isSlotB: Boolean): Boolean {
             18 -> st.copy(asianPercPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
             MalletBarSynth.TAB -> st.copy(malletPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
             VintageDrumSynth.TAB -> st.copy(vintageDrumPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            20 -> {
+                val banks = st.collectorBanks.toMutableList()
+                val idx = st.activeCollectorBankIndex.coerceIn(0, banks.lastIndex.coerceAtLeast(0))
+                if (idx in banks.indices) banks[idx] = restored
+                st.copy(collectorBanks = banks, statusMessage = "RECALLED BANK [$slotLabel]")
+            }
             else -> st
         }
     }
@@ -547,8 +556,10 @@ fun RandomPadGeneratorViewModel.applyMidiCcToSelectedPadKnob(
     if (slot.isEmptyCollectorSlot()) return false
     val mapped = KnobMidiCcMapper.map(slot.kitPad, ccNumber, value0To127, baseCc) ?: return false
     val knobLabel = SynthKnobBank.knobsForPad(slot.kitPad).firstOrNull { it.id == mapped.specId }?.label ?: mapped.specId.uppercase(Locale.ROOT)
-    _state.update { it.copy(lastMidiCcReadout = "CC$ccNumber -> $knobLabel ($value0To127)") }
-    setSelectedPadKnob(mapped.specId, mapped.normalized, playPreview = true, persist = false)
+    viewModelScope.launch(Dispatchers.Main.immediate) {
+        _state.update { it.copy(lastMidiCcReadout = "CC$ccNumber -> $knobLabel ($value0To127)") }
+        setSelectedPadKnob(mapped.specId, mapped.normalized, playPreview = true, persist = false)
+    }
     return true
 }
 
@@ -1072,6 +1083,10 @@ fun RandomPadGeneratorViewModel.mutateSelectedPad() {
     val snap = _state.value
     if (!isPadGridTab(snap.activeTab)) return
     val tab = snap.activeTab
+    if (tab == VintageDrumSynth.TAB) {
+        _state.update { it.copy(statusMessage = "OLD KITS ARE FIXED HARDWARE BANKS") }
+        return
+    }
     val collectorBankIdx = if (tab == 20) snap.activeCollectorBankIndex else -1
     val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
     val slot = snap.activePads.getOrNull(padIdx) ?: return

@@ -166,9 +166,9 @@ enum class ChipDrumGenre(
 }
 
 data class ChipDrumPatch(
-    val voice: DrumVoice,
-    val baseHz: Float,
-    val decayMs: Float,
+    val voice: DrumVoice = DrumVoice.KICK,
+    val baseHz: Float = 120f,
+    val decayMs: Float = 180f,
     val waveform: ChipWaveform = ChipWaveform.PULSE_25,
     val pitchSweepSemi: Float = 0f,       // -24..+42 semitones stepped pitch drop/rise
     val pitchDecayMs: Float = 24f,

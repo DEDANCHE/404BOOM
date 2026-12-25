@@ -17,12 +17,12 @@ import org.junit.Test
 
 class Rx5SynthBankTest {
     @Test
-    fun calibratedModelContainsAllSixteen32kHzVoices() {
+    fun calibratedModelContainsAllFortyEight32kHzVoices() {
         val model = javaClass.getResourceAsStream("/old/synth/rx5.osm")
             ?.bufferedReader()?.use { it.readText() }
         assertTrue(model?.startsWith("OSM1 RX5") == true)
-        assertEquals(16, Regex("(?m)^voice ").findAll(requireNotNull(model)).count())
-        assertEquals(16 * 32, model.lines().count { it.startsWith("n ") })
+        assertEquals(48, Regex("(?m)^voice ").findAll(requireNotNull(model)).count())
+        assertEquals(48 * 32, model.lines().count { it.startsWith("n ") })
         for (index in 0 until Rx5SynthBank.VOICE_COUNT) {
             val id = Rx5SynthBank.FIRST_ID + index
             assertEquals(32_000, Rx5SynthBank.clock(id))
@@ -31,34 +31,36 @@ class Rx5SynthBankTest {
     }
 
     @Test
-    fun synthKitCoversAllSixteenVoicesAndKeepsSamplesSeparate() {
+    fun synthKitsCoverAllThreeBanksAndKeepSamplesSeparate() {
         assertEquals(
-            listOf(VintageDrumGenre.RX5_SYNTH),
+            listOf(VintageDrumGenre.RX5_SYNTH, VintageDrumGenre.RX5_SYNTH_B, VintageDrumGenre.RX5_SYNTH_C),
             VintageDrumSynth.menuBanksFor(VintageMachineGroup.RX5_SYNTH)
         )
         assertEquals(
             Rx5SynthBank.FIRST_ID + Rx5SynthBank.VOICE_COUNT,
             VintageDrumSynth.PRESET_COUNT
         )
-        val (resolved, pads) = VintageDrumSynth.generateRandomKit(
-            VintageDrumGenre.RX5_SYNTH,
-            Random(1986),
-            setOf(0, 4, 15)
-        )
-        assertEquals(VintageDrumGenre.RX5_SYNTH, resolved)
-        assertEquals(16, pads.size)
-        assertEquals(listOf(0, 4, 15), pads.filter { it.pcm.isNotEmpty() }.map { it.padIndex })
-        val seen = mutableSetOf<Int>()
-        for (pad in pads) {
-            val patch = requireNotNull(pad.vintageDrumPatch)
-            assertTrue(patch.isMachineVoice)
-            assertEquals(Rx5SynthBank.MACHINE, patch.machineId)
-            assertEquals("RX5 SYNTH", VintageDrumSynth.presetInfo(patch.presetId).machineTag)
-            seen += patch.presetId
+        for (genre in listOf(VintageDrumGenre.RX5_SYNTH, VintageDrumGenre.RX5_SYNTH_B, VintageDrumGenre.RX5_SYNTH_C)) {
+            val (resolved, pads) = VintageDrumSynth.generateRandomKit(
+                genre,
+                Random(1986),
+                setOf(0, 4, 15)
+            )
+            assertEquals(genre, resolved)
+            assertEquals(16, pads.size)
+            assertEquals(listOf(0, 4, 15), pads.filter { it.pcm.isNotEmpty() }.map { it.padIndex })
+            val seen = mutableSetOf<Int>()
+            for (pad in pads) {
+                val patch = requireNotNull(pad.vintageDrumPatch)
+                assertTrue(patch.isMachineVoice)
+                assertEquals(Rx5SynthBank.MACHINE, patch.machineId)
+                assertEquals("RX5 SYNTH", VintageDrumSynth.presetInfo(patch.presetId).machineTag)
+                seen += patch.presetId
+            }
+            assertEquals(16, seen.size)
+            assertTrue(seen.all(Rx5SynthBank::contains))
+            assertTrue(seen.none(Rx5Hardware::contains))
         }
-        assertEquals(16, seen.size)
-        assertTrue(seen.all(Rx5SynthBank::contains))
-        assertTrue(seen.none(Rx5Hardware::contains))
     }
 
     @Test

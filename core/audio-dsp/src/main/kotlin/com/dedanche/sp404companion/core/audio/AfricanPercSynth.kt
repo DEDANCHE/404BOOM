@@ -568,7 +568,21 @@ object AfricanPercSynth {
                 vintageMode = vintage,
                 seed = nextSeed()
             )),
-            Triple(if (isSabar) "Sabar Flam" else "Djembe Flam", ChokeGroups.HATS, AfricanPercPatch(
+            Triple(when (g) {
+                AfricanPercGenre.AMAPIANO_LOG -> "Log Flam"
+                AfricanPercGenre.AFRO_HOUSE_TRIBAL -> "Club Flam"
+                AfricanPercGenre.SOUTH_AFRICA_GQOM -> "Gqom Double"
+                AfricanPercGenre.SENEGAL_SABAR -> "Sabar Flam"
+                AfricanPercGenre.NIGERIA_FUJI_BATA -> "Bata Flam"
+                AfricanPercGenre.GHANA_KPATSA_EWE -> "Kagan Flam"
+                AfricanPercGenre.CONGOLESE_SOUKOUS -> "Ngoma Flam"
+                AfricanPercGenre.GNAGA_MOROCCAN -> "Tarija Flam"
+                AfricanPercGenre.DESERT_TUAREG_TINDE -> "Tinde Flam"
+                AfricanPercGenre.ETHIO_GROOVE -> "Kebero Flam"
+                AfricanPercGenre.NYABINGHI_ROOTS -> "Repeater Flam"
+                AfricanPercGenre.SHONA_MBIRA_ZIM -> "Ngoma Flam"
+                else -> "Djembe Flam"
+            }, ChokeGroups.HATS, AfricanPercPatch(
                 voiceType = AfricanPercVoice.DJEMBE_FLAM,
                 fundamentalHz = vary(percussionScaleHz(upperFifthMidi - 2, subMidi, scale, 230f, 430f), 0.04f),
                 decayMs = vary(185f, 0.14f),
@@ -584,7 +598,21 @@ object AfricanPercSynth {
                 vintageMode = vintage,
                 seed = nextSeed()
             )),
-            Triple(if (isSabar) "Nder Mute" else "Djembe Mute", ChokeGroups.HATS, AfricanPercPatch(
+            Triple(when (g) {
+                AfricanPercGenre.AMAPIANO_LOG -> "Log Mute"
+                AfricanPercGenre.AFRO_HOUSE_TRIBAL -> "Tribal Mute"
+                AfricanPercGenre.SOUTH_AFRICA_GQOM -> "Gqom Choke"
+                AfricanPercGenre.SENEGAL_SABAR -> "Nder Mute"
+                AfricanPercGenre.NIGERIA_FUJI_BATA -> "Bata Mute"
+                AfricanPercGenre.GHANA_KPATSA_EWE -> "Kpanlogo Mute"
+                AfricanPercGenre.CONGOLESE_SOUKOUS -> "Ngoma Mute"
+                AfricanPercGenre.GNAGA_MOROCCAN -> "Tarija Mute"
+                AfricanPercGenre.DESERT_TUAREG_TINDE -> "Tinde Mute"
+                AfricanPercGenre.ETHIO_GROOVE -> "Kebero Mute"
+                AfricanPercGenre.NYABINGHI_ROOTS -> "Fundeh Mute"
+                AfricanPercGenre.SHONA_MBIRA_ZIM -> "Mutumba Mute"
+                else -> "Djembe Mute"
+            }, ChokeGroups.HATS, AfricanPercPatch(
                 voiceType = AfricanPercVoice.DJEMBE_MUTE,
                 fundamentalHz = vary(percussionScaleHz(octMidi + 5, subMidi, scale, 140f, 245f), 0.04f),
                 decayMs = vary(82f, 0.16f),
@@ -599,7 +627,21 @@ object AfricanPercSynth {
                 seed = nextSeed()
             )),
             // Pads 8..11: Talking Drum & Forged Iron Bells
-            Triple(if (isFuji) "Gangan Up" else if (isSabar) "Tama Glide Up" else "Tama Lo-Hi", 0, AfricanPercPatch(
+            Triple(when (g) {
+                AfricanPercGenre.NIGERIA_FUJI_BATA -> "Gangan Up"
+                AfricanPercGenre.SENEGAL_SABAR -> "Tama Glide Up"
+                AfricanPercGenre.AMAPIANO_LOG -> "Log Slide Up"
+                AfricanPercGenre.SOUTH_AFRICA_GQOM -> "Gqom Bend Up"
+                AfricanPercGenre.AFRO_HOUSE_TRIBAL -> "Conga Bend Up"
+                AfricanPercGenre.CONGOLESE_SOUKOUS -> "Soukous Up"
+                AfricanPercGenre.GNAGA_MOROCCAN -> "Bendir Up"
+                AfricanPercGenre.DESERT_TUAREG_TINDE -> "Tinde Bend Up"
+                AfricanPercGenre.ETHIO_GROOVE -> "Kebero Bend+"
+                AfricanPercGenre.NYABINGHI_ROOTS -> "Kete Bend Up"
+                AfricanPercGenre.GHANA_KPATSA_EWE -> "Sogo Up"
+                AfricanPercGenre.SHONA_MBIRA_ZIM -> "Ngoma Bend Up"
+                else -> "Tama Lo-Hi"
+            }, 0, AfricanPercPatch(
                 voiceType = AfricanPercVoice.TAMA_TALKING,
                 fundamentalHz = vary(percussionScaleHz(thirdMidi - 2, subMidi, scale, 135f, 245f), 0.04f),
                 decayMs = vary(if (isFuji) 325f else 290f, 0.14f),
@@ -614,7 +656,21 @@ object AfricanPercSynth {
                 vintageMode = vintage,
                 seed = nextSeed()
             )),
-            Triple(if (isFuji) "Gangan Down" else if (isSabar) "Tama Glide Dn" else "Tama Hi-Lo", 0, AfricanPercPatch(
+            Triple(when (g) {
+                AfricanPercGenre.NIGERIA_FUJI_BATA -> "Gangan Down"
+                AfricanPercGenre.SENEGAL_SABAR -> "Tama Glide Dn"
+                AfricanPercGenre.AMAPIANO_LOG -> "Log Slide Dn"
+                AfricanPercGenre.SOUTH_AFRICA_GQOM -> "Gqom Bend Dn"
+                AfricanPercGenre.AFRO_HOUSE_TRIBAL -> "Conga Bend Dn"
+                AfricanPercGenre.CONGOLESE_SOUKOUS -> "Soukous Dn"
+                AfricanPercGenre.GNAGA_MOROCCAN -> "Bendir Dn"
+                AfricanPercGenre.DESERT_TUAREG_TINDE -> "Tinde Bend Dn"
+                AfricanPercGenre.ETHIO_GROOVE -> "Kebero Bend-"
+                AfricanPercGenre.NYABINGHI_ROOTS -> "Kete Bend Dn"
+                AfricanPercGenre.GHANA_KPATSA_EWE -> "Sogo Dn"
+                AfricanPercGenre.SHONA_MBIRA_ZIM -> "Ngoma Bend Dn"
+                else -> "Tama Hi-Lo"
+            }, 0, AfricanPercPatch(
                 voiceType = AfricanPercVoice.TAMA_TALKING,
                 fundamentalHz = vary(percussionScaleHz(thirdMidi, subMidi, scale, 145f, 260f), 0.04f),
                 decayMs = vary(if (isFuji) 285f else 260f, 0.14f),
@@ -658,7 +714,19 @@ object AfricanPercSynth {
                 seed = nextSeed()
             )),
             // Pads 12..15: Shakers, Balafon & Mbira
-            Triple(if (isNyabinghi) "Gourd Rattle" else if (isShona) "Hosho Shake" else "Shekere Down", 0, AfricanPercPatch(
+            Triple(when (g) {
+                AfricanPercGenre.NYABINGHI_ROOTS -> "Gourd Rattle"
+                AfricanPercGenre.SHONA_MBIRA_ZIM -> "Hosho Shake"
+                AfricanPercGenre.AMAPIANO_LOG -> "Log Shaker Dn"
+                AfricanPercGenre.AFRO_HOUSE_TRIBAL -> "House Shk Dn"
+                AfricanPercGenre.SOUTH_AFRICA_GQOM -> "Gqom Shake"
+                AfricanPercGenre.GHANA_KPATSA_EWE -> "Axatse Down"
+                AfricanPercGenre.DESERT_TUAREG_TINDE -> "Sand Shaker"
+                AfricanPercGenre.GNAGA_MOROCCAN -> "Krakeb Rattle"
+                AfricanPercGenre.NIGERIA_FUJI_BATA -> "Sekere Down"
+                AfricanPercGenre.ETHIO_GROOVE -> "Tsena Rattle"
+                else -> "Shekere Down"
+            }, 0, AfricanPercPatch(
                 voiceType = AfricanPercVoice.SHEKERE_RATTLE,
                 fundamentalHz = percussionScaleHz(upperFifthMidi, subMidi, scale, 260f, 460f),
                 decayMs = vary(if (isAmapiano || isShona) 175f else 145f, 0.15f),
@@ -672,7 +740,19 @@ object AfricanPercSynth {
                 vintageMode = vintage,
                 seed = nextSeed()
             )),
-            Triple(if (isShona) "Hosho Accent" else "Shekere Slap", 0, AfricanPercPatch(
+            Triple(when (g) {
+                AfricanPercGenre.SHONA_MBIRA_ZIM -> "Hosho Accent"
+                AfricanPercGenre.AMAPIANO_LOG -> "Log Shaker Ak"
+                AfricanPercGenre.AFRO_HOUSE_TRIBAL -> "House Shk Ak"
+                AfricanPercGenre.SOUTH_AFRICA_GQOM -> "Gqom Grit Shk"
+                AfricanPercGenre.GHANA_KPATSA_EWE -> "Axatse Slap"
+                AfricanPercGenre.DESERT_TUAREG_TINDE -> "Sand Accent"
+                AfricanPercGenre.GNAGA_MOROCCAN -> "Krakeb Accent"
+                AfricanPercGenre.NIGERIA_FUJI_BATA -> "Sekere Slap"
+                AfricanPercGenre.NYABINGHI_ROOTS -> "Gourd Slap"
+                AfricanPercGenre.ETHIO_GROOVE -> "Tsena Accent"
+                else -> "Shekere Slap"
+            }, 0, AfricanPercPatch(
                 voiceType = AfricanPercVoice.SHEKERE_RATTLE,
                 fundamentalHz = percussionScaleHz(thirdMidi, subMidi, scale, 160f, 280f),
                 decayMs = vary(98f, 0.15f),

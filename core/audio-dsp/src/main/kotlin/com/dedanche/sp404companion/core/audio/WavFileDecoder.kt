@@ -55,22 +55,20 @@ object WavFileDecoder {
         return bytes
     }
 
-    fun resampleFloat(input: FloatArray, channels: Int, sourceRate: Int, targetRate: Int, checkCancelled: () -> Unit = {}, maxOutputFrames: Int = 12_582_912): FloatArray {
-        require(channels in 1..2 && input.size % channels == 0 && sourceRate > 0 && targetRate > 0)
-        require(maxOutputFrames > 0)
-        if (input.isEmpty()) return input
-        val frames = input.size / channels
-        if (sourceRate == targetRate) {
-            val limit = minOf(frames, maxOutputFrames, 12_582_912 / channels)
-            return input.copyOf(limit * channels)
+    private data class ResampleKernelKey(val quantizedStep: Long, val maxRadius: Int)
+    private class CachedResampleKernel(val radius: Int, val tapCount: Int, val phases: Int, val table: DoubleArray)
+    private val kernelCache = object : LinkedHashMap<ResampleKernelKey, CachedResampleKernel>(24, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ResampleKernelKey, CachedResampleKernel>?): Boolean = size > 16
+    }
+
+    private fun cachedKernel(step: Double, maxRadius: Int, checkCancelled: () -> Unit): CachedResampleKernel {
+        val key = ResampleKernelKey(Math.round(step * 1_000_000.0), maxRadius)
+        synchronized(kernelCache) {
+            kernelCache[key]?.let { return it }
         }
-        val count = (frames.toLong() * targetRate / sourceRate).coerceIn(1L, minOf(maxOutputFrames.toLong(), 12_582_912L / channels)).toInt()
-        val output = FloatArray(count * channels)
-        val step = sourceRate.toDouble() / targetRate
-        val design = RateConversionKernel(step, maxRadius = 512)
+        val design = RateConversionKernel(step, maxRadius = maxRadius)
         val radius = design.radius
         val tapCount = radius * 2 + 1
-        // 64-phase precomputed polyphase Blackman-sinc filter bank (10-30x faster than per-sample trig).
         val phases = 64
         val table = DoubleArray((phases + 1) * tapCount)
         for (p in 0..phases) {
@@ -88,6 +86,30 @@ object WavFileDecoder {
                 for (k in 0 until tapCount) table[base + k] *= invNorm
             }
         }
+        val built = CachedResampleKernel(radius, tapCount, phases, table)
+        synchronized(kernelCache) {
+            kernelCache[key] = built
+        }
+        return built
+    }
+
+    fun resampleFloat(input: FloatArray, channels: Int, sourceRate: Int, targetRate: Int, checkCancelled: () -> Unit = {}, maxOutputFrames: Int = 12_582_912): FloatArray {
+        require(channels in 1..2 && input.size % channels == 0 && sourceRate > 0 && targetRate > 0)
+        require(maxOutputFrames > 0)
+        if (input.isEmpty()) return input
+        val frames = input.size / channels
+        if (sourceRate == targetRate) {
+            val limit = minOf(frames, maxOutputFrames, 12_582_912 / channels)
+            return input.copyOf(limit * channels)
+        }
+        val count = (frames.toLong() * targetRate / sourceRate).coerceIn(1L, minOf(maxOutputFrames.toLong(), 12_582_912L / channels)).toInt()
+        val output = FloatArray(count * channels)
+        val step = sourceRate.toDouble() / targetRate
+        val kernel = cachedKernel(step, maxRadius = 512, checkCancelled = checkCancelled)
+        val radius = kernel.radius
+        val tapCount = kernel.tapCount
+        val phases = kernel.phases
+        val table = kernel.table
         for (f in 0 until count) {
             if ((f and 255) == 0) checkCancelled()
             val position = f * step
@@ -98,21 +120,39 @@ object WavFileDecoder {
             val oneMinusAlpha = 1.0 - alpha
             val row0 = p0 * tapCount
             val row1 = (p0 + 1) * tapCount
+            val firstIdx = center - radius
+            val interior = firstIdx >= 0 && firstIdx + tapCount <= frames
             if (channels == 1) {
                 var sum = 0.0
-                for (k in 0 until tapCount) {
-                    val idx = (center + k - radius).coerceIn(0, frames - 1)
-                    sum += input[idx] * (table[row0 + k] * oneMinusAlpha + table[row1 + k] * alpha)
+                if (interior) {
+                    for (k in 0 until tapCount) {
+                        sum += input[firstIdx + k] * (table[row0 + k] * oneMinusAlpha + table[row1 + k] * alpha)
+                    }
+                } else {
+                    for (k in 0 until tapCount) {
+                        val idx = (firstIdx + k).coerceIn(0, frames - 1)
+                        sum += input[idx] * (table[row0 + k] * oneMinusAlpha + table[row1 + k] * alpha)
+                    }
                 }
                 output[f] = sum.toFloat()
             } else {
                 var sumL = 0.0
                 var sumR = 0.0
-                for (k in 0 until tapCount) {
-                    val baseIdx = (center + k - radius).coerceIn(0, frames - 1) * 2
-                    val w = table[row0 + k] * oneMinusAlpha + table[row1 + k] * alpha
-                    sumL += input[baseIdx] * w
-                    sumR += input[baseIdx + 1] * w
+                if (interior) {
+                    var baseIdx = firstIdx * 2
+                    for (k in 0 until tapCount) {
+                        val w = table[row0 + k] * oneMinusAlpha + table[row1 + k] * alpha
+                        sumL += input[baseIdx] * w
+                        sumR += input[baseIdx + 1] * w
+                        baseIdx += 2
+                    }
+                } else {
+                    for (k in 0 until tapCount) {
+                        val baseIdx = (firstIdx + k).coerceIn(0, frames - 1) * 2
+                        val w = table[row0 + k] * oneMinusAlpha + table[row1 + k] * alpha
+                        sumL += input[baseIdx] * w
+                        sumR += input[baseIdx + 1] * w
+                    }
                 }
                 output[f * 2] = sumL.toFloat()
                 output[f * 2 + 1] = sumR.toFloat()

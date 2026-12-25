@@ -432,6 +432,11 @@ object AsianPercSynth {
             isZen || isTibetan -> "Rin Bowl Lo"
             isVietnam -> "Dan Da Stone1"
             isPiphat -> "Ranat Thum Lo"
+            isBhangra -> "Bhangra Bell Lo"
+            isOkinawa -> "Kutu Bell Lo"
+            isSamul -> "Sogo Bell Lo"
+            isKabuki -> "Kagura Suzu Lo"
+            isCarnatic -> "Jalra Chime Lo"
             else -> "Bonang Lo"
         }
         val pad13Name = when {
@@ -439,6 +444,11 @@ object AsianPercSynth {
             isZen || isTibetan -> "Rin Bowl Hi"
             isVietnam -> "Dan Da Stone2"
             isPiphat -> "Ranat Thum Hi"
+            isBhangra -> "Bhangra Bell Hi"
+            isOkinawa -> "Kutu Bell Hi"
+            isSamul -> "Sogo Bell Hi"
+            isKabuki -> "Kagura Suzu Hi"
+            isCarnatic -> "Jalra Chime Hi"
             else -> "Bonang Hi"
         }
         val pad14Name = when {
@@ -446,6 +456,11 @@ object AsianPercSynth {
             isZen || isTibetan -> "Keisu Bowl"
             isVietnam -> "T'rung Bamboo"
             isPiphat -> "Mong Gong"
+            isBhangra -> "Dhol Drone"
+            isOkinawa -> "Sanshin Chime"
+            isSamul -> "Jing Mid"
+            isKabuki -> "Kane Bell"
+            isCarnatic -> "Talam Bell"
             else -> "Kenong"
         }
         val pad15Name = when {
@@ -453,6 +468,11 @@ object AsianPercSynth {
             isZen || isTibetan -> "Temple Gong"
             isVietnam -> "Cong Chieng"
             isPiphat -> "Khong Chai"
+            isBhangra -> "Bhangra Gong"
+            isOkinawa -> "Eisa Gong"
+            isSamul -> "Jing Low Gong"
+            isKabuki -> "O-Dora Gong"
+            isCarnatic -> "Sankh Drone"
             else -> "Gong Ageng"
         }
 
@@ -1129,7 +1149,7 @@ object AsianPercSynth {
 
                 val effImpact = impactEnv + bounceImpactEnv
                 val needNoise = effImpact > 1e-4 || (splashHpf != null && splashEnv > 1e-5)
-                val white = if (needNoise) rng.nextSigned() else 0.0
+                val white = if (needNoise) rng.nextSigned() * kotlin.math.sqrt(renderRate / 96000.0) else 0.0
                 val stickSnap = if (effImpact > 1e-4) {
                     stickLp += stickLpAlpha * (white - stickLp)
                     snapPhase += snapStep

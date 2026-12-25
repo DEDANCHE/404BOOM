@@ -10,7 +10,7 @@ object Tr727SynthBank {
     const val VOICE_COUNT = 16
     const val MACHINE = 21
     private const val MODEL_PATH = "/old/synth/tr727.osm"
-    private const val DEFAULT_SEED = 1986
+    private const val DEFAULT_SEED = 1001
 
     private val sources = IntArray(VOICE_COUNT) { Tr727Hardware.FIRST_ID + it }
     private val rendered = ConcurrentHashMap<Int, FloatArray>()

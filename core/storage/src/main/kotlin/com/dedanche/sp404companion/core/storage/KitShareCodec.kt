@@ -1,5 +1,6 @@
 package com.dedanche.sp404companion.core.storage
 
+import com.dedanche.sp404companion.core.audio.AdditiveDrumGenre
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.GrooveTempo
 import com.dedanche.sp404companion.core.audio.HybridDrumGenre
@@ -7,6 +8,7 @@ import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShaper
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.audio.MasterColorMode
+import com.dedanche.sp404companion.core.audio.MembraneDrumGenre
 import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.core.audio.Sub808Synth
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
@@ -85,7 +87,7 @@ object KitShareCodec {
         scale: MusicalScale,
         bpm: Int,
         seedHex: String,
-        pads: List<out PadSlotData>,
+        pads: List<PadSlotData>,
         shaping: KitShapingConfig
     ): String {
         if (engineTag !in snapshotEngines || pads.map { it.index } != (0..15).toList()) return ""
@@ -121,7 +123,7 @@ object KitShareCodec {
         scale: MusicalScale,
         bpm: Int,
         seedHex: String,
-        pads: List<out PadSlotData>,
+        pads: List<PadSlotData>,
         shaping: KitShapingConfig = KitShapingConfig()
     ): String {
         var lockMask = 0
@@ -152,6 +154,8 @@ object KitShareCodec {
         val genreName = parts[2]
         if (engineTag == "HYB" && HybridDrumGenre.entries.none { it.name == genreName }) return null
         if (engineTag == "OLD" && VintageDrumSynth.parseGenreOrNull(genreName) == null) return null
+        if (engineTag == "ADD" && AdditiveDrumGenre.entries.none { it.name == genreName }) return null
+        if (engineTag == "PRC" && MembraneDrumGenre.entries.none { it.name == genreName }) return null
         if (!exact && engineTag == "CHP") return null
         val rootNote = parseKeyName(parts[3]) ?: 36
         val scale = runCatching { MusicalScale.valueOf(parts[4]) }.getOrElse { MusicalScale.NATURAL_MINOR }

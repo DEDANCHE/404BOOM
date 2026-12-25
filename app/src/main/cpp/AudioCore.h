@@ -57,11 +57,14 @@ struct MacroFilterState {
         resonanceQ = clamp(q, 0.5, 8.0);
         mode = nextMode;
         if (nextMode != 0 && nextMode != activeMode) {
-            activeMode = nextMode;
-            currentCutoff = targetCutoff;
-            svf = {};
-            svf.set(currentCutoff, resonanceQ, rate);
-            wetMix = 0.0;
+            // Preserve smooth transition: fade wetMix down before flipping activeMode if currently wet
+            if (activeMode == 0 || wetMix <= 0.001) {
+                activeMode = nextMode;
+                currentCutoff = targetCutoff;
+                svf = {};
+                svf.set(currentCutoff, resonanceQ, rate);
+                wetMix = 0.0;
+            }
         } else if (nextMode != 0) {
             svf.set(currentCutoff, resonanceQ, rate);
         }
@@ -69,11 +72,17 @@ struct MacroFilterState {
 
     float process(float x) {
         constexpr double wetStep = 1.0 / 192.0; // ~4 ms crossfade at 48 kHz
-        const double targetWet = (mode == 0) ? 0.0 : 1.0;
+        const bool switchingMode = (mode != 0 && activeMode != 0 && mode != activeMode);
+        const double targetWet = (mode == 0 || switchingMode) ? 0.0 : 1.0;
         if (wetMix < targetWet) wetMix = std::min(targetWet, wetMix + wetStep);
         else if (wetMix > targetWet) wetMix = std::max(targetWet, wetMix - wetStep);
 
-        if (wetMix <= 0.0 && mode == 0) {
+        if (wetMix <= 0.0 && switchingMode) {
+            activeMode = mode;
+            currentCutoff = targetCutoff;
+            svf = {};
+            svf.set(currentCutoff, resonanceQ, rate);
+        } else if (wetMix <= 0.0 && mode == 0) {
             if (activeMode != 0) {
                 activeMode = 0;
                 svf = {};
@@ -82,12 +91,11 @@ struct MacroFilterState {
             return x;
         }
 
-        if (std::abs(targetCutoff - currentCutoff) > 1e-3) {
+        if ((control++ & 15) == 0 && std::abs(targetCutoff - currentCutoff) > 1e-3) {
             const double ratio = std::max(1.0, targetCutoff) / std::max(1.0, currentCutoff);
-            currentCutoff *= std::exp(0.008 * std::log(ratio));
-            if ((control++ & 15) == 0) {
-                svf.set(currentCutoff, resonanceQ, rate);
-            }
+            currentCutoff *= std::exp(0.128 * std::log(ratio));
+            if (std::abs(targetCutoff - currentCutoff) <= 1e-3) currentCutoff = targetCutoff;
+            svf.set(currentCutoff, resonanceQ, rate);
         }
         const double y = (activeMode == 1) ? svf.low(x) : svf.high(x);
         return static_cast<float>(x + (y - x) * wetMix);
@@ -470,7 +478,8 @@ class Mixer {
             const auto packed=seqRequestedMix[track].load(std::memory_order_relaxed);
             mix[track]={static_cast<float>(packed>>16)/65535.f,static_cast<float>(packed&0xffffu)/65535.f};
         }
-        if(seqMixRevision.load(std::memory_order_acquire)!=revision)return;
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if(seqMixRevision.load(std::memory_order_relaxed)!=revision)return;
         seqGains=mix;
         seqAppliedMix=revision;
     }
@@ -694,9 +703,10 @@ public:
     }
     void setSeqMetronome(int level) {seqMetronomeLevel.store(std::clamp(level,0,5),std::memory_order_relaxed);}
     void setSeqMix(const std::array<uint32_t,seqTrackCount>& mix) {
-        seqMixRevision.fetch_add(1);
-        for(int track=0;track<seqTrackCount;++track)seqRequestedMix[track].store(mix[track]);
-        seqMixRevision.fetch_add(1);
+        seqMixRevision.fetch_add(1,std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_release);
+        for(int track=0;track<seqTrackCount;++track)seqRequestedMix[track].store(mix[track],std::memory_order_relaxed);
+        seqMixRevision.fetch_add(1,std::memory_order_release);
     }
     bool enqueue(Command c) {
         c.order=++order;
@@ -892,7 +902,7 @@ public:
             const float mono=(x+right)*.5f;
             out[base]=channels==1?mono:x;
             if(channels>1)out[base+1]=right;
-            for(int ch=2;ch<channels;ch++)out[base+ch]=mono;
+            for(int ch=2;ch<channels;ch++)out[base+ch]=0.f;
         }
         if(pendingHead>0) {
             for(size_t k=pendingHead;k<pendingCount;k++) pending[k-pendingHead]=pending[k];

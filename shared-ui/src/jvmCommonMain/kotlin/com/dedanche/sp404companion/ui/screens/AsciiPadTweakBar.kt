@@ -241,8 +241,8 @@ fun AsciiPadTweakBar(
                     { onTweak(0f, 1f, 1f, 0f, 0f, -0.1f) },
                     { onTweak(0f, 1f, 1f, 0f, 0f, 0.1f) })
             )
-            if (isDesktopPlatform && activePad != null) {
-                val vintageDesktopParameters = SynthKnobBank.knobsForPad(activePad).map { spec ->
+            if (activePad != null) {
+                val vintageKnobParameters = SynthKnobBank.knobsForPad(activePad).map { spec ->
                     val norm = SynthKnobBank.readNormalized(activePad, spec)
                     val step = if ((spec.isInt || spec.isNote) && spec.max > spec.min) {
                         1f / (spec.max - spec.min)
@@ -262,17 +262,17 @@ fun AsciiPadTweakBar(
                         stepNormalized = step,
                         onSetNormalized = { target -> onSetKnob(spec.id, target.coerceIn(0f, 1f)) },
                         formatPreview = { n -> formatDesktopKnobValue(n, spec) },
-                        stateKey = "${idx}:${spec.id}"
+                        stateKey = "${state.activeTab}:${idx}:${spec.id}"
                     )
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (parameter in vintageDesktopParameters) {
+                Column(verticalArrangement = Arrangement.spacedBy(if (isDesktopPlatform) 8.dp else 6.dp)) {
+                    for (parameter in vintageKnobParameters) {
                         TweakSliderRow(
                             parameter = parameter,
                             fg = fg,
                             dim = dim,
                             accent = accent,
-                            modifier = Modifier.fillMaxWidth().height(40.dp),
+                            modifier = Modifier.fillMaxWidth().height(if (isDesktopPlatform) 40.dp else 48.dp),
                             enabled = canTweak
                         )
                     }

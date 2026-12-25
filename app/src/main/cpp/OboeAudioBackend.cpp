@@ -98,6 +98,16 @@ public:
                 result = openValidated();
             }
         }
+        if (result != oboe::Result::OK) {
+            builder.setPerformanceMode(oboe::PerformanceMode::None);
+            builder.setSharingMode(oboe::SharingMode::Shared);
+            if (deviceId > 0) builder.setDeviceId(deviceId);
+            result = openValidated();
+            if (result != oboe::Result::OK && deviceId > 0) {
+                builder.setDeviceId(oboe::kUnspecified);
+                result = openValidated();
+            }
+        }
         if (result == oboe::Result::OK) {
             const int32_t burst = stream->getFramesPerBurst();
             if (burst > 0) stream->setBufferSizeInFrames(std::max<int32_t>(burst * 8, 768));
@@ -125,6 +135,11 @@ public:
         if (!stream) return 0;
         auto r = stream->getXRunCount();
         return r ? r.value() : 0;
+    }
+
+    int audioEngineMode() const override {
+        if (!stream) return 10;
+        return stream->getAudioApi() == oboe::AudioApi::OpenSLES ? 11 : 10;
     }
 
     oboe::DataCallbackResult handleAudioReady(oboe::AudioStream* s, void* data, int32_t frames) {

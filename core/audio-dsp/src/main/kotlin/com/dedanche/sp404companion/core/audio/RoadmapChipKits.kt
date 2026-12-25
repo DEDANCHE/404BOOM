@@ -79,6 +79,12 @@ private fun finishStandaloneChipRender(
         ExportRateConverter.halfRate(master, 1)
     }
     if (output.isNotEmpty()) {
+        val fadeFrames = minOf(output.size / 2, outputRate / 200)
+        for (i in 0 until fadeFrames) {
+            val idx = output.size - 1 - i
+            val w = 0.5f * (1f - kotlin.math.cos(kotlin.math.PI * i / fadeFrames.coerceAtLeast(1)).toFloat())
+            output[idx] *= w
+        }
         output[0] = 0f
         output[output.lastIndex] = 0f
     }
@@ -176,26 +182,27 @@ object Ay38910Kit {
         OfflineFloatAdmission.run {
             val checked = chipCancellation(checkCancelled)
             checked()
-            if (velocity <= 0 || patch.level <= 0f) {
+            val p = patch.validated()
+            if (velocity <= 0 || p.level <= 0f) {
                 return@run FloatRenderCapture.silence(OfflineRenderRate.current / 10)
             }
             val outputRate = OfflineRenderRate.current
-            val decay = patch.decayMs.coerceIn(20f, 1200f) / 1000.0
+            val decay = p.decayMs.coerceIn(20f, 1200f) / 1000.0
             val masterFrames = (decay * STANDALONE_MASTER_RATE).roundToInt()
                 .coerceAtLeast(STANDALONE_MASTER_RATE / 40)
             val internalFrames = masterFrames * 2
             val pcm = OfflineFloatAdmission.floats(internalFrames)
-            val baseHz = patch.baseHz.coerceIn(28f, 12000f).toDouble()
-            val pitchDecay = patch.pitchDecayMs.coerceIn(2f, 300f) / 1000.0
-            val attackSec = maxOf(0.0005, patch.attackMs.coerceIn(0.1f, 30f) / 1000.0)
-            val noisePeriod = (CHIP_CLOCK / (16.0 * patch.lfsrRateHz.coerceIn(800f, 32000f)))
+            val baseHz = p.baseHz.coerceIn(28f, 12000f).toDouble()
+            val pitchDecay = p.pitchDecayMs.coerceIn(2f, 300f) / 1000.0
+            val attackSec = maxOf(0.0005, p.attackMs.coerceIn(0.1f, 30f) / 1000.0)
+            val noisePeriod = (CHIP_CLOCK / (16.0 * p.lfsrRateHz.coerceIn(800f, 32000f)))
                 .roundToInt().coerceIn(1, 31)
             val noiseHz = CHIP_CLOCK / (16.0 * noisePeriod)
-            val gain = patch.level.toDouble() * velocity.coerceIn(0, 127) / 127.0
-            val noiseMix = patch.noiseMix.toDouble().coerceIn(0.0, 1.0)
+            val gain = p.level.toDouble() * velocity.coerceIn(0, 127) / 127.0
+            val noiseMix = p.noiseMix.toDouble().coerceIn(0.0, 1.0)
             var tonePhase = 0.0
             var noiseAccumulator = 0.0
-            var noiseRegister = (patch.seed and 0x1FFFF).let { if (it == 0) 0x1A555 else it }
+            var noiseRegister = (p.seed and 0x1FFFF).let { if (it == 0) 0x1A555 else it }
             var noiseSample = -1.0
             var previousInput = 0.0
             var previousOutput = 0.0
@@ -205,7 +212,7 @@ object Ay38910Kit {
                 if ((i and 1023) == 0) checked()
                 val time = i / INTERNAL_RATE.toDouble()
                 val sweep = (1.0 - time / pitchDecay).coerceAtLeast(0.0)
-                val targetHz = (baseHz * 2.0.pow(patch.pitchSweepSemi * sweep * sweep / 12.0))
+                val targetHz = (baseHz * 2.0.pow(p.pitchSweepSemi * sweep * sweep / 12.0))
                     .coerceIn(20.0, INTERNAL_RATE * 0.45)
                 val tonePeriod = (CHIP_CLOCK / (16.0 * targetHz)).roundToInt().coerceIn(1, 0x0FFF)
                 val toneHz = CHIP_CLOCK / (16.0 * tonePeriod)
@@ -220,8 +227,8 @@ object Ay38910Kit {
                     noiseSample = if ((noiseRegister and 1) == 0) -1.0 else 1.0
                 }
 
-                val pulse = toneSample(patch.waveform, tonePhase)
-                val oscillator = when (patch.waveform) {
+                val pulse = toneSample(p.waveform, tonePhase)
+                val oscillator = when (p.waveform) {
                     ChipWaveform.LFSR_15BIT, ChipWaveform.LFSR_7BIT -> noiseSample
                     ChipWaveform.HYBRID_TRI_LFSR -> pulse * (1.0 - noiseMix) + noiseSample * noiseMix
                     else -> pulse
@@ -335,19 +342,20 @@ object Huc6280Kit {
         OfflineFloatAdmission.run {
             val checked = chipCancellation(checkCancelled)
             checked()
-            if (velocity <= 0 || patch.level <= 0f) {
+            val p = patch.validated()
+            if (velocity <= 0 || p.level <= 0f) {
                 return@run FloatRenderCapture.silence(OfflineRenderRate.current / 10)
             }
             val outputRate = OfflineRenderRate.current
-            val decay = patch.decayMs.coerceIn(20f, 1200f) / 1000.0
+            val decay = p.decayMs.coerceIn(20f, 1200f) / 1000.0
             val masterFrames = (decay * STANDALONE_MASTER_RATE).roundToInt()
                 .coerceAtLeast(STANDALONE_MASTER_RATE / 40)
             val internalFrames = masterFrames * 2
             val pcm = OfflineFloatAdmission.floats(internalFrames)
-            val baseHz = patch.baseHz.coerceIn(28f, 12000f).toDouble()
-            val pitchDecay = patch.pitchDecayMs.coerceIn(2f, 300f) / 1000.0
-            val attackSec = maxOf(0.0005, patch.attackMs.coerceIn(0.1f, 30f) / 1000.0)
-            val noisePeriod = (CHIP_CLOCK / (32.0 * patch.lfsrRateHz.coerceIn(1000f, 44000f)))
+            val baseHz = p.baseHz.coerceIn(28f, 12000f).toDouble()
+            val pitchDecay = p.pitchDecayMs.coerceIn(2f, 300f) / 1000.0
+            val attackSec = maxOf(0.0005, p.attackMs.coerceIn(0.1f, 30f) / 1000.0)
+            val noisePeriod = (CHIP_CLOCK / (32.0 * p.lfsrRateHz.coerceIn(1000f, 44000f)))
                 .roundToInt().coerceIn(1, 0x1F)
             val noiseHz = (CHIP_CLOCK / (32.0 * noisePeriod)).coerceAtMost(INTERNAL_RATE * 0.45)
             val gain = patch.level.toDouble() * velocity.coerceIn(0, 127) / 127.0

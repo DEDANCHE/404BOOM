@@ -65,9 +65,10 @@ object AfricanModalRenderer {
             val targetA1 = 1.0 / (1.0 + g * (g + k))
             val targetA2 = g * targetA1
             val targetA3 = g * targetA2
+            val gRef = FastDspMath.fastTanNorm(safeF.coerceAtMost(96000.0 * 0.45) / 96000.0)
             val targetScale = when (normMode) {
-                ModalNormMode.BOWED, ModalNormMode.NOISE_BURST -> 1.0 / (sqrt(safeQ) * (1.0 + 4.0 * g))
-                ModalNormMode.IMPULSE -> 1.0 / (sqrt(1.0 + safeQ * 0.04) * (1.0 + 5.0 * g))
+                ModalNormMode.BOWED, ModalNormMode.NOISE_BURST -> 1.0 / (sqrt(safeQ) * (1.0 + 4.0 * gRef))
+                ModalNormMode.IMPULSE -> 1.0 / (sqrt(1.0 + safeQ * 0.04) * (1.0 + 5.0 * gRef))
             }
             remaining = transitionSamples
             if (transitionSamples > 0) {
@@ -138,7 +139,6 @@ object AfricanModalRenderer {
         private val wgMix = patch.waveguideMix.bounded(0f, 0f, 1f).toDouble()
         private val wgFb = patch.waveguideFeedback.bounded(0.965f, 0.75f, 0.997f).toDouble()
         private val rawWgDamp = patch.waveguideDamp.bounded(0.35f, 0.02f, 0.92f).toDouble()
-        private val wgDamp = (rawWgDamp * (1.28 - 0.56 * effHardness)).coerceIn(0.02, 0.92)
         private val stiffness = patch.stiffness.bounded(0.015f, 0f, 0.15f).toDouble()
         private val shellRoomMix = patch.shellRoomMix.bounded(0.14f, 0f, 0.5f).toDouble()
 
@@ -149,6 +149,7 @@ object AfricanModalRenderer {
         private val oversample = if (!OfflineRenderRate.isInteractivePreview && patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) 4 else 2
         private val oversampleShift = if (oversample == 4) 2 else 1
         private val renderRate = SAMPLE_RATE * oversample
+        private val wgDamp = ModalRefinement.poleAtRate((rawWgDamp * (1.28 - 0.56 * effHardness)).coerceIn(0.02, 0.92), renderRate)
         private val africanPitch = AfricanPitchEnvelope(config, renderRate)
         private val africanTone = ResonantSvf(cutoff.toDouble(), config.resonanceQ.toDouble(), renderRate)
         private val africanCavity = ResonantSvf(config.cavityHz.toDouble(), 2.4, renderRate)
@@ -358,7 +359,7 @@ object AfricanModalRenderer {
                 if ((i and 1023) == 0) checked()
                 val t = i * dt
                 updatePitch(i)
-                val white = random.nextSignedDouble()
+                val white = random.nextSignedDouble() * sqrt(renderRate / 96000.0)
                 val exciterSig = stepExciter(t, white)
                 val modalOut = stepModalBank(i, exciterSig)
                 val totalResonator = stepWaveguide(exciterSig, modalOut)

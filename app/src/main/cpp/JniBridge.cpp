@@ -237,7 +237,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audi
     const size_t samples = static_cast<size_t>(frames) * 2;
     const size_t required = samples * (count + 1) * sizeof(float);
     auto* data = static_cast<float*>(env->GetDirectBufferAddress(output));
-    if (!data || env->GetDirectBufferCapacity(output) < static_cast<jlong>(required)) return false;
+    if (!data || (reinterpret_cast<uintptr_t>(data) % alignof(float)) != 0 || env->GetDirectBufferCapacity(output) < static_cast<jlong>(required)) return false;
     std::array<jint, seqTrackCount> selected{};
     if (count) env->GetIntArrayRegion(tracks, 0, count, selected.data());
     if (env->ExceptionCheck()) return false;
@@ -361,6 +361,7 @@ extern "C" JNIEXPORT jint JNICALL Java_com_dedanche_sp404companion_core_audio_Na
     const auto capacity = std::min<size_t>(data.size() / words, env->GetArrayLength(out) / words);
     Mixer::GrooveEvent event;
     size_t count = 0;
+    std::lock_guard<std::mutex> lock(ep->control);
     while (count < capacity && ep->mixer.grooveEvents.pop(event)) {
         const auto at = count * words;
         data[at] = static_cast<jlong>(event.frame);
@@ -388,15 +389,23 @@ namespace {
 template <typename WriteFn>
 bool runDecimateSteep(JNIEnv* env, jfloatArray input, jint frames, jint channels,
                       jdoubleArray halfTaps, jint radius, WriteFn&& writeOut) {
-    if (!input || !halfTaps || frames <= 0 || (channels != 1 && channels != 2) || radius <= 0) return false;
+    if (!input || !halfTaps || frames <= 0 || (channels != 1 && channels != 2) || radius <= 0 || radius > 4096) return false;
     const jsize tapLen = env->GetArrayLength(halfTaps);
-    if (tapLen != radius * 2 + 1) return false;
+    if (static_cast<int64_t>(tapLen) != static_cast<int64_t>(radius) * 2 + 1) return false;
     const jsize inputLen = env->GetArrayLength(input);
     if (static_cast<int64_t>(inputLen) < static_cast<int64_t>(frames) * channels) return false;
 
-    std::vector<double> taps(static_cast<size_t>(tapLen));
+    std::vector<double> taps;
+    try {
+        taps.resize(static_cast<size_t>(tapLen));
+    } catch (const std::bad_alloc&) {
+        return false;
+    }
     env->GetDoubleArrayRegion(halfTaps, 0, tapLen, taps.data());
     if (env->ExceptionCheck()) return false;
+    for (double tap : taps) {
+        if (!std::isfinite(tap)) return false;
+    }
 
     jfloat* src = env->GetFloatArrayElements(input, nullptr);
     if (!src) return false;
@@ -405,6 +414,7 @@ bool runDecimateSteep(JNIEnv* env, jfloatArray input, jint frames, jint channels
     const double centerTap = taps[static_cast<size_t>(radius)];
     constexpr double kMaxFloat = static_cast<double>(std::numeric_limits<float>::max());
     auto clampFiniteFloat = [kMaxFloat](double v) -> float {
+        if (!std::isfinite(v)) return 0.0f;
         return static_cast<float>(std::clamp(v, -kMaxFloat, kMaxFloat));
     };
 
@@ -479,8 +489,9 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audi
     if (!dst) return JNI_FALSE;
     const bool ok = runDecimateSteep(env, input, frames, channels, halfTaps, radius,
                                      [dst](jint idx, float val) {
-                                         const float clamped = std::clamp(val, -1.0f, 1.0f);
-                                         dst[idx] = static_cast<jshort>(static_cast<int32_t>(clamped * 32767.0f));
+                                         const float safe = std::isfinite(val) ? val : 0.0f;
+                                         const float clamped = std::clamp(safe, -1.0f, 1.0f);
+                                         dst[idx] = static_cast<jshort>(std::lrintf(clamped * 32767.0f));
                                      });
     env->ReleaseShortArrayElements(output, dst, ok ? 0 : JNI_ABORT);
     return ok ? JNI_TRUE : JNI_FALSE;

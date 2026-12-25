@@ -164,7 +164,7 @@ class PresetVaultStorage(private val vaultDir: File) {
         scale: MusicalScale,
         suggestedBpm: Int,
         shareCode: String,
-        pads: List<out PadSlotData>,
+        pads: List<PadSlotData>,
         tags: List<String> = emptyList(),
         isFavorite: Boolean = false
     ): SavedUserKit? = synchronized(ioLock) {

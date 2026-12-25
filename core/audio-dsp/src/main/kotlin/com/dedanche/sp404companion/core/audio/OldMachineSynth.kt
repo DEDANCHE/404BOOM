@@ -35,6 +35,7 @@ object OldMachineSynth {
     private const val CHAIN = 3
     private val butterQ = doubleArrayOf(0.5411961001461970, 1.3065629648763766)
     private val norms = java.util.concurrent.ConcurrentHashMap<Int, DoubleArray>()
+    private val sectionsCache = java.util.concurrent.ConcurrentHashMap<Int, Array<List<DoubleArray>>>()
 
     fun parse(input: InputStream, machine: String): Map<Int, OldSynthModel> {
         val lines = input.bufferedReader().readLines().filter { it.isNotBlank() && !it.startsWith("#") }
@@ -98,15 +99,18 @@ object OldMachineSynth {
     }
 
     /** Fourth-order Butterworth crossovers (power complementary): HP chain of the band's lower edges, then LP. */
-    private fun bandSections(band: Int, clock: Int): List<DoubleArray> {
-        val edges = bandEdges(clock)
-        val sections = ArrayList<DoubleArray>()
-        for (e in maxOf(1, band - CHAIN + 1)..band) {
-            butterQ.forEach { sections += crossover(edges[e], it, clock, high = true) }
-        }
-        if (band < BANDS - 1) butterQ.forEach { sections += crossover(edges[band + 1], it, clock, high = false) }
-        return sections
-    }
+    private fun bandSections(band: Int, clock: Int): List<DoubleArray> =
+        sectionsCache.computeIfAbsent(clock) { clk ->
+            val edges = bandEdges(clk)
+            Array(BANDS) { b ->
+                val sections = ArrayList<DoubleArray>()
+                for (e in maxOf(1, b - CHAIN + 1)..b) {
+                    butterQ.forEach { sections += crossover(edges[e], it, clk, high = true) }
+                }
+                if (b < BANDS - 1) butterQ.forEach { sections += crossover(edges[b + 1], it, clk, high = false) }
+                sections
+            }
+        }[band]
 
     private fun crossover(fc: Double, q: Double, clock: Int, high: Boolean): DoubleArray {
         val w0 = 2 * PI * fc / clock

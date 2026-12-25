@@ -3,16 +3,20 @@ package com.dedanche.sp404companion.core.audio
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Yamaha RX5: 16 pure-synthesis voices calibrated at 32 kHz clean float.
+ * Yamaha RX5: 48 pure-synthesis voices (Kit A standard, Kit B Heavy/E-Tom/FX, Kit C Latin/Perc)
+ * calibrated at 32 kHz clean float.
  */
 object Rx5SynthBank {
     const val FIRST_ID = Hr16SynthBank.FIRST_ID + Hr16SynthBank.VOICE_COUNT
-    const val VOICE_COUNT = 16
+    const val VOICE_COUNT = 48
     const val MACHINE = 24
     private const val MODEL_PATH = "/old/synth/rx5.osm"
-    private const val DEFAULT_SEED = 1989
+    private const val DEFAULT_SEED = 1001
 
     private val sources = IntArray(VOICE_COUNT) { Rx5Hardware.FIRST_ID + it }
+    private val kitA = IntArray(16) { it }
+    private val kitB = intArrayOf(16, 17, 18, 19, 20, 21, 6, 23, 24, 25, 26, 28, 27, 29, 31, 22)
+    private val kitC = intArrayOf(32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47)
     private val rendered = ConcurrentHashMap<Int, FloatArray>()
 
     private val models: Map<Int, OldSynthModel> by lazy {
@@ -32,20 +36,30 @@ object Rx5SynthBank {
 
     fun drumVoice(id: Int): DrumVoice? = source(id)?.let(Rx5Hardware::drumVoice)
 
-    fun generateKit(activePadIndices: Set<Int>, checkCancelled: () -> Unit): List<KitPad> =
-        (0 until VOICE_COUNT).map { index ->
+    fun generateKit(
+        genre: VintageDrumGenre,
+        activePadIndices: Set<Int>,
+        checkCancelled: () -> Unit
+    ): List<KitPad> {
+        val layout = when (genre) {
+            VintageDrumGenre.RX5_SYNTH_B -> kitB
+            VintageDrumGenre.RX5_SYNTH_C -> kitC
+            else -> kitA
+        }
+        return layout.mapIndexed { padIndex, sourceIndex ->
             checkCancelled()
-            val synthId = FIRST_ID + index
+            val synthId = FIRST_ID + sourceIndex
             val info = requireNotNull(info(synthId))
             val patch = VintageDrumPatch(presetId = synthId, machineId = MACHINE, level = 1f)
             KitPad(
-                padIndex = index,
+                padIndex = padIndex,
                 name = info.padLabel,
-                pcm = if (index in activePadIndices) VintageDrumSynth.render(patch, checkCancelled = checkCancelled) else ShortArray(0),
+                pcm = if (padIndex in activePadIndices) VintageDrumSynth.render(patch, checkCancelled = checkCancelled) else ShortArray(0),
                 muteGroup = info.muteGroup,
                 vintageDrumPatch = patch
             )
         }
+    }
 
     fun eprom(id: Int, seed: Int = DEFAULT_SEED, checkCancelled: () -> Unit = {}): FloatArray {
         val sourceId = requireNotNull(source(id))

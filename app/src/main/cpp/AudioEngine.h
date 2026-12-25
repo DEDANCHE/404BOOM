@@ -109,6 +109,7 @@ public:
     }
 
     void renderI16Block(int16_t* dst, int32_t frames, int32_t channels) {
+        if (!dst || frames <= 0 || channels <= 0 || channels > 8) return;
         constexpr int32_t kChunk = 256;
         float scratch[kChunk * 8];
         int32_t done = 0;

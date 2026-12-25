@@ -1,44 +1,7 @@
 package com.dedanche.sp404companion.core.audio
 
-import java.io.File
-import java.nio.file.Files
-
 object NativeAudio {
-    val isAvailable: Boolean = loadNativeLibrary()
-
-    private fun loadNativeLibrary(): Boolean {
-        try {
-            System.loadLibrary("boom_audio")
-            return true
-        } catch (_: UnsatisfiedLinkError) {
-            return loadBundledDesktopLibrary()
-        }
-    }
-
-    private fun loadBundledDesktopLibrary(): Boolean {
-        val osName = System.getProperty("os.name").orEmpty().lowercase()
-        val osArch = System.getProperty("os.arch").orEmpty().lowercase()
-        val archTag = when {
-            osArch.contains("aarch64") || osArch.contains("arm64") -> "arm64"
-            else -> "x64"
-        }
-        val (osTag, libFileName) = when {
-            osName.contains("win") -> "windows" to "boom_audio.dll"
-            osName.contains("mac") || osName.contains("darwin") -> "macos" to "libboom_audio.dylib"
-            else -> "linux" to "libboom_audio.so"
-        }
-        val resourcePath = "/native/$osTag-$archTag/$libFileName"
-        val stream = NativeAudio::class.java.getResourceAsStream(resourcePath) ?: return false
-        return runCatching {
-            val tempDir = Files.createTempDirectory("404boom_native_").toFile().apply { deleteOnExit() }
-            val outFile = File(tempDir, libFileName).apply { deleteOnExit() }
-            stream.use { input ->
-                outFile.outputStream().use { output -> input.copyTo(output) }
-            }
-            System.load(outFile.absolutePath)
-            true
-        }.getOrDefault(false)
-    }
+    val isAvailable: Boolean get() = NativeBoomLibrary.isAvailable
 
     external fun create(): Long
     external fun destroy(handle: Long)

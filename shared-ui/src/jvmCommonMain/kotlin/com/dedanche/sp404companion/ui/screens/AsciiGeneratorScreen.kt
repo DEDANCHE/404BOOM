@@ -303,10 +303,15 @@ fun AsciiGeneratorScreen(
             activeDrag = null
         }
 
+        val slicerContent = remember(studio, viewModel, fg, bg, accent, prismColors, onLaunchAudioImport, onRequestUsbPermission) {
+            movableContentOf<GeneratorUiState, Modifier> { slicerState, slicerMod ->
+                SlicerStudio(slicerState, studio, viewModel, fg, bg, accent, prismColors, onLaunchAudioImport, onRequestUsbPermission, slicerMod)
+            }
+        }
+
         Column(modifier = Modifier.fillMaxSize()) {
             if (slicing && studio.full) {
-                SlicerStudio(state, studio, viewModel, fg, bg, accent, prismColors, onLaunchAudioImport, onRequestUsbPermission,
-                    Modifier.fillMaxSize())
+                slicerContent(state, Modifier.fillMaxSize())
                 return@Column
             }
             ScreenSection {
@@ -694,8 +699,7 @@ fun AsciiGeneratorScreen(
             }
 
             if (slicing) {
-                SlicerStudio(state, studio, viewModel, fg, bg, accent, prismColors, onLaunchAudioImport, onRequestUsbPermission,
-                    Modifier.weight(1f).fillMaxWidth())
+                slicerContent(state, Modifier.weight(1f).fillMaxWidth())
                 return@Column
             }
 

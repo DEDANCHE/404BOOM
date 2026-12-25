@@ -141,7 +141,7 @@ class DesktopKeyValueStore(paths: PlatformPaths, namespace: String) : KeyValueSt
     private val atomicFile = JvmAtomicFile(File(File(paths.filesDir, "prefs"), "$safeNamespace.json"))
     // Multiple services can open the same preferences file.
     private val lock = atomicFile.baseFile.canonicalPath.intern()
-    override val identityKey: Any = atomicFile.baseFile.absolutePath
+    override val identityKey: Any = lock
 
     private fun readJsonLocked(): JSONObject {
         if (!atomicFile.exists()) return JSONObject()
@@ -288,7 +288,11 @@ class JvmSp404UsbBackend(
                     }
                 }
                 ensureActive()
-                Files.move(staged, target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                try {
+                    Files.move(staged, target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                    Files.move(staged, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
                 result
             } finally {
                 Files.deleteIfExists(staged)
@@ -337,30 +341,63 @@ class JvmSp404UsbBackend(
         exportStereo: Boolean, shapingConfig: KitShapingConfig?
     ) = Sp404LocalZipBuilder.exportLocalZip(outputStream, bankChar, genreTag, suggestedBpm, pads, formats, engineTag, exportStereo, shapingConfig, ::reserveSeq)
 
+    private fun sanitizeFolderName(raw: String): String {
+        val cleaned = raw
+            .replace('\\', '_')
+            .replace('/', '_')
+            .replace("..", "_")
+            .replace(Regex("[<>:\"|?*\\u0000-\\u001F]"), "_")
+            .trim()
+            .trimEnd('.', ' ')
+        return cleaned.ifBlank { "KIT" }
+    }
+
     override suspend fun exportUnzippedToFolder(
         folder: PlatformFolderDestination, folderName: String, bankChar: Char, genreTag: String,
         suggestedBpm: Int, pads: List<KitPad>, formats: Set<WavBitFormat>, engineTag: String,
         exportStereo: Boolean, shapingConfig: KitShapingConfig?
     ): Int = withContext(Dispatchers.IO) {
         val root = (folder as? FileFolderDestination)?.dir ?: error("Invalid folder destination")
-        val targetDir = File(root, folderName).apply { mkdirs() }
+        root.mkdirs()
+        val safeName = sanitizeFolderName(folderName)
+        val rootCanon = root.canonicalFile.toPath()
+        var targetDir = File(root, safeName)
+        var suffix = 2
+        while (targetDir.exists()) {
+            targetDir = File(root, "${safeName}_$suffix")
+            suffix++
+        }
+        require(targetDir.canonicalFile.toPath().startsWith(rootCanon)) { "Export folder escapes destination root" }
+        val stagingDir = File(root, ".tmp_${safeName}_${System.nanoTime()}")
+        require(stagingDir.canonicalFile.toPath().startsWith(rootCanon)) { "Staging folder escapes destination root" }
+        stagingDir.mkdirs()
         val activeFormats = WavBitFormat.normalizeExports(formats).ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
         val multiFmt = activeFormats.size > 1
         var seq = reserveSeq(pads.count { it.pcm.isNotEmpty() } * activeFormats.size)
         var written = 0
-        pads.forEachIndexed { idx, pad ->
-            if (pad.pcm.isEmpty()) return@forEachIndexed
-            val wavs = Sp404LocalZipBuilder.encodePadWavs(pad, pads, activeFormats, exportStereo, shapingConfig, "$bankChar/$genreTag", idx)
-            for (fmt in activeFormats) {
-                val outDir = if (multiFmt) File(targetDir, fmt.folderName).apply { mkdirs() } else targetDir
-                val name = Sp404LocalZipBuilder.formatExportWavName(engineTag, pad, idx, seq++)
-                File(outDir, name).writeBytes(checkNotNull(wavs[fmt]))
-                written++
+        try {
+            pads.forEachIndexed { idx, pad ->
+                if (pad.pcm.isEmpty()) return@forEachIndexed
+                val wavs = Sp404LocalZipBuilder.encodePadWavs(pad, pads, activeFormats, exportStereo, shapingConfig, "$bankChar/$genreTag", idx)
+                for (fmt in activeFormats) {
+                    val outDir = if (multiFmt) File(stagingDir, fmt.folderName).apply { mkdirs() } else stagingDir
+                    val name = Sp404LocalZipBuilder.formatExportWavName(engineTag, pad, idx, seq++)
+                    File(outDir, name).writeBytes(checkNotNull(wavs[fmt]))
+                    written++
+                }
             }
+            File(stagingDir, "README.txt").writeText(
+                Sp404LocalZipBuilder.buildKitReadme(bankChar, genreTag, suggestedBpm, pads, activeFormats, exportStereo)
+            )
+            try {
+                Files.move(stagingDir.toPath(), targetDir.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                Files.move(stagingDir.toPath(), targetDir.toPath())
+            }
+        } catch (t: Throwable) {
+            stagingDir.deleteRecursively()
+            throw t
         }
-        File(targetDir, "README.txt").writeText(
-            Sp404LocalZipBuilder.buildKitReadme(bankChar, genreTag, suggestedBpm, pads, activeFormats, exportStereo)
-        )
         written
     }
 
@@ -505,7 +542,10 @@ class JvmAudioDecoder : AudioDecoderBackend {
     }
 
     private fun decodeWithFfmpeg(bytes: ByteArray, displayName: String): DecodedAudio {
-        val ext = displayName.substringAfterLast('.', "").takeIf { it.isNotBlank() && it.length <= 8 }?.let { ".$it" } ?: ".bin"
+        val rawExt = displayName.substringAfterLast('.', "")
+            .lowercase()
+            .filter { it in 'a'..'z' || it in '0'..'9' }
+        val ext = rawExt.takeIf { it.isNotEmpty() && it.length <= 8 }?.let { ".$it" } ?: ".bin"
         val tempFile = Files.createTempFile("404boom_dec_", ext).toFile()
         try {
             tempFile.writeBytes(bytes)
@@ -520,7 +560,9 @@ class JvmAudioDecoder : AudioDecoderBackend {
             val rawBytes = try {
                 val pcm = process.inputStream.use { PcmStorageIo.readBoundedBytes(it, 32 * 1024 * 1024) }
                     ?: error("Decoded audio exceeds 32 MB limit for '$displayName'")
-                val exitCode = process.waitFor()
+                val finished = process.waitFor(30L, java.util.concurrent.TimeUnit.SECONDS)
+                check(finished) { "Audio decode timed out for '$displayName'" }
+                val exitCode = process.exitValue()
                 check(exitCode == 0 && pcm.size >= 4 && pcm.size % 4 == 0) { "Audio decode failed for '$displayName' (ffmpeg exit $exitCode)" }
                 pcm
             } finally {
@@ -923,12 +965,12 @@ class JvmSp404MidiBackend(
     }
 
     override fun setBusFxEnabled(bus: Sp404FxBus, enabled: Boolean) {
-        sendCc(bus.midiChannel0, 83, if (enabled) 127 else 0)
+        sendCc(bus.midiChannel0, 19, if (enabled) 127 else 0)
     }
 
     override fun setBusFxParam(bus: Sp404FxBus, paramIndex1To6: Int, value: Int) {
         val cc = when (paramIndex1To6) {
-            1 -> 16; 2 -> 17; 3 -> 18; 4 -> 19; 5 -> 80; 6 -> 81; else -> return
+            1 -> 16; 2 -> 17; 3 -> 18; 4 -> 80; 5 -> 81; 6 -> 82; else -> return
         }
         sendCc(bus.midiChannel0, cc, value)
     }
@@ -937,26 +979,25 @@ class JvmSp404MidiBackend(
         sendCc(bankIndex.coerceIn(0, 9), 7, level0To127)
     }
 
+    private val noteOffTasks = java.util.concurrent.ConcurrentHashMap<Int, java.util.concurrent.ScheduledFuture<*>>()
+
+    private fun sendNoteWithAutoOff(channel: Int, note: Int, velocity: Int, durationMs: Long = 120L) {
+        val key = (channel shl 8) or note
+        noteOffTasks.remove(key)?.cancel(false)
+        sendShortMessage(ShortMessage(ShortMessage.NOTE_ON, channel, note, velocity))
+        val future = clockExecutor.schedule({
+            noteOffTasks.remove(key)
+            sendShortMessage(ShortMessage(ShortMessage.NOTE_OFF, channel, note, 0))
+        }, durationMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        noteOffTasks[key] = future
+    }
+
     override fun triggerChromatic(note: Int, velocity: Int) {
-        sendShortMessage(
-            ShortMessage(
-                ShortMessage.NOTE_ON,
-                15,
-                note.coerceIn(24, 96),
-                velocity.coerceIn(1, 127)
-            )
-        )
+        sendNoteWithAutoOff(15, note.coerceIn(24, 96), velocity.coerceIn(1, 127))
     }
 
     override fun triggerPad(padIndex: Int, bankIndex: Int, velocity: Int, presentationNs: Long) {
-        sendShortMessage(
-            ShortMessage(
-                ShortMessage.NOTE_ON,
-                bankIndex.coerceIn(0, 9),
-                36 + padIndex.coerceIn(0, 15),
-                velocity.coerceIn(1, 127)
-            )
-        )
+        sendNoteWithAutoOff(bankIndex.coerceIn(0, 9), 36 + padIndex.coerceIn(0, 15), velocity.coerceIn(1, 127))
     }
 
     private fun sendRealtimeStatus(status: Int) {

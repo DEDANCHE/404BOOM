@@ -75,7 +75,10 @@ tasks.register("buildDesktopNativeAudio") {
         osName.contains("mac") || osName.contains("darwin") -> "macos" to "libboom_audio.dylib"
         else -> "linux" to "libboom_audio.so"
     }
-    val outNativeDir = project.file("src/main/resources/native/$osTag-$archTag")
+    val generatedResDir = layout.buildDirectory.dir("generated-native-resources").get().asFile
+    val outNativeDir = File(generatedResDir, "native/$osTag-$archTag")
+    inputs.dir(cppDir)
+    outputs.dir(generatedResDir)
     doLast {
         fun runCmd(vararg args: String) {
             val exitCode = ProcessBuilder(*args)
@@ -86,15 +89,21 @@ tasks.register("buildDesktopNativeAudio") {
                 throw GradleException("Command failed with exit code $exitCode: ${args.joinToString(" ")}")
             }
         }
-        runCmd("cmake", "-S", cppDir.absolutePath, "-B", buildDir.absolutePath, "-DBOOM_BUILD_DESKTOP_JNI=ON")
+        runCmd("cmake", "-S", cppDir.absolutePath, "-B", buildDir.absolutePath, "-DCMAKE_BUILD_TYPE=Release", "-DBOOM_BUILD_DESKTOP_JNI=ON")
         runCmd("cmake", "--build", buildDir.absolutePath, "--config", "Release", "--target", "boom_audio")
-        val builtLib = buildDir.walkTopDown().firstOrNull { it.isFile && it.name == libName }
-        if (builtLib != null) {
-            outNativeDir.mkdirs()
-            builtLib.copyTo(File(outNativeDir, libName), overwrite = true)
-            println("Copied native library to ${outNativeDir.absolutePath}/$libName")
-        }
+        val builtLib = buildDir.walkTopDown()
+            .filter { it.isFile && it.name == libName && !it.path.contains("${File.separator}Debug${File.separator}") }
+            .firstOrNull()
+            ?: buildDir.walkTopDown().firstOrNull { it.isFile && it.name == libName }
+            ?: throw GradleException("Built native library '$libName' not found under ${buildDir.absolutePath}")
+        outNativeDir.mkdirs()
+        builtLib.copyTo(File(outNativeDir, libName), overwrite = true)
+        println("Copied native library to ${outNativeDir.absolutePath}/$libName")
     }
+}
+
+sourceSets.named("main") {
+    resources.srcDir(layout.buildDirectory.dir("generated-native-resources"))
 }
 
 tasks.named("processResources") {

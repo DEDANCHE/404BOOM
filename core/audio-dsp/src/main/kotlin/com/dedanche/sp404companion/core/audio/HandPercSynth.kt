@@ -387,7 +387,8 @@ object HandPercSynth {
                     val sampleIdx = outIdx * oversample + os
                     val raw = stepSample(sampleIdx)
                     val shaped = toneSvf.process(raw)
-                    val attackFade = if (sampleIdx < 32) 0.5 * (1.0 - cos(PI * sampleIdx / 32.0)) else 1.0
+                    val attackFadeLen = (0.000333 * renderRate).roundToInt().coerceAtLeast(16)
+                    val attackFade = if (sampleIdx < attackFadeLen) 0.5 * (1.0 - cos(PI * sampleIdx / attackFadeLen.toDouble())) else 1.0
                     val tailRem = totalRender - 1 - sampleIdx
                     val endFade = if (tailRem < fadeSamples) 0.5 * (1.0 - cos(PI * tailRem / fadeSamples)) else 1.0
                     if (postChain.step(sampleIdx, shaped * 0.85, gainScale * attackFade * endFade)) {
@@ -463,7 +464,7 @@ object HandPercSynth {
             val cavityInput = if (djembe != null) membraneSum * .35 + pressure else membraneSum + pressure
             val cavSig = cavityFilter.processBandPass(cavityInput) * p.cavityMix * 1.45
 
-            val white = rng.nextSignedDouble()
+            val white = rng.nextSignedDouble() * kotlin.math.sqrt(renderRate / 96000.0)
             hpLow += hpAlpha * (white - hpLow)
             val hpNoise = white - hpLow
 
@@ -862,6 +863,9 @@ object HandPercSynth {
             HandPercGenre.AFRO_PERUVIAN, HandPercGenre.FLAMENCO_CAJON -> "Cajon Bass"
             HandPercGenre.SON_JAROCHO_MEX -> "Tarima Stomp"
             HandPercGenre.MARACATU_NORDESTE -> "Alfaia Boom"
+            HandPercGenre.TIMBA_TIMBALES -> "Tumba Timba"
+            HandPercGenre.LATIN_JAZZ_70S -> "Tumba Jazz"
+            HandPercGenre.REGGAETON_PERREO -> "Dembow Sub"
             else -> "Tumba Bajo"
         }
         pads.add(KitPad(0, p0Name, ShortArray(0), percPatch = p0))
@@ -877,8 +881,15 @@ object HandPercSynth {
         val p1Name = when (targetGenre) {
             HandPercGenre.AFRO_PERUVIAN, HandPercGenre.FLAMENCO_CAJON -> "Cajon Mute"
             HandPercGenre.CUMBIA_COLOMBIA -> "Alegre Low"
+            HandPercGenre.MERENGUE_BACHATA -> "Tambora Open"
             HandPercGenre.BOMBA_PLENA_PR -> "Barril Mid"
             HandPercGenre.SON_JAROCHO_MEX -> "Pandero Low"
+            HandPercGenre.SAMBA_BATUCADA -> "Surdo Mid"
+            HandPercGenre.BAILE_FUNK_RIO -> "Atabaque Low"
+            HandPercGenre.MARACATU_NORDESTE -> "Alfaia Mid"
+            HandPercGenre.TIMBA_TIMBALES -> "Conga Timba"
+            HandPercGenre.LATIN_JAZZ_70S -> "Conga Jazz"
+            HandPercGenre.REGGAETON_PERREO -> "Tumba Perreo"
             else -> "Tumba Open"
         }
         pads.add(KitPad(1, p1Name, ShortArray(0), percPatch = p1))
@@ -889,20 +900,79 @@ object HandPercSynth {
         } else {
             makePatch(HandPercBody.CONGA, HandPercArticulation.SLAP, midCongaHz * 1.18f, 175f, 145f, 0.30f, 3.0f, 0.88f, toneHz = 9500f)
         }
-        pads.add(KitPad(2, if (targetGenre == HandPercGenre.AFRO_PERUVIAN || targetGenre == HandPercGenre.FLAMENCO_CAJON) "Cajon Slap" else "Conga Slap", ShortArray(0), percPatch = p2))
+        val p2Name = when (targetGenre) {
+            HandPercGenre.AFRO_PERUVIAN, HandPercGenre.FLAMENCO_CAJON -> "Cajon Slap"
+            HandPercGenre.TIMBA_TIMBALES -> "Conga Songo"
+            HandPercGenre.LATIN_JAZZ_70S -> "Conga Jazz Slap"
+            HandPercGenre.REGGAETON_PERREO -> "Conga Dembow"
+            HandPercGenre.BAILE_FUNK_RIO -> "Conga Baile"
+            HandPercGenre.CUMBIA_COLOMBIA -> "Alegre Slap"
+            HandPercGenre.MERENGUE_BACHATA -> "Tambora Crack"
+            HandPercGenre.SAMBA_BATUCADA -> "Conga Batucada"
+            HandPercGenre.MARACATU_NORDESTE -> "Alfaia Slap"
+            HandPercGenre.BOMBA_PLENA_PR -> "Barril Slap"
+            HandPercGenre.SON_JAROCHO_MEX -> "Pandero Slap"
+            else -> "Conga Slap"
+        }
+        pads.add(KitPad(2, p2Name, ShortArray(0), percPatch = p2))
 
-        // Pad 3: Bongo Macho Pop / Tamborim Crack
+        // Pad 3: Bongo Macho Pop / Tamborim Crack / Genre Pop
         val p3 = makePatch(HandPercBody.BONGO, HandPercArticulation.SLAP, highCongaHz * 1.25f, 145f, 165f, 0.26f, 2.8f, 0.78f, toneHz = 9400f)
-        pads.add(KitPad(3, if (targetGenre in setOf(HandPercGenre.SAMBA_BATUCADA, HandPercGenre.BAILE_FUNK_RIO)) "Tamborim" else "Bongo Pop", ShortArray(0), percPatch = p3))
+        val p3Name = when (targetGenre) {
+            HandPercGenre.SAMBA_BATUCADA, HandPercGenre.BAILE_FUNK_RIO -> "Tamborim"
+            HandPercGenre.AFRO_PERUVIAN, HandPercGenre.FLAMENCO_CAJON -> "Bongo Cajon"
+            HandPercGenre.TIMBA_TIMBALES -> "Timbalito Pop"
+            HandPercGenre.MARACATU_NORDESTE -> "Tarol Crack"
+            HandPercGenre.BOMBA_PLENA_PR -> "Pandereta Pop"
+            HandPercGenre.SON_JAROCHO_MEX -> "Pandero Pop"
+            HandPercGenre.CUMBIA_COLOMBIA -> "Bongo Cumbia"
+            HandPercGenre.MERENGUE_BACHATA -> "Bongo Bachata"
+            else -> "Bongo Pop"
+        }
+        pads.add(KitPad(3, p3Name, ShortArray(0), percPatch = p3))
 
         // Pads 4..6: Choke Group 1 Latin Shakers / Maracas / Guiro / Guira / Ganza
         val shakerDens = if (targetGenre == HandPercGenre.MERENGUE_BACHATA || targetGenre == HandPercGenre.CUMBIA_COLOMBIA) 0.92f else 0.78f
         val p4 = makePatch(HandPercBody.SHAKER_GUIRO, HandPercArticulation.MUFFLED, 1450f, 58f, 800f, 0.1f, 0f, 0.48f, shakerDens, 11800f)
         val p5 = makePatch(HandPercBody.SHAKER_GUIRO, HandPercArticulation.OPEN, 1180f, 115f, 650f, 0.15f, 0f, 0.64f, (shakerDens + 0.08f).coerceAtMost(1f), 10400f)
         val p6 = makePatch(HandPercBody.SHAKER_GUIRO, HandPercArticulation.SCRAPE, 1020f, 235f, 550f, 0.2f, 0f, 0.78f, 0.52f, 9800f)
-        pads.add(KitPad(4, "Maraca Chick", ShortArray(0), muteGroup = ChokeGroups.HATS, percPatch = p4))
-        pads.add(KitPad(5, if (targetGenre == HandPercGenre.SAMBA_BATUCADA || targetGenre == HandPercGenre.MARACATU_NORDESTE) "Ganza Hit" else "Cabasa Hit", ShortArray(0), muteGroup = ChokeGroups.HATS, percPatch = p5))
-        pads.add(KitPad(6, if (targetGenre == HandPercGenre.MERENGUE_BACHATA) "Guira Scrape" else "Guiro Scrape", ShortArray(0), muteGroup = ChokeGroups.HATS, percPatch = p6))
+        val p4Name = when (targetGenre) {
+            HandPercGenre.SAMBA_BATUCADA, HandPercGenre.MARACATU_NORDESTE -> "Ganza Chick"
+            HandPercGenre.BAILE_FUNK_RIO -> "Chocalho Ch"
+            HandPercGenre.MERENGUE_BACHATA -> "Guira Chick"
+            HandPercGenre.CUMBIA_COLOMBIA -> "Guacharaca Ch"
+            HandPercGenre.AFRO_PERUVIAN -> "Quijada Chick"
+            HandPercGenre.FLAMENCO_CAJON -> "Palma Soft"
+            HandPercGenre.BOMBA_PLENA_PR -> "Maraca Plena"
+            HandPercGenre.SON_JAROCHO_MEX -> "Maraca Jarocha"
+            HandPercGenre.BOSSA_NOVA -> "Ganzá Soft"
+            else -> "Maraca Chick"
+        }
+        val p5Name = when (targetGenre) {
+            HandPercGenre.SAMBA_BATUCADA, HandPercGenre.MARACATU_NORDESTE -> "Ganza Hit"
+            HandPercGenre.BAILE_FUNK_RIO -> "Chocalho Hit"
+            HandPercGenre.MERENGUE_BACHATA -> "Guira Open"
+            HandPercGenre.CUMBIA_COLOMBIA -> "Maracon Hit"
+            HandPercGenre.AFRO_PERUVIAN -> "Checo Shake"
+            HandPercGenre.FLAMENCO_CAJON -> "Jaleo Shaker"
+            HandPercGenre.BOMBA_PLENA_PR -> "Maraca Hit"
+            HandPercGenre.SON_JAROCHO_MEX -> "Maraca Shake"
+            else -> "Cabasa Hit"
+        }
+        val p6Name = when (targetGenre) {
+            HandPercGenre.MERENGUE_BACHATA -> "Guira Scrape"
+            HandPercGenre.SAMBA_BATUCADA -> "Reco-Reco"
+            HandPercGenre.MARACATU_NORDESTE -> "Mineiro Long"
+            HandPercGenre.CUMBIA_COLOMBIA -> "Guacharaca Lp"
+            HandPercGenre.BAILE_FUNK_RIO -> "Reco Funk"
+            HandPercGenre.AFRO_PERUVIAN -> "Quijada Long"
+            HandPercGenre.FLAMENCO_CAJON -> "Escobilla Sw"
+            HandPercGenre.SON_JAROCHO_MEX -> "Quijada Scrape"
+            else -> "Guiro Scrape"
+        }
+        pads.add(KitPad(4, p4Name, ShortArray(0), muteGroup = ChokeGroups.HATS, percPatch = p4))
+        pads.add(KitPad(5, p5Name, ShortArray(0), muteGroup = ChokeGroups.HATS, percPatch = p5))
+        pads.add(KitPad(6, p6Name, ShortArray(0), muteGroup = ChokeGroups.HATS, percPatch = p6))
 
         // Pad 7: Genre-Tailored Rim / Cross-Stick / Repinique / Timbale Rim
         val (p7Name, p7) = when (targetGenre) {

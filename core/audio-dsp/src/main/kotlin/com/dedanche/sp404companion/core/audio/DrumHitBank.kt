@@ -98,9 +98,7 @@ enum class DrumHitBank(val tab: Int, val tag: String, val label: String) {
         addSource("HYB", HybridDrumGenre.entries.filterNot { it == HybridDrumGenre.ANY }, HybridDrumSynth::generateRandomHybridKit)
         addSource("ADD", CuratedGenreSets.additive, AdditiveDrumSynth::generateRandomAdditiveKit)
         addSource("CHP", ChipDrumGenre.entries.filterNot { it == ChipDrumGenre.ANY }, ChipDrumSynth::generateRandomChipKit)
-        if (group != Group.PEDAL_HAT) {
-            addSource("OLD", VintageDrumSynth.factoryBanks, ::oldDrumKit)
-        }
+        addSource("OLD", VintageDrumSynth.factoryBanks, ::oldDrumKit)
         if (this == BASS_DRUM || this == SNARE_DRUM) {
             addSource("PRC", MembraneDrumGenre.entries, MembraneDrumSynth::generateRandomMembraneKit)
         }
@@ -194,7 +192,12 @@ enum class DrumHitBank(val tab: Int, val tag: String, val label: String) {
 
     private fun KitPad.hatGroup(): Group? = when (drumVoice()) {
         DrumVoice.OPEN_HAT -> Group.OPEN_HAT
-        DrumVoice.CLOSED_HAT -> if (hatArticulation() == VoiceArticulation.PEDAL) Group.PEDAL_HAT else Group.CLOSED_HAT
+        DrumVoice.CLOSED_HAT -> {
+            val isPedal = hatArticulation() == VoiceArticulation.PEDAL ||
+                ((vintageDrumPatch != null || hybridPatch != null) &&
+                    (name.contains("PHH", ignoreCase = true) || name.contains("PEDAL", ignoreCase = true)))
+            if (isPedal) Group.PEDAL_HAT else Group.CLOSED_HAT
+        }
         else -> null
     }
 
@@ -208,28 +211,17 @@ fun KitPad.drumVoice(): DrumVoice? = drumPatch?.voice ?: fmPatch?.voice
 private fun KitPad.vintageDrumVoice(): DrumVoice? {
     val patch = vintageDrumPatch ?: return null
     VintageDrumSynth.drumVoice(patch.presetId)?.let { return it }
+    if (!VintageDrumSynth.hasActivePreset(patch.presetId)) return null
     val info = VintageDrumSynth.presetInfo(patch.presetId)
-    return when {
-        info.familyId == 0 -> DrumVoice.KICK
-        info.familyId == 1 -> DrumVoice.SNARE
-        info.familyId == 4 -> DrumVoice.CLAP
-        patch.presetId in OLD_COWBELL_IDS -> DrumVoice.COWBELL
-        patch.presetId in OLD_CLOSED_HAT_IDS -> DrumVoice.CLOSED_HAT
-        patch.presetId in OLD_OPEN_HAT_IDS -> DrumVoice.OPEN_HAT
+    return when (info.familyId) {
+        0 -> DrumVoice.KICK
+        1 -> DrumVoice.SNARE
+        4 -> DrumVoice.CLAP
         else -> null
     }
 }
 
 private val BASS_FOUNDATION_ENGINES = setOf("LAT", "AFR", "ASI")
-private val OLD_COWBELL_IDS = setOf(20, 34, 54, 72).also { ids ->
-    require(ids.all { it in 0 until VintageDrumSynth.PRESET_COUNT })
-}
-private val OLD_CLOSED_HAT_IDS = setOf(9, 10, 24, 46, 68).also { ids ->
-    require(ids.all { it in 0 until VintageDrumSynth.PRESET_COUNT })
-}
-private val OLD_OPEN_HAT_IDS = setOf(11, 25, 47, 69).also { ids ->
-    require(ids.all { it in 0 until VintageDrumSynth.PRESET_COUNT })
-}
 
 @Suppress("UNUSED_PARAMETER")
 private fun oldDrumKit(

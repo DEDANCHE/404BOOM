@@ -81,10 +81,10 @@ enum class HybridDrumGenre(val displayName: String, val shortLabel: String, val 
  * - Output color: SP-1200-style clock reduction (sub-protected on kicks), gentle 12-bit grit & soft tape drive.
  */
 data class HybridDrumPatch(
-    val voice: DrumVoice,
-    val baseHz: Float,
-    val decayMs: Float,
-    val toneHz: Float,
+    val voice: DrumVoice = DrumVoice.KICK,
+    val baseHz: Float = 120f,
+    val decayMs: Float = 180f,
+    val toneHz: Float = 4000f,
     val bodyMode: HybridBodyMode = HybridBodyMode.VA_SINE,
     val bodyMix: Float = 0.85f,
     val pitchEnvSemis: Float = 24f,
@@ -237,7 +237,7 @@ object HybridDrumSynth {
             }
         } else null
         val combLen = if (isModalBody) {
-            (renderRate / baseHz.coerceIn(60.0, 2400.0)).roundToInt().coerceIn(8, 4096)
+            (renderRate / baseHz.coerceIn(60.0, 2400.0)).roundToInt().coerceIn(8, (renderRate / 60.0).roundToInt().coerceAtLeast(4096))
         } else 0
         val combBuf: DoubleArray? = if (isModalBody) DoubleArray(combLen) else null
         var combIdx = 0
@@ -678,7 +678,8 @@ object HybridDrumSynth {
             b2 = -alpha / a0
             a1 = (-2.0 * cosW0) / a0
             a2 = (1.0 - alpha) / a0
-            gainComp = (0.09 / kotlin.math.sqrt((w0 / safeQ).coerceAtLeast(1e-5))).coerceIn(0.5, 10.0)
+            val w0Ref = TWO_PI * freqHz.coerceIn(20.0, 96000.0 * 0.45) / 96000.0
+            gainComp = (0.09 / kotlin.math.sqrt((w0Ref / safeQ).coerceAtLeast(1e-5))).coerceIn(0.5, 10.0)
         }
 
         fun process(x: Double): Double {

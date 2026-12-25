@@ -235,7 +235,7 @@ object MembraneVoiceRenderer {
         private fun stepImpactAndRim(n: Int, pitch: Double): Double {
             val needNoise = clickEnv > 1e-8 || n <= lastRollSample || (rim && rimEnv > 1e-8)
             if (needNoise) {
-                clickLp += clickAlpha * (rng.nextSignedDouble() - clickLp)
+                clickLp += clickAlpha * (rng.nextSignedDouble() * kotlin.math.sqrt(renderRate / 96000.0) - clickLp)
             }
             val impact = if (clickEnv > 1e-8 || n <= lastRollSample) {
                 clickPhase += clickInc * pitch
@@ -255,7 +255,7 @@ object MembraneVoiceRenderer {
 
         private fun stepWires(n: Int, body: Double): Double {
             val wires = if (p.wireBuzz > 0f && (wireEnv > 1e-8 || n <= lastRollSample)) {
-                val wWhite = wireRng.nextSignedDouble()
+                val wWhite = wireRng.nextSignedDouble() * kotlin.math.sqrt(renderRate / 96000.0)
                 val rawWire = wWhite * wireEnv
                 val rise = 1.0 - wireLagEnv
                 val chatter = if (wireEnv < 0.24) 1.0 + 0.30 * ((0.24 - wireEnv) / 0.24) * maxOf(0.0, wWhite) else 1.0

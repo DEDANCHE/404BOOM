@@ -412,7 +412,7 @@ object FmVoiceRenderer {
             }
             ratios
         }
-        val noiseOversampleGain = sqrt(oversample / 2.0)
+        val noiseOversampleGain = sqrt(renderRate / 96000.0)
         val usesShakerSwell = isShaker && patch.articulation == VoiceArticulation.STANDARD
         val cymbalHighStep = exp(-dt / (decaySec * if (isRide) .30 else .52))
         var cymbalHighEnv = 1.0

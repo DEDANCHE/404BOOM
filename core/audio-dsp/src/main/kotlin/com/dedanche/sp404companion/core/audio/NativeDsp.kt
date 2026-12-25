@@ -5,12 +5,7 @@ package com.dedanche.sp404companion.core.audio
  * Falls back cleanly to Kotlin when running on host JVM unit tests.
  */
 object NativeDsp {
-    val available: Boolean = try {
-        System.loadLibrary("boom_audio")
-        true
-    } catch (_: UnsatisfiedLinkError) {
-        false
-    }
+    val available: Boolean get() = NativeBoomLibrary.isAvailable
 
     external fun decimateSteepToFloats(
         input: FloatArray,

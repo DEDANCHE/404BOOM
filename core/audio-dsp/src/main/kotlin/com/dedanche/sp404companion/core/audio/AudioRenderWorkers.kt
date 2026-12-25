@@ -77,6 +77,7 @@ object AudioRenderWorkers {
         }
         val rate = OfflineRenderRate.current
         val profile = SynthesisRenderProfile.current
+        val preview = OfflineRenderRate.isInteractivePreview
         val stripes = minOf(workerCount, maxParallelism, items.size / 2)
         // Give each worker its first pad, then let idle workers pick up the next one.
         val nextIndex = AtomicInteger(stripes)
@@ -106,7 +107,11 @@ object AudioRenderWorkers {
         try {
             for (stripe in 1 until stripes) {
                 val task = RenderTask(Callable {
-                    OfflineRenderRate.at(rate) { SynthesisRenderProfile.at(profile) { renderStripe(stripe) } }
+                    OfflineRenderRate.at(rate) {
+                        OfflineRenderRate.withInteractivePreview(preview) {
+                            SynthesisRenderProfile.at(profile) { renderStripe(stripe) }
+                        }
+                    }
                 }, completed)
                 futures.add(task)
                 helper.execute(task)

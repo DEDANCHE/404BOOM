@@ -16,7 +16,7 @@ fun DrumVoice.articulations(): List<VoiceArticulation> = when (this) {
     else -> listOf(VoiceArticulation.STANDARD, VoiceArticulation.MUTED)
 }
 
-val KitPad.voice: DrumVoice? get() = drumPatch?.voice ?: fmPatch?.voice ?: modalPatch?.voice ?: chipPatch?.voice ?: additivePatch?.voice
+val KitPad.voice: DrumVoice? get() = drumPatch?.voice ?: fmPatch?.voice ?: modalPatch?.voice ?: hybridPatch?.voice ?: chipPatch?.voice ?: additivePatch?.voice
 val KitPad.articulation: VoiceArticulation get() = drumPatch?.articulation ?: fmPatch?.articulation ?: modalPatch?.articulation ?: chipPatch?.articulation ?: additivePatch?.articulation ?: VoiceArticulation.STANDARD
 
 /** Seeded collision excitation and distinct physical gestures shared by the drum renderers. */
@@ -38,9 +38,10 @@ class VoiceRefinement(
     private var sidestickPhase2 = 0.0
     private val noiseAlpha = 1.0 - exp(-2.0 * PI * 2500 / sampleRate)
     private val brightLpAlpha = 1.0 - exp(-2.0 * PI * 9500 / sampleRate)
+    private val noiseScale = kotlin.math.sqrt(sampleRate / 48000.0)
     fun process(input: Double, t: Double, pitch: Double): Double {
         if (articulation == VoiceArticulation.STANDARD && voice != DrumVoice.SHAKER) return input
-        val noise = rng.nextSignedDouble()
+        val noise = rng.nextSignedDouble() * noiseScale
         low += noiseAlpha * (noise - low)
         brightLp += brightLpAlpha * ((noise - low) - brightLp)
         val bright = brightLp

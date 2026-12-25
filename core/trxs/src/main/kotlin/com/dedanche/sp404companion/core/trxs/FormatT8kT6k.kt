@@ -175,7 +175,7 @@ object FormatT8kT6k {
         val defaultTemplate = if (kit.machine == MachineType.TR_6S) TR6S_DEFAULT_KIT_BODY else TR8S_DEFAULT_KIT_BODY
         val existingBody = kit.kitBody
         val hasExistingBody = existingBody != null && existingBody.size == KIT_CHUNK_SIZE
-        val buf = if (hasExistingBody && existingBody != null) {
+        val buf = if (existingBody != null && existingBody.size == KIT_CHUNK_SIZE) {
             existingBody.clone()
         } else {
             val copy = defaultTemplate.clone()
@@ -506,7 +506,9 @@ object FormatT8kT6k {
             val smplHcrc = waveBb.getInt(q + 12).toLong() and 0xFFFFFFFFL
 
             require(calculateCrc32(waveBody, q, 12) == smplHcrc) { "SMPL #${i + 1} header CRC-32 mismatch." }
-            require(smplSize >= 2 * sCh && q.toLong() + 16L + smplSize.toLong() <= waveBody.size.toLong()) { "SMPL #${i + 1} audio truncated." }
+            require(smplSize in (2 * sCh)..KitData.MAX_SAMPLE_BYTES && q.toLong() + 16L + smplSize.toLong() <= waveBody.size.toLong()) {
+                "SMPL #${i + 1} audio truncated or exceeds ${KitData.MAX_SAMPLE_BYTES / (1024 * 1024)} MB limit."
+            }
             require(calculateCrc32(waveBody, q + 16, smplSize) == smplDataCrc) {
                 "SMPL #${i + 1} audio payload CRC-32 mismatch."
             }
@@ -530,6 +532,7 @@ object FormatT8kT6k {
 
         val kitBb = ByteBuffer.wrap(kitBody).order(ByteOrder.LITTLE_ENDIAN)
         val slots = mutableListOf<PadSlot>()
+        var assignedPcmBytes = 0L
 
         for (i in 0 until padCount) {
             val pid = padIds[i]
@@ -550,6 +553,10 @@ object FormatT8kT6k {
 
             if (userIdx in 0 until parsedSamples.size) {
                 val ps = parsedSamples[userIdx]
+                assignedPcmBytes += ps.audio.size.toLong() * 2L
+                require(assignedPcmBytes <= KitData.MAX_KIT_BYTES.toLong()) {
+                    "Assigned kit audio exceeds ${KitData.MAX_KIT_BYTES / (1024 * 1024)} MB limit."
+                }
                 slots.add(
                     PadSlot(
                         index = i,

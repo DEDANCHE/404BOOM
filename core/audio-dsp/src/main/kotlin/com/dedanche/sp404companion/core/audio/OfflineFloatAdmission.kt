@@ -48,7 +48,21 @@ object OfflineFloatAdmission {
     }
     private fun ensureCapacityLocked(bytes: Long) {
         reap()
-        if (bytes > MAX_BYTES - chargedBytes - liveBytes) throw OfflineAllocationLimitException()
+        if (bytes > MAX_BYTES - chargedBytes - liveBytes) {
+            System.gc()
+            reap()
+            if (bytes > MAX_BYTES - chargedBytes - liveBytes) {
+                val entries = live.iterator()
+                while (entries.hasNext()) {
+                    val ref = entries.next()
+                    if (ref.get() == null) {
+                        liveBytes -= ref.bytes
+                        entries.remove()
+                    }
+                }
+            }
+            if (bytes > MAX_BYTES - chargedBytes - liveBytes) throw OfflineAllocationLimitException()
+        }
     }
     private fun <T : Any> allocate(size: Int, width: Int, factory: () -> T): T {
         require(size >= 0)

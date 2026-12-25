@@ -817,14 +817,19 @@ object AsciiGrooveSequencer {
             else -> MALLET_MELODY_GROOVE
         }
         if (activeTab == VintageDrumSynth.TAB) {
-            val baseOld = when {
-                vintageDrumGenre.styleId in 1..4 -> TRAP_DRILL_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
-                vintageDrumGenre.styleId == 5 -> BOOM_BAP_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}", swingPercent = 57)
-                vintageDrumGenre.styleId == 6 -> DANCEHALL_90S_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
-                vintageDrumGenre.styleId == 7 -> REGGAE_DUB_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
-                vintageDrumGenre.styleId == 8 -> ELECTRO_FUNK_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
-                vintageDrumGenre.styleId in 9..11 -> FOUR_FLOOR_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
-                vintageDrumGenre.styleId == 12 -> AFRO_DEMBOW_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
+            val baseOld = when (vintageDrumGenre) {
+                VintageDrumGenre.TR727_SYNTH,
+                VintageDrumGenre.TR626_SYNTH_LATIN,
+                VintageDrumGenre.RX5_SYNTH_C -> AFRO_DEMBOW_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
+                VintageDrumGenre.TR707_SYNTH,
+                VintageDrumGenre.DDD1_SYNTH,
+                VintageDrumGenre.HR16_SYNTH,
+                VintageDrumGenre.RX5_SYNTH_B -> FOUR_FLOOR_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
+                VintageDrumGenre.TR505_SYNTH,
+                VintageDrumGenre.DRUMTRAKS_SYNTH,
+                VintageDrumGenre.RX5_SYNTH -> ELECTRO_FUNK_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
+                VintageDrumGenre.SP12_SYNTH_A,
+                VintageDrumGenre.SP12_SYNTH_B -> BOOM_BAP_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}", swingPercent = 58)
                 else -> BOOM_BAP_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}", swingPercent = 54)
             }
             return remapForVintageMachine(forEngineLayout(baseOld, VintageDrumSynth.TAB), vintageDrumGenre)

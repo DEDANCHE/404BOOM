@@ -962,7 +962,7 @@ private fun AsciiPadCell(
                             val isNormalRelease = event.type == PointerEventType.Release
                             for (change in event.changes) {
                                 val pid = change.id
-                                if (change.pressed && !change.previousPressed) {
+                                if (change.pressed && !change.previousPressed && !change.isConsumed) {
                                     change.consume()
                                     downPositions[pid] = change.position
                                     onTouchDown(change.padStrikeVelocity())
@@ -1106,7 +1106,7 @@ fun AsciiPadFace(
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 DesktopTooltip(
-                    text = keyboardKey?.let { "Touche clavier : $it" } ?: "Touche clavier"
+                    text = keyboardKey?.let { "Key: $it" } ?: "Key"
                 ) {
                     Text(if (editing) ">" + number else number, color = header, fontFamily = FontFamily.Monospace,
                         fontSize = if (isDesktopPlatform && compact) 14.sp else if (isDesktopPlatform) 18.sp else if (compact) 9.sp else 11.sp,

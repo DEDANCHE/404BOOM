@@ -45,9 +45,9 @@ enum class FmDrumGenre(
 }
 
 data class FmDrumPatch(
-    val voice: DrumVoice,
-    val carrierHz: Float,
-    val decayMs: Float,
+    val voice: DrumVoice = DrumVoice.KICK,
+    val carrierHz: Float = 120f,
+    val decayMs: Float = 180f,
     val algorithm: FmAlgorithm = FmAlgorithm.SERIAL_3_2_1,
     val mod1Ratio: Float = 1.414f,
     val mod1Index: Float = 2.2f,

@@ -174,7 +174,16 @@ class RandomPadGeneratorViewModel(
     var pendingTrXsExportKit: KitData? = null
     var pendingTrXsSdZip: KitData? = null
 
+    private val rollGenerations = java.util.concurrent.ConcurrentHashMap<Int, java.util.concurrent.atomic.AtomicLong>()
+
+    fun nextRollGeneration(tab: Int): Long =
+        rollGenerations.computeIfAbsent(tab) { java.util.concurrent.atomic.AtomicLong(0L) }.incrementAndGet()
+
+    fun isCurrentRollGeneration(tab: Int, gen: Long): Boolean =
+        rollGenerations[tab]?.get() == gen
+
     fun cancelRollForTab(tab: Int) {
+        rollGenerations.computeIfAbsent(tab) { java.util.concurrent.atomic.AtomicLong(0L) }.incrementAndGet()
         reshapeJobs.remove(tab)?.cancel()
         when (tab) {
             1 -> sub808RollJob?.cancel()
@@ -823,6 +832,8 @@ class RandomPadGeneratorViewModel(
 
     fun selectVintageDrumGenre(genre: VintageDrumGenre) {
         cancelRollForTab(VintageDrumSynth.TAB)
+        tweakJob?.cancel()
+        clearPadUndoForTab(VintageDrumSynth.TAB)
         val current = _state.value
         val prevMachine = current.selectedVintageDrumGenre.machineGroup ?: current.resolvedVintageDrumGenre.machineGroup
         val keepLocks = current.keepLocksOnGenreChange && prevMachine != null && prevMachine == genre.machineGroup

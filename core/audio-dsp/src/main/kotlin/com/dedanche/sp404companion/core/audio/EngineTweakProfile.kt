@@ -124,9 +124,9 @@ object EngineTweakRegistry {
             Triple("LEVEL", "%", 0f to 100f)
         ))
         EngineTweakKind.VINTAGE -> parameters(listOf(
-            Triple("PITCH", "st", -24f to 24f), Triple("DECAY", "X", 0.25f to 3f),
-            Triple("TONE", "X", 0.25f to 3f), Triple("DRV", "%", 0f to 100f),
-            Triple("PNC", "", -1f to 1f), Triple("RES", "Q", 0.1f to 3f)
+            Triple("PITCH", "st", -12f to 12f), Triple("DECAY", "X", 0.10f to 1f),
+            Triple("TONE", "X", 0.25f to 4f), Triple("DRV", "%", 0f to 60f),
+            Triple("PNC", "", -1f to 1f), Triple("RES", "Q", -0.5f to 0.5f)
         ))
     }
 

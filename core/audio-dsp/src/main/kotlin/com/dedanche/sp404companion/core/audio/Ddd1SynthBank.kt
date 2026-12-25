@@ -10,7 +10,7 @@ object Ddd1SynthBank {
     const val VOICE_COUNT = 16
     const val MACHINE = 22
     private const val MODEL_PATH = "/old/synth/ddd1.osm"
-    private const val DEFAULT_SEED = 1987
+    private const val DEFAULT_SEED = 1001
 
     private val sources = IntArray(VOICE_COUNT) { Ddd1Hardware.FIRST_ID + it }
     private val rendered = ConcurrentHashMap<Int, FloatArray>()

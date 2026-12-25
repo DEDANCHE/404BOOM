@@ -76,8 +76,10 @@ enum class VintageDrumGenre(
     // Alesis HR-16 (1987) kit
     HR16_SYNTH("HR-16 SYNTH — Kit", "HR16 SYNTH", "16-pad Alesis HR-16 kit by pure synthesis", 120, false, 0, VintageMachineGroup.HR16_SYNTH, "Kit"),
 
-    // Yamaha RX5 (1986) kit
-    RX5_SYNTH("RX5 SYNTH — Kit", "RX5 SYNTH", "16-pad Yamaha RX5 kit by pure synthesis", 118, false, 0, VintageMachineGroup.RX5_SYNTH, "Kit");
+    // Yamaha RX5 (1986) kits
+    RX5_SYNTH("RX5 SYNTH — Kit A", "RX5 A", "16-pad Yamaha RX5 standard kit by pure synthesis", 118, false, 0, VintageMachineGroup.RX5_SYNTH, "Kit A"),
+    RX5_SYNTH_B("RX5 SYNTH — Kit B (Heavy & E-Tom)", "RX5 B", "16-pad Yamaha RX5 heavy kicks, snares, E-toms & china kit", 118, false, 0, VintageMachineGroup.RX5_SYNTH, "Kit B (Heavy & E-Tom)"),
+    RX5_SYNTH_C("RX5 SYNTH — Kit C (Latin & Perc)", "RX5 C", "16-pad Yamaha RX5 Latin, timbales, congas, agogo & FX kit", 118, false, 0, VintageMachineGroup.RX5_SYNTH, "Kit C (Latin & Perc)");
 
     fun suggestedBpm(): Int = suggestedBpmValue
 }
@@ -190,7 +192,9 @@ object VintageDrumSynth {
         VintageDrumGenre.TR727_SYNTH,
         VintageDrumGenre.DDD1_SYNTH,
         VintageDrumGenre.HR16_SYNTH,
-        VintageDrumGenre.RX5_SYNTH
+        VintageDrumGenre.RX5_SYNTH,
+        VintageDrumGenre.RX5_SYNTH_B,
+        VintageDrumGenre.RX5_SYNTH_C
     )
 
     fun menuBanksFor(machine: VintageMachineGroup): List<VintageDrumGenre> =
@@ -256,7 +260,7 @@ object VintageDrumSynth {
             VintageMachineGroup.TR727_SYNTH -> Tr727SynthBank.generateKit(activePadIndices, checkCancelled)
             VintageMachineGroup.DDD1_SYNTH -> Ddd1SynthBank.generateKit(activePadIndices, checkCancelled)
             VintageMachineGroup.HR16_SYNTH -> Hr16SynthBank.generateKit(activePadIndices, checkCancelled)
-            VintageMachineGroup.RX5_SYNTH -> Rx5SynthBank.generateKit(activePadIndices, checkCancelled)
+            VintageMachineGroup.RX5_SYNTH -> Rx5SynthBank.generateKit(resolved, activePadIndices, checkCancelled)
         }
         return resolved to pads
     }
@@ -487,7 +491,7 @@ object VintageDrumSynth {
         amount: Float,
         checkCancelled: () -> Unit
     ) {
-        val targetHz = (sampleRate * (8_000f / sampleRate).pow(amount)).coerceIn(4_000f, sampleRate.toFloat())
+        val targetHz = (48_000f * (8_000f / 48_000f).pow(amount)).coerceIn(4_000f, sampleRate.toFloat())
         val step = (sampleRate / targetHz).coerceAtLeast(1f)
         var phase = 0f
         var held = if (audio.isNotEmpty()) audio[0] else 0f

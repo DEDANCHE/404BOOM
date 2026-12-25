@@ -229,12 +229,13 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
         }
 
         fun awaitReply(timeoutMs: Long): Pair<ByteArray, ByteArray>? {
-            val deadline = System.currentTimeMillis() + timeoutMs
+            val deadlineNs = System.nanoTime() + timeoutMs * 1_000_000L
             synchronized(lock) {
                 while (queue.isEmpty()) {
-                    val rem = deadline - System.currentTimeMillis()
-                    if (rem <= 0) return null
-                    lock.wait(rem)
+                    val remNs = deadlineNs - System.nanoTime()
+                    if (remNs <= 0L) return null
+                    val waitMs = (remNs / 1_000_000L).coerceAtLeast(1L)
+                    lock.wait(waitMs)
                 }
                 return queue.removeFirst()
             }
@@ -253,11 +254,12 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
         receiver.clearQueue()
         val msg = buildSysExMessage(modelId, CMD_DT1, addr, data)
         inputPort.send(msg, 0, msg.size)
-        val deadline = System.currentTimeMillis() + timeoutMs
+        val deadlineNs = System.nanoTime() + timeoutMs * 1_000_000L
         while (true) {
-            val rem = deadline - System.currentTimeMillis()
-            if (rem <= 0) throw IllegalStateException("Timeout waiting for hardware reply to cmd 0x${cmdOffset.toString(16)}")
-            val reply = receiver.awaitReply(rem) ?: continue
+            val remNs = deadlineNs - System.nanoTime()
+            if (remNs <= 0L) throw IllegalStateException("Timeout waiting for hardware reply to cmd 0x${cmdOffset.toString(16)}")
+            val remMs = ((remNs + 999_999L) / 1_000_000L).coerceAtLeast(1L)
+            val reply = receiver.awaitReply(remMs) ?: continue
             if (reply.first.contentEquals(addr)) {
                 return reply.second
             }
@@ -307,8 +309,14 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
         }
 
         var pos = 0
+        val streamDeadlineNs = System.nanoTime() + (60_000L + (payloadData.size.toLong() / 2048L) * 1_000L).coerceAtMost(300_000L) * 1_000_000L
         while (true) {
-            val (address, reply) = receiver.awaitReply(10000L)
+            val remStreamNs = streamDeadlineNs - System.nanoTime()
+            if (remStreamNs <= 0L) {
+                throw IllegalStateException("Overall timeout exceeded during transfer.")
+            }
+            val waitMs = minOf(10_000L, ((remStreamNs + 999_999L) / 1_000_000L).coerceAtLeast(1L))
+            val (address, reply) = receiver.awaitReply(waitMs)
                 ?: throw IllegalStateException("Hardware stopped responding during transfer.")
             val isProg = address.contentEquals(progAddr)
             val isStart = address.contentEquals(startAddr)
@@ -383,8 +391,9 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                 return@openDevice
             }
 
-            Thread {
-                var inputPort: MidiInputPort? = null
+            try {
+                Thread {
+                    var inputPort: MidiInputPort? = null
                 var outputPort: MidiOutputPort? = null
                 var receiver: SysExReceiver? = null
                 try {
@@ -418,12 +427,16 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                     val totalUser = kit.slots.take(kit.padCount).count { it.isUserSample }
                     if (totalUser > 0) {
                         val freeAreaPre = askCommand(inputPort, receiver, modelId, CMD_FREE_AREA)
-                        val longestFreePre = if (freeAreaPre.size >= 8) dec7(freeAreaPre.copyOfRange(4, 8)) else 0
-                        val topFreePre = if (freeAreaPre.size >= 12) dec7(freeAreaPre.copyOfRange(8, 12)) else kit.baseAddress
+                        if (freeAreaPre.size < 12) {
+                            throw IllegalStateException("Truncated free-area reply from ${kit.machine.displayName}.")
+                        }
+                        val longestFreePre = dec7(freeAreaPre.copyOfRange(4, 8)).toLong()
+                        val topFreePre = dec7(freeAreaPre.copyOfRange(8, 12)).toLong()
                         val freeTonesPreReply = askCommand(inputPort, receiver, modelId, CMD_FREE_TONE_COUNT)
                         val freeTonesPre = if (freeTonesPreReply.size >= 2) dec7(freeTonesPreReply.copyOfRange(0, 2)) else 0
-                        if (freeTonesPre < totalUser || kit.totalAllocatedBytes > longestFreePre ||
-                            topFreePre + kit.totalAllocatedBytes - 1 > MAX_SAMPLE_ADDR
+                        val totalAllocLong = kit.totalAllocatedBytes.toLong()
+                        if (freeTonesPre < totalUser || totalAllocLong > longestFreePre ||
+                            topFreePre + totalAllocLong - 1L > MAX_SAMPLE_ADDR.toLong()
                         ) {
                             throw IllegalStateException("Not enough free sample memory or slots on ${kit.machine.displayName} (run Optimize on hardware).")
                         }
@@ -495,17 +508,20 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                             var toneId = KitData.USER_TONE_BASE + userIdx
                             if (receiver != null) {
                                 val freeArea = askCommand(inputPort, receiver, modelId, CMD_FREE_AREA)
-                                val longestFree = if (freeArea.size >= 8) dec7(freeArea.copyOfRange(4, 8)) else 0
-                                val topFree = if (freeArea.size >= 12) dec7(freeArea.copyOfRange(8, 12)) else sampleAddr
+                                if (freeArea.size < 12) {
+                                    throw IllegalStateException("Truncated free-area reply from ${kit.machine.displayName}.")
+                                }
+                                val longestFree = dec7(freeArea.copyOfRange(4, 8)).toLong()
+                                val topFree = dec7(freeArea.copyOfRange(8, 12)).toLong()
                                 val freeTonesReply = askCommand(inputPort, receiver, modelId, CMD_FREE_TONE_COUNT)
                                 val freeTones = if (freeTonesReply.size >= 2) dec7(freeTonesReply.copyOfRange(0, 2)) else 0
                                 val ch = slot.channels.coerceIn(1, 2)
-                                val raw = (slot.audio!!.size / ch) * ch * 2
-                                val alloc = ((raw + KitData.BLOCK_SIZE - 1) / KitData.BLOCK_SIZE) * KitData.BLOCK_SIZE
-                                if (freeTones < 1 || alloc > longestFree || topFree + alloc - 1 > MAX_SAMPLE_ADDR) {
+                                val raw = (slot.audio!!.size.toLong() / ch) * ch * 2L
+                                val alloc = ((raw + KitData.BLOCK_SIZE - 1L) / KitData.BLOCK_SIZE) * KitData.BLOCK_SIZE
+                                if (freeTones < 1 || alloc > longestFree || topFree + alloc - 1L > MAX_SAMPLE_ADDR.toLong()) {
                                     throw IllegalStateException("Not enough free sample memory or slots on ${kit.machine.displayName} (run Optimize on hardware).")
                                 }
-                                targetAddr = topFree
+                                targetAddr = topFree.toInt()
                                 val freeToneReply = askCommand(inputPort, receiver, modelId, CMD_FREE_TONE)
                                 toneId = dec7(freeToneReply.copyOfRange(0, minOf(2, freeToneReply.size)))
                                 if (toneId !in MIN_USER_TONE..MAX_USER_TONE) {
@@ -578,6 +594,11 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                     transferInProgress.set(false)
                 }
             }.start()
+            } catch (t: Throwable) {
+                transferInProgress.set(false)
+                runCatching { midiDevice.close() }
+                handler.post { completionCallback(false, "Failed to start USB MIDI transfer thread: ${t.message}") }
+            }
         }, Handler(Looper.getMainLooper()))
         } catch (e: Exception) {
             transferInProgress.set(false)
@@ -609,8 +630,9 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                 return@openDevice
             }
 
-            Thread {
-                var inputPort: MidiInputPort? = null
+            try {
+                Thread {
+                    var inputPort: MidiInputPort? = null
                 var outputPort: MidiOutputPort? = null
                 var receiver: SysExReceiver? = null
                 try {
@@ -645,11 +667,12 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                     inputPort.send(reqMsg, 0, reqMsg.size)
 
                     val kitBuffer = ByteArrayOutputStream()
-                    val deadline = System.currentTimeMillis() + 10000L
+                    val deadlineNs = System.nanoTime() + 10_000_000_000L
                     while (kitBuffer.size() < 1312) {
-                        val rem = deadline - System.currentTimeMillis()
-                        if (rem <= 0) break
-                        val (address, reply) = receiver.awaitReply(rem) ?: break
+                        val remNs = deadlineNs - System.nanoTime()
+                        if (remNs <= 0L) break
+                        val remMs = ((remNs + 999_999L) / 1_000_000L).coerceAtLeast(1L)
+                        val (address, reply) = receiver.awaitReply(remMs) ?: break
                         if (address.contentEquals(startAddr)) {
                             if ((reply.firstOrNull()?.toInt() ?: 0) != 0) {
                                 throw IllegalStateException("Hardware refused to send kit slot $targetSlot.")
@@ -681,6 +704,11 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                     transferInProgress.set(false)
                 }
             }.start()
+            } catch (t: Throwable) {
+                transferInProgress.set(false)
+                runCatching { midiDevice.close() }
+                mainHandler.post { completionCallback(false, null, "Failed to start USB MIDI transfer thread: ${t.message}") }
+            }
         }, Handler(Looper.getMainLooper()))
         } catch (e: Exception) {
             transferInProgress.set(false)

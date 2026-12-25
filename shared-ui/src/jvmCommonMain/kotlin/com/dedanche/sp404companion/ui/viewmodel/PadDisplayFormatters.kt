@@ -224,24 +224,7 @@ fun KitPad.telemetrySummary(): String {
     }
     vintageDrumPatch?.isMachineVoice == true -> {
         val info = VintageDrumSynth.presetInfo(vintageDrumPatch.presetId)
-        when (info.machineId) {
-            0 -> "DMX · 6 CTRL"
-            1 -> "LM2 · 6 CTRL"
-            3 -> "707 · 6 CTRL"
-            4 -> "727 · 6 CTRL"
-            6 -> "DRUMULATOR · 6 CTRL"
-            8 -> "505 · 6 CTRL"
-            9 -> "RZ-1 · 6 CTRL"
-            10 -> "DRUMTRAKS · 6 CTRL"
-            11 -> "SP-12 · 6 CTRL"
-            12 -> "626 · 6 CTRL"
-            15 -> "DRUMTRAKS SYNTH · 6 CTRL"
-            16 -> "LM2 SYNTH · 6 CTRL"
-            17 -> "DRUMULATOR SYNTH · 6 CTRL"
-            18 -> "626 SYNTH · 6 CTRL"
-            19 -> "505 SYNTH · 6 CTRL"
-            else -> "${info.machineTag} · 6 CTRL"
-        }
+        "${info.machineTag} · 8 CTRL"
     }
     else -> if (pcm.isEmpty()) "EMPTY SLOT" else "%dMS | PCM".format(Locale.ROOT, (pcm.size * 1000L) / DrumSynth.SAMPLE_RATE)
     }

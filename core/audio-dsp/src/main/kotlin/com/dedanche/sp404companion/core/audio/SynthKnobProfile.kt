@@ -1185,10 +1185,12 @@ object SynthKnobBank {
                 "tone" -> p.copy(toneHz = value)
                 "mlt.motor" -> p.copy(
                     renderVersion = MalletBarSynth.REFINED_VERSION,
+                    resonatorDetune = if (!p.refined) 1f else p.resonatorDetune,
                     vibMotorHz = value
                 )
                 "mlt.mdep" -> p.copy(
                     renderVersion = MalletBarSynth.REFINED_VERSION,
+                    resonatorDetune = if (!p.refined) 1f else p.resonatorDetune,
                     vibMotorHz = p.motorSettingHz,
                     vibMotorDepth = value / 100f
                 )

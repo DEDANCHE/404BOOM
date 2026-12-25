@@ -26,9 +26,9 @@ enum class AntiAliasFilter(val label: String) {
 }
 
 data class DrumPatch(
-    val voice: DrumVoice,
-    val pitchHz: Float,
-    val decayMs: Float,
+    val voice: DrumVoice = DrumVoice.KICK,
+    val pitchHz: Float = 55f,
+    val decayMs: Float = 240f,
     val sweep: Float = 0f,
     val noise: Float = 0f,
     val toneHz: Float = 2000f,

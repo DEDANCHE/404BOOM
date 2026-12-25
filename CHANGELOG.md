@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **`[OLD]` Expanded to 12 pure-synthesis drum machines (no `SYNTH` prefix in voice/pad names)**:
+  - Added **Korg DDD-1 (1986)** (`MACHINE=22`, 32 kHz float), **Alesis HR-16 (1987)** (`MACHINE=23`, 32 kHz float), and **Yamaha RX5 (1986)** (`MACHINE=24`, 32 kHz float, **48 voices across 3 banks**: `Kit A` standard, `Kit B` Heavy/E-Tom/FX, and `Kit C` Latin & Perc — calibrated from KB6 references).
+  - Switched **TR-707** and **TR-727** recalibration to clean 24-bit/float end-to-end (eliminates `-53 dBFS` 8-bit linear quantization noise floor on decaying tails).
+- **16-pad specialization & calibration across engines**:
+  - **`[ADD]`**: Curated 12 genres with `AdditiveGenreProfile` and replaced generic instruments (`SYNCLAVIER_RESYN`, `VOCAL_FORMANT`, `HANDPAN_STEEL`).
+  - **`[PRC]`**: Streamlined to 12 calibrated genres (`MembraneCalibration` 12/12) with `MembraneGenreBlueprint`.
+  - **`[LAT]`, `[AFR]`, `[ASI]`**: Specialized remaining generic pad labels/voicings across all 16 pads while preserving all `LatReferenceVoicing` and `AsianPercCalibration` matches.
+  - **`[808]`**: Per-genre slide timing (`JERSEY_CLUB`/`DNB_ROLLER`/`UK_GARAGE` tight, `TRAP_DRILL`/`PHONK_DRIFT`/`DUB_REGGAE` lush), `S_CURVE` on `SHATTA`/`BAILE_FUNK`, and woodier `ALT` pocket drive for `AMAPIANO_LOG`.
+  - **`[ENG3]`**: Added `OLD` pedal hi-hat detection (`RX5 PHH`) so `[HH]` Pedal slots draw from `[OLD]`.
+  - **`[HYB]`**: Two calibration passes for `BOOM_BAP_NY` against 1,183 reference WAVs, plus refined articulation across all 11 other `[HYB]` genres.
+- **Warning & safety cleanup**:
+  - Removed redundant `out` projections in `KitShareCodec.kt` and `PresetVaultStorage.kt`, simplified null guard in `FormatT8kT6k.kt`, and guarded `addSuppressed` against null in `Sp404UsbBankExporter.kt`.
+
 - HYB now generates tempo-aware envelopes, instrument trims and seeded variations for all twelve styles. Added a six-resonator metal layer, staggered clap strikes, split-band saturation, Jazz Hop brush attacks, Dusty Lo-Fi pitch drift and IDM rhythmic gating.
 
 - **New `[HYB]` 3-Layer Hybrid Drum Engine (replaces `[MDL]`)**:

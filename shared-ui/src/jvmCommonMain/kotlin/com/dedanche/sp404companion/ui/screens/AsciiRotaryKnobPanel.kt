@@ -78,14 +78,16 @@ fun AsciiRotaryKnobPanel(
     val slot = state.activePads.getOrNull(idx)
     val pad = slot?.kitPad?.takeIf { !slot.isEmptyCollectorSlot() }
     val knobStructureKey = pad?.let {
-        buildString(64) {
-            append(it.padIndex).append('|')
+        buildString(96) {
+            append(state.activeTab).append('|').append(it.padIndex).append('|')
             it.drumPatch?.let { p -> append("VA:").append(p.voice.ordinal).append(':').append(p.rhythmModel?.ordinal ?: -1).append(';') }
             it.fmPatch?.let { p -> append("FM:").append(p.voice.ordinal).append(';') }
             it.modalPatch?.let { p -> append("MDL:").append(p.voice.ordinal).append(';') }
-            it.hybridPatch?.let { p -> append("HYB:").append(p.voice.ordinal).append(':').append(p.bodyMode.ordinal).append(':').append(p.transientMode.ordinal).append(';') }
+            it.hybridPatch?.let { p -> append("HYB:").append(p.voice.ordinal).append(':').append(p.bodyMode.ordinal).append(':').append(p.transientMode.ordinal).append(':').append(p.fmIndex > 0f).append(';') }
             it.chipPatch?.let { p ->
                 append("CHP:").append(p.voice.ordinal)
+                    .append(':').append(p.waveform.ordinal)
+                    .append(':').append(p.hasRegisterNoiseBlend)
                     .append(':').append(p.dmgApu)
                     .append(':').append(p.megaDrivePsg)
                     .append(':').append(p.sid6581)
@@ -99,10 +101,10 @@ fun AsciiRotaryKnobPanel(
             it.percPatch?.let { p -> append("PRC:").append(p.body.ordinal).append(';') }
             it.membranePatch?.let { p -> append("MEM:").append(p.role.ordinal).append(';') }
             it.africanPercPatch?.let { p -> append("AFR:").append(p.voiceType.ordinal).append(';') }
-            it.asianPercPatch?.let { p -> append("ASI:").append(p.voiceType.ordinal).append(';') }
-            it.malletPatch?.let { p -> append("MLT:").append(p.instrument.ordinal).append(';') }
+            it.asianPercPatch?.let { p -> append("ASI:").append(p.voiceType.ordinal).append(':').append(p.supportsOmbak).append(';') }
+            it.malletPatch?.let { p -> append("MLT:").append(p.instrument.ordinal).append(':').append(p.buzzControlAvailable).append(';') }
             it.vintageDrumPatch?.let { p -> append("OLD:").append(p.presetId).append(':').append(p.isMachineVoice).append(';') }
-            it.sub808Patch?.let { append("808;") }
+            it.sub808Patch?.let { p -> append("808:").append(p.glideMs > 0f).append(';') }
         }
     }
     val knobs = remember(knobStructureKey) { SynthKnobBank.knobsForPad(pad) }
@@ -154,8 +156,8 @@ fun AsciiRotaryKnobPanel(
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     for (spec in rowSpecs) {
-                        val norm = remember(pad, spec.id) { SynthKnobBank.readNormalized(pad, spec) }
-                        val formatted = remember(pad, spec.id) { SynthKnobBank.formatValue(pad, spec) }
+                        val norm = remember(state.activeTab, pad, spec.id) { SynthKnobBank.readNormalized(pad, spec) }
+                        val formatted = remember(state.activeTab, pad, spec.id) { SynthKnobBank.formatValue(pad, spec) }
                         TrRotaryKnobCell(
                             padIndex = idx,
                             spec = spec,
@@ -207,12 +209,12 @@ private fun TrRotaryKnobCell(
     onLivePreview: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    var isDragging by remember(padIndex, spec.id) { mutableStateOf(false) }
-    var dragNorm by remember(padIndex, spec.id) { mutableFloatStateOf(modelNorm) }
-    var pendingNorm by remember(padIndex, spec.id) { mutableFloatStateOf(Float.NaN) }
-    var commitSeq by remember(padIndex, spec.id) { mutableIntStateOf(0) }
-    var commitBaseline by remember(padIndex, spec.id) { mutableFloatStateOf(Float.NaN) }
-    LaunchedEffect(padIndex, spec.id, modelNorm) {
+    var isDragging by remember(padIndex, spec.id, spec.label) { mutableStateOf(false) }
+    var dragNorm by remember(padIndex, spec.id, spec.label) { mutableFloatStateOf(modelNorm) }
+    var pendingNorm by remember(padIndex, spec.id, spec.label) { mutableFloatStateOf(Float.NaN) }
+    var commitSeq by remember(padIndex, spec.id, spec.label) { mutableIntStateOf(0) }
+    var commitBaseline by remember(padIndex, spec.id, spec.label) { mutableFloatStateOf(Float.NaN) }
+    LaunchedEffect(padIndex, spec.id, spec.label, modelNorm) {
         if (isDragging) return@LaunchedEffect
         val pending = pendingNorm
         if (!pending.isNaN()) {
@@ -227,7 +229,7 @@ private fun TrRotaryKnobCell(
             dragNorm = modelNorm
         }
     }
-    LaunchedEffect(padIndex, spec.id, commitSeq) {
+    LaunchedEffect(padIndex, spec.id, spec.label, commitSeq) {
         if (commitSeq > 0 && !pendingNorm.isNaN()) {
             delay(1200L)
             if (!isDragging && !pendingNorm.isNaN()) {
@@ -244,7 +246,7 @@ private fun TrRotaryKnobCell(
     val density = LocalDensity.current
     val dragRangePx = with(density) { (if (compact) 140.dp else 180.dp).toPx() }
 
-    val displayText by remember(padIndex, spec.id, modelFormatted) {
+    val displayText by remember(padIndex, spec.id, spec.label, modelFormatted) {
         derivedStateOf {
             when {
                 isDragging -> SynthKnobBank.formatNormalized(dragNorm, spec)
@@ -262,7 +264,7 @@ private fun TrRotaryKnobCell(
 
     Column(
         modifier = modifier
-            .pointerInput(padIndex, spec.id, enabled, dragRangePx) {
+            .pointerInput(padIndex, spec.id, spec.label, enabled, dragRangePx) {
                 if (!enabled) return@pointerInput
                 var lastPreviewMs = 0L
                 var crossedZeroArmed = true
@@ -316,7 +318,7 @@ private fun TrRotaryKnobCell(
                     }
                 )
             }
-            .pointerInput(padIndex, spec.id, enabled) {
+            .pointerInput(padIndex, spec.id, spec.label, enabled) {
                 if (!enabled) return@pointerInput
                 detectTapGestures(
                     onDoubleTap = {

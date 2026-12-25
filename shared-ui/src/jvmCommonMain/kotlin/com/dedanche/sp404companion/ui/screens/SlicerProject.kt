@@ -16,27 +16,35 @@ internal data class SlicerProject(
         file.parentFile?.mkdirs()
         val tmp = File.createTempFile("mix", ".tmp", file.parentFile)
         try {
-            DataOutputStream(tmp.outputStream().buffered()).use { out ->
-                out.writeUTF("404MIX1")
-                out.writeInt(edit.marks.size)
-                edit.marks.forEach(out::writeInt)
-                out.writeInt(edit.selected)
-                edit.order.forEach(out::writeInt)
-                edit.mixes.forEachIndexed { i, m ->
-                    out.writeBoolean(i in edit.reversedPads)
-                    listOf(m.pitch, m.gain, m.pan, m.attack, m.release).forEach(out::writeInt)
-                    out.writeBoolean(m.normalize)
-                    out.writeUTF(m.mode)
+            FileOutputStream(tmp).use { fos ->
+                DataOutputStream(fos.buffered()).use { out ->
+                    out.writeUTF("404MIX1")
+                    out.writeInt(edit.marks.size)
+                    edit.marks.forEach(out::writeInt)
+                    out.writeInt(edit.selected)
+                    edit.order.forEach(out::writeInt)
+                    edit.mixes.forEachIndexed { i, m ->
+                        out.writeBoolean(i in edit.reversedPads)
+                        listOf(m.pitch, m.gain, m.pan, m.attack, m.release).forEach(out::writeInt)
+                        out.writeBoolean(m.normalize)
+                        out.writeUTF(m.mode)
+                    }
+                    out.writeInt(bpm)
+                    out.writeBoolean(triplet)
+                    out.writeInt(group)
+                    out.writeUTF(color.name)
+                    out.writeBoolean(snap)
+                    out.writeInt(sensitivity)
+                    out.writeBoolean(sync)
+                    out.flush()
+                    fos.fd.sync()
                 }
-                out.writeInt(bpm)
-                out.writeBoolean(triplet)
-                out.writeInt(group)
-                out.writeUTF(color.name)
-                out.writeBoolean(snap)
-                out.writeInt(sensitivity)
-                out.writeBoolean(sync)
             }
-            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            try {
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
         } finally { tmp.delete() }
     }
 

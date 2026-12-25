@@ -30,21 +30,36 @@ class DesktopAudioBackend final : public AudioStreamBackend {
     std::atomic<int> engineModeValue{0};
     std::atomic<int64_t> lastRenderedFrame{0};
     std::atomic<int64_t> lastRenderTimeNs{0};
+    std::atomic<uint32_t> timingSeq{0};
+#ifdef _WIN32
+    HANDLE stopEvent = nullptr;
+#endif
     std::thread renderThread;
 
 public:
-    explicit DesktopAudioBackend(Engine& owner) : engine(owner) {}
+    explicit DesktopAudioBackend(Engine& owner) : engine(owner) {
+#ifdef _WIN32
+        stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+#endif
+    }
 
     ~DesktopAudioBackend() override {
         close();
+#ifdef _WIN32
+        if (stopEvent) { CloseHandle(stopEvent); stopEvent = nullptr; }
+#endif
     }
 
     int openAndStart(int deviceId, int64_t& streamFrameOrigin, uint64_t currentMixerClock) override {
         close();
+#ifdef _WIN32
+        if (stopEvent) ResetEvent(stopEvent);
+#endif
         activeDeviceId.store(deviceId, std::memory_order_release);
         engineModeValue.store(0, std::memory_order_relaxed);
         lastRenderedFrame.store(0, std::memory_order_relaxed);
         lastRenderTimeNs.store(0, std::memory_order_relaxed);
+        timingSeq.store(0, std::memory_order_relaxed);
         xrunCount.store(0, std::memory_order_relaxed);
         streamFrameOrigin = static_cast<int64_t>(currentMixerClock);
         running.store(true, std::memory_order_release);
@@ -55,6 +70,9 @@ public:
 
     void close() override {
         running.store(false, std::memory_order_release);
+#ifdef _WIN32
+        if (stopEvent) SetEvent(stopEvent);
+#endif
         if (renderThread.joinable()) {
             renderThread.join();
         }
@@ -67,9 +85,18 @@ public:
 
     int64_t presentationTime(int64_t frame, int64_t streamFrameOrigin) const override {
         if (!isOpen() || frame < streamFrameOrigin) return 0;
-        const int64_t refNs = lastRenderTimeNs.load(std::memory_order_acquire);
+        int64_t refNs = 0;
+        int64_t refFrames = 0;
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            const uint32_t seq1 = timingSeq.load(std::memory_order_acquire);
+            if (seq1 & 1u) continue;
+            refNs = lastRenderTimeNs.load(std::memory_order_relaxed);
+            refFrames = lastRenderedFrame.load(std::memory_order_relaxed);
+            std::atomic_thread_fence(std::memory_order_acquire);
+            if (timingSeq.load(std::memory_order_relaxed) == seq1) break;
+            refNs = 0;
+        }
         if (refNs <= 0) return 0;
-        const int64_t refFrames = lastRenderedFrame.load(std::memory_order_acquire);
         const int64_t frameDelta = (frame - streamFrameOrigin) - refFrames + currentBufferFrames.load(std::memory_order_relaxed);
         return refNs + static_cast<int64_t>(std::llround(frameDelta * (1e9 / rate)));
     }
@@ -89,10 +116,13 @@ public:
 private:
     void recordRenderedFrames(int32_t frames) {
         if (frames <= 0) return;
-        lastRenderedFrame.fetch_add(frames, std::memory_order_acq_rel);
         const int64_t nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count();
-        lastRenderTimeNs.store(nowNs, std::memory_order_release);
+        timingSeq.fetch_add(1, std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_release);
+        lastRenderedFrame.fetch_add(frames, std::memory_order_relaxed);
+        lastRenderTimeNs.store(nowNs, std::memory_order_relaxed);
+        timingSeq.fetch_add(1, std::memory_order_release);
     }
 
     void runLoop() {
@@ -217,7 +247,8 @@ private:
                         } else {
                             mixIsFloat = false;
                         }
-                        if ((mixIsFloat && mixBits == 32) || (!mixIsFloat && mixBits == 16)) {
+                        if (mixFormat->nSamplesPerSec == static_cast<DWORD>(rate) &&
+                            ((mixIsFloat && mixBits == 32) || (!mixIsFloat && mixBits == 16))) {
                             if (SUCCEEDED(audioClient->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, requestedDuration, 0,
                                                                   mixFormat, nullptr))) {
                                 initialized = true;
@@ -265,17 +296,28 @@ private:
             deviceRetries = 0;
             bool deviceInvalidated = false;
             std::vector<float> convertBuf;
+            convertBuf.reserve(static_cast<size_t>(bufFrames) * 2);
             const bool directStereoFloat = (mixIsFloat && mixBits == 32 && mixChannels == 2);
+            if (mixChannels <= 0) {
+                releaseSession();
+                deviceInvalidated = true;
+                continue;
+            }
 
             while (running.load(std::memory_order_acquire)) {
                 if (useEventMode) {
-                    WaitForSingleObject(bufferEvent, 50);
+                    if (stopEvent) {
+                        HANDLE waits[2] = {stopEvent, bufferEvent};
+                        WaitForMultipleObjects(2, waits, FALSE, 50);
+                    } else {
+                        WaitForSingleObject(bufferEvent, 50);
+                    }
                     if (!running.load(std::memory_order_acquire)) break;
                 }
                 UINT32 padding = 0;
                 const HRESULT padHr = audioClient->GetCurrentPadding(&padding);
                 if (FAILED(padHr)) {
-                    deviceInvalidated = (padHr == AUDCLNT_E_DEVICE_INVALIDATED);
+                    deviceInvalidated = true;
                     break;
                 }
                 const UINT32 available = (bufFrames > padding) ? (bufFrames - padding) : 0;
@@ -285,11 +327,11 @@ private:
                 if (available > 0) {
                     BYTE* data = nullptr;
                     const HRESULT bufHr = renderClient->GetBuffer(available, &data);
-                    if (bufHr == AUDCLNT_E_DEVICE_INVALIDATED) {
+                    if (FAILED(bufHr)) {
                         deviceInvalidated = true;
                         break;
                     }
-                    if (SUCCEEDED(bufHr) && data) {
+                    if (data) {
                         const auto begin = std::chrono::steady_clock::now();
                         if (directStereoFloat) {
                             engine.renderFloatBlock(reinterpret_cast<float*>(data), static_cast<int32_t>(available), 2);
@@ -301,9 +343,13 @@ private:
                                 for (UINT32 f = 0; f < available; ++f) {
                                     const float l = convertBuf[static_cast<size_t>(f) * 2];
                                     const float r = convertBuf[static_cast<size_t>(f) * 2 + 1];
-                                    for (int c = 0; c < mixChannels; ++c) {
-                                        out[static_cast<size_t>(f) * mixChannels + c] =
-                                            (c == 0) ? l : (c == 1) ? r : 0.f;
+                                    if (mixChannels == 1) {
+                                        out[f] = (l + r) * 0.5f;
+                                    } else {
+                                        for (int c = 0; c < mixChannels; ++c) {
+                                            out[static_cast<size_t>(f) * mixChannels + c] =
+                                                (c == 0) ? l : (c == 1) ? r : 0.f;
+                                        }
                                     }
                                 }
                             } else {
@@ -311,10 +357,16 @@ private:
                                 for (UINT32 f = 0; f < available; ++f) {
                                     const float l = convertBuf[static_cast<size_t>(f) * 2];
                                     const float r = convertBuf[static_cast<size_t>(f) * 2 + 1];
-                                    for (int c = 0; c < mixChannels; ++c) {
-                                        const float s = (c == 0) ? l : (c == 1) ? r : 0.f;
-                                        const float clamped = s < -1.f ? -1.f : (s > 1.f ? 1.f : s);
-                                        out[static_cast<size_t>(f) * mixChannels + c] = static_cast<int16_t>(clamped * 32767.f);
+                                    if (mixChannels == 1) {
+                                        const float m = (l + r) * 0.5f;
+                                        const float safe = std::isfinite(m) ? std::clamp(m, -1.f, 1.f) : 0.f;
+                                        out[f] = static_cast<int16_t>(std::lrintf(safe * 32767.f));
+                                    } else {
+                                        for (int c = 0; c < mixChannels; ++c) {
+                                            const float s = (c == 0) ? l : (c == 1) ? r : 0.f;
+                                            const float safe = std::isfinite(s) ? std::clamp(s, -1.f, 1.f) : 0.f;
+                                            out[static_cast<size_t>(f) * mixChannels + c] = static_cast<int16_t>(std::lrintf(safe * 32767.f));
+                                        }
                                     }
                                 }
                             }
@@ -327,12 +379,14 @@ private:
                     }
                 }
                 if (!useEventMode) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(4));
+                    if (stopEvent) WaitForSingleObject(stopEvent, 4);
+                    else std::this_thread::sleep_for(std::chrono::milliseconds(4));
                 }
             }
             releaseSession();
             if (deviceInvalidated && running.load(std::memory_order_acquire)) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(250));
+                if (stopEvent) WaitForSingleObject(stopEvent, 250);
+                else std::this_thread::sleep_for(std::chrono::milliseconds(250));
                 continue;
             }
             break;
@@ -441,17 +495,28 @@ private:
             const int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::steady_clock::now() - begin).count();
             engine.recordCallbackDurationNs(ns);
-            snd_pcm_sframes_t written = snd_pcm_writei(pcm, scratch.data(), static_cast<snd_pcm_uframes_t>(blockFrames));
-            if (written < 0) {
-                if (written == -EPIPE) {
-                    xrunCount.fetch_add(1, std::memory_order_relaxed);
-                    snd_pcm_prepare(pcm);
+            snd_pcm_uframes_t offset = 0;
+            bool unrecoverable = false;
+            while (offset < static_cast<snd_pcm_uframes_t>(blockFrames) && running.load(std::memory_order_acquire)) {
+                snd_pcm_sframes_t written = snd_pcm_writei(
+                    pcm,
+                    scratch.data() + offset * 2,
+                    static_cast<snd_pcm_uframes_t>(blockFrames) - offset);
+                if (written < 0) {
+                    if (written == -EPIPE) {
+                        xrunCount.fetch_add(1, std::memory_order_relaxed);
+                        if (snd_pcm_prepare(pcm) < 0) { unrecoverable = true; break; }
+                    } else if (snd_pcm_recover(pcm, static_cast<int>(written), 1) < 0) {
+                        unrecoverable = true;
+                        break;
+                    }
                 } else {
-                    snd_pcm_recover(pcm, static_cast<int>(written), 1);
+                    offset += static_cast<snd_pcm_uframes_t>(written);
                 }
             }
+            if (unrecoverable) break;
         }
-        snd_pcm_drain(pcm);
+        snd_pcm_drop(pcm);
         snd_pcm_close(pcm);
     }
 #endif
@@ -471,6 +536,10 @@ private:
                 std::chrono::steady_clock::now() - begin).count();
             engine.recordCallbackDurationNs(ns);
             nextWake += period;
+            const auto now = std::chrono::steady_clock::now();
+            if (now - nextWake > std::chrono::milliseconds(100)) {
+                nextWake = now;
+            }
             std::this_thread::sleep_until(nextWake);
         }
     }

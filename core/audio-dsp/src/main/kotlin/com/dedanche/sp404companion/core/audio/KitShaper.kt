@@ -296,7 +296,10 @@ object KitShaper {
                 PadRenderRecipe(velocities[index], tailLimit, masterColor, profile),
                 checkCancelled,
                 previewStandardRate = previewStandardRate
-            ).also { onPadReady?.invoke(it) }
+            ).also {
+                checkCancelled()
+                onPadReady?.invoke(it)
+            }
         }
         return pads.toMutableList().apply { order.forEachIndexed { index, position -> this[position] = shaped[index] } }
     }
@@ -554,6 +557,7 @@ object KitShaper {
             return if (pad.membranePatch.role == MembranePadRole.RIM_CLICK) -17.5f else -14.0f
         }
         pad.vintageDrumPatch?.let { vp ->
+            if (!VintageDrumSynth.hasActivePreset(vp.presetId)) return -15.5f
             val fam = VintageDrumSynth.presetInfo(vp.presetId).familyId
             return when (fam) {
                 0 -> -13.5f // Kick

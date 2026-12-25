@@ -115,6 +115,7 @@ fun main() = application {
             windowPrefs.commit(
                 mapOf("maximized" to (windowState.placement == WindowPlacement.Maximized)) + sizeMap + positionMap
             )
+            viewModel.release()
             exitApplication()
         },
         state = windowState,
@@ -136,7 +137,8 @@ fun main() = application {
                 val hasAnyMod = hasCmd || event.isAltPressed
                 when {
                     event.key == Key.Escape -> DesktopBackDispatcher.dispatchBack()
-                    event.key == Key.Spacebar && !hasAnyMod && !DesktopBackDispatcher.hasOpenHandlers -> {
+                    DesktopBackDispatcher.hasOpenHandlers -> false
+                    event.key == Key.Spacebar && !hasAnyMod -> {
                         viewModel.toggleGroovePlay()
                         true
                     }
@@ -160,24 +162,24 @@ fun main() = application {
                         viewModel.undoSelectedPadEdit()
                         true
                     }
-                    event.key == Key.R && hasCmd && !DesktopBackDispatcher.hasOpenHandlers -> {
+                    event.key == Key.R && hasCmd -> {
                         viewModel.rerollSelectedPad()
                         true
                     }
-                    event.key == Key.M && hasCmd && !DesktopBackDispatcher.hasOpenHandlers -> {
+                    event.key == Key.M && hasCmd -> {
                         viewModel.mutateSelectedPad()
                         true
                     }
-                    event.key == Key.L && hasCmd && !DesktopBackDispatcher.hasOpenHandlers -> {
+                    event.key == Key.L && hasCmd -> {
                         val idx = viewModel.state.value.selectedPadIndex.coerceIn(0, 15)
                         viewModel.toggleActivePadLock(idx)
                         true
                     }
-                    event.key == Key.S && hasCmd && !DesktopBackDispatcher.hasOpenHandlers -> {
+                    event.key == Key.S && hasCmd -> {
                         exportSelectedPadQuickWav(viewModel)
                         true
                     }
-                    !hasAnyMod && !DesktopBackDispatcher.hasOpenHandlers && (
+                    !hasAnyMod && (
                         event.key == Key.DirectionLeft ||
                             event.key == Key.DirectionRight ||
                             event.key == Key.DirectionUp ||
@@ -252,22 +254,28 @@ private fun DesktopAppRoot(
     }
 
     fun pickSaveFile(title: String, defaultName: String): File? {
-        val dialog = FileDialog(null as Frame?, title, FileDialog.SAVE).apply {
-            file = defaultName
-            isVisible = true
+        val dialog = FileDialog(null as Frame?, title, FileDialog.SAVE)
+        return try {
+            dialog.file = defaultName
+            dialog.isVisible = true
+            val dir = dialog.directory ?: return null
+            val name = dialog.file ?: return null
+            File(dir, name)
+        } finally {
+            dialog.dispose()
         }
-        val dir = dialog.directory ?: return null
-        val name = dialog.file ?: return null
-        return File(dir, name)
     }
 
     fun pickOpenFile(title: String): File? {
-        val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD).apply {
-            isVisible = true
+        val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
+        return try {
+            dialog.isVisible = true
+            val dir = dialog.directory ?: return null
+            val name = dialog.file ?: return null
+            File(dir, name)
+        } finally {
+            dialog.dispose()
         }
-        val dir = dialog.directory ?: return null
-        val name = dialog.file ?: return null
-        return File(dir, name)
     }
 
     fun pickFolder(title: String): File? {
@@ -300,8 +308,8 @@ private fun DesktopAppRoot(
             val confirmAction = {
                 JOptionPane.showConfirmDialog(
                     null,
-                    "Carte SD SP-404MK2 détectée :\n${root.absolutePath}\n\nUtiliser ce dossier ?",
-                    "404BOOM — Carte SD",
+                    "SP-404MK2 SD card detected:\n${root.absolutePath}\n\nUse this folder?",
+                    "404BOOM — SD Card",
                     JOptionPane.YES_NO_OPTION,
                     JOptionPane.QUESTION_MESSAGE
                 ).let { useDetected = it == JOptionPane.YES_OPTION }
@@ -402,7 +410,7 @@ private fun exportSelectedPadQuickWav(viewModel: RandomPadGeneratorViewModel) {
     val padIdx = state.selectedPadIndex.coerceIn(0, 15)
     val slot = state.activePads.getOrNull(padIdx) ?: return
     val pad = slot.kitPad
-    val samples = pad.stereoPcm?.takeIf { it.isNotEmpty() } ?: pad.pcm
+    val samples = (pad.stereoPcm?.takeIf { it.isNotEmpty() } ?: pad.pcm).copyOf()
     if (samples.isEmpty()) return
     val channels = if (pad.stereoPcm?.isNotEmpty() == true) 2 else 1
     val safeName = pad.name
@@ -412,30 +420,35 @@ private fun exportSelectedPadQuickWav(viewModel: RandomPadGeneratorViewModel) {
         .ifBlank { "PAD_%02d".format(Locale.ROOT, padIdx + 1) }
     val desktopDir = File(System.getProperty("user.home"), "Desktop")
     val outDir = File(if (desktopDir.isDirectory) desktopDir else File(System.getProperty("user.home")), "404BOOM_Exports")
-    runCatching {
-        outDir.mkdirs()
-        val outFile = File(outDir, "%02d_%s.wav".format(Locale.ROOT, padIdx + 1, safeName))
-        val dataSize = samples.size * 2
-        val sampleRate = 48000
-        val buf = ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN)
-        buf.put("RIFF".toByteArray(Charsets.US_ASCII))
-        buf.putInt(36 + dataSize)
-        buf.put("WAVE".toByteArray(Charsets.US_ASCII))
-        buf.put("fmt ".toByteArray(Charsets.US_ASCII))
-        buf.putInt(16)
-        buf.putShort(1)
-        buf.putShort(channels.toShort())
-        buf.putInt(sampleRate)
-        buf.putInt(sampleRate * channels * 2)
-        buf.putShort((channels * 2).toShort())
-        buf.putShort(16)
-        buf.put("data".toByteArray(Charsets.US_ASCII))
-        buf.putInt(dataSize)
-        for (s in samples) buf.putShort(s)
-        outFile.writeBytes(buf.array())
-        val isWindows = System.getProperty("os.name").orEmpty().lowercase(Locale.ROOT).contains("win")
-        if (isWindows) {
-            runCatching { ProcessBuilder("explorer.exe", "/select,", outFile.absolutePath).start() }
+    Thread {
+        try {
+            outDir.mkdirs()
+            val outFile = File(outDir, "%02d_%s.wav".format(Locale.ROOT, padIdx + 1, safeName))
+            val dataSize = samples.size * 2
+            val sampleRate = 48000
+            val buf = ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN)
+            buf.put("RIFF".toByteArray(Charsets.US_ASCII))
+            buf.putInt(36 + dataSize)
+            buf.put("WAVE".toByteArray(Charsets.US_ASCII))
+            buf.put("fmt ".toByteArray(Charsets.US_ASCII))
+            buf.putInt(16)
+            buf.putShort(1)
+            buf.putShort(channels.toShort())
+            buf.putInt(sampleRate)
+            buf.putInt(sampleRate * channels * 2)
+            buf.putShort((channels * 2).toShort())
+            buf.putShort(16)
+            buf.put("data".toByteArray(Charsets.US_ASCII))
+            buf.putInt(dataSize)
+            for (s in samples) buf.putShort(s)
+            outFile.writeBytes(buf.array())
+            viewModel.notifyUsbPermissionDenied("EXPORTED WAV: ${outFile.name}")
+            val isWindows = System.getProperty("os.name").orEmpty().lowercase(Locale.ROOT).contains("win")
+            if (isWindows) {
+                runCatching { ProcessBuilder("explorer.exe", "/select,", outFile.absolutePath).start() }
+            }
+        } catch (e: Exception) {
+            viewModel.notifyUsbPermissionDenied("WAV EXPORT FAILED: ${e.message ?: "IO ERROR"}")
         }
-    }
+    }.apply { isDaemon = true; name = "QuickWavExport"; start() }
 }

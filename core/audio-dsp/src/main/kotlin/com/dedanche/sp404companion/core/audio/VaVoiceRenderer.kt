@@ -472,6 +472,7 @@ object VaVoiceRenderer {
         var dPhase = 0.0
 
         fun execute(): ShortArray {
+            val whiteNoiseScale = if (SynthesisRenderProfile.current == SynthesisRenderProfile.ORIGINAL) 1.0 else kotlin.math.sqrt(renderRate / 96000.0)
             for (i in 0 until length * oversample) {
                 RenderCancellation.checkpoint(i)
                 if ((i and 1023) == 0) checked()
@@ -497,7 +498,7 @@ object VaVoiceRenderer {
                 }
                 dPhase = TWO_PI * oscPitch / renderRate
                 phase = (phase + dPhase).let { if (it >= TWO_PI) it % TWO_PI else it }
-                val white = noise909?.process() ?: noiseRng.nextSignedDouble()
+                val white = noise909?.process() ?: (noiseRng.nextSignedDouble() * whiteNoiseScale)
                 lowNoise += highPassAlpha * (white - lowNoise)
                 val highNoise = white - lowNoise
 

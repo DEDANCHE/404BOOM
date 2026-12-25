@@ -26,7 +26,9 @@ class SeqProjectStorage(
     }
 
     private companion object {
-        val writer = Executors.newSingleThreadScheduledExecutor()
+        val writer = Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "SeqProjectStorage").apply { isDaemon = true }
+        }
         val writesByStore = WeakHashMap<Any, ProjectWrites>()
     }
 

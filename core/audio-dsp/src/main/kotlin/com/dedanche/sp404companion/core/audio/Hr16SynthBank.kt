@@ -10,7 +10,7 @@ object Hr16SynthBank {
     const val VOICE_COUNT = 16
     const val MACHINE = 23
     private const val MODEL_PATH = "/old/synth/hr16.osm"
-    private const val DEFAULT_SEED = 1988
+    private const val DEFAULT_SEED = 1001
 
     private val sources = IntArray(VOICE_COUNT) { Hr16Hardware.FIRST_ID + it }
     private val rendered = ConcurrentHashMap<Int, FloatArray>()

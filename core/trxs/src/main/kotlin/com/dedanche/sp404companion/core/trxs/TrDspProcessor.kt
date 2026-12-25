@@ -237,20 +237,37 @@ object TrDspProcessor {
                 bb.int // byteRate
                 bb.short // blockAlign
                 bitsPerSample = bb.short.toInt() and 0xFFFF
-                if (fmtTag == 0xFFFE && chunkSizeU >= 40L && chunkStart + 26 <= bb.limit()) {
-                    fmtTag = bb.getShort(chunkStart + 24).toInt() and 0xFFFF
+                if (fmtTag == 0xFFFE && chunkSizeU >= 40L && remaining >= 40L && chunkStart + 40 <= bb.limit()) {
+                    val subTag = bb.getShort(chunkStart + 24).toInt() and 0xFFFF
+                    val guidValid = (subTag == 1 || subTag == 3) &&
+                        bb.getShort(chunkStart + 26).toInt() == 0 &&
+                        bb.getShort(chunkStart + 28).toInt() == 0 &&
+                        bb.getShort(chunkStart + 30).toInt() == 0x0010 &&
+                        (bb.get(chunkStart + 32).toInt() and 0xFF) == 0x80 &&
+                        bb.get(chunkStart + 33).toInt() == 0 &&
+                        bb.get(chunkStart + 34).toInt() == 0 &&
+                        (bb.get(chunkStart + 35).toInt() and 0xFF) == 0xAA &&
+                        bb.get(chunkStart + 36).toInt() == 0 &&
+                        (bb.get(chunkStart + 37).toInt() and 0xFF) == 0x38 &&
+                        (bb.get(chunkStart + 38).toInt() and 0xFF) == 0x9B &&
+                        (bb.get(chunkStart + 39).toInt() and 0xFF) == 0x71
+                    fmtTag = if (guidValid) subTag else 0xFFFF
+                } else if (fmtTag == 0xFFFE) {
+                    fmtTag = 0xFFFF
                 }
                 foundFmt = true
             } else if (chunkName == "data") {
                 dataOffset = chunkStart
+                if (chunkSizeU == 0xFFFFFFFFL && ds64DataSize <= 0L) {
+                    if (forHardware) throw IllegalArgumentException("TRUNCATED WAV DATA")
+                    return null
+                }
                 if (forHardware) {
                     val declared = if (chunkSizeU == 0xFFFFFFFFL) ds64DataSize else chunkSizeU
                     require(declared <= remaining) { "TRUNCATED WAV DATA" }
                 }
-                val effectiveSize = if (chunkSizeU == 0xFFFFFFFFL && ds64DataSize > 0L) {
+                val effectiveSize = if (chunkSizeU == 0xFFFFFFFFL) {
                     minOf(ds64DataSize, remaining)
-                } else if (chunkSizeU == 0xFFFFFFFFL) {
-                    remaining
                 } else {
                     minOf(chunkSizeU, remaining)
                 }

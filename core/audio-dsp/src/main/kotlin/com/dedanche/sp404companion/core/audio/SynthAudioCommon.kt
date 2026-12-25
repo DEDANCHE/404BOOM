@@ -989,7 +989,9 @@ object SynthAudioCommon {
         }
 
         val isMallet = pad.malletPatch != null
-        val isVintageKick = pad.vintageDrumPatch?.let { VintageDrumSynth.presetInfo(it.presetId).familyId == 0 } == true
+        val isVintageKick = pad.vintageDrumPatch?.let {
+            VintageDrumSynth.hasActivePreset(it.presetId) && VintageDrumSynth.presetInfo(it.presetId).familyId == 0
+        } == true
         val isLowAnchor = !isMallet && (
             pad.sub808Patch != null ||
                 isVintageKick ||

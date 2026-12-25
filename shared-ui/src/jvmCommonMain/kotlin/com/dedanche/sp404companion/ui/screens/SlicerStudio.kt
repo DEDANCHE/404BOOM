@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -308,12 +309,44 @@ private fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Col
         val origin = if (anchor == null) middle - span / 2 else anchor.first - (span * anchor.second).roundToInt()
         mutableIntStateOf(origin.coerceIn(0, max(0, s.frames - span)))
     }
+    var canvasWidthPx by remember { mutableIntStateOf(1) }
     val active = s.selected
     val currentStart = rememberUpdatedState(start)
     val currentSpan = rememberUpdatedState(span)
+    val zoomedChannelBins = remember(audio, start, span, canvasWidthPx) {
+        if (audio == null || span > 131072 || canvasWidthPx <= 0) null
+        else {
+            val channels = audio.channels
+            val points = minOf(canvasWidthPx, span)
+            val precision = audio.pcmFloat?.takeIf { it.size == audio.pcmData.size }
+            Array(channels) { ch ->
+                val lows = FloatArray(points)
+                val highs = FloatArray(points)
+                val framesA = IntArray(points)
+                val spansB = IntArray(points)
+                for (i in 0 until points) {
+                    val a = start + (i.toLong() * span / points).toInt()
+                    val b = start + ((i + 1L) * span / points).toInt()
+                    var low = 1f
+                    var high = -1f
+                    for (frame in a until b) {
+                        val index = frame * channels + ch
+                        val sample = (precision?.get(index) ?: (audio.pcmData[index] / 32768f)).coerceIn(-1f, 1f)
+                        low = min(low, sample)
+                        high = max(high, sample)
+                    }
+                    lows[i] = low
+                    highs[i] = high
+                    framesA[i] = a
+                    spansB[i] = b - a
+                }
+                Triple(lows, highs, framesA to spansB)
+            }
+        }
+    }
     Box(modifier.background(lerp(bg, fg, .055f), shape).border(1.dp, fg.copy(.32f), shape)
         .padding(6.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize().semantics { contentDescription = "Slice waveform, zoom ${s.zoom}" }
+        Canvas(Modifier.fillMaxSize().onSizeChanged { canvasWidthPx = it.width.coerceAtLeast(1) }.semantics { contentDescription = "Slice waveform, zoom ${s.zoom}" }
             .pointerInput(s, enabled) {
                 if (!enabled) return@pointerInput
                 awaitPointerEventScope {
@@ -402,32 +435,24 @@ private fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Col
             drawRect(accent.copy(.19f), Offset(left, 0f), Size(right - left, size.height))
             val data = peaks
             val width = size.width.toInt().coerceAtLeast(1)
-            if (audio != null && span <= 131072) {
-                // At high magnification use actual signed samples instead of stretching overview bins.
-                val channels = audio.channels
+            if (audio != null && zoomedChannelBins != null) {
+                // At high magnification use memoized signed sample bins instead of recomputing every frame.
+                val channels = zoomedChannelBins.size
                 val lane = size.height / channels
-                val precision = audio.pcmFloat?.takeIf { it.size == audio.pcmData.size }
                 for (ch in 0 until channels) {
+                    val (lows, highs, frameMeta) = zoomedChannelBins[ch]
+                    val (framesA, spansB) = frameMeta
                     val center = (ch + .5f) * lane
                     drawLine(fg.copy(.28f), Offset(0f, center), Offset(size.width, center))
                     var previous: Offset? = null
-                    val points = minOf(width, span)
+                    val points = lows.size
                     for (i in 0 until points) {
-                        val a = start + (i.toLong() * span / points).toInt()
-                        val b = start + ((i + 1L) * span / points).toInt()
-                        var low = 1f
-                        var high = -1f
-                        for (frame in a until b) {
-                            val index = frame * channels + ch
-                            val sample = (precision?.get(index) ?: (audio.pcmData[index] / 32768f)).coerceIn(-1f, 1f)
-                            low = min(low, sample)
-                            high = max(high, sample)
-                        }
+                        val a = framesA[i]
                         val px = x(a)
                         val ink = waveInk(a, px in left..right)
-                        val top = Offset(px, center - high * lane * .47f)
-                        val bottom = Offset(px, center - low * lane * .47f)
-                        if (b - a > 1) drawLine(ink, top, bottom, 1.3f)
+                        val top = Offset(px, center - highs[i] * lane * .47f)
+                        val bottom = Offset(px, center - lows[i] * lane * .47f)
+                        if (spansB[i] > 1) drawLine(ink, top, bottom, 1.3f)
                         val point = (top + bottom) * .5f
                         previous?.let { drawLine(ink, it, point, 1.35f) }
                         if (width / span >= 5) drawCircle(ink, 1.8f, point)
@@ -1156,7 +1181,7 @@ internal fun SlicerStudio(
                             minus = { set(max(low, current - step)) }, plus = { set(min(high, current + step)) },
                             normalized = norm(current), bipolar = low < 0, zeroNormalized = norm(0),
                             resetNormalized = norm(initial), onSetNormalized = { set(quantize(it)) },
-                            formatPreview = { display(quantize(it)) }, stateKey = "slicer-$title"),
+                            formatPreview = { display(quantize(it)) }, stateKey = "slicer-${s.selected}-$title"),
                             fg, tr?.muted ?: fg, accent, Modifier.fillMaxWidth().height(40.dp), ready)
                     } else if (title.startsWith("FADE") || title == "BPM") {
                         Label("$title    ${display(current)}", fg)

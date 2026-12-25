@@ -730,7 +730,7 @@ object AdditiveVoiceRenderer {
                 SynthAudioCommon.fastSinNorm(u) * (1.0 - u) * malletGain * hertzianPulseScale
             } else 0.0
             val malletSig = hertzianPulse + if (malletEnv > 1e-4) {
-                val exc = malletSvf!!.processBandPass(noiseRng.nextSignedDouble()) * malletEnv * malletGain
+                val exc = malletSvf!!.processBandPass(noiseRng.nextSignedDouble() * kotlin.math.sqrt(renderRate / 96000.0)) * malletEnv * malletGain
                 malletEnv *= malletDecayStep
                 exc
             } else 0.0
@@ -748,7 +748,7 @@ object AdditiveVoiceRenderer {
                 } else noiseEnv
                 val white = if (effNoiseEnv > 1e-5) {
                     noiseDrainLeft = noiseDrainReset
-                    noiseRng.nextSignedDouble() * effNoiseEnv
+                    noiseRng.nextSignedDouble() * kotlin.math.sqrt(renderRate / 96000.0) * effNoiseEnv
                 } else {
                     if (noiseDrainLeft > 0) noiseDrainLeft--
                     0.0

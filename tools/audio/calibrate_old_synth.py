@@ -310,6 +310,44 @@ RX5_VOICES = (
     (15, "15_crash.wav", "CRASH", 3, 16),
 )
 
+RX5B_VOICES = (
+    (16, "16_heavy_k2.wav", "HVY BD 1", 0, 6),
+    (17, "17_heavy_k3.wav", "HVY BD 2", 0, 6),
+    (18, "18_heavy_s2.wav", "HVY SD 1", 1, 8),
+    (19, "19_claps.wav", "CLAPS", 4, 8),
+    (20, "20_hh_pedal.wav", "PHH", 3, 12),
+    (21, "21_heavy_s3.wav", "HVY SD 2", 1, 8),
+    (22, "22_china.wav", "CHINA", 3, 16),
+    (23, "23_rim1.wav", "RIM 1", 7, 6),
+    (24, "24_etom1.wav", "ETOM 1", 2, 8),
+    (25, "25_etom2.wav", "ETOM 2", 2, 8),
+    (26, "26_etom3.wav", "ETOM 3", 2, 8),
+    (27, "27_etom4.wav", "ETOM 4", 2, 8),
+    (28, "28_cowbell2.wav", "COWBELL 2", 5, 12),
+    (29, "29_fmperc1.wav", "FM PERC", 5, 12),
+    (30, "30_conga_lo.wav", "CONGA LO", 2, 8),
+    (31, "31_ride_cup.wav", "RIDE CUP", 3, 16),
+)
+
+RX5C_VOICES = (
+    (32, "32_timpani.wav", "TIMPANI", 2, 8),
+    (33, "33_heavy_t1.wav", "HVY TOM 1", 2, 8),
+    (34, "34_conga_h1.wav", "CONGA H1", 2, 8),
+    (35, "35_conga_h2.wav", "CONGA H2", 2, 8),
+    (36, "36_castanet.wav", "CASTANET", 7, 8),
+    (37, "37_bongo_hi.wav", "BONGO HI", 2, 8),
+    (38, "38_bongo_lo.wav", "BONGO LO", 2, 8),
+    (39, "39_whistle.wav", "WHISTLE", 5, 12),
+    (40, "40_timbale_hi.wav", "TIMBAL H", 2, 12),
+    (41, "41_timbale_lo.wav", "TIMBAL L", 2, 12),
+    (42, "42_cuica.wav", "CUICA", 2, 8),
+    (43, "43_agogo_lo.wav", "AGOGO LO", 5, 12),
+    (44, "44_agogo_hi.wav", "AGOGO HI", 5, 12),
+    (45, "45_glass.wav", "GLASS FX", 5, 12),
+    (46, "46_fwperc2.wav", "FM PERC 2", 5, 12),
+    (47, "47_mallet_crash.wav", "MLT CRASH", 3, 16),
+)
+
 TR505_REFINE_PARTIALS = {
     322: 18,
     321: 12,
@@ -1538,7 +1576,7 @@ def drumulator_voices():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("machine", choices=["dmx", "sp12", "drumtraks", "lm2", "drumulator", "tr626", "tr505", "tr707", "tr727", "ddd1", "hr16", "rx5"])
+    parser.add_argument("machine", choices=["dmx", "sp12", "drumtraks", "lm2", "drumulator", "tr626", "tr505", "tr707", "tr727", "ddd1", "hr16", "rx5", "rx5b", "rx5c"])
     parser.add_argument("--report", action="store_true", help="print fit scores only; do not write the model")
     parser.add_argument("--wav", type=Path, help="write reference/synth WAV pairs to this folder")
     parser.add_argument("--voice", type=int, help="fit only this preset id")
@@ -1741,11 +1779,11 @@ def main():
                     w.setnchannels(1); w.setsampwidth(2); w.setframerate(clock)
                     w.writeframes((np.clip(out, -1, 1) * 32767).astype("<i2").tobytes())
             models.append((vid, model))
-    elif args.machine in ("tr707", "tr727", "ddd1", "hr16", "rx5"):
-        voices = {"tr707": TR707_VOICES, "tr727": TR727_VOICES, "ddd1": DDD1_VOICES, "hr16": HR16_VOICES, "rx5": RX5_VOICES}[args.machine]
-        subdir = args.machine
-        seed_base = {"tr707": 1985, "tr727": 1986, "ddd1": 1987, "hr16": 1988, "rx5": 1989}[args.machine]
-        clock = 32000 if args.machine in ("ddd1", "hr16", "rx5") else 25000
+    elif args.machine in ("tr707", "tr727", "ddd1", "hr16", "rx5", "rx5b", "rx5c"):
+        voices = {"tr707": TR707_VOICES, "tr727": TR727_VOICES, "ddd1": DDD1_VOICES, "hr16": HR16_VOICES, "rx5": RX5_VOICES, "rx5b": RX5B_VOICES, "rx5c": RX5C_VOICES}[args.machine]
+        subdir = "rx5" if args.machine in ("rx5b", "rx5c") else args.machine
+        seed_base = {"tr707": 1985, "tr727": 1986, "ddd1": 1987, "hr16": 1988, "rx5": 1989, "rx5b": 1989, "rx5c": 1989}[args.machine]
+        clock = 32000 if args.machine in ("ddd1", "hr16", "rx5", "rx5b", "rx5c") else 25000
         clean_dac = lambda x: x
         for vid, filename, label, family, max_partials in voices:
             if args.voice is not None and vid != args.voice:
@@ -1795,8 +1833,8 @@ def main():
                     w.writeframes((np.clip(out, -1, 1) * 32767).astype("<i2").tobytes())
             models.append((vid, model))
     if not args.report:
-        name = {"dmx": "DMX", "sp12": "SP12", "drumtraks": "DRUMTRAKS", "lm2": "LM2", "drumulator": "DRUMULATOR", "tr626": "TR626", "tr505": "TR505", "tr707": "TR707", "tr727": "TR727", "ddd1": "DDD1", "hr16": "HR16", "rx5": "RX5"}[args.machine]
-        filename = {"dmx": "dmx.osm", "sp12": "sp12.osm", "drumtraks": "drumtraks.osm", "lm2": "lm2.osm", "drumulator": "drumulator.osm", "tr626": "tr626.osm", "tr505": "tr505.osm", "tr707": "tr707.osm", "tr727": "tr727.osm", "ddd1": "ddd1.osm", "hr16": "hr16.osm", "rx5": "rx5.osm"}[args.machine]
+        name = {"dmx": "DMX", "sp12": "SP12", "drumtraks": "DRUMTRAKS", "lm2": "LM2", "drumulator": "DRUMULATOR", "tr626": "TR626", "tr505": "TR505", "tr707": "TR707", "tr727": "TR727", "ddd1": "DDD1", "hr16": "HR16", "rx5": "RX5", "rx5b": "RX5", "rx5c": "RX5"}[args.machine]
+        filename = {"dmx": "dmx.osm", "sp12": "sp12.osm", "drumtraks": "drumtraks.osm", "lm2": "lm2.osm", "drumulator": "drumulator.osm", "tr626": "tr626.osm", "tr505": "tr505.osm", "tr707": "tr707.osm", "tr727": "tr727.osm", "ddd1": "ddd1.osm", "hr16": "hr16.osm", "rx5": "rx5.osm", "rx5b": "rx5b.osm", "rx5c": "rx5c.osm"}[args.machine]
         path = args.out or (RES / "synth" / filename)
         write_models(path, name, models)
 

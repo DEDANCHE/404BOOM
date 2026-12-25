@@ -28,7 +28,7 @@ The Windows app supports local kit ZIP and folder exports, active kit packs, and
 | Group | Tabs |
 | --- | --- |
 | `[ENG1]` | `[VA]` virtual analog drums (including hardware-calibrated `8X8` & `9X9` profiles and SHATTA on both machines), `[FM]` FM percussion, **`[HYB]` 3-layer hybrid drum synth** (VA / Modal-Comb body, FM 2-op / HP click attack, resonant multimode noise SVF & SP-1200-style grit), `[ADD]` additive synthesis, `[808]` tuned sub-bass, `[CHP]` chiptune percussion |
-| `[ENG2]` | `[PRC]` membrane percussion, `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled idiophones (Marimba, Xylophone, Balafon, Celesta, Kalimba, Music Box, Vibraphone — grouped by instrument), `[OLD]` seven vintage machines rendered by synthesis |
+| `[ENG2]` | `[PRC]` membrane percussion (12 genres, 12/12 calibrated), `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled idiophones (Marimba, Xylophone, Balafon, Celesta, Kalimba, Music Box, Vibraphone — grouped by instrument), `[OLD]` twelve vintage machines rendered by synthesis |
 | `[ENG3]` | Dedicated 16-pad instrument banks listed below |
 
 | Bank | Pads |
@@ -43,8 +43,8 @@ The five banks draw from the cross-engine `ANY` pool. `[CB]` includes synthesize
 
 ### Genre selection
 
-- `[VA]` TR-808/TR-909, `[808]`, `[FM]`, and `[ADD]` use a curated active menu and matching `ANY` pool. `[HYB]` exposes 12 concrete genres plus `ANY`.
-- `[PRC]`, `[LAT]`, `[AFR]` and `[ASI]` keep their **complete** genre lists. Their `ANY` pools include every concrete style.
+- `[VA]` TR-808/TR-909, `[808]`, `[FM]`, `[ADD]`, and `[PRC]` each use a curated 12-genre active menu (with full 16-pad specialization across `[ADD]` and `[PRC]`) and matching `ANY` pool. `[HYB]` exposes 12 concrete genres plus `ANY`.
+- `[LAT]`, `[AFR]` and `[ASI]` keep their **complete** genre lists with specialized 16-pad labels and voicings across all pads (preserving every acoustic reference match). Their `ANY` pools include every concrete style.
 - Each acoustic genre applies an explicit profile over the renderer inputs—decay, drive, tone/cutoff, resonance, cavity/barrel response, pitch behavior and genre-specific excitation—before a bounded per-roll variation is applied.
 - `[MLT]` remains grouped by instrument, while `[CHP]`, `[OLD]` and `[ENG3]` keep their established catalogs.
 - SHATTA is available where supported across electronic and acoustic engines; Bèlè and Gwo Ka remain available in the applicable `[PRC]`, `[LAT]`, `[AFR]`, `[VA]`, `[FM]`, `[ADD]` and `[808]` kits (and `AMAPIANO_SHATTA` in `[HYB]`).
@@ -121,7 +121,7 @@ Copyright © 2026 DEDANCHE.
 
 ### `[OLD]` Vintage Drums
 
-`[OLD]` supplies sounds to the five `[ENG3]` banks. Tap **[MACHINE]** to choose one of seven synthesized drum machines.
+`[OLD]` supplies sounds to the five `[ENG3]` banks. Tap **[MACHINE]** to choose one of **twelve synthesized drum machines** (all voice and pad names omit the `SYNTH` prefix):
 
 - **DMX SYNTH** — the DMX kit rendered by pure synthesis (no samples). Each voice model was fitted only to the bundled DMX voice at its playback clock by `tools/audio/calibrate_old_synth.py`, then written to a virtual 8-bit companded EPROM and played through the DMX clock and DAC stage. `PIT` changes the playback clock like the DMX.
 - **LM2 SYNTH** — 16-pad LM2 kit rendered by pure synthesis and calibrated only on the bundled LM-2 capture/ROM resources.
@@ -130,7 +130,12 @@ Copyright © 2026 DEDANCHE.
 - **SP-12 SYNTH** — Kit A and Kit B rendered by pure synthesis. Both kits use models fitted only to the bundled SP-12 ROM slices and reproduced through a virtual 12-bit SP-12 DAC.
 - **505 SYNTH** — 16-pad pure-synthesis 505 kit calibrated only on the bundled 25 kHz TR-505 voices.
 - **626 SYNTH** — Kit A and Kit B rendered by pure synthesis, calibrated only on the bundled 25 kHz TR-626 WAV voices.
-- Every `[OLD]` voice exposes independent `PIT`, `DEC`, `TON`, `DRV`, `PNC` and `RES` controls. `VOL` is fixed at 100%; all six controls are neutral by default to preserve the factory voicing.
+- **707 SYNTH** — 16-pad pure-synthesis TR-707 kit calibrated at 25 kHz clean float (no 8-bit tail noise floor).
+- **727 SYNTH** — 16-pad pure-synthesis TR-727 Latin percussion kit calibrated at 25 kHz clean float.
+- **DDD-1 SYNTH** — 16-pad pure-synthesis Korg DDD-1 (1986) kit calibrated at 32 kHz clean float.
+- **HR-16 SYNTH** — 16-pad pure-synthesis Alesis HR-16 (1987) kit calibrated at 32 kHz clean float.
+- **RX5 SYNTH** — Yamaha RX5 (1986) calibrated at 32 kHz clean float from KB6 hardware references across **three banks (48 voices)**: **Kit A** (standard 16-pad kit), **Kit B** (Heavy kicks/snares, 4 E-Toms, China, FM Perc & Ride Cup), and **Kit C** (Timpani, Congas, Bongos, Timbales, Cuica, Agogo, Castanet, Whistle, Glass FX & Mallet Crash).
+- Every `[OLD]` voice exposes independent `PIT`, `DEC`, `TON`, `DRV`, `PNC` and `RES` controls (plus machine-specific `old.a` / `old.b` knobs such as `VCA` / `HPF`). `VOL` is fixed at 100%; all controls are neutral by default to preserve the factory voicing.
 - New kits start at 0 semitones and 100% pad level.
 
 ### `[FM]` Four-Operator Percussion
@@ -172,7 +177,7 @@ HYB uses the current BPM override when rolling a kit or a single pad. Otherwise 
 
 The ghost snare on pad 11 receives a 5–8 dB trim relative to the main snare's nominal gain, applied after level matching. The measured difference varies with the transient, drive and velocity. Open hats and cymbals use six inharmonic resonators. Claps combine staggered bursts with a second filtered strike. The GRIT control blends separate midrange and high-frequency saturation while the low band bypasses this stage.
 
-New rolls use the revised tuning and style settings. A seed alone may produce different results across versions. Use a HYB snapshot or WAV export to retain a specific performance.
+New rolls use the revised tuning and style settings (including 1,183-WAV calibrated NY Boom Bap voicing and refined per-genre articulation across all 11 other `[HYB]` styles). A seed alone may produce different results across versions. Use a HYB snapshot or WAV export to retain a specific performance.
 
 ### Caribbean & Engine Notes
 - `[HYB]`, `[PRC]`, `[LAT]`, `[AFR]`, `[VA]`, `[FM]`, `[ADD]`, and `[808]` include Shatta (99–110 BPM), Bèlè (100 BPM), and Gwo Ka (110 BPM) procedural kits and grooves (`[PRC]`, `[LAT]`, and `[AFR]` expose Bèlè/Gwo Ka in the active genre picker; `[HYB]` exposes `Amapiano / Shatta`).

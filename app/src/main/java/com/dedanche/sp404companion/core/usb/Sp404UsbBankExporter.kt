@@ -1025,7 +1025,9 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
         }
         cancellation?.let { throw it }
         if (recoveredPublished) return Result.success(Unit)
-        if (recovery.isFailure) export.exceptionOrNull()?.addSuppressed(recovery.exceptionOrNull())
+        recovery.exceptionOrNull()?.let { recoveryErr ->
+            export.exceptionOrNull()?.addSuppressed(recoveryErr)
+        }
         return export
     }
 
@@ -1166,6 +1168,7 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
             val samplePath = flashSamplePath(projectNum, bankChar, padOffset)
             var importStarted = false
             var importEnded = false
+            var currentAttempt: FlashPadAttempt? = null
             try {
                 requireActiveFlashProject(session, targetProj0)
                 importStarted = true
@@ -1178,6 +1181,7 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
                     val token = java.util.UUID.randomUUID().toString()
                     FlashPadAttempt(liveBlock.copyOf(Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN), flashStagingPath(samplePath, token))
                 }
+                currentAttempt = attempt
                 saveFlashReceipt(target, receipt)
                 ensureFlashOwner(session, target, receipt)
                 if (!alreadyPublished) {
@@ -1289,6 +1293,14 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
             } catch (failure: Exception) {
                 throw IllegalStateException("Bank $bankChar confirmed pads ${receipt.confirmed.sorted().map { it + 1 }}. ${failure.message}", failure)
             } finally {
+                val stagingToClean = currentAttempt?.takeIf { !it.publishStarted }?.stagingPath
+                if (stagingToClean != null && !importEnded && session.fileRepliesReliable && !session.fileReplyPending) {
+                    withContext(NonCancellable) {
+                        withTimeoutOrNull(2000L) {
+                            runCatching { unlinkRemoteFile(session, stagingToClean) }
+                        }
+                    }
+                }
                 if (importStarted && !importEnded) {
                     withContext(NonCancellable) {
                         withTimeoutOrNull(2800L) {
@@ -1679,7 +1691,8 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
                 } else {
                     if (pos + 16 > rawLen) break
                     val payloadLen = ByteBuffer.wrap(raw, pos + 12, 4).order(ByteOrder.LITTLE_ENDIAN).int
-                    if (payloadLen < 0 || payloadLen > (1 shl 20)) {
+                    val maxPayload = if (channel == Sp404UsbProtocol.CH_CONTROL) 64 * 1024 else 256 * 1024
+                    if (payloadLen < 0 || payloadLen > maxPayload) {
                         pos++
                         continue
                     }

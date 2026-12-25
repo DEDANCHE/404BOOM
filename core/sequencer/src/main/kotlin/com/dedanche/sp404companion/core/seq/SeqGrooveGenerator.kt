@@ -4,6 +4,7 @@ import com.dedanche.sp404companion.core.audio.AsciiGrooveSequencer
 import com.dedanche.sp404companion.core.audio.DrumVoice
 import com.dedanche.sp404companion.core.audio.GroovePreset
 import com.dedanche.sp404companion.core.audio.KitPad
+import com.dedanche.sp404companion.core.audio.drumVoice
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -270,8 +271,7 @@ object SeqGrooveGenerator {
     }
 
     private fun inferRole(pad: KitPad): SeqGenRole? {
-        val voice = pad.drumPatch?.voice ?: pad.fmPatch?.voice ?: pad.modalPatch?.voice ?: pad.hybridPatch?.voice ?:
-            pad.chipPatch?.voice ?: pad.additivePatch?.voice
+        val voice = pad.drumVoice()
         if (voice != null) return when (voice) {
             DrumVoice.KICK -> SeqGenRole.KICK
             DrumVoice.SNARE, DrumVoice.CLAP, DrumVoice.RIMSHOT -> SeqGenRole.SNARE
@@ -283,9 +283,9 @@ object SeqGrooveGenerator {
         val words = pad.name.lowercase(Locale.ROOT).split(Regex("[^a-z0-9]+")).toSet()
         return when {
             words.any { it in setOf("kick", "bd", "bassdrum") } -> SeqGenRole.KICK
-            words.any { it in setOf("snare", "sn", "clap", "rim", "rimshot") } -> SeqGenRole.SNARE
-            ("open" in words && words.any { it in setOf("hat", "hh", "hihat") }) || "oh" in words -> SeqGenRole.OPEN_HAT
-            words.any { it in setOf("hat", "hh", "ch", "hihat") } -> SeqGenRole.CLOSED_HAT
+            words.any { it in setOf("snare", "sn", "sd", "clap", "rim", "rimshot") } -> SeqGenRole.SNARE
+            ("open" in words && words.any { it in setOf("hat", "hh", "hihat") }) || words.any { it in setOf("oh", "ohh") } -> SeqGenRole.OPEN_HAT
+            words.any { it in setOf("hat", "hh", "ch", "chh", "phh", "hihat") } -> SeqGenRole.CLOSED_HAT
             words.any { it in setOf("perc", "tom", "shaker", "cowbell", "crash", "ride") } -> SeqGenRole.PERCUSSION
             else -> null
         }

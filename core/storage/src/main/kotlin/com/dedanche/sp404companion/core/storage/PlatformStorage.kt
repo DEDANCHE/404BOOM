@@ -55,8 +55,12 @@ class JvmAtomicFile(val baseFile: File) {
             stream.flush()
             stream.fd.sync()
             stream.close()
-            Files.move(newFile.toPath(), baseFile.toPath(),
-                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            try {
+                Files.move(newFile.toPath(), baseFile.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                Files.move(newFile.toPath(), baseFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
             legacyBackup.delete()
             baseFile.parentFile?.let { PcmStorageIo.syncDirectory(it) }
         } catch (e: Exception) {

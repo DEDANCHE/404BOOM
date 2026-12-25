@@ -56,9 +56,9 @@ enum class ModalDrumGenre(
 }
 
 data class ModalDrumPatch(
-    val voice: DrumVoice,
-    val fundamentalHz: Float,
-    val decayMs: Float,
+    val voice: DrumVoice = DrumVoice.KICK,
+    val fundamentalHz: Float = 120f,
+    val decayMs: Float = 220f,
     val geometry: ModalGeometry = ModalGeometry.MEMBRANE_CIRCULAR,
     val exciter: ModalExciter = ModalExciter.MALLET_IMPULSE,
     val resonanceQ: Float = 28f,          // 3..140 modal Q scaling factor

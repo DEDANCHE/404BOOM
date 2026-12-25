@@ -38,9 +38,9 @@ enum class AdditiveDrumGenre(
 }
 
 data class AdditiveDrumPatch(
-    val voice: DrumVoice,
-    val fundamentalHz: Float,
-    val decayMs: Float,
+    val voice: DrumVoice = DrumVoice.KICK,
+    val fundamentalHz: Float = 120f,
+    val decayMs: Float = 220f,
     val spectralMode: AdditiveSpectralMode = AdditiveSpectralMode.HARMONIC_ORGAN,
     val partialCount: Int = 18,
     val harmonicStretch: Float = 0.0f,

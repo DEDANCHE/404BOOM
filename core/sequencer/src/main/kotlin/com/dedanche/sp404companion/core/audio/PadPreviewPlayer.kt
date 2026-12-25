@@ -289,7 +289,10 @@ class PadPreviewPlayer(
                     metrics.size > 6 && metrics[6] == 1L -> "WASAPI EVENT-DRIVEN"
                     metrics.size > 6 && metrics[6] == 2L -> "CORE AUDIO CALLBACK"
                     metrics.size > 6 && metrics[6] == 3L -> "ALSA PCM"
-                    metrics.size > 6 -> "WASAPI/FALLBACK"
+                    metrics.size > 6 && metrics[6] == 10L -> "OBOE AAUDIO"
+                    metrics.size > 6 && metrics[6] == 11L -> "OBOE OPENSLES"
+                    metrics.size > 6 && metrics[6] == -1L -> "SILENT FALLBACK"
+                    metrics.size > 6 -> "WASAPI POLLING"
                     else -> "NATIVE"
                 }
                 bridge.logDebug("404BOOM_AUDIO", "Oboe frames=" + metrics[0] + " xruns=" + metrics[1] + " dropped=" + metrics[2] +
@@ -316,14 +319,14 @@ class PadPreviewPlayer(
         schedulePoll(0)
     }
 
-    private fun submit(onUnavailable: (() -> Unit)? = null, block: () -> Unit) {
+    private fun submit(onUnavailable: (() -> Unit)? = null, requiresNativeHandle: Boolean = true, block: () -> Unit) {
         if (released.get()) {
             onUnavailable?.invoke()
             return
         }
         try {
             worker.execute {
-                if (released.get() || handle == 0L) onUnavailable?.invoke()
+                if (released.get() || (requiresNativeHandle && handle == 0L)) onUnavailable?.invoke()
                 else runCatching(block).onFailure { publishError(it.message ?: "Audio operation failed") }
             }
         } catch (_: RejectedExecutionException) {
@@ -503,20 +506,20 @@ class PadPreviewPlayer(
         if (alignedSize <= 0) return
         val alignedPcm = if (alignedSize == pcm.size) pcm else pcm.copyOf(alignedSize)
         val safeSr = sampleRate.coerceIn(8000, 96000)
-        submit {
+        submit(requiresNativeHandle = false) {
             if (!foreground) return@submit
             require(gain.isFinite()) { "Invalid audio preview gain" }
             playSample(alignedPcm, safeSr, muteGroup, gain.coerceIn(0f, 1.5f), pad = null, channels = safeCh)
-            wakeMeter(alignedSize / safeCh, safeSr)
+            if (handle != 0L) wakeMeter(alignedSize / safeCh, safeSr)
         }
     }
 
     fun playPad(pad: KitPad, token: Int = pad.padIndex, velocity: Int = 127) {
-        submit {
+        submit(requiresNativeHandle = false) {
             if (!foreground) return@submit
             if (pad.pcm.isNotEmpty() && velocity > 0) {
                 playSample(pad.pcm, DrumSynth.SAMPLE_RATE, pad.muteGroup, velocity.coerceAtMost(127) / 127f, pad)
-                wakeMeter(pad.pcm.size)
+                if (handle != 0L) wakeMeter(pad.pcm.size)
             }
         }
     }
