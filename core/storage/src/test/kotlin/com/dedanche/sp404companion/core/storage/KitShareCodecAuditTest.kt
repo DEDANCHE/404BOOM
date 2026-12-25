@@ -1,0 +1,23 @@
+package com.dedanche.sp404companion.core.storage
+
+import com.dedanche.sp404companion.core.audio.AdditiveDrumGenre
+import com.dedanche.sp404companion.core.audio.MembraneDrumGenre
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class KitShareCodecAuditTest {
+
+    @Test
+    fun shareCodecValidatesAddAndPrcGenres() {
+        val validAdd = "SP404K1|ADD|${AdditiveDrumGenre.GAMELAN_BRONZE.name}|C2|NATURAL_MINOR|120|0404|0000"
+        val invalidAdd = "SP404K1|ADD|NOT_A_REAL_GENRE|C2|NATURAL_MINOR|120|0404|0000"
+        assertNotNull(KitShareCodec.decode(validAdd))
+        assertNull(KitShareCodec.decode(invalidAdd))
+
+        val validPrc = "SP404K1|PRC|${MembraneDrumGenre.TAIKO_CINEMA.name}|C2|NATURAL_MINOR|120|0404|0000"
+        val invalidPrc = "SP404K1|PRC|BOGUS_PERC|C2|NATURAL_MINOR|120|0404|0000"
+        assertNotNull(KitShareCodec.decode(validPrc))
+        assertNull(KitShareCodec.decode(invalidPrc))
+    }
+}

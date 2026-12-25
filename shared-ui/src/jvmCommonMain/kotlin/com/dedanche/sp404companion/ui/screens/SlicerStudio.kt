@@ -676,7 +676,7 @@ internal fun SlicerStudio(
         }
     }
     fun listen(i: Int, repeatFour: Boolean = false, fromCursor: Boolean = false, padHit: Boolean = false) {
-        if (!ready || audio == null || i !in 0 until s.count) return
+        if (!ready || i !in 0 until s.count) return
         val mix = s.mixes[i]
         val loop = padHit && mix.mode == "LOOP"
         if (loop && looping == i) {
@@ -907,7 +907,7 @@ internal fun SlicerStudio(
     }
 
     fun detect(focus: String = "ALL") {
-        if (!ready || audio == null) return
+        if (!ready) return
         stop()
         s.analysing = true
         error = null

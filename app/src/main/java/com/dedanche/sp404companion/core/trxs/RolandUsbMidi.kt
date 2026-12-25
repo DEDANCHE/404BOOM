@@ -450,7 +450,7 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                     }
 
                     try {
-                        Thread.sleep(if (receiver != null) 250 else 60)
+                        Thread.sleep(250)
                         val dispAddr = addrOffset(UTILITY_BASE, intArrayOf(CMD_DISPLAY))
                         val dispText = FormatT8kT6k.formatAsciiName("LOAD ${kit.name.take(10)}", 32, false)
                         val dispMsg = buildSysExMessage(modelId, CMD_DT1, dispAddr, dispText)
@@ -504,29 +504,25 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                             }
 
                             // Query hardware free area & free tone slot when bidirectional MIDI is available
-                            var targetAddr = sampleAddr
-                            var toneId = KitData.USER_TONE_BASE + userIdx
-                            if (receiver != null) {
-                                val freeArea = askCommand(inputPort, receiver, modelId, CMD_FREE_AREA)
-                                if (freeArea.size < 12) {
-                                    throw IllegalStateException("Truncated free-area reply from ${kit.machine.displayName}.")
-                                }
-                                val longestFree = dec7(freeArea.copyOfRange(4, 8)).toLong()
-                                val topFree = dec7(freeArea.copyOfRange(8, 12)).toLong()
-                                val freeTonesReply = askCommand(inputPort, receiver, modelId, CMD_FREE_TONE_COUNT)
-                                val freeTones = if (freeTonesReply.size >= 2) dec7(freeTonesReply.copyOfRange(0, 2)) else 0
-                                val ch = slot.channels.coerceIn(1, 2)
-                                val raw = (slot.audio!!.size.toLong() / ch) * ch * 2L
-                                val alloc = ((raw + KitData.BLOCK_SIZE - 1L) / KitData.BLOCK_SIZE) * KitData.BLOCK_SIZE
-                                if (freeTones < 1 || alloc > longestFree || topFree + alloc - 1L > MAX_SAMPLE_ADDR.toLong()) {
-                                    throw IllegalStateException("Not enough free sample memory or slots on ${kit.machine.displayName} (run Optimize on hardware).")
-                                }
-                                targetAddr = topFree.toInt()
-                                val freeToneReply = askCommand(inputPort, receiver, modelId, CMD_FREE_TONE)
-                                toneId = dec7(freeToneReply.copyOfRange(0, minOf(2, freeToneReply.size)))
-                                if (toneId !in MIN_USER_TONE..MAX_USER_TONE) {
-                                    throw IllegalStateException("No free user sample slots available on ${kit.machine.displayName}.")
-                                }
+                            val freeArea = askCommand(inputPort, receiver, modelId, CMD_FREE_AREA)
+                            if (freeArea.size < 12) {
+                                throw IllegalStateException("Truncated free-area reply from ${kit.machine.displayName}.")
+                            }
+                            val longestFree = dec7(freeArea.copyOfRange(4, 8)).toLong()
+                            val topFree = dec7(freeArea.copyOfRange(8, 12)).toLong()
+                            val freeTonesReply = askCommand(inputPort, receiver, modelId, CMD_FREE_TONE_COUNT)
+                            val freeTones = if (freeTonesReply.size >= 2) dec7(freeTonesReply.copyOfRange(0, 2)) else 0
+                            val ch = slot.channels.coerceIn(1, 2)
+                            val raw = (slot.audio!!.size.toLong() / ch) * ch * 2L
+                            val alloc = ((raw + KitData.BLOCK_SIZE - 1L) / KitData.BLOCK_SIZE) * KitData.BLOCK_SIZE
+                            if (freeTones < 1 || alloc > longestFree || topFree + alloc - 1L > MAX_SAMPLE_ADDR.toLong()) {
+                                throw IllegalStateException("Not enough free sample memory or slots on ${kit.machine.displayName} (run Optimize on hardware).")
+                            }
+                            val targetAddr = topFree.toInt()
+                            val freeToneReply = askCommand(inputPort, receiver, modelId, CMD_FREE_TONE)
+                            val toneId = dec7(freeToneReply.copyOfRange(0, minOf(2, freeToneReply.size)))
+                            if (toneId !in MIN_USER_TONE..MAX_USER_TONE) {
+                                throw IllegalStateException("No free user sample slots available on ${kit.machine.displayName}.")
                             }
 
                             val rec = FormatT8kT6k.encodeSampleRecord(

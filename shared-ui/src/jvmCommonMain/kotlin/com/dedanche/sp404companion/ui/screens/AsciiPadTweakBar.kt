@@ -221,74 +221,39 @@ fun AsciiPadTweakBar(
             }
         }
         if (samplePatch != null) {
-            val vintageParameters = listOf(
-                TweakParameter("PIT", tweakVals.pit,
-                    { onTweak(-1f, 1f, 1f, 0f, 0f, 0f) },
-                    { onTweak(1f, 1f, 1f, 0f, 0f, 0f) }),
-                TweakParameter("DEC", tweakVals.dec,
-                    { onTweak(0f, 0.8f, 1f, 0f, 0f, 0f) },
-                    { onTweak(0f, 1.25f, 1f, 0f, 0f, 0f) }),
-                TweakParameter("TON", tweakVals.ton,
-                    { onTweak(0f, 1f, 0.8f, 0f, 0f, 0f) },
-                    { onTweak(0f, 1f, 1.25f, 0f, 0f, 0f) }),
-                TweakParameter("DRV", tweakVals.drv,
-                    { onTweak(0f, 1f, 1f, -0.1f, 0f, 0f) },
-                    { onTweak(0f, 1f, 1f, 0.1f, 0f, 0f) }),
-                TweakParameter("PNC", tweakVals.pnc,
-                    { onTweak(0f, 1f, 1f, 0f, -0.1f, 0f) },
-                    { onTweak(0f, 1f, 1f, 0f, 0.1f, 0f) }),
-                TweakParameter("RES", tweakVals.res,
-                    { onTweak(0f, 1f, 1f, 0f, 0f, -0.1f) },
-                    { onTweak(0f, 1f, 1f, 0f, 0f, 0.1f) })
-            )
-            if (activePad != null) {
-                val vintageKnobParameters = SynthKnobBank.knobsForPad(activePad).map { spec ->
-                    val norm = SynthKnobBank.readNormalized(activePad, spec)
-                    val step = if ((spec.isInt || spec.isNote) && spec.max > spec.min) {
-                        1f / (spec.max - spec.min)
-                    } else 0.04f
-                    val zeroNorm = if (spec.bipolar && spec.max > spec.min) {
-                        ((0f - spec.min) / (spec.max - spec.min)).coerceIn(0f, 1f)
-                    } else 0f
-                    TweakParameter(
-                        label = spec.label,
-                        value = formatDesktopKnobValue(norm, spec),
-                        minus = { onSetKnob(spec.id, (norm - step).coerceIn(0f, 1f)) },
-                        plus = { onSetKnob(spec.id, (norm + step).coerceIn(0f, 1f)) },
-                        normalized = norm,
-                        bipolar = spec.bipolar,
-                        zeroNormalized = zeroNorm,
-                        resetNormalized = SynthKnobBank.defaultNormalized(spec),
-                        stepNormalized = step,
-                        onSetNormalized = { target -> onSetKnob(spec.id, target.coerceIn(0f, 1f)) },
-                        formatPreview = { n -> formatDesktopKnobValue(n, spec) },
-                        stateKey = "${state.activeTab}:${idx}:${spec.id}"
+            val vintageKnobParameters = SynthKnobBank.knobsForPad(activePad).map { spec ->
+                val norm = SynthKnobBank.readNormalized(activePad, spec)
+                val step = if ((spec.isInt || spec.isNote) && spec.max > spec.min) {
+                    1f / (spec.max - spec.min)
+                } else 0.04f
+                val zeroNorm = if (spec.bipolar && spec.max > spec.min) {
+                    ((0f - spec.min) / (spec.max - spec.min)).coerceIn(0f, 1f)
+                } else 0f
+                TweakParameter(
+                    label = spec.label,
+                    value = formatDesktopKnobValue(norm, spec),
+                    minus = { onSetKnob(spec.id, (norm - step).coerceIn(0f, 1f)) },
+                    plus = { onSetKnob(spec.id, (norm + step).coerceIn(0f, 1f)) },
+                    normalized = norm,
+                    bipolar = spec.bipolar,
+                    zeroNormalized = zeroNorm,
+                    resetNormalized = SynthKnobBank.defaultNormalized(spec),
+                    stepNormalized = step,
+                    onSetNormalized = { target -> onSetKnob(spec.id, target.coerceIn(0f, 1f)) },
+                    formatPreview = { n -> formatDesktopKnobValue(n, spec) },
+                    stateKey = "${state.activeTab}:${idx}:${spec.id}"
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(if (isDesktopPlatform) 8.dp else 6.dp)) {
+                for (parameter in vintageKnobParameters) {
+                    TweakSliderRow(
+                        parameter = parameter,
+                        fg = fg,
+                        dim = dim,
+                        accent = accent,
+                        modifier = Modifier.fillMaxWidth().height(if (isDesktopPlatform) 40.dp else 48.dp),
+                        enabled = canTweak
                     )
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(if (isDesktopPlatform) 8.dp else 6.dp)) {
-                    for (parameter in vintageKnobParameters) {
-                        TweakSliderRow(
-                            parameter = parameter,
-                            fg = fg,
-                            dim = dim,
-                            accent = accent,
-                            modifier = Modifier.fillMaxWidth().height(if (isDesktopPlatform) 40.dp else 48.dp),
-                            enabled = canTweak
-                        )
-                    }
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (parameter in vintageParameters) {
-                        TweakSliderRow(
-                            parameter = parameter,
-                            fg = fg,
-                            dim = dim,
-                            accent = accent,
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                            enabled = canTweak
-                        )
-                    }
                 }
             }
             val showSampleToolbar = !state.isVintageDrumTab || (state.canUndoSelectedPad && canTweak)
