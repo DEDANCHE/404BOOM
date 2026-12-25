@@ -105,6 +105,12 @@ object PadPatchStorage {
             if (!chipPatch.has("ay38910ProgramVersion")) chipPatch.addProperty("ay38910ProgramVersion", 0)
             if (!chipPatch.has("huc6280")) chipPatch.addProperty("huc6280", false)
             if (!chipPatch.has("huc6280ProgramVersion")) chipPatch.addProperty("huc6280ProgramVersion", 0)
+            if (!chipPatch.has("sid8580")) chipPatch.addProperty("sid8580", false)
+            if (!chipPatch.has("sid8580ProgramVersion")) chipPatch.addProperty("sid8580ProgramVersion", 0)
+            if (!chipPatch.has("saa1099")) chipPatch.addProperty("saa1099", false)
+            if (!chipPatch.has("saa1099ProgramVersion")) chipPatch.addProperty("saa1099ProgramVersion", 0)
+            if (!chipPatch.has("amigaPaula")) chipPatch.addProperty("amigaPaula", false)
+            if (!chipPatch.has("amigaPaulaProgramVersion")) chipPatch.addProperty("amigaPaulaProgramVersion", 0)
         }
         val restored = gson.fromJson(tree, type) ?: return null
         if (!hasValidNonNullProperties(restored)) return null

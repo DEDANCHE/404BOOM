@@ -5,7 +5,7 @@ import com.dedanche.sp404companion.core.audio.DrumtraksSynthBank
 import com.dedanche.sp404companion.core.audio.Lm2SynthBank
 import com.dedanche.sp404companion.core.audio.DrumulatorSynthBank
 import com.dedanche.sp404companion.core.audio.Tr626SynthBank
-import com.dedanche.sp404companion.core.audio.Rx5SynthBank
+import com.dedanche.sp404companion.core.audio.Tr606SynthBank
 import com.dedanche.sp404companion.core.audio.Ddd1SynthBank
 import com.dedanche.sp404companion.core.audio.Tr727SynthBank
 import com.dedanche.sp404companion.core.audio.Sp12Hardware
@@ -55,7 +55,7 @@ class Sp12SynthBankTest {
             VintageDrumSynth.menuBanksFor(VintageMachineGroup.SP12_SYNTH)
         )
         assertEquals(
-            Rx5SynthBank.FIRST_ID + Rx5SynthBank.VOICE_COUNT,
+            Tr606SynthBank.FIRST_ID + Tr606SynthBank.VOICE_COUNT,
             VintageDrumSynth.PRESET_COUNT
         )
 

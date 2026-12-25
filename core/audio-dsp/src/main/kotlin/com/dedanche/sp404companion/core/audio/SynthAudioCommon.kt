@@ -998,6 +998,13 @@ object SynthAudioCommon {
                 (pad.padIndex in 0..1 && pad.drumPatch?.rhythmModel == null) ||
                 pad.voice == DrumVoice.KICK
             )
+        if (isLowAnchor) {
+            return OfflineFloatAdmission.floats(mono.size * 2) { idx ->
+                if ((idx and 1023) == 0) checkCancelled()
+                val s = mono[idx ushr 1]
+                if (s.isFinite()) s else 0f
+            }
+        }
 
         val panTable = doubleArrayOf(
             0.0, 0.0, 0.06, -0.06,

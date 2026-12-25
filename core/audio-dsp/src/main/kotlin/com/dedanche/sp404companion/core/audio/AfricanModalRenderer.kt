@@ -232,7 +232,7 @@ object AfricanModalRenderer {
         }
         private val modeBaseGains = DoubleArray(modeCount)
         private val modeGains = DoubleArray(modeCount) { m -> buildInitialModeGain(m) }
-        private var modeNorm = 1.0 / modeGains.sum().coerceAtLeast(0.25)
+        private val modeNorm = 1.0 / modeBaseGains.sum().coerceAtLeast(0.25)
 
         private val wgBuffer = if (wgMix > 0.0) DoubleArray(WG_BUFFER_SIZE) else null
         private var wgWriteIdx = 0
@@ -393,7 +393,6 @@ object AfricanModalRenderer {
                     resonators[m].setFrequencyAndQ(mf, qM, rampSamples)
                 }
             }
-            modeNorm = 1.0 / modeGains.sum().coerceAtLeast(0.25)
             lastUpdatedHz = instHz
         }
 

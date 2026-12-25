@@ -3,6 +3,7 @@ package com.dedanche.sp404companion
 import com.dedanche.sp404companion.core.audio.OfflineRenderRate
 import com.dedanche.sp404companion.core.audio.Rx5Hardware
 import com.dedanche.sp404companion.core.audio.Rx5SynthBank
+import com.dedanche.sp404companion.core.audio.Tr606SynthBank
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumPatch
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
@@ -37,7 +38,7 @@ class Rx5SynthBankTest {
             VintageDrumSynth.menuBanksFor(VintageMachineGroup.RX5_SYNTH)
         )
         assertEquals(
-            Rx5SynthBank.FIRST_ID + Rx5SynthBank.VOICE_COUNT,
+            Tr606SynthBank.FIRST_ID + Tr606SynthBank.VOICE_COUNT,
             VintageDrumSynth.PRESET_COUNT
         )
         for (genre in listOf(VintageDrumGenre.RX5_SYNTH, VintageDrumGenre.RX5_SYNTH_B, VintageDrumGenre.RX5_SYNTH_C)) {

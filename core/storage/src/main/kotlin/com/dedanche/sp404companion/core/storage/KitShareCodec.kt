@@ -1,6 +1,7 @@
 package com.dedanche.sp404companion.core.storage
 
 import com.dedanche.sp404companion.core.audio.AdditiveDrumGenre
+import com.dedanche.sp404companion.core.audio.ChipDrumSynth
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.GrooveTempo
 import com.dedanche.sp404companion.core.audio.HybridDrumGenre
@@ -156,6 +157,7 @@ object KitShareCodec {
         if (engineTag == "OLD" && VintageDrumSynth.parseGenreOrNull(genreName) == null) return null
         if (engineTag == "ADD" && AdditiveDrumGenre.entries.none { it.name == genreName }) return null
         if (engineTag == "PRC" && MembraneDrumGenre.entries.none { it.name == genreName }) return null
+        if (engineTag == "CHP" && ChipDrumSynth.parseGenreOrNull(genreName) == null) return null
         if (!exact && engineTag == "CHP") return null
         val rootNote = parseKeyName(parts[3]) ?: 36
         val scale = runCatching { MusicalScale.valueOf(parts[4]) }.getOrElse { MusicalScale.NATURAL_MINOR }

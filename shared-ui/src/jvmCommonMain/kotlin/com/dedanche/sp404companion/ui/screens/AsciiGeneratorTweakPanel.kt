@@ -152,6 +152,22 @@ fun AsciiGeneratorTweakPanel(
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.undoSelectedPadEdit()
                         },
+                        onRedoPad = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.redoSelectedPadEdit()
+                        },
+                        onCycleMutateIntensity = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleMutateIntensity()
+                        },
+                        onSaveBankSnapshot = { isSlotB ->
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.saveBankSnapshot(isSlotB)
+                        },
+                        onToggleBankAB = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.toggleBankAB()
+                        },
                         onCycleAddMode = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadAdditiveMode()

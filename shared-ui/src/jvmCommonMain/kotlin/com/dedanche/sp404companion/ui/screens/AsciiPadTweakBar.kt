@@ -85,6 +85,10 @@ fun AsciiPadTweakBar(
     onToggleMuteGroup: () -> Unit,
     onToggleAbPad: () -> Unit = {},
     onUndoPad: () -> Unit = {},
+    onRedoPad: () -> Unit = {},
+    onCycleMutateIntensity: () -> Unit = {},
+    onSaveBankSnapshot: (Boolean) -> Unit = {},
+    onToggleBankAB: () -> Unit = {},
     onCycleAddMode: () -> Unit = {},
     onCycleAddFormant: () -> Unit = {},
     onCycleAddOddEven: () -> Unit = {},
@@ -256,7 +260,7 @@ fun AsciiPadTweakBar(
                     )
                 }
             }
-            val showSampleToolbar = !state.isVintageDrumTab || (state.canUndoSelectedPad && canTweak)
+            val showSampleToolbar = !state.isVintageDrumTab || ((state.canUndoSelectedPad || state.canRedoSelectedPad) && canTweak)
             if (showSampleToolbar) {
                 val sampleToolbarScroll = key(state.activeTab, idx) { rememberScrollState() }
                 Row(
@@ -285,6 +289,9 @@ fun AsciiPadTweakBar(
                         PadTimbreControl(if (original) "[A*]" else "[A/B]", if (original) bg else accent,
                             accent, true, onToggleAbPad, fill = if (original) accent else Color.Transparent)
                         PadTimbreControl("[UND]", fg, dim, true, onUndoPad)
+                    }
+                    if (state.canRedoSelectedPad && canTweak) {
+                        PadTimbreControl("[RDO]", fg, accent, true, onRedoPad)
                     }
                 }
             }
@@ -376,6 +383,9 @@ fun AsciiPadTweakBar(
                         chipPatch.dmgApu -> "[DMG-01]"
                         chipPatch.megaDrivePsg -> "[MD PSG]"
                         chipPatch.sid6581 -> "[SID 6581]"
+                        chipPatch.sid8580 -> "[SID 8580]"
+                        chipPatch.saa1099 -> "[SAA1099]"
+                        chipPatch.amigaPaula -> "[PAULA 8B]"
                         chipPatch.pokeyProgramVersion != 0 -> "[POKEY NTSC]"
                         chipPatch.nesExpansionProfile == NesExpansionProfile.VRC6 -> "[VRC6]"
                         chipPatch.nesExpansionProfile == NesExpansionProfile.VRC7 -> "[VRC7]"
@@ -497,9 +507,33 @@ fun AsciiPadTweakBar(
                     accent, true, onToggleAbPad, fill = if (original) accent else Color.Transparent)
                 PadTimbreControl("[UND]", fg, dim, true, onUndoPad)
             }
+            if (state.canRedoSelectedPad && canTweak) {
+                PadTimbreControl("[RDO]", fg, accent, true, onRedoPad)
+            }
+            PadTimbreControl("[${state.mutateIntensity.label}]", accent, dim, canTweak, onCycleMutateIntensity)
+            PadTimbreControl(
+                label = if (state.hasBankSnapshotA) "[+A*]" else "[+A]",
+                color = if (state.hasBankSnapshotA && !state.isBankSnapshotShowingB) bg else fg,
+                border = if (state.hasBankSnapshotA) accent else dim,
+                enabled = !state.isExporting,
+                onClick = { onSaveBankSnapshot(false) },
+                fill = if (state.hasBankSnapshotA && !state.isBankSnapshotShowingB) accent else Color.Transparent
+            )
+            PadTimbreControl(
+                label = if (state.hasBankSnapshotB) "[+B*]" else "[+B]",
+                color = if (state.hasBankSnapshotB && state.isBankSnapshotShowingB) bg else fg,
+                border = if (state.hasBankSnapshotB) accent else dim,
+                enabled = !state.isExporting,
+                onClick = { onSaveBankSnapshot(true) },
+                fill = if (state.hasBankSnapshotB && state.isBankSnapshotShowingB) accent else Color.Transparent
+            )
+            if (state.hasBankSnapshotA || state.hasBankSnapshotB) {
+                val bankLabel = if (state.isBankSnapshotShowingB) "[B/A]" else "[A/B]"
+                PadTimbreControl(bankLabel, accent, accent, !state.isExporting, onToggleBankAB)
+            }
         }
         val isMalletPad = kitPad?.malletPatch != null || (kitPad == null && state.isMalletTab)
-        val hasSidFilter = chipPatch?.sid6581 == true
+        val hasSidFilter = chipPatch?.sid6581 == true || chipPatch?.sid8580 == true
         val hasApuNoiseControl = isRegisterApu && !hasSidFilter && chipPatch?.waveform == ChipWaveform.HYBRID_TRI_LFSR
         val hasNoiseBlend = chipPatch?.hasRegisterNoiseBlend == true
         val hasPunchControl = !isRegisterApu || (chipPatch?.pokeyProgramVersion ?: 0) != 0
@@ -537,14 +571,14 @@ fun AsciiPadTweakBar(
                 .takeIf { !isRegisterApu || hasSidFilter }
         )
         val kind = EngineTweakRegistry.profile(activePad)
-        val desktopKnobSpecs = remember(isDesktopPlatform, activePad) {
-            if (isDesktopPlatform && activePad != null && SynthKnobBank.supportsPad(activePad)) {
+        // Unify [TWK] sliders on SynthKnobBank across both Android and Desktop (including [OLD]).
+        val knobSpecs = remember(activePad) {
+            if (activePad != null && SynthKnobBank.supportsPad(activePad)) {
                 SynthKnobBank.knobsForPad(activePad)
             } else emptyList()
         }
         val displayedParameters = when {
-            kind == EngineTweakKind.VINTAGE -> parameters.filterNotNull().take(6)
-            desktopKnobSpecs.isNotEmpty() && activePad != null -> desktopKnobSpecs.map { spec ->
+            knobSpecs.isNotEmpty() && activePad != null -> knobSpecs.map { spec ->
                 val norm = SynthKnobBank.readNormalized(activePad, spec)
                 val step = if ((spec.isInt || spec.isNote) && spec.max > spec.min) {
                     1f / (spec.max - spec.min)
@@ -564,9 +598,10 @@ fun AsciiPadTweakBar(
                     stepNormalized = step,
                     onSetNormalized = { target -> onSetKnob(spec.id, target.coerceIn(0f, 1f)) },
                     formatPreview = { n -> formatDesktopKnobValue(n, spec) },
-                    stateKey = "${idx}:${spec.id}"
+                    stateKey = "${state.activeTab}:${idx}:${spec.id}:${spec.label}"
                 )
             }
+            kind == EngineTweakKind.VINTAGE -> parameters.filterNotNull().take(6)
             else -> {
                 val engineLabelsAndValues = EngineTweakRegistry.parameters(kind).mapIndexed { index, definition ->
                     definition.label to EngineTweakRegistry.format(activePad, index)

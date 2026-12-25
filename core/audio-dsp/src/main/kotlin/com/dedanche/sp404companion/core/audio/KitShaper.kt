@@ -130,10 +130,13 @@ fun ChipDrumGenre.suggestedBpm(): Int = when (this) {
     ChipDrumGenre.AY_3_8910 -> 128
     ChipDrumGenre.HUC6280 -> 134
     ChipDrumGenre.SID_6581_PAL -> 118
+    ChipDrumGenre.SID_8580_PAL -> 122
+    ChipDrumGenre.SAA1099 -> 128
+    ChipDrumGenre.AMIGA_PAULA -> 132
     ChipDrumGenre.MEGA_DRIVE_PSG -> 128
     ChipDrumGenre.ATARI_POKEY_NTSC -> 124
     ChipDrumGenre.ANY -> 128
-    else -> checkNotNull(registerStyle?.bpm)
+    else -> registerStyle?.bpm ?: 128
 }
 
 fun AdditiveDrumGenre.suggestedBpm(): Int = when (this) {
@@ -317,7 +320,7 @@ object KitShaper {
         checkCancelled: () -> Unit,
         previewStandardRate: Boolean = false
     ): KitPad {
-        if (previewStandardRate || pad.preserveRenderedAudio || pad.vintageDrumPatch != null || !hasPatch(pad)) {
+        if (previewStandardRate || usesStoredAudio(pad) || pad.vintageDrumPatch != null || !hasPatch(pad)) {
             return shapePad(pad, recipe, checkCancelled, previewStandardRate = previewStandardRate)
         }
         val key = pad.previewRenderKey(recipe)
@@ -371,7 +374,7 @@ object KitShaper {
         val procedural = hasPatch(pad)
         // Procedural kits use the same native float shaping chain as HD export.
         // Stored/imported audio keeps the historical PCM path.
-        if (procedural && !pad.preserveRenderedAudio) {
+        if (procedural && !usesStoredAudio(pad)) {
             val source = pad.copy(renderRecipe = recipe)
             val malletDirect = pad.malletPatch != null && recipe.profile == SynthesisRenderProfile.ORIGINAL
             val directRate = previewStandardRate || malletDirect
@@ -474,8 +477,9 @@ object KitShaper {
     private fun voicePolishSettings(pad: KitPad, size: Int): Pair<Double, Double>? {
         if (size < 64 || pad.sub808Patch != null || pad.vintageDrumPatch != null || pad.drumPatch?.rhythmModel != null ||
             pad.chipPatch?.let {
-                it.dmgApu || it.megaDrivePsg || it.sid6581 || it.pokeyProgramVersion != 0 ||
-                    it.ay38910 || it.huc6280 || it.nesProgramVersion >= NesChipKit.CURRENT_VERSION
+                it.dmgApu || it.megaDrivePsg || it.sid6581 || it.sid8580 || it.saa1099 || it.amigaPaula ||
+                    it.pokeyProgramVersion != 0 || it.ay38910 || it.huc6280 ||
+                    it.nesProgramVersion >= NesChipKit.CURRENT_VERSION
             } == true
         ) return null
         val voice = pad.drumPatch?.voice
@@ -584,6 +588,8 @@ object KitShaper {
             DrumVoice.KICK -> -13.5f + when (pad.hybridPatch?.voicingId) {
                 HybridVoicing.JUNGLE.id -> .7f
                 HybridVoicing.PHONK.id -> .8f
+                HybridVoicing.HOODTRAP.id -> .8f
+                HybridVoicing.DRILL.id -> .75f
                 else -> 0f
             }
             DrumVoice.SNARE, DrumVoice.CLAP -> -14.5f

@@ -2,9 +2,20 @@
 
 ## Unreleased
 
-- **`[OLD]` Expanded to 12 pure-synthesis drum machines (no `SYNTH` prefix in voice/pad names)**:
+- **`[OLD]` Expanded to 13 pure-synthesis drum machines (no `SYNTH` prefix in voice/pad names)**:
+  - Added **Roland TR-606 Drumatix (1981)** (`MACHINE=25`, 16 analog circuit-modeled voices: bridged-T kick/snare/toms + 2× oversampled HD14584B 6-oscillator metallic bank with 3440/7100 Hz bandpass filters and native `ACCENT`/`SNAPPY` controls).
   - Added **Korg DDD-1 (1986)** (`MACHINE=22`, 32 kHz float), **Alesis HR-16 (1987)** (`MACHINE=23`, 32 kHz float), and **Yamaha RX5 (1986)** (`MACHINE=24`, 32 kHz float, **48 voices across 3 banks**: `Kit A` standard, `Kit B` Heavy/E-Tom/FX, and `Kit C` Latin & Perc — calibrated from KB6 references).
   - Switched **TR-707** and **TR-727** recalibration to clean 24-bit/float end-to-end (eliminates `-53 dBFS` 8-bit linear quantization noise floor on decaying tails).
+- **`[CHP]` Expanded to 15 hardware families × 8 curated styles = 120 genres**:
+  - Removed 48 Lo-Fi `[CHP]` genres (with backward-compatible legacy migration via `ChipDrumSynth.parseGenreOrNull`).
+  - Added **SID 8580 PAL**, **Philips SAA1099**, and **Commodore Amiga Paula 8-Bit** (`ExtendedChipKits.kt`), 2-pass hardware calibration across all 15 chips, 60 Hz tracker arpeggios, `CHIP_BREAK_GROOVE`, `chp.arp` / `chp.punch` / `LED` knobs, and DC blocking.
+- **`[808]` Expanded to 16 curated genres + DSP calibration**:
+  - Added `ACID_303`, `DETROIT_REESE`, `ELECTRO_808`, `TECHNO_RUMBLE`, and `UK_GARAGE` to `CuratedGenreSets.sub808`, lowered `subProtect` crossover (`48..260 Hz`), added drive-aware harmonic sustain floor, 5 dedicated `[808]` grooves, and smart `808.res` / `808.accent` / `808.unison` knobs.
+- **`[HYB]` Expanded to 14 calibrated genres**:
+  - Added **`HOODTRAP_JERSEY`** (calibrated from 1,273 WAVs in `jerk_hoodtrap kits`) and **`DRILL`** (calibrated from 9,143 WAVs in `LEAK DRILL KITS`) with matching `HOODTRAP / JERSEY` and `UK DRILL` grooves.
+- **UI & Full Audit Hardening (Lots A/B/C/D + Pass 2)**:
+  - Exposed `[RDO]`, whole-bank snapshot `[+A]`/`[+B]`/`[A/B]`, and `MutateIntensity` (`SUBTLE`/`MED`/`WILD`) in the UI, and unified the Android `[TWK]` popup on `SynthKnobBank`.
+  - Fixed `Sid8580Kit` combined pulse+saw DC bug, `KitShaper.suggestedBpm()` for new chips, `VaVoiceRenderer` TR-808 Conga/`BRIDGE=0%` drones, `[CHP]` 9-knob overflow, `[OLD]` `VCA` exponential decay, live-preview Undo corruption, Desktop `SupervisorJob`/`Ctrl+S`/autosave flush/`JvmSp404MidiBackend`, `PcmStorageIo`/Vault ZIP limits, `JniBridge.cpp` truncation parity, `OboeAudioBackend` stereo fallback, `AudioCore.h` groove fade race, and ASan/UBSan C++ CI.
 - **16-pad specialization & calibration across engines**:
   - **`[ADD]`**: Curated 12 genres with `AdditiveGenreProfile` and replaced generic instruments (`SYNCLAVIER_RESYN`, `VOCAL_FORMANT`, `HANDPAN_STEEL`).
   - **`[PRC]`**: Streamlined to 12 calibrated genres (`MembraneCalibration` 12/12) with `MembraneGenreBlueprint`.
@@ -33,7 +44,6 @@
 - **Performance & Windows Desktop Portable**:
   - Fast 48 kHz / `2×` interactive preview across all engines, 8-worker parallel roll with progressive `onPadReady` updates, and `RawSynthCache` (LRU 64).
   - Bundled `boom_audio.dll` with static MSVC runtime (`/MT`), WASAPI `eMultimedia`/`GetMixFormat()` fallback, hardened JavaSound fallback, TR Manager desktop theme, and isolated desktop MIDI inputs.
-  - Removed the dedicated CUI and CLG banks; `[OLD]` ships fourteen synthesized kits across seven machines.
   - Desktop saves use file-backed storage, staged ZIP exports, and Windows portable ZIP packaging via GitHub Actions.
 
 ## 2026-12-08

@@ -33,15 +33,20 @@ object CuratedGenreSets {
     )
 
     val sub808 = listOf(
+        Sub808Genre.ACID_303,
         Sub808Genre.AFROBEATS,
         Sub808Genre.AMAPIANO_LOG,
         Sub808Genre.BAILE_FUNK,
         Sub808Genre.BOOM_BAP,
         Sub808Genre.DANCEHALL_90S,
+        Sub808Genre.DETROIT_REESE,
         Sub808Genre.DUB_REGGAE,
+        Sub808Genre.ELECTRO_808,
         Sub808Genre.MIAMI_BASS,
         Sub808Genre.PHONK_DRIFT,
+        Sub808Genre.TECHNO_RUMBLE,
         Sub808Genre.TRAP_DRILL,
+        Sub808Genre.UK_GARAGE,
         Sub808Genre.WEST_COAST,
         Sub808Genre.SHATTA
     )

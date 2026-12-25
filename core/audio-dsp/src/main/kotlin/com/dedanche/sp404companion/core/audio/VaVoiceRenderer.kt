@@ -883,7 +883,7 @@ object VaVoiceRenderer {
                             val body = if (bridgedT1 != null) {
                                 val trig = if (t < bridgeTrigSec) sin(PI * t / bridgeTrigSec) * bridgeTrigScale else 0.0
                                 val ring = bridgedT1.process(trig)
-                                if (is808) skin * (1.0 - bridgeMix) + ring * bridgeMix
+                                if (is808) skin * (1.0 - bridgeMix) * mainDecayEnv + ring * bridgeMix
                                 else skin * (1.0 - bridgeMix * 0.42) + ring * (bridgeMix * 0.48)
                             } else skin
                             body + slap
@@ -986,9 +986,11 @@ object VaVoiceRenderer {
             } else baseNoise
 
             val hasSelfDecaying808 = is808 && (
-                isCowbell || isRim || is808Clave || isSnare ||
-                    patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM ||
-                    (patch.voice == DrumVoice.PERC && patch.percMode == PercMode.CONGA)
+                isCowbell || (bridgedT1 != null && (
+                    isRim || is808Clave || (isSnare && bridgedT2 != null) ||
+                        patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM ||
+                        (patch.voice == DrumVoice.PERC && patch.percMode == PercMode.CONGA)
+                    ))
                 )
             val tonalEnv = if (hasSelfDecaying808) 1.0 else envelope
             val signal = when {
@@ -1012,7 +1014,8 @@ object VaVoiceRenderer {
                 is808 && isSnare -> {
                     val snappyHpf = snare808SnappyHpf?.processHighPass(white) ?: noiseSource
                     val wire = snare808WireLowPass?.process(snappyHpf) ?: snappyHpf
-                    tonal + wire * noiseMix * snareWireNoiseEnv * snare808WireGain
+                    val shell = if (bridgedT1 != null && bridgedT2 != null) tonal else tonal * tonalEnv
+                    shell + wire * noiseMix * snareWireNoiseEnv * snare808WireGain
                 }
                 isSnare -> {
                     val shell = tonal * (0.92 - snappy * 0.14) * envelope

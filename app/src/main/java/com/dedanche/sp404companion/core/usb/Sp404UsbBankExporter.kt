@@ -1007,7 +1007,7 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
 
         val recovery = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
             withTimeoutOrNull(10_000L) {
-                withSp404Session(device, recoverFlashCleanup = true) { session ->
+                withSp404Session(device, recoverFlashCleanup = false) { session ->
                     ensureProjectSelected(session, targetProj0)
                     val path = flashPatternPath(projectNum1Based, patternIndex0)
                     val backupExists = statFileSize(session, backupPath) != null

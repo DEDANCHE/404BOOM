@@ -93,6 +93,9 @@ fun AsciiRotaryKnobPanel(
                     .append(':').append(p.sid6581)
                     .append(':').append(p.ay38910)
                     .append(':').append(p.huc6280)
+                    .append(':').append(p.sid8580)
+                    .append(':').append(p.saa1099)
+                    .append(':').append(p.amigaPaula)
                     .append(':').append(p.pokeyProgramVersion)
                     .append(':').append(p.nesProgramVersion)
                     .append(';')
@@ -104,7 +107,11 @@ fun AsciiRotaryKnobPanel(
             it.asianPercPatch?.let { p -> append("ASI:").append(p.voiceType.ordinal).append(':').append(p.supportsOmbak).append(';') }
             it.malletPatch?.let { p -> append("MLT:").append(p.instrument.ordinal).append(':').append(p.buzzControlAvailable).append(';') }
             it.vintageDrumPatch?.let { p -> append("OLD:").append(p.presetId).append(':').append(p.isMachineVoice).append(';') }
-            it.sub808Patch?.let { p -> append("808:").append(p.glideMs > 0f).append(';') }
+            it.sub808Patch?.let { p ->
+                append("808:").append(p.glideFromNote != null)
+                    .append(':').append(p.ladderFilter)
+                    .append(':').append(p.genre?.name).append(';')
+            }
         }
     }
     val knobs = remember(knobStructureKey) { SynthKnobBank.knobsForPad(pad) }

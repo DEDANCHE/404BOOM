@@ -35,10 +35,18 @@ object NativeBoomLibrary {
         val resourcePath = "/native/$osTag-$archTag/$libFileName"
         val stream = NativeBoomLibrary::class.java.getResourceAsStream(resourcePath) ?: return false
         return runCatching {
-            val tempDir = Files.createTempDirectory("404boom_native_").toFile().apply { deleteOnExit() }
-            val outFile = File(tempDir, libFileName).apply { deleteOnExit() }
-            stream.use { input ->
-                outFile.outputStream().use { output -> input.copyTo(output) }
+            val bytes = stream.use { it.readBytes() }
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            val hash = digest.take(8).joinToString("") { "%02x".format(it) }
+            val cacheDir = File(System.getProperty("java.io.tmpdir"), "404boom-native/$hash")
+            cacheDir.mkdirs()
+            val outFile = File(cacheDir, libFileName)
+            if (!outFile.isFile || outFile.length() != bytes.size.toLong()) {
+                val tmp = File(cacheDir, "$libFileName.tmp")
+                tmp.writeBytes(bytes)
+                if (!tmp.renameTo(outFile) && !outFile.isFile) {
+                    outFile.writeBytes(bytes)
+                }
             }
             System.load(outFile.absolutePath)
             true

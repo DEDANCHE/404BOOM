@@ -266,7 +266,7 @@ fun RandomPadGeneratorViewModel.rollModalKitImpl(initial: Boolean = false) {
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
-
+            if (!isCurrentRollGeneration(3, rollGen)) return@withContext
             val livePads = _state.value.modalPads
             val merged = mergeRollAndInvalidateUndo(3, livePads, shapedGenerated, unlocked, initial)
 
@@ -311,7 +311,7 @@ fun RandomPadGeneratorViewModel.rollChipKitImpl(initial: Boolean = false) {
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
-
+            if (!isCurrentRollGeneration(4, rollGen)) return@withContext
             val livePads = _state.value.chipPads
             val merged = mergeRollAndInvalidateUndo(4, livePads, shapedGenerated, unlocked, initial)
 
@@ -356,7 +356,7 @@ fun RandomPadGeneratorViewModel.rollAdditiveKitImpl(initial: Boolean = false) {
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
-
+            if (!isCurrentRollGeneration(5, rollGen)) return@withContext
             val livePads = _state.value.additivePads
             val merged = mergeRollAndInvalidateUndo(5, livePads, shapedGenerated, unlocked, initial)
 
@@ -401,7 +401,7 @@ fun RandomPadGeneratorViewModel.rollPercKitImpl(initial: Boolean = false) {
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
-
+            if (!isCurrentRollGeneration(7, rollGen)) return@withContext
             val livePads = _state.value.percPads
             val merged = mergeRollAndInvalidateUndo(7, livePads, shapedGenerated, unlocked, initial)
 
@@ -440,7 +440,9 @@ fun RandomPadGeneratorViewModel.rollBassDrumKit(initial: Boolean = false) {
             raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked,
             onPadReady = { readyPad -> if (isCurrentRollGeneration(DrumHitBank.BASS_DRUM.tab, rollGen)) _state.update { st -> st.copy(bassDrumPads = st.bassDrumPads.withRolledPad(readyPad, unlocked)) } }
         )
+        ensureActive()
         withContext(Dispatchers.Main.immediate) {
+            if (!isCurrentRollGeneration(DrumHitBank.BASS_DRUM.tab, rollGen)) return@withContext
             val livePads = _state.value.bassDrumPads
             val merged = mergeRollAndInvalidateUndo(DrumHitBank.BASS_DRUM.tab, livePads, shaped, unlocked, initial)
             if (merged.indices.all { merged[it] === livePads.getOrNull(it) }) return@withContext
@@ -479,7 +481,9 @@ fun RandomPadGeneratorViewModel.rollSnareDrumKit(initial: Boolean = false) {
             raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked,
             onPadReady = { readyPad -> if (isCurrentRollGeneration(DrumHitBank.SNARE_DRUM.tab, rollGen)) _state.update { st -> st.copy(snareDrumPads = st.snareDrumPads.withRolledPad(readyPad, unlocked)) } }
         )
+        ensureActive()
         withContext(Dispatchers.Main.immediate) {
+            if (!isCurrentRollGeneration(DrumHitBank.SNARE_DRUM.tab, rollGen)) return@withContext
             val livePads = _state.value.snareDrumPads
             val merged = mergeRollAndInvalidateUndo(DrumHitBank.SNARE_DRUM.tab, livePads, shaped, unlocked, initial)
             if (merged.indices.all { merged[it] === livePads.getOrNull(it) }) return@withContext
@@ -518,7 +522,9 @@ fun RandomPadGeneratorViewModel.rollCowbellAgogoKit(initial: Boolean = false) {
             raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked,
             onPadReady = { readyPad -> if (isCurrentRollGeneration(DrumHitBank.COWBELL.tab, rollGen)) _state.update { st -> st.copy(cowbellAgogoPads = st.cowbellAgogoPads.withRolledPad(readyPad, unlocked)) } }
         )
+        ensureActive()
         withContext(Dispatchers.Main.immediate) {
+            if (!isCurrentRollGeneration(DrumHitBank.COWBELL.tab, rollGen)) return@withContext
             val livePads = _state.value.cowbellAgogoPads
             val merged = mergeRollAndInvalidateUndo(DrumHitBank.COWBELL.tab, livePads, shaped, unlocked, initial)
             if (merged.indices.all { merged[it] === livePads.getOrNull(it) }) return@withContext
@@ -557,7 +563,9 @@ fun RandomPadGeneratorViewModel.rollHiHatKit(initial: Boolean = false) {
             raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked,
             onPadReady = { readyPad -> if (isCurrentRollGeneration(DrumHitBank.HI_HAT.tab, rollGen)) _state.update { st -> st.copy(hiHatPads = st.hiHatPads.withRolledPad(readyPad, unlocked)) } }
         )
+        ensureActive()
         withContext(Dispatchers.Main.immediate) {
+            if (!isCurrentRollGeneration(DrumHitBank.HI_HAT.tab, rollGen)) return@withContext
             val livePads = _state.value.hiHatPads
             val merged = mergeRollAndInvalidateUndo(DrumHitBank.HI_HAT.tab, livePads, shaped, unlocked, initial)
             if (merged.indices.all { merged[it] === livePads.getOrNull(it) }) return@withContext
@@ -596,7 +604,9 @@ fun RandomPadGeneratorViewModel.rollHandclapKit(initial: Boolean = false) {
             raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked,
             onPadReady = { readyPad -> if (isCurrentRollGeneration(DrumHitBank.HANDCLAP.tab, rollGen)) _state.update { st -> st.copy(handclapPads = st.handclapPads.withRolledPad(readyPad, unlocked)) } }
         )
+        ensureActive()
         withContext(Dispatchers.Main.immediate) {
+            if (!isCurrentRollGeneration(DrumHitBank.HANDCLAP.tab, rollGen)) return@withContext
             val livePads = _state.value.handclapPads
             val merged = mergeRollAndInvalidateUndo(DrumHitBank.HANDCLAP.tab, livePads, shaped, unlocked, initial)
             if (merged.indices.all { merged[it] === livePads.getOrNull(it) }) return@withContext
@@ -640,7 +650,7 @@ fun RandomPadGeneratorViewModel.rollMembraneKitImpl(initial: Boolean = false) {
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
-
+            if (!isCurrentRollGeneration(12, rollGen)) return@withContext
             val livePads = _state.value.membranePads
             val merged = mergeRollAndInvalidateUndo(12, livePads, shapedGenerated, unlocked, initial)
 
@@ -684,7 +694,7 @@ fun RandomPadGeneratorViewModel.rollAfricanPercKitImpl(initial: Boolean = false)
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
-
+            if (!isCurrentRollGeneration(17, rollGen)) return@withContext
             val livePads = _state.value.africanPercPads
             val merged = mergeRollAndInvalidateUndo(17, livePads, shapedGenerated, unlocked, initial)
 
@@ -728,7 +738,7 @@ fun RandomPadGeneratorViewModel.rollAsianPercKitImpl(initial: Boolean = false) {
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
-
+            if (!isCurrentRollGeneration(18, rollGen)) return@withContext
             val livePads = _state.value.asianPercPads
             val merged = mergeRollAndInvalidateUndo(18, livePads, shapedGenerated, unlocked, initial)
 
@@ -779,6 +789,7 @@ fun RandomPadGeneratorViewModel.rollMalletKitImpl(initial: Boolean = false) {
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
+            if (!isCurrentRollGeneration(MalletBarSynth.TAB, rollGen)) return@withContext
             val livePads = _state.value.malletPads
             val merged = mergeRollAndInvalidateUndo(MalletBarSynth.TAB, livePads, shapedGenerated, unlocked, initial)
             val (canPrev, canNext) = malletHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
@@ -834,6 +845,7 @@ fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean = false)
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
+            if (!isCurrentRollGeneration(VintageDrumSynth.TAB, rollGen)) return@withContext
             val livePads = _state.value.vintageDrumPads
             val merged = mergeRollAndInvalidateUndo(VintageDrumSynth.TAB, livePads, shapedGenerated, unlocked, replaceKit)
             val (canPrev, canNext) = vintageDrumHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)

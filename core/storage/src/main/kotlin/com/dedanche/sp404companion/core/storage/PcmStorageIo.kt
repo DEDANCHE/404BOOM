@@ -137,7 +137,7 @@ object PcmStorageIo {
     }
 
     private fun writeFloats(pcm: File, samples: FloatArray) {
-        val maxFloats = if (pcm.name.endsWith("_stereo.pcm")) 4 * 1024 * 1024 else 2 * 1024 * 1024
+        val maxFloats = if (pcm.name.endsWith("_stereo.pcm")) MAX_PCM_SAMPLES * 2 else MAX_PCM_SAMPLES
         require(samples.size <= maxFloats && pcm.length() == samples.size * 2L)
         require(samples.all { it.isFinite() && it in -1f..1f })
         writeSampleBlocks(floatFile(pcm), samples.size, Float.SIZE_BYTES, ::replaceFile) { buffer, offset, count ->
@@ -158,7 +158,7 @@ object PcmStorageIo {
     private fun readFloats(pcm: File): FloatArray? {
         val file = floatFile(pcm)
         if (!file.exists()) return null
-        val maxBytes = if (pcm.name.endsWith("_stereo.pcm")) 16 * 1024 * 1024 else 8 * 1024 * 1024
+        val maxBytes = if (pcm.name.endsWith("_stereo.pcm")) MAX_PCM_SAMPLES * 8L else MAX_PCM_SAMPLES * 4L
         val pcmBytes = pcm.length()
         check(pcm.isFile && pcmBytes % Short.SIZE_BYTES == 0L && pcmBytes <= maxBytes / 2L)
         return FileInputStream(file).use { input ->
@@ -227,7 +227,7 @@ object PcmStorageIo {
     fun validateFloatAudioStreaming(pcm: File): Boolean {
         val file = floatFile(pcm)
         if (!file.exists()) return false
-        val maxBytes = if (pcm.name.endsWith("_stereo.pcm")) 16 * 1024 * 1024 else 8 * 1024 * 1024
+        val maxBytes = if (pcm.name.endsWith("_stereo.pcm")) MAX_PCM_SAMPLES * 8L else MAX_PCM_SAMPLES * 4L
         val pcmBytes = pcm.length()
         check(pcm.isFile && pcmBytes % Short.SIZE_BYTES == 0L && pcmBytes <= maxBytes / 2L)
         FileInputStream(file).use { input ->

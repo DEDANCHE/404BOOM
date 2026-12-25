@@ -204,6 +204,11 @@ object MegaDrivePsgKit {
                 // Short metallic 1.49x overtone on ch1 reinforces PSG rimshot snap without muddying noise.
                 pitch(1, 1.49, minOf(sweepTime, duration * 0.35))
                 envelope(1, 0.0, duration * 0.38, (toneAttenuation + 4).coerceAtMost(14), curve = 1.65)
+            } else if (!hasNoise && patch.voice == DrumVoice.KICK && patch.baseHz < 126f) {
+                // Authentic Sega SN76489 sub-bass technique: Tone 2 clocks 16-shift periodic noise at 8x baseHz (sub-octave).
+                pitch(2, 8.0)
+                write(0.0, 0xE3)
+                envelope(3, 0.0, duration, (toneAttenuation + 2).coerceAtMost(14), curve = 1.22)
             }
         }
 

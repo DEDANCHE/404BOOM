@@ -24,29 +24,6 @@ class AudioEngineRegressionTest {
         assertEquals(stock, AsciiGrooveSequencer.forEngineLayout(stock, 9))
     }
 
-    @Test fun chipLoFiStylesUseTheBoomBapGroove() {
-        val expected = AsciiGrooveSequencer.forEngineLayout(checkNotNull(AsciiGrooveSequencer.patternForPreset(GroovePreset.BOOM_BAP)), 4)
-        val loFiStyles = setOf(
-            RegisterChipStyle.LOFI_DUST,
-            RegisterChipStyle.LOFI_TAPE,
-            RegisterChipStyle.LOFI_CRUNCH,
-            RegisterChipStyle.LOFI_RADIO
-        )
-        val genres = ChipDrumGenre.entries.filter { it.registerStyle in loFiStyles }
-        assertEquals(48, genres.size)
-        for (genre in genres) {
-            val actual = AsciiGrooveSequencer.patternForTab(
-                activeTab = 4,
-                drumGenre = KitFlavor.RANDOM,
-                fmGenre = FmDrumGenre.ANY,
-                modalGenre = ModalDrumGenre.ANY,
-                chipGenre = genre,
-                additiveGenre = AdditiveDrumGenre.ANY
-            )
-            assertEquals("$genre groove", expected, actual)
-        }
-    }
-
     @Test fun dpcmTailFollowsAmplitudeEnvelope() {
         val patch = ChipDrumPatch(DrumVoice.KICK, 55f, 30f, waveform = ChipWaveform.DPCM_1BIT,
             drive = 0f, nonLinearDac = false, toneHz = 18000f, tickRateHz = 0f, transientPunch = 0f)

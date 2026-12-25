@@ -164,6 +164,9 @@ fun ChipDrumPatch.validated(): ChipDrumPatch {
         nesProgramVersion != 0 || nesExpansionProfile != NesExpansionProfile.NONE,
         ay38910,
         huc6280,
+        sid8580,
+        saa1099,
+        amigaPaula,
         dmgApu,
         megaDrivePsg,
         sid6581,
@@ -174,14 +177,23 @@ fun ChipDrumPatch.validated(): ChipDrumPatch {
     require(!pokeyXor || pokeyProgramVersion == AtariPokeyKit.VERSION)
     require(!ay38910 || ay38910ProgramVersion == Ay38910Kit.VERSION)
     require(!huc6280 || huc6280ProgramVersion == Huc6280Kit.VERSION)
+    require(!sid8580 || sid8580ProgramVersion == Sid8580Kit.VERSION)
+    require(!saa1099 || saa1099ProgramVersion == Saa1099Kit.VERSION)
+    require(!amigaPaula || amigaPaulaProgramVersion == AmigaPaulaKit.VERSION)
     require(ay38910 || ay38910ProgramVersion == 0)
     require(huc6280 || huc6280ProgramVersion == 0)
+    require(sid8580 || sid8580ProgramVersion == 0)
+    require(saa1099 || saa1099ProgramVersion == 0)
+    require(amigaPaula || amigaPaulaProgramVersion == 0)
     require(!ay38910 || (nesProgramVersion == 0 && nesExpansionProfile == NesExpansionProfile.NONE &&
         !dmgApu && !megaDrivePsg && !sid6581 && pokeyProgramVersion == 0))
     require(!ay38910 || Ay38910Kit.supports(waveform))
     require(!huc6280 || (nesProgramVersion == 0 && nesExpansionProfile == NesExpansionProfile.NONE &&
         !ay38910 && !dmgApu && !megaDrivePsg && !sid6581 && pokeyProgramVersion == 0))
     require(!huc6280 || Huc6280Kit.supports(waveform))
+    require(!sid8580 || Sid8580Kit.supports(waveform))
+    require(!saa1099 || Saa1099Kit.supports(waveform))
+    require(!amigaPaula || AmigaPaulaKit.supports(waveform))
     val usesMmc5Pcm = nesProgramVersion == NesChipKit.MMC5_PCM_VERSION &&
         nesExpansionProfile == NesExpansionProfile.MMC5
     require(nesExpansionProfile == NesExpansionProfile.NONE || usesMmc5Pcm ||

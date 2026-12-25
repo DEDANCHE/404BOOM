@@ -29,7 +29,9 @@ import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.ui.viewmodel.EngineTab
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
+import com.dedanche.sp404companion.ui.viewmodel.cycleMutateIntensity
 import com.dedanche.sp404companion.ui.viewmodel.isEmptyCollectorSlot
+import com.dedanche.sp404companion.ui.viewmodel.redoSelectedPadEdit
 import com.dedanche.sp404companion.ui.viewmodel.setSelectedPadKnob
 import com.dedanche.sp404companion.ui.viewmodel.toggleSelectedPadAB
 import com.dedanche.sp404companion.ui.viewmodel.undoSelectedPadEdit
@@ -461,6 +463,35 @@ private fun AndroidPadQuickBar(
             modifier = Modifier
                 .border(1.dp, if (canUndo) fg else dim.copy(alpha = 0.45f))
                 .clickable(enabled = canUndo, role = Role.Button) { viewModel.undoSelectedPadEdit() }
+                .padding(horizontal = 4.dp, vertical = 5.dp)
+        )
+        val canRedo = canTwk && state.canRedoSelectedPad
+        if (canRedo) {
+            Text(
+                text = "RDO",
+                color = accent,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .border(1.dp, accent)
+                    .clickable(role = Role.Button) { viewModel.redoSelectedPadEdit() }
+                    .padding(horizontal = 4.dp, vertical = 5.dp)
+            )
+        }
+        Text(
+            text = state.mutateIntensity.label.take(3),
+            color = if (canEdit) accent else dim.copy(alpha = 0.45f),
+            fontFamily = FontFamily.Monospace,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .border(1.dp, if (canEdit) accent else dim.copy(alpha = 0.45f))
+                .clickable(enabled = canEdit, role = Role.Button) { viewModel.cycleMutateIntensity() }
                 .padding(horizontal = 4.dp, vertical = 5.dp)
         )
         Text(

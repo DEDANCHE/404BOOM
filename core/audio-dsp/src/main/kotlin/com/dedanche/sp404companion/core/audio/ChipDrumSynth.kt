@@ -43,48 +43,43 @@ enum class ChipDrumGenre(
         RegisterChipStyle.ORIGINAL),
     SID_6581_PAL("C64 SID 6581 PAL", "SID PAL", "PAL SID pulse, triangle, ring, sync and filtered noise percussion",
         RegisterChipStyle.ORIGINAL),
+    DMG_LSDJ_ELECTRO(GAMEBOY_DMG, RegisterChipStyle.LSDJ_ELECTRO),
+    DMG_CHIP_BREAK(GAMEBOY_DMG, RegisterChipStyle.CHIP_BREAK),
     DMG_ARCADE(GAMEBOY_DMG, RegisterChipStyle.ARCADE),
-    DMG_PHONK(GAMEBOY_DMG, RegisterChipStyle.PHONK),
-    DMG_DANCEHALL(GAMEBOY_DMG, RegisterChipStyle.DANCEHALL),
     DMG_BOOM_BAP(GAMEBOY_DMG, RegisterChipStyle.BOOM_BAP),
-    DMG_LOFI_DUST(GAMEBOY_DMG, RegisterChipStyle.LOFI_DUST),
-    DMG_LOFI_TAPE(GAMEBOY_DMG, RegisterChipStyle.LOFI_TAPE),
-    DMG_LOFI_CRUNCH(GAMEBOY_DMG, RegisterChipStyle.LOFI_CRUNCH),
-    DMG_LOFI_RADIO(GAMEBOY_DMG, RegisterChipStyle.LOFI_RADIO),
+    DMG_DANCEHALL(GAMEBOY_DMG, RegisterChipStyle.DANCEHALL),
+    DMG_TRAP(GAMEBOY_DMG, RegisterChipStyle.TRAP),
+    DMG_BRAZIL_PHONK(GAMEBOY_DMG, RegisterChipStyle.BRAZIL_PHONK),
     NES_ARCADE(NES_NTSC, RegisterChipStyle.ARCADE),
     NES_PHONK(NES_NTSC, RegisterChipStyle.PHONK),
-    NES_DANCEHALL(NES_NTSC, RegisterChipStyle.DANCEHALL),
+    NES_CHIP_BREAK(NES_NTSC, RegisterChipStyle.CHIP_BREAK),
     NES_BOOM_BAP(NES_NTSC, RegisterChipStyle.BOOM_BAP),
-    NES_LOFI_DUST(NES_NTSC, RegisterChipStyle.LOFI_DUST),
-    NES_LOFI_TAPE(NES_NTSC, RegisterChipStyle.LOFI_TAPE),
-    NES_LOFI_CRUNCH(NES_NTSC, RegisterChipStyle.LOFI_CRUNCH),
-    NES_LOFI_RADIO(NES_NTSC, RegisterChipStyle.LOFI_RADIO),
+    NES_DANCEHALL(NES_NTSC, RegisterChipStyle.DANCEHALL),
+    NES_TRAP(NES_NTSC, RegisterChipStyle.TRAP),
+    NES_BRAZIL_PHONK(NES_NTSC, RegisterChipStyle.BRAZIL_PHONK),
     PSG_ARCADE(MEGA_DRIVE_PSG, RegisterChipStyle.ARCADE),
+    PSG_ELECTRO_FUNK(MEGA_DRIVE_PSG, RegisterChipStyle.ELECTRO_FUNK),
     PSG_PHONK(MEGA_DRIVE_PSG, RegisterChipStyle.PHONK),
-    PSG_DANCEHALL(MEGA_DRIVE_PSG, RegisterChipStyle.DANCEHALL),
     PSG_BOOM_BAP(MEGA_DRIVE_PSG, RegisterChipStyle.BOOM_BAP),
-    PSG_LOFI_DUST(MEGA_DRIVE_PSG, RegisterChipStyle.LOFI_DUST),
-    PSG_LOFI_TAPE(MEGA_DRIVE_PSG, RegisterChipStyle.LOFI_TAPE),
-    PSG_LOFI_CRUNCH(MEGA_DRIVE_PSG, RegisterChipStyle.LOFI_CRUNCH),
-    PSG_LOFI_RADIO(MEGA_DRIVE_PSG, RegisterChipStyle.LOFI_RADIO),
-    SID_ARCADE(SID_6581_PAL, RegisterChipStyle.ARCADE),
-    SID_PHONK(SID_6581_PAL, RegisterChipStyle.PHONK),
-    SID_DANCEHALL(SID_6581_PAL, RegisterChipStyle.DANCEHALL),
+    PSG_DANCEHALL(MEGA_DRIVE_PSG, RegisterChipStyle.DANCEHALL),
+    PSG_TRAP(MEGA_DRIVE_PSG, RegisterChipStyle.TRAP),
+    PSG_BRAZIL_PHONK(MEGA_DRIVE_PSG, RegisterChipStyle.BRAZIL_PHONK),
+    SID_DEMOSCENE(SID_6581_PAL, RegisterChipStyle.DEMOSCENE),
+    SID_ELECTRO_SYNTH(SID_6581_PAL, RegisterChipStyle.ELECTRO_SYNTH),
+    SID_INDUSTRIAL_EBM(SID_6581_PAL, RegisterChipStyle.INDUSTRIAL_EBM),
     SID_BOOM_BAP(SID_6581_PAL, RegisterChipStyle.BOOM_BAP),
-    SID_LOFI_DUST(SID_6581_PAL, RegisterChipStyle.LOFI_DUST),
-    SID_LOFI_TAPE(SID_6581_PAL, RegisterChipStyle.LOFI_TAPE),
-    SID_LOFI_CRUNCH(SID_6581_PAL, RegisterChipStyle.LOFI_CRUNCH),
-    SID_LOFI_RADIO(SID_6581_PAL, RegisterChipStyle.LOFI_RADIO),
+    SID_DANCEHALL(SID_6581_PAL, RegisterChipStyle.DANCEHALL),
+    SID_TRAP(SID_6581_PAL, RegisterChipStyle.TRAP),
+    SID_BRAZIL_PHONK(SID_6581_PAL, RegisterChipStyle.BRAZIL_PHONK),
     ATARI_POKEY_NTSC("Atari POKEY NTSC", "POKEY", "Four-channel Atari tone, polynomial noise and XOR percussion",
         RegisterChipStyle.ORIGINAL),
     POKEY_ARCADE(ATARI_POKEY_NTSC, RegisterChipStyle.ARCADE),
-    POKEY_PHONK(ATARI_POKEY_NTSC, RegisterChipStyle.PHONK),
-    POKEY_DANCEHALL(ATARI_POKEY_NTSC, RegisterChipStyle.DANCEHALL),
+    POKEY_INDUSTRIAL_EBM(ATARI_POKEY_NTSC, RegisterChipStyle.INDUSTRIAL_EBM),
+    POKEY_ELECTRO_SYNTH(ATARI_POKEY_NTSC, RegisterChipStyle.ELECTRO_SYNTH),
     POKEY_BOOM_BAP(ATARI_POKEY_NTSC, RegisterChipStyle.BOOM_BAP),
-    POKEY_LOFI_DUST(ATARI_POKEY_NTSC, RegisterChipStyle.LOFI_DUST),
-    POKEY_LOFI_TAPE(ATARI_POKEY_NTSC, RegisterChipStyle.LOFI_TAPE),
-    POKEY_LOFI_CRUNCH(ATARI_POKEY_NTSC, RegisterChipStyle.LOFI_CRUNCH),
-    POKEY_LOFI_RADIO(ATARI_POKEY_NTSC, RegisterChipStyle.LOFI_RADIO),
+    POKEY_DANCEHALL(ATARI_POKEY_NTSC, RegisterChipStyle.DANCEHALL),
+    POKEY_TRAP(ATARI_POKEY_NTSC, RegisterChipStyle.TRAP),
+    POKEY_BRAZIL_PHONK(ATARI_POKEY_NTSC, RegisterChipStyle.BRAZIL_PHONK),
     NES_VRC6("NES Konami VRC6", "VRC6", "NES 2A03 with two VRC6 pulse channels and a sawtooth channel",
         RegisterChipStyle.ORIGINAL),
     NES_VRC7("NES Konami VRC7", "VRC7", "NES 2A03 with six FM channels",
@@ -99,62 +94,82 @@ enum class ChipDrumGenre(
         RegisterChipStyle.ORIGINAL),
     HUC6280("HuC6280", "HuC6280", "Wave-table, noise and DDA-style PC Engine percussion",
         RegisterChipStyle.ORIGINAL),
-    VRC6_ARCADE(NES_VRC6, RegisterChipStyle.ARCADE),
+    VRC6_SHMUP_OST(NES_VRC6, RegisterChipStyle.SHMUP_OST),
+    VRC6_ELECTRO_SYNTH(NES_VRC6, RegisterChipStyle.ELECTRO_SYNTH),
+    VRC6_DEMOSCENE(NES_VRC6, RegisterChipStyle.DEMOSCENE),
     VRC6_PHONK(NES_VRC6, RegisterChipStyle.PHONK),
     VRC6_DANCEHALL(NES_VRC6, RegisterChipStyle.DANCEHALL),
-    VRC6_BOOM_BAP(NES_VRC6, RegisterChipStyle.BOOM_BAP),
-    VRC6_LOFI_DUST(NES_VRC6, RegisterChipStyle.LOFI_DUST),
-    VRC6_LOFI_TAPE(NES_VRC6, RegisterChipStyle.LOFI_TAPE),
-    VRC6_LOFI_CRUNCH(NES_VRC6, RegisterChipStyle.LOFI_CRUNCH),
-    VRC6_LOFI_RADIO(NES_VRC6, RegisterChipStyle.LOFI_RADIO),
-    VRC7_ARCADE(NES_VRC7, RegisterChipStyle.ARCADE),
+    VRC6_TRAP(NES_VRC6, RegisterChipStyle.TRAP),
+    VRC6_BRAZIL_PHONK(NES_VRC6, RegisterChipStyle.BRAZIL_PHONK),
+    VRC7_SHMUP_OST(NES_VRC7, RegisterChipStyle.SHMUP_OST),
+    VRC7_ELECTRO_FUNK(NES_VRC7, RegisterChipStyle.ELECTRO_FUNK),
+    VRC7_INDUSTRIAL_EBM(NES_VRC7, RegisterChipStyle.INDUSTRIAL_EBM),
     VRC7_PHONK(NES_VRC7, RegisterChipStyle.PHONK),
     VRC7_DANCEHALL(NES_VRC7, RegisterChipStyle.DANCEHALL),
-    VRC7_BOOM_BAP(NES_VRC7, RegisterChipStyle.BOOM_BAP),
-    VRC7_LOFI_DUST(NES_VRC7, RegisterChipStyle.LOFI_DUST),
-    VRC7_LOFI_TAPE(NES_VRC7, RegisterChipStyle.LOFI_TAPE),
-    VRC7_LOFI_CRUNCH(NES_VRC7, RegisterChipStyle.LOFI_CRUNCH),
-    VRC7_LOFI_RADIO(NES_VRC7, RegisterChipStyle.LOFI_RADIO),
-    MMC5_ARCADE(NES_MMC5, RegisterChipStyle.ARCADE),
-    MMC5_PHONK(NES_MMC5, RegisterChipStyle.PHONK),
-    MMC5_DANCEHALL(NES_MMC5, RegisterChipStyle.DANCEHALL),
+    VRC7_TRAP(NES_VRC7, RegisterChipStyle.TRAP),
+    VRC7_BRAZIL_PHONK(NES_VRC7, RegisterChipStyle.BRAZIL_PHONK),
     MMC5_BOOM_BAP(NES_MMC5, RegisterChipStyle.BOOM_BAP),
-    MMC5_LOFI_DUST(NES_MMC5, RegisterChipStyle.LOFI_DUST),
-    MMC5_LOFI_TAPE(NES_MMC5, RegisterChipStyle.LOFI_TAPE),
-    MMC5_LOFI_CRUNCH(NES_MMC5, RegisterChipStyle.LOFI_CRUNCH),
-    MMC5_LOFI_RADIO(NES_MMC5, RegisterChipStyle.LOFI_RADIO),
-    N163_ARCADE(NES_N163, RegisterChipStyle.ARCADE),
-    N163_PHONK(NES_N163, RegisterChipStyle.PHONK),
-    N163_DANCEHALL(NES_N163, RegisterChipStyle.DANCEHALL),
+    MMC5_CHIP_BREAK(NES_MMC5, RegisterChipStyle.CHIP_BREAK),
+    MMC5_ARCADE(NES_MMC5, RegisterChipStyle.ARCADE),
+    MMC5_ELECTRO_FUNK(NES_MMC5, RegisterChipStyle.ELECTRO_FUNK),
+    MMC5_DANCEHALL(NES_MMC5, RegisterChipStyle.DANCEHALL),
+    MMC5_TRAP(NES_MMC5, RegisterChipStyle.TRAP),
+    MMC5_BRAZIL_PHONK(NES_MMC5, RegisterChipStyle.BRAZIL_PHONK),
+    N163_ELECTRO_FUNK(NES_N163, RegisterChipStyle.ELECTRO_FUNK),
+    N163_SHMUP_OST(NES_N163, RegisterChipStyle.SHMUP_OST),
+    N163_DEMOSCENE(NES_N163, RegisterChipStyle.DEMOSCENE),
     N163_BOOM_BAP(NES_N163, RegisterChipStyle.BOOM_BAP),
-    N163_LOFI_DUST(NES_N163, RegisterChipStyle.LOFI_DUST),
-    N163_LOFI_TAPE(NES_N163, RegisterChipStyle.LOFI_TAPE),
-    N163_LOFI_CRUNCH(NES_N163, RegisterChipStyle.LOFI_CRUNCH),
-    N163_LOFI_RADIO(NES_N163, RegisterChipStyle.LOFI_RADIO),
+    N163_DANCEHALL(NES_N163, RegisterChipStyle.DANCEHALL),
+    N163_TRAP(NES_N163, RegisterChipStyle.TRAP),
+    N163_BRAZIL_PHONK(NES_N163, RegisterChipStyle.BRAZIL_PHONK),
+    SUNSOFT_5B_DEMOSCENE(NES_SUNSOFT_5B, RegisterChipStyle.DEMOSCENE),
     SUNSOFT_5B_ARCADE(NES_SUNSOFT_5B, RegisterChipStyle.ARCADE),
     SUNSOFT_5B_PHONK(NES_SUNSOFT_5B, RegisterChipStyle.PHONK),
-    SUNSOFT_5B_DANCEHALL(NES_SUNSOFT_5B, RegisterChipStyle.DANCEHALL),
     SUNSOFT_5B_BOOM_BAP(NES_SUNSOFT_5B, RegisterChipStyle.BOOM_BAP),
-    SUNSOFT_5B_LOFI_DUST(NES_SUNSOFT_5B, RegisterChipStyle.LOFI_DUST),
-    SUNSOFT_5B_LOFI_TAPE(NES_SUNSOFT_5B, RegisterChipStyle.LOFI_TAPE),
-    SUNSOFT_5B_LOFI_CRUNCH(NES_SUNSOFT_5B, RegisterChipStyle.LOFI_CRUNCH),
-    SUNSOFT_5B_LOFI_RADIO(NES_SUNSOFT_5B, RegisterChipStyle.LOFI_RADIO),
+    SUNSOFT_5B_DANCEHALL(NES_SUNSOFT_5B, RegisterChipStyle.DANCEHALL),
+    SUNSOFT_5B_TRAP(NES_SUNSOFT_5B, RegisterChipStyle.TRAP),
+    SUNSOFT_5B_BRAZIL_PHONK(NES_SUNSOFT_5B, RegisterChipStyle.BRAZIL_PHONK),
+    AY_3_8910_DEMOSCENE(AY_3_8910, RegisterChipStyle.DEMOSCENE),
     AY_3_8910_ARCADE(AY_3_8910, RegisterChipStyle.ARCADE),
-    AY_3_8910_PHONK(AY_3_8910, RegisterChipStyle.PHONK),
+    AY_3_8910_CHIP_BREAK(AY_3_8910, RegisterChipStyle.CHIP_BREAK),
+    AY_3_8910_ELECTRO_SYNTH(AY_3_8910, RegisterChipStyle.ELECTRO_SYNTH),
     AY_3_8910_DANCEHALL(AY_3_8910, RegisterChipStyle.DANCEHALL),
-    AY_3_8910_BOOM_BAP(AY_3_8910, RegisterChipStyle.BOOM_BAP),
-    AY_3_8910_LOFI_DUST(AY_3_8910, RegisterChipStyle.LOFI_DUST),
-    AY_3_8910_LOFI_TAPE(AY_3_8910, RegisterChipStyle.LOFI_TAPE),
-    AY_3_8910_LOFI_CRUNCH(AY_3_8910, RegisterChipStyle.LOFI_CRUNCH),
-    AY_3_8910_LOFI_RADIO(AY_3_8910, RegisterChipStyle.LOFI_RADIO),
-    HUC6280_ARCADE(HUC6280, RegisterChipStyle.ARCADE),
+    AY_3_8910_TRAP(AY_3_8910, RegisterChipStyle.TRAP),
+    AY_3_8910_BRAZIL_PHONK(AY_3_8910, RegisterChipStyle.BRAZIL_PHONK),
+    HUC6280_SHMUP_OST(HUC6280, RegisterChipStyle.SHMUP_OST),
+    HUC6280_ELECTRO_FUNK(HUC6280, RegisterChipStyle.ELECTRO_FUNK),
     HUC6280_PHONK(HUC6280, RegisterChipStyle.PHONK),
+    HUC6280_CHIP_BREAK(HUC6280, RegisterChipStyle.CHIP_BREAK),
     HUC6280_DANCEHALL(HUC6280, RegisterChipStyle.DANCEHALL),
-    HUC6280_BOOM_BAP(HUC6280, RegisterChipStyle.BOOM_BAP),
-    HUC6280_LOFI_DUST(HUC6280, RegisterChipStyle.LOFI_DUST),
-    HUC6280_LOFI_TAPE(HUC6280, RegisterChipStyle.LOFI_TAPE),
-    HUC6280_LOFI_CRUNCH(HUC6280, RegisterChipStyle.LOFI_CRUNCH),
-    HUC6280_LOFI_RADIO(HUC6280, RegisterChipStyle.LOFI_RADIO);
+    HUC6280_TRAP(HUC6280, RegisterChipStyle.TRAP),
+    HUC6280_BRAZIL_PHONK(HUC6280, RegisterChipStyle.BRAZIL_PHONK),
+    SID_8580_PAL("C64 SID 8580 PAL", "SID 8580", "Clean 12 dB filter, combined waveforms and ring-mod percussion",
+        RegisterChipStyle.ORIGINAL),
+    SID8580_DEMOSCENE(SID_8580_PAL, RegisterChipStyle.DEMOSCENE),
+    SID8580_ELECTRO_SYNTH(SID_8580_PAL, RegisterChipStyle.ELECTRO_SYNTH),
+    SID8580_INDUSTRIAL_EBM(SID_8580_PAL, RegisterChipStyle.INDUSTRIAL_EBM),
+    SID8580_ELECTRO_FUNK(SID_8580_PAL, RegisterChipStyle.ELECTRO_FUNK),
+    SID8580_DANCEHALL(SID_8580_PAL, RegisterChipStyle.DANCEHALL),
+    SID8580_TRAP(SID_8580_PAL, RegisterChipStyle.TRAP),
+    SID8580_BRAZIL_PHONK(SID_8580_PAL, RegisterChipStyle.BRAZIL_PHONK),
+    SAA1099("Philips SAA1099", "SAA1099", "Six-oscillator dual detuned squares, envelope and noise percussion",
+        RegisterChipStyle.ORIGINAL),
+    SAA1099_ARCADE(SAA1099, RegisterChipStyle.ARCADE),
+    SAA1099_DEMOSCENE(SAA1099, RegisterChipStyle.DEMOSCENE),
+    SAA1099_ELECTRO_SYNTH(SAA1099, RegisterChipStyle.ELECTRO_SYNTH),
+    SAA1099_CHIP_BREAK(SAA1099, RegisterChipStyle.CHIP_BREAK),
+    SAA1099_DANCEHALL(SAA1099, RegisterChipStyle.DANCEHALL),
+    SAA1099_TRAP(SAA1099, RegisterChipStyle.TRAP),
+    SAA1099_BRAZIL_PHONK(SAA1099, RegisterChipStyle.BRAZIL_PHONK),
+    AMIGA_PAULA("Amiga Paula 8-Bit", "Paula", "8-bit signed DMAPCM with analog 3.3 kHz LED filter",
+        RegisterChipStyle.ORIGINAL),
+    PAULA_CHIP_BREAK(AMIGA_PAULA, RegisterChipStyle.CHIP_BREAK),
+    PAULA_DEMOSCENE(AMIGA_PAULA, RegisterChipStyle.DEMOSCENE),
+    PAULA_ELECTRO_FUNK(AMIGA_PAULA, RegisterChipStyle.ELECTRO_FUNK),
+    PAULA_BOOM_BAP(AMIGA_PAULA, RegisterChipStyle.BOOM_BAP),
+    PAULA_DANCEHALL(AMIGA_PAULA, RegisterChipStyle.DANCEHALL),
+    PAULA_TRAP(AMIGA_PAULA, RegisterChipStyle.TRAP),
+    PAULA_BRAZIL_PHONK(AMIGA_PAULA, RegisterChipStyle.BRAZIL_PHONK);
 
     constructor(hardware: ChipDrumGenre, style: RegisterChipStyle) : this(
         "${hardware.label} / ${style.label}", "${hardware.shortLabel} ${style.shortLabel}",
@@ -200,6 +215,12 @@ data class ChipDrumPatch(
     val ay38910ProgramVersion: Int = 0,
     val huc6280: Boolean = false,
     val huc6280ProgramVersion: Int = 0,
+    val sid8580: Boolean = false,
+    val sid8580ProgramVersion: Int = 0,
+    val saa1099: Boolean = false,
+    val saa1099ProgramVersion: Int = 0,
+    val amigaPaula: Boolean = false,
+    val amigaPaulaProgramVersion: Int = 0,
     val dmgApu: Boolean = false,
     val megaDrivePsg: Boolean = false,
     val sid6581: Boolean = false,
@@ -209,12 +230,14 @@ data class ChipDrumPatch(
 ) {
     val usesRegisterChip: Boolean
         get() = nesProgramVersion != 0 || nesExpansionProfile != NesExpansionProfile.NONE ||
-            ay38910 || huc6280 || dmgApu || megaDrivePsg || sid6581 || pokeyProgramVersion != 0
+            ay38910 || huc6280 || sid8580 || saa1099 || amigaPaula ||
+            dmgApu || megaDrivePsg || sid6581 || pokeyProgramVersion != 0
     val usesRefinedSid: Boolean
         get() = sid6581 && sidProgramVersion in Sid6581.REFINED_PROGRAM..Sid6581.CYCLE_TIMED_PROGRAM
     val usesCycleTimedSid: Boolean get() = sid6581 && sidProgramVersion == Sid6581.CYCLE_TIMED_PROGRAM
     val hasRegisterNoiseBlend: Boolean
-        get() = (megaDrivePsg || sid6581 || pokeyProgramVersion != 0 || ay38910 || huc6280) &&
+        get() = (dmgApu || megaDrivePsg || sid6581 || sid8580 || saa1099 || amigaPaula ||
+            pokeyProgramVersion != 0 || ay38910 || huc6280) &&
             waveform == ChipWaveform.HYBRID_TRI_LFSR
 
     override fun equals(other: Any?): Boolean {
@@ -251,6 +274,9 @@ data class ChipDrumPatch(
             nesExpansionProfile == other.nesExpansionProfile &&
             ay38910 == other.ay38910 && ay38910ProgramVersion == other.ay38910ProgramVersion &&
             huc6280 == other.huc6280 && huc6280ProgramVersion == other.huc6280ProgramVersion &&
+            sid8580 == other.sid8580 && sid8580ProgramVersion == other.sid8580ProgramVersion &&
+            saa1099 == other.saa1099 && saa1099ProgramVersion == other.saa1099ProgramVersion &&
+            amigaPaula == other.amigaPaula && amigaPaulaProgramVersion == other.amigaPaulaProgramVersion &&
             dmgApu == other.dmgApu &&
             megaDrivePsg == other.megaDrivePsg && sid6581 == other.sid6581 &&
             sidProgramVersion == other.sidProgramVersion && pokeyProgramVersion == other.pokeyProgramVersion &&
@@ -292,6 +318,12 @@ data class ChipDrumPatch(
         if (ay38910ProgramVersion != 0) result = 31 * result + ay38910ProgramVersion
         if (huc6280) result = 31 * result + huc6280.hashCode()
         if (huc6280ProgramVersion != 0) result = 31 * result + huc6280ProgramVersion
+        if (sid8580) result = 31 * result + sid8580.hashCode()
+        if (sid8580ProgramVersion != 0) result = 31 * result + sid8580ProgramVersion
+        if (saa1099) result = 31 * result + saa1099.hashCode()
+        if (saa1099ProgramVersion != 0) result = 31 * result + saa1099ProgramVersion
+        if (amigaPaula) result = 31 * result + amigaPaula.hashCode()
+        if (amigaPaulaProgramVersion != 0) result = 31 * result + amigaPaulaProgramVersion
         if (dmgApu) result = 31 * result + dmgApu.hashCode()
         if (megaDrivePsg) result = 31 * result + megaDrivePsg.hashCode()
         if (sid6581) result = 31 * result + sid6581.hashCode()
@@ -326,6 +358,42 @@ object ChipDrumSynth {
     private fun Float.bounded(fallback: Float, min: Float, max: Float): Float =
         (if (isFinite()) this else fallback).coerceIn(min, max)
 
+    fun parseGenreOrNull(name: String?): ChipDrumGenre? {
+        if (name.isNullOrBlank()) return null
+        runCatching { return ChipDrumGenre.valueOf(name) }
+        val legacyPrefixes = listOf(
+            "DMG_" to ChipDrumGenre.GAMEBOY_DMG,
+            "NES_" to ChipDrumGenre.NES_NTSC,
+            "PSG_" to ChipDrumGenre.MEGA_DRIVE_PSG,
+            "SID8580_" to ChipDrumGenre.SID_8580_PAL,
+            "SID_" to ChipDrumGenre.SID_6581_PAL,
+            "POKEY_" to ChipDrumGenre.ATARI_POKEY_NTSC,
+            "VRC6_" to ChipDrumGenre.NES_VRC6,
+            "VRC7_" to ChipDrumGenre.NES_VRC7,
+            "MMC5_" to ChipDrumGenre.NES_MMC5,
+            "N163_" to ChipDrumGenre.NES_N163,
+            "SUNSOFT_5B_" to ChipDrumGenre.NES_SUNSOFT_5B,
+            "AY_3_8910_" to ChipDrumGenre.AY_3_8910,
+            "HUC6280_" to ChipDrumGenre.HUC6280,
+            "SAA1099_" to ChipDrumGenre.SAA1099,
+            "PAULA_" to ChipDrumGenre.AMIGA_PAULA
+        )
+        val removedSuffixes = listOf(
+            "LOFI_DUST", "LOFI_TAPE", "LOFI_CRUNCH", "LOFI_RADIO",
+            "ARCADE", "PHONK", "BOOM_BAP"
+        )
+        for ((prefix, fallbackFamily) in legacyPrefixes) {
+            if (name.startsWith(prefix)) {
+                val suffix = name.removePrefix(prefix)
+                if (suffix in removedSuffixes) return fallbackFamily
+            }
+        }
+        return null
+    }
+
+    fun parseGenre(name: String?, fallback: ChipDrumGenre = ChipDrumGenre.GAMEBOY_DMG): ChipDrumGenre =
+        parseGenreOrNull(name) ?: fallback
+
     fun resolveGenre(genre: ChipDrumGenre, random: Random = Random.Default): ChipDrumGenre {
         if (genre != ChipDrumGenre.ANY) return genre
         val candidates = ChipDrumGenre.entries.filter { it.registerFamily != null }
@@ -350,6 +418,15 @@ object ChipDrumSynth {
         }
         if (patch.huc6280) {
             return Huc6280Kit.render(patch.validated(), velocity, checked)
+        }
+        if (patch.sid8580) {
+            return Sid8580Kit.render(patch.validated(), velocity, checked)
+        }
+        if (patch.saa1099) {
+            return Saa1099Kit.render(patch.validated(), velocity, checked)
+        }
+        if (patch.amigaPaula) {
+            return AmigaPaulaKit.render(patch.validated(), velocity, checked)
         }
         if (patch.nesProgramVersion != 0) {
             return NesChipKit.render(patch.validated(), velocity, checked)
@@ -857,6 +934,9 @@ object ChipDrumSynth {
             ChipDrumGenre.NES_SUNSOFT_5B -> Sunsoft5bKit.patches(rootNote, scale, random)
             ChipDrumGenre.AY_3_8910 -> Ay38910Kit.patches(rootNote, scale, random)
             ChipDrumGenre.HUC6280 -> Huc6280Kit.patches(rootNote, scale, random)
+            ChipDrumGenre.SID_8580_PAL -> Sid8580Kit.patches(rootNote, scale, random)
+            ChipDrumGenre.SAA1099 -> Saa1099Kit.patches(rootNote, scale, random)
+            ChipDrumGenre.AMIGA_PAULA -> AmigaPaulaKit.patches(rootNote, scale, random)
             ChipDrumGenre.GAMEBOY_DMG -> DmgChipKit.patches(rootNote, scale, random)
             ChipDrumGenre.MEGA_DRIVE_PSG -> MegaDrivePsgKit.patches(rootNote, scale, random)
             ChipDrumGenre.SID_6581_PAL -> Sid6581Kit.patches(rootNote, scale, random)

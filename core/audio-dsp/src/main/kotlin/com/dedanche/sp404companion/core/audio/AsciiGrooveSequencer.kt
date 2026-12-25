@@ -57,13 +57,13 @@ object AsciiGrooveSequencer {
             listOf(0, 4), listOf(12), listOf(6, 10), emptyList(),
             listOf(0, 3, 4), listOf(5), listOf(6, 9), emptyList()
         )),
-        ChipDrumGenre.POKEY_PHONK to GroovePattern("POKEY PHONK", 51, listOf(
+        ChipDrumGenre.POKEY_INDUSTRIAL_EBM to GroovePattern("POKEY INDUSTRIAL", 51, listOf(
             listOf(0, 4, 10), emptyList(), listOf(4, 11), listOf(5),
             listOf(2, 4), listOf(10), listOf(6), listOf(1, 5),
             listOf(4, 11), listOf(10), listOf(0, 4), listOf(12),
             listOf(2, 4, 11), listOf(5), listOf(6, 10), listOf(5, 11)
         )),
-        ChipDrumGenre.POKEY_DANCEHALL to GroovePattern("POKEY DANCEHALL", 54, listOf(
+        ChipDrumGenre.POKEY_ELECTRO_SYNTH to GroovePattern("POKEY ELECTRO", 54, listOf(
             listOf(0, 4), emptyList(), listOf(5, 14), listOf(9),
             listOf(4, 7), listOf(13), listOf(1, 6), listOf(8),
             listOf(0, 4), listOf(14), listOf(5), listOf(9),
@@ -117,6 +117,52 @@ object AsciiGrooveSequencer {
     // 4: Closed Hat, 5: Pedal Hat, 6: Open Hat, 7: Rimshot,
     // 8: Low Perc/Tom, 9: High Perc/Tom, 10: Wood/Zap, 11: Bell/Cowbell,
     // 12: Ghost Snare, 13: Woodblock/Shaker, 14: Perc/Tom/Zap, 15: Cymbal/Crash/Bell
+
+    private val HOODTRAP_JERSEY_GROOVE = GroovePattern(
+        name = "HOODTRAP / JERSEY",
+        swingPercent = 50,
+        steps = listOf(
+            listOf(2, 4, 15),   // 1 Kick + Hat + Crash
+            emptyList(),        // 2
+            listOf(4),          // 3 Hat
+            emptyList(),        // 4
+            listOf(2, 3, 4),    // 5 Kick + Snare/Clap + Hat
+            emptyList(),        // 6
+            listOf(4, 7),       // 7 Hat + Woody Rim
+            listOf(12),         // 8 Ghost Snare
+            listOf(2, 4),       // 9 Kick + Hat
+            emptyList(),        // 10
+            listOf(4),          // 11 Hat
+            listOf(2),          // 12 Jersey triplet kick
+            listOf(3, 4),       // 13 Snare/Clap + Hat
+            listOf(6),          // 14 Open Hat
+            listOf(2, 7),       // 15 Jersey triplet kick + Rim
+            listOf(4, 11)       // 16 Hat + Tri Bell
+        )
+    )
+
+    private val UK_DRILL_GROOVE = GroovePattern(
+        name = "UK DRILL",
+        swingPercent = 50,
+        steps = listOf(
+            listOf(2, 4, 15),   // 1 Kick + 3-3-2 Hat + Crash
+            emptyList(),        // 2
+            emptyList(),        // 3
+            listOf(4, 7),       // 4 3-3-2 Hat + Counter Rim
+            emptyList(),        // 5
+            emptyList(),        // 6
+            listOf(3, 4),       // 7 Drill syncopated snare + Hat
+            emptyList(),        // 8
+            listOf(4),          // 9 Hat
+            emptyList(),        // 10
+            listOf(2, 11),      // 11 Drill Kick + Bell
+            listOf(4, 7),       // 12 3-3-2 Hat + Counter Rim
+            emptyList(),        // 13
+            listOf(6),          // 14 Open Hat
+            listOf(3, 4),       // 15 Drill syncopated snare + Hat
+            listOf(12)          // 16 Ghost turnaround
+        )
+    )
 
     private val TRAP_DRILL_GROOVE = GroovePattern(
         name = "TRAP/DRILL",
@@ -184,6 +230,29 @@ object AsciiGrooveSequencer {
             listOf(4),          // 14
             listOf(6, 14),      // 15 (Open Hat + Perc)
             listOf(7, 12)       // 16 (Rim + Ghost)
+        )
+    )
+
+    private val CHIP_BREAK_GROOVE = GroovePattern(
+        name = "CHIP BREAK",
+        swingPercent = 53,
+        steps = listOf(
+            listOf(0, 4, 15),   // 1 (Kick + Hat + Crash)
+            listOf(4, 13),      // 2
+            listOf(1, 4),       // 3 (Syncopated Kick)
+            listOf(4, 12),      // 4 (Ghost Snare)
+            listOf(2, 4),       // 5 (Crack Snare)
+            listOf(4),          // 6
+            listOf(4, 6),       // 7 (Open Hat)
+            listOf(12),         // 8 (Shuffle Ghost)
+            listOf(4, 10),      // 9 (Perc)
+            listOf(12, 13),     // 10 (Amen Ghost)
+            listOf(0, 4),       // 11 (Kick)
+            listOf(4),          // 12
+            listOf(2, 4, 7),    // 13 (Snare + Rim)
+            listOf(4, 13),      // 14
+            listOf(1, 6),       // 15 (Kick + Open Hat)
+            listOf(12, 14)      // 16 (Turnaround)
         )
     )
 
@@ -358,6 +427,121 @@ object AsciiGrooveSequencer {
             emptyList(),        // 14
             listOf(13),         // 15 Drop Oct>Root
             listOf(14)          // 16 Rise Root>Oct
+        )
+    )
+
+    private val SUB808_DRILL_GROOVE = GroovePattern(
+        name = "808 DRILL",
+        swingPercent = 50,
+        steps = listOf(
+            listOf(0),          // 1 Root
+            emptyList(),        // 2
+            emptyList(),        // 3
+            listOf(1),          // 4 Alt clipped root
+            emptyList(),        // 5
+            emptyList(),        // 6
+            listOf(12),         // 7 Slide 5th>Root
+            emptyList(),        // 8
+            emptyList(),        // 9
+            emptyList(),        // 10
+            listOf(0),          // 11 Root
+            emptyList(),        // 12
+            emptyList(),        // 13
+            listOf(13),         // 14 Drop Oct>Root
+            listOf(15),         // 15 Slide b2>Root
+            emptyList()         // 16
+        )
+    )
+
+    private val SUB808_MIAMI_GROOVE = GroovePattern(
+        name = "808 MIAMI",
+        swingPercent = 52,
+        steps = listOf(
+            listOf(0),          // 1 Root boom
+            emptyList(),        // 2
+            emptyList(),        // 3
+            listOf(1),          // 4 Staccato alt root
+            emptyList(),        // 5
+            emptyList(),        // 6
+            listOf(0),          // 7 Root boom
+            emptyList(),        // 8
+            emptyList(),        // 9
+            emptyList(),        // 10
+            listOf(5),          // 11 5th bounce
+            emptyList(),        // 12
+            listOf(8),          // 13 Octave root
+            emptyList(),        // 14
+            listOf(13),         // 15 Drop Oct>Root
+            emptyList()         // 16
+        )
+    )
+
+    private val SUB808_LOG_GROOVE = GroovePattern(
+        name = "808 LOG",
+        swingPercent = 56,
+        steps = listOf(
+            listOf(0),          // 1 Log root
+            emptyList(),        // 2
+            emptyList(),        // 3
+            listOf(1),          // 4 Double-knock pocket
+            emptyList(),        // 5
+            emptyList(),        // 6
+            listOf(4),          // 7 4th
+            emptyList(),        // 8
+            listOf(8),          // 9 Octave root
+            listOf(11),         // 10 Ghost 5th
+            listOf(9),          // 11 Color tone
+            emptyList(),        // 12
+            listOf(12),         // 13 Slide 5th>Root
+            emptyList(),        // 14
+            listOf(0),          // 15 Root
+            emptyList()         // 16
+        )
+    )
+
+    private val SUB808_ACID_GROOVE = GroovePattern(
+        name = "808 ACID",
+        swingPercent = 50,
+        steps = listOf(
+            listOf(0),          // 1 Root
+            listOf(1),          // 2 Accented root
+            emptyList(),        // 3
+            listOf(2),          // 4 2nd
+            listOf(12),         // 5 Slide 5th>Root
+            emptyList(),        // 6
+            listOf(5),          // 7 5th
+            listOf(1),          // 8 Accented root
+            listOf(8),          // 9 Octave root
+            emptyList(),        // 10
+            listOf(0),          // 11 Root
+            listOf(14),         // 12 Rise Root>Oct
+            listOf(1),          // 13 Accented root
+            emptyList(),        // 14
+            listOf(5),          // 15 5th
+            listOf(12)          // 16 Slide 5th>Root
+        )
+    )
+
+    private val SUB808_DUB_GROOVE = GroovePattern(
+        name = "808 DUB",
+        swingPercent = 55,
+        steps = listOf(
+            listOf(0),          // 1 Heavy root
+            emptyList(),        // 2
+            emptyList(),        // 3
+            emptyList(),        // 4
+            listOf(1),          // 5 Alt root
+            emptyList(),        // 6
+            listOf(5),          // 7 5th
+            emptyList(),        // 8
+            listOf(4),          // 9 4th
+            emptyList(),        // 10
+            emptyList(),        // 11
+            listOf(0),          // 12 Heavy root
+            emptyList(),        // 13
+            emptyList(),        // 14
+            listOf(13),         // 15 Drop Oct>Root
+            emptyList()         // 16
         )
     )
 
@@ -709,6 +893,17 @@ object AsciiGrooveSequencer {
                 step.map { pad -> if (pad == 1) 0 else pad }.distinct()
             })
         }
+        if (vintageDrumGenre == VintageDrumGenre.TR606_SYNTH) {
+            return mapped.copy(steps = mapped.steps.map { step ->
+                step.map { pad ->
+                    when (pad) {
+                        12 -> 7 // 606 SD SHT instead of BD DEEP
+                        13 -> 5 // 606 CHH ACC instead of OHH SHT
+                        else -> pad
+                    }
+                }.distinct()
+            })
+        }
         if (vintageDrumGenre.machineGroup == VintageMachineGroup.DRUMULATOR_SYNTH) {
             return mapped.copy(steps = mapped.steps.map { step ->
                 step.mapNotNull { pad ->
@@ -752,10 +947,14 @@ object AsciiGrooveSequencer {
     fun forEngineLayout(pattern: GroovePattern, activeTab: Int): GroovePattern {
         if (pattern.name.startsWith("SHATTA") && activeTab == 1) return SHATTA_BASS_GROOVE
         if (CaribbeanGrooves.isCaribbean(pattern) && !pattern.name.startsWith("SHATTA")) return pattern
+        if (activeTab == 1 && pattern.name.startsWith("808 ")) return pattern
+        if (activeTab == 4 && pattern == CHIP_BREAK_GROOVE) return pattern
         if (pattern == SUB808_MELODIC_GROOVE || pattern == CHORD_CHOP_GROOVE) return pattern
         val roles = when (activeTab) {
+            // [HYB]: 10 Ghost Snare, 12 Shaker, 13 Perc Hit
+            3 -> intArrayOf(0, 1, 0, 2, 4, 5, 6, 7, 8, 9, 13, 11, 10, 12, 14, 15)
             // VA: 0 bass, 1 slide, 2 kick, 3 snare. Other drum engines (+ [OLD]): 0 kick, 1 alt kick, 2 snare, 3 clap.
-            2, 3, 4, 5, 7, 12, VintageDrumSynth.TAB -> intArrayOf(0, 1, 0, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+            2, 4, 5, 7, 12, VintageDrumSynth.TAB -> intArrayOf(0, 1, 0, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
             // [AFR]: 0 Dunun bass, 8 Log Drum, 5 Djembe Slap, 12..13 Shekere Hats, 10 Bell, 4 Djembe Tone
             17 -> intArrayOf(0, 8, 0, 5, 12, 10, 13, 4, 1, 2, 6, 7, 9, 11, 14, 15)
             // [ASI]: 0 Odaiko Boom, 15 Dora Gong, 2 Shime-Daiko, 6..7 Chappa Hats, 3 Rim Kaka, 5 Mokugyo
@@ -798,6 +997,11 @@ object AsciiGrooveSequencer {
                     when { 0 in pads -> listOf(0); 1 in pads -> listOf(1); else -> emptyList() }
                 })
             }
+            Sub808Genre.TRAP_DRILL, Sub808Genre.PHONK_DRIFT -> SUB808_DRILL_GROOVE
+            Sub808Genre.MIAMI_BASS, Sub808Genre.ELECTRO_808, Sub808Genre.BAILE_FUNK, Sub808Genre.JERSEY_CLUB -> SUB808_MIAMI_GROOVE
+            Sub808Genre.AMAPIANO_LOG, Sub808Genre.AFROBEATS, Sub808Genre.DONK_BOUNCE -> SUB808_LOG_GROOVE
+            Sub808Genre.ACID_303, Sub808Genre.DETROIT_REESE, Sub808Genre.TECHNO_RUMBLE, Sub808Genre.DNB_ROLLER -> SUB808_ACID_GROOVE
+            Sub808Genre.DUB_REGGAE, Sub808Genre.DANCEHALL_90S -> SUB808_DUB_GROOVE
             else -> SUB808_MELODIC_GROOVE
         }
         if (activeTab == MalletBarSynth.TAB) return when (malletGenre) {
@@ -821,6 +1025,7 @@ object AsciiGrooveSequencer {
                 VintageDrumGenre.TR727_SYNTH,
                 VintageDrumGenre.TR626_SYNTH_LATIN,
                 VintageDrumGenre.RX5_SYNTH_C -> AFRO_DEMBOW_GROOVE.copy(name = "OLD ${vintageDrumGenre.shortLabel}")
+                VintageDrumGenre.TR606_SYNTH,
                 VintageDrumGenre.TR707_SYNTH,
                 VintageDrumGenre.DDD1_SYNTH,
                 VintageDrumGenre.HR16_SYNTH,
@@ -870,16 +1075,23 @@ object AsciiGrooveSequencer {
                 HybridDrumGenre.IDM_GLITCH -> FOUR_FLOOR_GROOVE
                 HybridDrumGenre.AMAPIANO_SHATTA -> AFRO_DEMBOW_GROOVE
                 HybridDrumGenre.TRAP_PHONK -> TRAP_DRILL_GROOVE
+                HybridDrumGenre.HOODTRAP_JERSEY -> HOODTRAP_JERSEY_GROOVE
+                HybridDrumGenre.DRILL -> UK_DRILL_GROOVE
                 else -> BOOM_BAP_GROOVE
             }
             4 -> when (chipGenre.registerStyle) {
-                RegisterChipStyle.ARCADE -> FOUR_FLOOR_GROOVE
+                RegisterChipStyle.ARCADE,
+                RegisterChipStyle.SHMUP_OST,
+                RegisterChipStyle.INDUSTRIAL_EBM -> FOUR_FLOOR_GROOVE
+                RegisterChipStyle.DEMOSCENE,
+                RegisterChipStyle.LSDJ_ELECTRO,
+                RegisterChipStyle.ELECTRO_SYNTH,
+                RegisterChipStyle.ELECTRO_FUNK -> ELECTRO_FUNK_GROOVE
                 RegisterChipStyle.DANCEHALL -> DANCEHALL_90S_GROOVE
-                RegisterChipStyle.BOOM_BAP,
-                RegisterChipStyle.LOFI_DUST,
-                RegisterChipStyle.LOFI_TAPE,
-                RegisterChipStyle.LOFI_CRUNCH,
-                RegisterChipStyle.LOFI_RADIO -> BOOM_BAP_GROOVE
+                RegisterChipStyle.BRAZIL_PHONK -> AFRO_DEMBOW_GROOVE
+                RegisterChipStyle.CHIP_BREAK -> CHIP_BREAK_GROOVE
+                RegisterChipStyle.BOOM_BAP -> BOOM_BAP_GROOVE
+                RegisterChipStyle.TRAP -> TRAP_DRILL_GROOVE
                 else -> if (chipGenre == ChipDrumGenre.SID_6581_PAL) FOUR_FLOOR_GROOVE else TRAP_DRILL_GROOVE
             }
             5 -> when (additiveGenre) {

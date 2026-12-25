@@ -13,7 +13,10 @@ class NesPadProgram(
     val dmcMemory: ByteArray = ByteArray(0),
     val expansionProfile: NesExpansionProfile = NesExpansionProfile.NONE,
     val expansionBaseHz: Double = 220.0,
-    val expansionIsNoiseOnly: Boolean = false
+    val expansionIsNoiseOnly: Boolean = false,
+    val expansionPitchSweepSemi: Double = 0.0,
+    val expansionPitchDecayMs: Double = 24.0,
+    val expansionVoice: DrumVoice = DrumVoice.KICK
 ) {
     init {
         require(lengthCycles in 1..(Nes2A03.CLOCK_HZ * 4))
@@ -66,7 +69,10 @@ object NesPadRenderer {
         val expansion = ExpansionMixer(
             profile = program.expansionProfile,
             baseHz = program.expansionBaseHz.coerceIn(28.0, 12000.0),
-            isNoiseOnly = program.expansionIsNoiseOnly
+            isNoiseOnly = program.expansionIsNoiseOnly,
+            pitchSweepSemi = program.expansionPitchSweepSemi,
+            pitchDecayMs = program.expansionPitchDecayMs,
+            voice = program.expansionVoice
         )
         for (frame in pcm.indices) {
             if ((frame and 1023) == 0) checked()
@@ -100,17 +106,27 @@ object NesPadRenderer {
     }
 
     private val NAMCO_TABLE = doubleArrayOf(-0.55625, -0.40625, -0.10625, 0.29375, 0.79375, 0.39375, -0.00625, -0.40625)
+    private val YM_LOG_DAC = DoubleArray(16) { step ->
+        if (step == 0) 0.0 else StrictMath.pow(10.0, (-3.0 * (15 - step)) / 20.0)
+    }
 
     private class ExpansionMixer(
         private val profile: NesExpansionProfile,
         private val baseHz: Double,
-        private val isNoiseOnly: Boolean
+        private val isNoiseOnly: Boolean,
+        private val pitchSweepSemi: Double = 0.0,
+        private val pitchDecayMs: Double = 24.0,
+        private val voice: DrumVoice = DrumVoice.KICK
     ) {
         private var pulsePhase = 0.0
         private var pulse2Phase = 0.0
         private var sawPhase = 0.0
         private var fmPhase = 0.0
-        private var namcoPhase = 0.0
+        private var fmModPhase = 0.0
+        private val namcoPhases = DoubleArray(8)
+        private var cycleCount = 0L
+        private val pitchDecayCycles = (pitchDecayMs.coerceAtLeast(2.0) * Nes2A03.CLOCK_HZ / 1000.0)
+        private val isBellLike = voice == DrumVoice.COWBELL || voice == DrumVoice.RIMSHOT
         private var sunsoftLfsr = 0x15A3B
         private var sunsoftNoiseDiv = 0
         private var pulseVolume = 0.0
@@ -126,7 +142,8 @@ object NesPadRenderer {
         private var sunsoftNoiseVol = 0.0
 
         fun write(address: Int, value: Int) {
-            val volume = (value and 15) / 15.0
+            val step = value and 15
+            val volume = step / 15.0
             when (profile) {
                 NesExpansionProfile.VRC6 -> when (address) {
                     0x9000 -> pulseVolume = volume
@@ -146,21 +163,50 @@ object NesPadRenderer {
                     namcoVolumes[channel] = volume
                 }
                 NesExpansionProfile.SUNSOFT_5B -> when (address) {
-                    0xC001 -> sunsoftToneVol = volume
-                    0xC002, 0xC003 -> sunsoftNoiseVol = volume
+                    0xC001 -> sunsoftToneVol = YM_LOG_DAC[step]
+                    0xC002, 0xC003 -> sunsoftNoiseVol = YM_LOG_DAC[step]
                 }
                 NesExpansionProfile.NONE -> Unit
             }
         }
 
+        private var lastSweptHz = baseHz
+        private var vrc7ModIndex = 3.2
+        private val vrc7DecayStep = kotlin.math.exp(-1.0 / (Nes2A03.CLOCK_HZ * 0.032))
+        private var vrc7Sample = 0.0
+
         fun clock() {
             if (profile == NesExpansionProfile.NONE) return
-            val f1 = baseHz / Nes2A03.CLOCK_HZ
+            if (pitchSweepSemi != 0.0 && cycleCount < pitchDecayCycles) {
+                if ((cycleCount and 31L) == 0L) {
+                    val rem = (1.0 - cycleCount / pitchDecayCycles).coerceAtLeast(0.0)
+                    lastSweptHz = (baseHz * StrictMath.pow(2.0, pitchSweepSemi * rem * rem / 12.0)).coerceIn(24.0, 14000.0)
+                }
+            } else if (lastSweptHz != baseHz) {
+                lastSweptHz = baseHz
+            }
+            val sweptHz = lastSweptHz
+            cycleCount++
+            val f1 = sweptHz / Nes2A03.CLOCK_HZ
+            val ratio2 = if (isBellLike) 1.48 else 1.005
             pulsePhase = (pulsePhase + f1) % 1.0
-            pulse2Phase = (pulse2Phase + (baseHz * 1.48) / Nes2A03.CLOCK_HZ) % 1.0
+            pulse2Phase = (pulse2Phase + f1 * ratio2) % 1.0
             sawPhase = (sawPhase + f1) % 1.0
             fmPhase = (fmPhase + f1) % 1.0
-            namcoPhase = (namcoPhase + f1) % 1.0
+            fmModPhase = (fmModPhase + f1 * (if (isBellLike) 3.14 else 2.0)) % 1.0
+            if (profile == NesExpansionProfile.VRC7 && !isNoiseOnly) {
+                vrc7ModIndex *= vrc7DecayStep
+                if ((cycleCount % 36L) == 0L) {
+                    val mod = maxOf(0.0, SynthAudioCommon.fastSinRad(2.0 * PI * fmModPhase))
+                    vrc7Sample = SynthAudioCommon.fastSinRad(2.0 * PI * fmPhase + vrc7ModIndex * mod) * fmVolume * 0.24
+                }
+            }
+            if (profile == NesExpansionProfile.NAMCO_163) {
+                for (ch in namcoPhases.indices) {
+                    val detune = 1.0 + (ch - 3.5) * 0.0045
+                    namcoPhases[ch] = (namcoPhases[ch] + f1 * detune) % 1.0
+                }
+            }
             if (++sunsoftNoiseDiv >= 64) {
                 sunsoftNoiseDiv = 0
                 val bit = (sunsoftLfsr xor (sunsoftLfsr shr 3)) and 1
@@ -174,39 +220,41 @@ object NesPadRenderer {
                 NesExpansionProfile.VRC6 -> {
                     if (isNoiseOnly) 0.0 else {
                         val p1 = if (pulsePhase < 0.5) pulseVolume else -pulseVolume
-                        val p2 = if (pulse2Phase < 0.25) pulse2Volume else -pulse2Volume
-                        val saw = sawVolume * (1.0 - 2.0 * sawPhase)
-                        p1 * 0.08 + p2 * 0.05 + saw * 0.08
+                        val p2 = if (pulse2Phase < 0.125) pulse2Volume else -pulse2Volume
+                        // Authentic 14-step quantized VRC6 accumulator sawtooth
+                        val saw = sawVolume * (kotlin.math.floor(sawPhase * 14.0) / 7.0 - 1.0)
+                        p1 * 0.10 + p2 * 0.08 + saw * 0.12
                     }
                 }
-                NesExpansionProfile.VRC7 -> {
-                    if (isNoiseOnly) 0.0 else {
-                        val mod = kotlin.math.sin(2.0 * PI * fmPhase * 2.0)
-                        kotlin.math.sin(2.0 * PI * fmPhase + 1.4 * mod) * fmVolume * 0.10
-                    }
-                }
+                NesExpansionProfile.VRC7 -> if (isNoiseOnly) 0.0 else vrc7Sample
                 NesExpansionProfile.MMC5 -> {
                     val pulses = if (isNoiseOnly) 0.0 else {
                         val p1 = if (pulsePhase < 0.5) mmcPulse1Vol else -mmcPulse1Vol
                         val p2 = if (pulse2Phase < 0.25) mmcPulse2Vol else -mmcPulse2Vol
-                        (p1 + p2) * 0.06
+                        (p1 + p2) * 0.09
                     }
-                    pulses + mmcPcmOutput * 0.08
+                    pulses + mmcPcmOutput * 0.24
                 }
                 NesExpansionProfile.NAMCO_163 -> {
                     if (isNoiseOnly) 0.0 else {
                         var sum = 0.0
                         for (channel in namcoVolumes.indices) {
-                            val step = ((namcoPhase * 8.0).toInt() + channel * 3) and 7
+                            val step = ((namcoPhases[channel] * 8.0).toInt() + channel * 3) and 7
                             sum += NAMCO_TABLE[step] * namcoVolumes[channel]
                         }
-                        sum * 0.020
+                        sum * 0.055
                     }
                 }
                 NesExpansionProfile.SUNSOFT_5B -> {
-                    val tone = if (isNoiseOnly) 0.0 else (if (pulsePhase < 0.5) sunsoftToneVol else -sunsoftToneVol)
+                    val tone = if (isNoiseOnly) 0.0 else {
+                        val t1 = if (pulsePhase < 0.5) sunsoftToneVol else -sunsoftToneVol
+                        if (isBellLike) {
+                            val t2 = if (pulse2Phase < 0.5) sunsoftToneVol else -sunsoftToneVol
+                            t1 * 0.62 + t2 * 0.38
+                        } else t1
+                    }
                     val noise = if ((sunsoftLfsr and 1) == 0) 0.55 else -0.55
-                    tone * 0.08 + noise * sunsoftNoiseVol * 0.06
+                    tone * 0.18 + noise * sunsoftNoiseVol * 0.14
                 }
                 NesExpansionProfile.NONE -> 0.0
             }

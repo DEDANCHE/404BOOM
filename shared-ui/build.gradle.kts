@@ -37,7 +37,7 @@ kotlin {
         val jvmCommonMain by creating {
             dependsOn(commonMain)
             dependencies {
-                implementation("org.json:json:20240303")
+                compileOnly("org.json:json:20240303")
                 implementation("com.google.code.gson:gson:2.13.1")
             }
         }
@@ -50,6 +50,7 @@ kotlin {
         val desktopMain by getting {
             dependsOn(jvmCommonMain)
             dependencies {
+                implementation("org.json:json:20240303")
                 implementation(compose.desktop.common)
             }
         }

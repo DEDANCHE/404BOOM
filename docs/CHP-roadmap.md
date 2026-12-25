@@ -22,3 +22,6 @@ Chaque extension aura un profil distinct associé au 2A03 NTSC. La validation co
 
 - **General Instrument AY‑3‑8910** — profil autonome livré avec tonalités, bruit et enveloppe matérielle.
 - **HuC6280 (PC Engine / TurboGrafx‑16)** — profil autonome livré avec tables d’ondes, bruit et modes DDA.
+- **Commodore SID 8580 PAL** — profil autonome livré avec oscillateurs, filtre résonant 12 dB et contrôle `CUT`/`RES`/`FENV`.
+- **Philips SAA1099** — profil autonome livré avec 6 tonalités stéréo, bruit matériel et générateurs d’enveloppe.
+- **Amiga Paula 8-Bit** — profil autonome livré avec quantification PCM 8-bit, filtres passe-bas et LED A500.

@@ -140,7 +140,7 @@ object Sub808Synth {
                     punchDecayMs = random.nextDouble(20.0, 40.0).toFloat(),
                     drive = random.nextDouble(0.18, 0.38).toFloat(),
                     driveCharacter = DriveCharacter.TAPE_WARMTH,
-                    toneHz = random.nextDouble(280.0, 650.0).toFloat(), // Warm, dark, acoustic low-pass
+                    toneHz = random.nextDouble(260.0, 600.0).toFloat(), // Warm, dark, acoustic low-pass
                     resonance = random.nextDouble(0.8, 1.4).toFloat(),
                     subOsc = random.nextDouble(0.35, 0.70).toFloat(), // Heavy foundational sub
                     secondHarmonic = random.nextDouble(0.08, 0.22).toFloat(),
@@ -157,17 +157,18 @@ object Sub808Synth {
             Sub808Genre.ELECTRO_808 -> {
                 Sub808Patch(
                     rootNote = note,
-                    attackMs = random.nextDouble(1.0, 3.5).toFloat(),
-                    decayMs = random.nextDouble(900.0, 2000.0).toFloat(),
+                    attackMs = random.nextDouble(0.8, 2.2).toFloat(),
+                    decayMs = random.nextDouble(1100.0, 2200.0).toFloat(),
                     sustainLevel = random.nextDouble(0.65, 0.85).toFloat(),
                     releaseMs = random.nextDouble(120.0, 220.0).toFloat(),
-                    punchSemi = random.nextDouble(8.0, 16.0).toFloat(),
-                    punchDecayMs = random.nextDouble(16.0, 30.0).toFloat(),
+                    punchSemi = random.nextDouble(10.0, 16.0).toFloat(),
+                    punchDecayMs = random.nextDouble(16.0, 28.0).toFloat(),
                     phaseStartDeg = 0f,
                     drive = random.nextDouble(0.08, 0.24).toFloat(),
                     driveCharacter = DriveCharacter.CLEAN,
-                    toneHz = random.nextDouble(1800.0, 4200.0).toFloat(),
+                    toneHz = random.nextDouble(1600.0, 3600.0).toFloat(),
                     resonance = random.nextDouble(1.0, 1.8).toFloat(),
+                    subHarmonicShape = random.nextDouble(0.12, 0.28).toFloat(),
                     secondHarmonic = random.nextDouble(0.10, 0.25).toFloat(),
                     thirdHarmonic = 0.05f,
                     clickType = Sub808Click.TOP_KICK,
@@ -262,15 +263,16 @@ object Sub808Synth {
                     decayMs = random.nextDouble(800.0, 1600.0).toFloat(),
                     sustainLevel = random.nextDouble(0.78, 0.95).toFloat(),
                     releaseMs = random.nextDouble(80.0, 160.0).toFloat(),
-                    punchSemi = random.nextDouble(16.0, 24.0).toFloat(),
-                    punchDecayMs = random.nextDouble(12.0, 24.0).toFloat(),
+                    punchSemi = random.nextDouble(15.0, 22.0).toFloat(),
+                    punchDecayMs = random.nextDouble(12.0, 22.0).toFloat(),
                     drive = random.nextDouble(0.75, 0.96).toFloat(), // Maximum overdriven wall of fuzz
                     driveCharacter = DriveCharacter.WAVEFOLD,
-                    toneHz = random.nextDouble(4500.0, 9500.0).toFloat(),
+                    toneHz = random.nextDouble(3800.0, 8800.0).toFloat(),
                     resonance = random.nextDouble(1.2, 2.4).toFloat(),
                     secondHarmonic = random.nextDouble(0.35, 0.58).toFloat(),
                     thirdHarmonic = random.nextDouble(0.30, 0.50).toFloat(),
                     subOsc = random.nextDouble(0.15, 0.35).toFloat(),
+                    subHarmonicShape = random.nextDouble(0.35, 0.65).toFloat(),
                     noiseGrit = random.nextDouble(0.15, 0.32).toFloat(),
                     clickType = Sub808Click.ANALOG_TICK,
                     clickLevel = random.nextDouble(0.18, 0.36).toFloat(),
@@ -318,12 +320,14 @@ object Sub808Synth {
                     driveCharacter = DriveCharacter.TAPE_WARMTH,
                     toneHz = random.nextDouble(1100.0, 2600.0).toFloat(),
                     subOsc = random.nextDouble(0.28, 0.52).toFloat(),
+                    subHarmonicShape = random.nextDouble(0.18, 0.38).toFloat(),
+                    waveShapeMix = random.nextDouble(0.06, 0.18).toFloat(),
                     secondHarmonic = random.nextDouble(0.18, 0.35).toFloat(),
                     thirdHarmonic = 0.06f,
                     clickType = Sub808Click.TOP_KICK,
                     clickLevel = random.nextDouble(0.15, 0.30).toFloat(),
                     glideCurve = GlideCurve.EXPONENTIAL,
-                    glideMs = random.nextDouble(75.0, 160.0).toFloat(), // Signature G-Funk slide
+                    glideMs = random.nextDouble(85.0, 170.0).toFloat(), // Signature G-Funk slide
                     phaseStartDeg = 0f,
                     subProtect = true
                 )
@@ -434,7 +438,8 @@ object Sub808Synth {
                     driveCharacter = DriveCharacter.TAPE_WARMTH,
                     toneHz = random.nextDouble(190.0, 380.0).toFloat(), // Super deep, round sub foundation
                     resonance = random.nextDouble(0.8, 1.4).toFloat(),
-                    subOsc = random.nextDouble(0.45, 0.78).toFloat(), // Massive sub-octave weight
+                    subOsc = random.nextDouble(0.48, 0.78).toFloat(), // Massive sub-octave weight
+                    subHarmonicShape = random.nextDouble(0.15, 0.32).toFloat(),
                     secondHarmonic = random.nextDouble(0.04, 0.12).toFloat(),
                     thirdHarmonic = 0f,
                     clickType = Sub808Click.NONE,
@@ -449,12 +454,13 @@ object Sub808Synth {
                 decayMs = random.nextDouble(420.0, 850.0).toFloat(),
                 sustainLevel = random.nextDouble(0.72, 0.90).toFloat(),
                 releaseMs = random.nextDouble(65.0, 125.0).toFloat(),
-                punchSemi = random.nextDouble(4.0, 9.0).toFloat(),
-                punchDecayMs = random.nextDouble(12.0, 24.0).toFloat(),
+                punchSemi = random.nextDouble(7.0, 13.0).toFloat(),
+                punchDecayMs = random.nextDouble(12.0, 22.0).toFloat(),
                 drive = random.nextDouble(0.35, 0.58).toFloat(),
                 driveCharacter = DriveCharacter.TUBE_ASYMMETRIC,
-                toneHz = random.nextDouble(480.0, 950.0).toFloat(),
+                toneHz = random.nextDouble(520.0, 1150.0).toFloat(),
                 subOsc = random.nextDouble(0.30, 0.55).toFloat(),
+                subHarmonicShape = random.nextDouble(0.28, 0.52).toFloat(),
                 secondHarmonic = random.nextDouble(0.14, 0.26).toFloat(),
                 thirdHarmonic = random.nextDouble(0.06, 0.14).toFloat(),
                 clickType = Sub808Click.TOP_KICK,
@@ -505,12 +511,13 @@ object Sub808Synth {
                     sustainLevel = random.nextDouble(0.68, 0.84).toFloat(),
                     releaseMs = random.nextDouble(140.0, 260.0).toFloat(),
                     punchSemi = random.nextDouble(4.0, 10.0).toFloat(),
-                    punchDecayMs = random.nextDouble(18.0, 34.0).toFloat(),
+                    punchDecayMs = random.nextDouble(16.0, 30.0).toFloat(),
                     drive = random.nextDouble(0.22, 0.42).toFloat(),
                     driveCharacter = DriveCharacter.TAPE_WARMTH,
-                    toneHz = random.nextDouble(260.0, 520.0).toFloat(), // Punchy 90s Kingston yard weight
+                    toneHz = random.nextDouble(260.0, 540.0).toFloat(), // Punchy 90s Kingston yard weight
                     resonance = random.nextDouble(1.1, 1.9).toFloat(),
                     subOsc = random.nextDouble(0.38, 0.68).toFloat(),
+                    subHarmonicShape = random.nextDouble(0.25, 0.52).toFloat(),
                     secondHarmonic = random.nextDouble(0.14, 0.28).toFloat(),
                     thirdHarmonic = random.nextDouble(0.04, 0.12).toFloat(),
                     clickType = Sub808Click.ANALOG_TICK,
@@ -524,17 +531,18 @@ object Sub808Synth {
                 Sub808Patch(
                     rootNote = note,
                     attackMs = random.nextDouble(0.8, 2.2).toFloat(),
-                    decayMs = random.nextDouble(380.0, 720.0).toFloat(), // Bouncy favela kick
+                    decayMs = random.nextDouble(340.0, 660.0).toFloat(), // Bouncy favela kick
                     sustainLevel = random.nextDouble(0.55, 0.78).toFloat(),
                     releaseMs = random.nextDouble(60.0, 115.0).toFloat(),
-                    punchSemi = random.nextDouble(16.0, 24.0).toFloat(),
-                    punchDecayMs = random.nextDouble(10.0, 20.0).toFloat(),
+                    punchSemi = random.nextDouble(16.0, 22.0).toFloat(),
+                    punchDecayMs = random.nextDouble(10.0, 18.0).toFloat(),
                     phaseStartDeg = 0f,
                     drive = random.nextDouble(0.50, 0.82).toFloat(),
                     driveCharacter = DriveCharacter.TUBE_ASYMMETRIC,
                     toneHz = random.nextDouble(2200.0, 5000.0).toFloat(),
                     resonance = random.nextDouble(1.4, 2.6).toFloat(),
                     subOsc = random.nextDouble(0.12, 0.30).toFloat(),
+                    subHarmonicShape = random.nextDouble(0.30, 0.58).toFloat(),
                     secondHarmonic = random.nextDouble(0.25, 0.48).toFloat(),
                     thirdHarmonic = random.nextDouble(0.18, 0.38).toFloat(),
                     clickType = Sub808Click.TOP_KICK,
@@ -585,6 +593,7 @@ object Sub808Synth {
                     secondHarmonic = random.nextDouble(0.22, 0.42).toFloat(),
                     thirdHarmonic = random.nextDouble(0.06, 0.16).toFloat(),
                     subOsc = random.nextDouble(0.20, 0.40).toFloat(),
+                    subHarmonicShape = random.nextDouble(0.25, 0.48).toFloat(),
                     waveShapeMix = random.nextDouble(0.12, 0.28).toFloat(),
                     glideCurve = GlideCurve.EXPONENTIAL,
                     glideMs = random.nextDouble(35.0, 75.0).toFloat(),
@@ -598,17 +607,17 @@ object Sub808Synth {
                 Sub808Patch(
                     rootNote = note,
                     attackMs = random.nextDouble(1.5, 4.0).toFloat(),
-                    decayMs = random.nextDouble(950.0, 1850.0).toFloat(),
-                    sustainLevel = random.nextDouble(0.45, 0.72).toFloat(),
-                    releaseMs = random.nextDouble(450.0, 920.0).toFloat(),
-                    punchSemi = random.nextDouble(14.0, 22.0).toFloat(),
-                    punchDecayMs = random.nextDouble(28.0, 52.0).toFloat(),
+                    decayMs = random.nextDouble(1150.0, 2100.0).toFloat(),
+                    sustainLevel = random.nextDouble(0.62, 0.84).toFloat(),
+                    releaseMs = random.nextDouble(420.0, 820.0).toFloat(),
+                    punchSemi = random.nextDouble(12.0, 18.0).toFloat(),
+                    punchDecayMs = random.nextDouble(22.0, 38.0).toFloat(),
                     drive = random.nextDouble(0.14, 0.30).toFloat(),
                     driveCharacter = DriveCharacter.TAPE_WARMTH,
                     toneHz = random.nextDouble(320.0, 780.0).toFloat(),
                     secondHarmonic = random.nextDouble(0.10, 0.24).toFloat(),
                     subOsc = random.nextDouble(0.25, 0.48).toFloat(),
-                    subHarmonicShape = random.nextDouble(0.15, 0.35).toFloat(),
+                    subHarmonicShape = random.nextDouble(0.20, 0.42).toFloat(),
                     glideCurve = GlideCurve.EXPONENTIAL,
                     glideMs = random.nextDouble(45.0, 95.0).toFloat(),
                     clickType = Sub808Click.ANALOG_TICK,
@@ -760,7 +769,7 @@ object Sub808Synth {
             sampleRate = offlineRate,
             oversample = oversample,
             subProtect = patch.subProtect,
-            subCutoffHz = (targetHz * 1.38).coerceIn(90.0, 420.0),
+            subCutoffHz = (targetHz * 1.38).coerceIn(48.0, 260.0),
             dcCutoffHz = 4.0,
             applyVintageQuantize = true
         ).apply { outputHeadroom = 0.80 }
@@ -1010,7 +1019,8 @@ object Sub808Synth {
                 cb
             } else 0.0
 
-            val harmBloom = 0.48 + 0.34 * harmDecayEnv + 0.18 * punchExpEnv
+            val harmFloor = (0.48 + 0.28 * drive).coerceAtMost(0.76)
+            val harmBloom = harmFloor + (0.82 - harmFloor) * harmDecayEnv + 0.18 * punchExpEnv
             if (secondHarmLevel > 0.0 || thirdHarmLevel > 0.0) harmDecayEnv *= harmDecayStep
             val oscSecondHarm = if (env > 0.0 && secondHarmLevel > 0.0) {
                 SynthAudioCommon.fastSinRad(secondHarmPhase) * secondHarmLevel * harmBloom

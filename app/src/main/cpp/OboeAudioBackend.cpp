@@ -101,11 +101,21 @@ public:
         if (result != oboe::Result::OK) {
             builder.setPerformanceMode(oboe::PerformanceMode::None);
             builder.setSharingMode(oboe::SharingMode::Shared);
+            builder.setChannelCount(2);
             if (deviceId > 0) builder.setDeviceId(deviceId);
             result = openValidated();
             if (result != oboe::Result::OK && deviceId > 0) {
                 builder.setDeviceId(oboe::kUnspecified);
                 result = openValidated();
+            }
+            if (result != oboe::Result::OK) {
+                builder.setChannelCount(1);
+                if (deviceId > 0) builder.setDeviceId(deviceId);
+                result = openValidated();
+                if (result != oboe::Result::OK && deviceId > 0) {
+                    builder.setDeviceId(oboe::kUnspecified);
+                    result = openValidated();
+                }
             }
         }
         if (result == oboe::Result::OK) {

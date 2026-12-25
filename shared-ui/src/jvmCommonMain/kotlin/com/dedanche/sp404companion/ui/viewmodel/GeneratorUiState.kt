@@ -430,6 +430,9 @@ data class GeneratorUiState(
     val padUndoKeys: Set<PadUndoKey> = emptySet(),
     val padRedoKeys: Set<PadUndoKey> = emptySet(),
     val padAbOriginalKeys: Set<PadUndoKey> = emptySet(),
+    val bankSnapshotTabsA: Set<Int> = emptySet(),
+    val bankSnapshotTabsB: Set<Int> = emptySet(),
+    val bankSnapshotActiveB: Set<Int> = emptySet(),
     val mutateIntensity: MutateIntensity = MutateIntensity.SUBTLE,
     val lastMidiCcReadout: String? = null,
     // In-memory last dropped slot index per collector bank
@@ -466,6 +469,15 @@ data class GeneratorUiState(
 
     val isAbComparingOriginal: Boolean
         get() = activeUndoKey in padAbOriginalKeys
+
+    val hasBankSnapshotA: Boolean
+        get() = activeTab in bankSnapshotTabsA
+
+    val hasBankSnapshotB: Boolean
+        get() = activeTab in bankSnapshotTabsB
+
+    val isBankSnapshotShowingB: Boolean
+        get() = activeTab in bankSnapshotActiveB
 
     /** Estimates total uncompressed WAV payload bytes for the active kit & selected formats. */
     fun estimatedExportBytes(): Long {

@@ -19,6 +19,7 @@ internal class HybridColor(
     private val midDrive = 1.0 + grit * style.drive
     private val airDrive = 1.0 + grit * when (style) {
         HybridVoicing.EBM, HybridVoicing.GRIME -> 1.45
+        HybridVoicing.HOODTRAP, HybridVoicing.DRILL -> 1.25
         HybridVoicing.DUST, HybridVoicing.JAZZ, HybridVoicing.DUB -> .38
         else -> .85
     }

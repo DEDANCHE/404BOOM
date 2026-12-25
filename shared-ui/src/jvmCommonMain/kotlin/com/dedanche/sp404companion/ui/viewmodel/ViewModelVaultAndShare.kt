@@ -443,7 +443,7 @@ fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
                 }
                 4 -> {
                     chipRollJob?.cancel()
-                    val sel = runCatching { ChipDrumGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedChipGenre }
+                    val sel = ChipDrumSynth.parseGenre(decodedGenreName, snap.resolvedChipGenre)
                     val g = ChipDrumSynth.resolveGenre(sel)
                     val (canPrev, canNext) = chipHistory.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
                     _state.update { it.copy(activeTab = 4, selectedChipGenre = sel, resolvedChipGenre = g, chipSeedHex = kit.seedHex, chipPads = loadedPads, canPrevChipKit = canPrev, canNextChipKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED CHP: ${kit.name.uppercase()}") }
@@ -715,7 +715,7 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
                 }
             }
             4 -> {
-                val g = runCatching { ChipDrumGenre.valueOf(decoded.genreName) }.getOrElse { ChipDrumGenre.ANY }
+                val g = ChipDrumSynth.parseGenre(decoded.genreName, ChipDrumGenre.ANY)
                 val resG = ChipDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
                     val rawPads = ChipDrumSynth.generateRandomChipKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)

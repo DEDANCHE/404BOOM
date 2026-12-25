@@ -66,7 +66,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Configure native C++ tests
-        run: cmake -S app/src/main/cpp -B build-native
+        run: cmake -S app/src/main/cpp -B build-native -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
 
       - name: Build native C++ tests
         run: cmake --build build-native

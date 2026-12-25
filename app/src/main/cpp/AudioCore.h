@@ -212,6 +212,7 @@ class Mixer {
     size_t pendingCount=0;
     SpscQueue<Command,256> commands;
     std::atomic<uint64_t> requestedGrooveStop{0};
+    std::atomic<uint64_t> requestedGrooveFadeOrder{0};
     uint64_t appliedGrooveStop=0;
     GrooveBank* groove=nullptr;
     GrooveBank* nextGroove=nullptr;
@@ -715,8 +716,9 @@ public:
             return true;
         }
         if(c.kind==Kind::StopGroove || c.kind==Kind::StopGrooveForReload) {
-            // Low bit requests a fade to release samples pinned by the previous groove.
-            requestedGrooveStop.store((c.order<<1)|(c.kind==Kind::StopGrooveForReload),std::memory_order_release);
+            // Track fade requests separately so a plain StopGroove cannot drop a pending reload fade.
+            if(c.kind==Kind::StopGrooveForReload) requestedGrooveFadeOrder.store(c.order,std::memory_order_release);
+            requestedGrooveStop.store(c.order,std::memory_order_release);
             return true;
         }
         if(!commands.push(c)){overflow.fetch_add(1,std::memory_order_relaxed);return false;}return true;
@@ -730,12 +732,12 @@ public:
             while(at>0 && (pending[at-1].frame>c.frame || (pending[at-1].frame==c.frame && pending[at-1].order>c.order))){pending[at]=pending[at-1];--at;}
             pending[at]=c;
         }
-        const auto stopRequest=requestedGrooveStop.load(std::memory_order_acquire);
-        const auto stopOrder=stopRequest>>1;
+        const auto stopOrder=requestedGrooveStop.load(std::memory_order_acquire);
         if(stopOrder!=appliedGrooveStop) {
+            const auto prevStop=appliedGrooveStop;
             appliedGrooveStop=stopOrder;
             stopGroove();
-            if(stopRequest&1u)fadeVoices();
+            if(requestedGrooveFadeOrder.load(std::memory_order_acquire)>prevStop)fadeVoices();
         }
         const auto sequenceStop=seqStopOrder.load(std::memory_order_acquire);
         if(sequenceStop!=appliedSeqStop) {

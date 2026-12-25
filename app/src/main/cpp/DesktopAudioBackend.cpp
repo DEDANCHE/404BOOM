@@ -64,7 +64,13 @@ public:
         streamFrameOrigin = static_cast<int64_t>(currentMixerClock);
         running.store(true, std::memory_order_release);
         opened.store(true, std::memory_order_release);
-        renderThread = std::thread([this]() { runLoop(); });
+        try {
+            renderThread = std::thread([this]() { runLoop(); });
+        } catch (const std::system_error&) {
+            running.store(false, std::memory_order_release);
+            opened.store(false, std::memory_order_release);
+            return -1;
+        }
         return 0;
     }
 

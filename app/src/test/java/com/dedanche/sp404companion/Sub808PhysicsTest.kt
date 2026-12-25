@@ -201,4 +201,46 @@ class Sub808PhysicsTest {
         assertEquals("ACID_303 riser start click", 0, riser.first().toInt())
         assertTrue("ACID_303 riser end click", abs(riser.last().toInt()) < 8)
     }
+
+    @Test fun curatedPoolLowOctaveSubProtectRisersGroovesAndSmartKnobsWorkCleanly() {
+        assertEquals(16, CuratedGenreSets.sub808.size)
+        assertTrue(CuratedGenreSets.sub808.containsAll(listOf(
+            Sub808Genre.ACID_303, Sub808Genre.DETROIT_REESE, Sub808Genre.ELECTRO_808,
+            Sub808Genre.TECHNO_RUMBLE, Sub808Genre.UK_GARAGE
+        )))
+
+        // Low-octave C1 (MIDI 24) driven wavefold sub keeps clean fundamental while adding upper harmonics
+        val c1Clean = Sub808Patch(
+            rootNote = 24, decayMs = 900f, sustainLevel = 0.8f, drive = 0f,
+            driveCharacter = DriveCharacter.WAVEFOLD, toneHz = 4500f,
+            secondHarmonic = 0.35f, thirdHarmonic = 0.25f, subProtect = true
+        ).validated()
+        val c1Driven = c1Clean.copy(drive = 0.82f)
+        val pcmClean = Sub808Synth.render(c1Clean)
+        val pcmDriven = Sub808Synth.render(c1Driven)
+        assertTrue(
+            "Low-octave C1 subProtect should let 2nd/3rd harmonics saturate above 60 Hz",
+            highBandRatio(pcmDriven, 120.0, sr / 10, sr / 2) > highBandRatio(pcmClean, 120.0, sr / 10, sr / 2) * 1.4
+        )
+
+        // Genre-specific 808 grooves and smart 808 knobs
+        val drillGroove = AsciiGrooveSequencer.patternForTab(
+            1, KitFlavor.RANDOM, FmDrumGenre.ANY, ModalDrumGenre.ANY, ChipDrumGenre.ANY,
+            AdditiveDrumGenre.ANY, sub808Genre = Sub808Genre.TRAP_DRILL
+        )
+        assertEquals("808 DRILL", drillGroove.name)
+        val acidGroove = AsciiGrooveSequencer.patternForTab(
+            1, KitFlavor.RANDOM, FmDrumGenre.ANY, ModalDrumGenre.ANY, ChipDrumGenre.ANY,
+            AdditiveDrumGenre.ANY, sub808Genre = Sub808Genre.ACID_303
+        )
+        assertEquals("808 ACID", acidGroove.name)
+
+        val acidPad = KitPad(0, "303 C2", ShortArray(0), sub808Patch = Sub808Synth.randomPatch(Sub808Genre.ACID_303, 36, Random(303)))
+        val acidKnobs = SynthKnobBank.knobsForPad(acidPad).map { it.id }
+        assertTrue("Expected 808.res on ladderFilter pad: $acidKnobs", "808.res" in acidKnobs)
+
+        val reesePad = KitPad(0, "REESE C2", ShortArray(0), sub808Patch = Sub808Synth.randomPatch(Sub808Genre.DETROIT_REESE, 36, Random(99)).copy(glideMs = 0f, glideFromNote = null))
+        val reeseKnobs = SynthKnobBank.knobsForPad(reesePad).map { it.id }
+        assertTrue("Expected 808.unison on detuned pad: $reeseKnobs", "808.unison" in reeseKnobs)
+    }
 }

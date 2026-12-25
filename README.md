@@ -8,7 +8,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the latest refactor, genre, reliability and
 
 [Android CI](https://github.com/DEDANCHE/404BOOM/actions/workflows/android-ci.yml) publishes a debug APK. [Windows Desktop Portable](https://github.com/DEDANCHE/404BOOM/actions/workflows/build-android-windows.yml) publishes a Windows x64 portable ZIP. Both use standard GitHub-hosted runners. Open a successful run and download the appropriate artifact. From an Android SDK checkout, run `bash ./gradlew :app:assembleDebug`. To build the Windows portable distribution locally with JDK 21, CMake, and MSVC, run `gradlew.bat :desktopApp:buildDesktopNativeAudio :desktopApp:createDistributable`.
 
-The Windows app supports local kit ZIP and folder exports, active kit packs, and SP-404 SD sample import. For SD import, select a single project's `SMPL` directory if multiple projects contain the same bank. The TR‑Xs tab, including `.t8k` and `.t6k` import and SD ZIP export, is currently available only on Android. The native desktop mixer has an audible WASAPI path on Windows. The macOS and Linux render loops currently lack hardware output.
+The Windows app supports local kit ZIP and folder exports, active kit packs, and SP-404 SD sample import. For SD import, select a single project's `SMPL` directory if multiple projects contain the same bank. The TR‑Xs tab, including `.t8k` and `.t6k` import and SD ZIP export, is currently available only on Android. The native desktop mixer supports audible hardware output via WASAPI (Windows), CoreAudio (macOS), and ALSA (Linux).
 
 ### Windows controls
 
@@ -28,7 +28,7 @@ The Windows app supports local kit ZIP and folder exports, active kit packs, and
 | Group | Tabs |
 | --- | --- |
 | `[ENG1]` | `[VA]` virtual analog drums (including hardware-calibrated `8X8` & `9X9` profiles and SHATTA on both machines), `[FM]` FM percussion, **`[HYB]` 3-layer hybrid drum synth** (VA / Modal-Comb body, FM 2-op / HP click attack, resonant multimode noise SVF & SP-1200-style grit), `[ADD]` additive synthesis, `[808]` tuned sub-bass, `[CHP]` chiptune percussion |
-| `[ENG2]` | `[PRC]` membrane percussion (12 genres, 12/12 calibrated), `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled idiophones (Marimba, Xylophone, Balafon, Celesta, Kalimba, Music Box, Vibraphone — grouped by instrument), `[OLD]` twelve vintage machines rendered by synthesis |
+| `[ENG2]` | `[PRC]` membrane percussion (12 genres, 12/12 calibrated), `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled idiophones (Marimba, Xylophone, Balafon, Celesta, Kalimba, Music Box, Vibraphone — grouped by instrument), `[OLD]` thirteen vintage machines rendered by synthesis (including Roland TR-606 Drumatix) |
 | `[ENG3]` | Dedicated 16-pad instrument banks listed below |
 
 | Bank | Pads |
@@ -43,7 +43,7 @@ The five banks draw from the cross-engine `ANY` pool. `[CB]` includes synthesize
 
 ### Genre selection
 
-- `[VA]` TR-808/TR-909, `[808]`, `[FM]`, `[ADD]`, and `[PRC]` each use a curated 12-genre active menu (with full 16-pad specialization across `[ADD]` and `[PRC]`) and matching `ANY` pool. `[HYB]` exposes 12 concrete genres plus `ANY`.
+- `[VA]` TR-808/TR-909, `[FM]`, `[ADD]`, and `[PRC]` each use a curated 12-genre active menu (with full 16-pad specialization across `[ADD]` and `[PRC]`) and matching `ANY` pool. `[808]` exposes 16 curated genres (including `ACID_303`, `DETROIT_REESE`, `ELECTRO_808`, `TECHNO_RUMBLE`, `UK_GARAGE`). `[HYB]` exposes 14 calibrated concrete genres (including `HOODTRAP_JERSEY` and `DRILL`) plus `ANY`. `[CHP]` exposes 15 hardware families × 8 curated styles = 120 genres (including `SID 8580 PAL`, `SAA1099`, and `Amiga Paula 8-Bit`).
 - `[LAT]`, `[AFR]` and `[ASI]` keep their **complete** genre lists with specialized 16-pad labels and voicings across all pads (preserving every acoustic reference match). Their `ANY` pools include every concrete style.
 - Each acoustic genre applies an explicit profile over the renderer inputs—decay, drive, tone/cutoff, resonance, cavity/barrel response, pitch behavior and genre-specific excitation—before a bounded per-roll variation is applied.
 - `[MLT]` remains grouped by instrument, while `[CHP]`, `[OLD]` and `[ENG3]` keep their established catalogs.
@@ -57,7 +57,7 @@ Open **`[SLICER]`** to import an audio file (mono or stereo), place or drag slic
 
 - **8 contextual controls per voice**: Android displays 8 TR-style rotary knobs below the 4×4 pad grid; Desktop displays 8 flat sliders beside the grid. Every synthesis engine (including `[OLD]`) exposes its 8 most musical sculpting parameters.
 - **1-line Android quick bar**: `[TWK]`, `A/B` (`A*` when comparing original), `UNDO`, `REROLL`, and `MUTATE` sit on one compact row above the pad grid.
-- **History & MIDI**: Multi-level per-pad Undo/Redo (10 snapshots per pad; `Ctrl+Shift+Z` on Desktop), whole-bank A/B snapshots, `MutateIntensity` (`SUBTLE` / `MEDIUM` / `WILD`), and Android MIDI CC `1..8` mapping with live readout.
+- **History & MIDI**: Multi-level per-pad Undo/Redo (`[UND]` / `[RDO]`, 10 snapshots per pad; `Ctrl+Shift+Z` on Desktop), whole-bank A/B snapshots (`[+A]` / `[+B]` / `[A/B]`), `MutateIntensity` (`SUBTLE` / `MEDIUM` / `WILD`), unified `SynthKnobBank` `[TWK]` sliders on both Android and Desktop, and Android MIDI CC `1..8` mapping with live readout.
 
 ## Export to the SP-404MKII
 

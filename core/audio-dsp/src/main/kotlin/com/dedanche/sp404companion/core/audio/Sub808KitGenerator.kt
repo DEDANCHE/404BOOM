@@ -93,10 +93,21 @@ object Sub808KitGenerator {
         lowNotes.forEachIndexed { idx, note ->
             checked()
             val patch = if (idx == 1) {
-                // Pad 2: Tight pocket / short punchy root 808 for alternating long & short bass hits
-                val altDrive = if (targetGenre == Sub808Genre.AMAPIANO_LOG) 0.06f else 0.14f
-                val altDecay = if (targetGenre == Sub808Genre.AMAPIANO_LOG) 0.72f else 0.64f
-                analogVariation(note, extraDrive = altDrive, extraPunch = 4f, decayScale = altDecay)
+                // Pad 2: Genre-specialized alternate root (staccato, accented 303, clipped drill, or tight log pocket)
+                val (altDrive, altPunch, altDecay) = when (targetGenre) {
+                    Sub808Genre.MIAMI_BASS, Sub808Genre.ELECTRO_808 -> Triple(0.08f, 3f, 0.42f)
+                    Sub808Genre.ACID_303 -> Triple(0.08f, 2f, 0.65f)
+                    Sub808Genre.TRAP_DRILL, Sub808Genre.PHONK_DRIFT -> Triple(0.12f, 4f, 0.58f)
+                    Sub808Genre.AMAPIANO_LOG -> Triple(0.06f, 5f, 0.68f)
+                    else -> Triple(0.14f, 4f, 0.64f)
+                }
+                val base = analogVariation(note, extraDrive = altDrive, extraPunch = altPunch, decayScale = altDecay)
+                if (targetGenre == Sub808Genre.ACID_303) {
+                    base.copy(
+                        accent = (basePatch.accent + 0.25f).coerceIn(0f, 1f),
+                        filterEnvSemi = (basePatch.filterEnvSemi + 8f).coerceIn(-24f, 36f)
+                    )
+                } else base
             } else {
                 analogVariation(note)
             }
@@ -157,8 +168,11 @@ object Sub808KitGenerator {
                 GlideCurve.EXPONENTIAL
             }
             val (slideMinMs, slideMaxMs) = when (targetGenre) {
+                Sub808Genre.ACID_303 -> 52.0 to 78.0
+                Sub808Genre.AMAPIANO_LOG -> 55.0 to 95.0
                 Sub808Genre.JERSEY_CLUB, Sub808Genre.DNB_ROLLER, Sub808Genre.UK_GARAGE -> 65.0 to 110.0
-                Sub808Genre.TRAP_DRILL, Sub808Genre.PHONK_DRIFT, Sub808Genre.DUB_REGGAE -> 125.0 to 210.0
+                Sub808Genre.TRAP_DRILL, Sub808Genre.PHONK_DRIFT -> if (offset == 3) 95.0 to 145.0 else 120.0 to 195.0
+                Sub808Genre.DUB_REGGAE -> 125.0 to 210.0
                 else -> 95.0 to 175.0
             }
             val minOctaveCutoff = (Sub808Synth.noteToHz(maxOf(fromN, toN)) * 2.2).toFloat()
@@ -166,7 +180,13 @@ object Sub808KitGenerator {
             val slideDrive = if (offset == 1 && targetGenre in setOf(Sub808Genre.TRAP_DRILL, Sub808Genre.PHONK_DRIFT)) {
                 (basePatch.drive + 0.06f).coerceIn(0f, 1f)
             } else basePatch.drive
-            val retainedKnock = (basePatch.punchSemi * 0.32f).coerceIn(-12f, 10f)
+            val retainedKnock = if (fromN < toN) {
+                if (targetGenre in setOf(Sub808Genre.TRAP_DRILL, Sub808Genre.PHONK_DRIFT, Sub808Genre.BAILE_FUNK)) {
+                    (basePatch.punchSemi * 0.12f).coerceIn(0f, 2.5f)
+                } else 0f
+            } else {
+                (basePatch.punchSemi * 0.32f).coerceIn(-12f, 10f)
+            }
             val patch = basePatch.copy(
                 rootNote = toN,
                 toneHz = maxOf(basePatch.toneHz, minOctaveCutoff).coerceIn(150f, 12000f),

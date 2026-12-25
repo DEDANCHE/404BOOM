@@ -120,6 +120,9 @@ class RandomPadGeneratorViewModel(
 
     val midiTrigger: Sp404MidiBackend = services.midiTrigger
     val powerMonitor: UsbPowerBackend = services.powerMonitor
+    private val externalMidiInput = runCatching {
+        services.seqMidiInputFactory { _, _, _ -> }
+    }.getOrNull()
 
     var drumRollJob: Job? = null
     var sub808RollJob: Job? = null
@@ -849,16 +852,18 @@ class RandomPadGeneratorViewModel(
 
     fun selectScale(scale: MusicalScale) {
         val effectiveTab = _state.value.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
-        if (isTuningRerollTab(effectiveTab)) cancelRollForTab(effectiveTab)
+        val shouldRoll = _state.value.autoRollOnGenreChange && effectiveTab != 20 && effectiveTab != VintageDrumSynth.TAB
+        if (shouldRoll && isTuningRerollTab(effectiveTab)) cancelRollForTab(effectiveTab)
         _state.update { current ->
             current.copy(selectedScale = scale, statusMessage = "SCALE: ${scale.shortAsciiLabel()}")
         }
-        if (_state.value.autoRollOnGenreChange && effectiveTab != 20 && effectiveTab != VintageDrumSynth.TAB) rollActiveKit() else persistAsync()
+        if (shouldRoll) rollActiveKit() else persistAsync()
     }
 
     fun cycleRootNote() {
         val effectiveTab = _state.value.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
-        if (isTuningRerollTab(effectiveTab)) cancelRollForTab(effectiveTab)
+        val shouldRoll = _state.value.autoRollOnGenreChange && effectiveTab != 20 && effectiveTab != VintageDrumSynth.TAB
+        if (shouldRoll && isTuningRerollTab(effectiveTab)) cancelRollForTab(effectiveTab)
         val nextNote = if (_state.value.rootNote >= 47) 36 else _state.value.rootNote + 1
         _state.update { current ->
             current.copy(
@@ -866,7 +871,7 @@ class RandomPadGeneratorViewModel(
                 statusMessage = "KEY: ${Sub808Synth.noteName(nextNote)} (${current.selectedScale.shortAsciiLabel()})"
             )
         }
-        if (_state.value.autoRollOnGenreChange && effectiveTab != 20 && effectiveTab != VintageDrumSynth.TAB) rollActiveKit() else persistAsync()
+        if (shouldRoll) rollActiveKit() else persistAsync()
     }
 
     fun toggleActivePadLock(padIndex: Int) {
@@ -1336,6 +1341,7 @@ class RandomPadGeneratorViewModel(
     fun tweakSelectedPadEngineParameter(parameter: Int, delta: Float) =
         tweakSelectedPadEngineParameterImpl(parameter, delta)
     fun refreshIoDevices() {
+        runCatching { externalMidiInput?.start() }
         viewModelScope.launch(Dispatchers.IO) {
             val audioDevice = services.audioBridge.selectedOutputDeviceName()
             services.audioBridge.selectOutputDevice(audioDevice)
@@ -1590,7 +1596,20 @@ class RandomPadGeneratorViewModel(
         }
     }
 
+    private val released = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun setStatusMessage(message: String) {
+        _state.update { it.copy(statusMessage = message) }
+    }
+
+    suspend fun awaitPendingSaves() {
+        sessionPersistence.close()
+        sessionPersistence.writer.join()
+    }
+
     fun release() {
+        if (!released.compareAndSet(false, true)) return
+        runCatching { externalMidiInput?.close() }
         sessionPersistence.close()
         markClosingTrXsWritersImpl()
         tr6sPersistRequests.close()

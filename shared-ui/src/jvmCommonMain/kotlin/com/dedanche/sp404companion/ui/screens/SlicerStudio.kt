@@ -1184,11 +1184,13 @@ internal fun SlicerStudio(
                             formatPreview = { display(quantize(it)) }, stateKey = "slicer-${s.selected}-$title"),
                             fg, tr?.muted ?: fg, accent, Modifier.fillMaxWidth().height(40.dp), ready)
                     } else if (title.startsWith("FADE") || title == "BPM") {
-                        Label("$title    ${display(current)}", fg)
+                        var dragVal by remember(s.selected, title, current) { mutableStateOf(current.toFloat()) }
+                        Label("$title    ${display(((dragVal / step).roundToInt() * step).coerceIn(low, high))}", fg)
                         androidx.compose.material3.Slider(
-                            value = current.toFloat(), enabled = ready,
+                            value = dragVal, enabled = ready,
                             valueRange = low.toFloat()..high.toFloat(),
-                            onValueChange = { set(((it / step).roundToInt() * step).coerceIn(low, high)) }
+                            onValueChange = { dragVal = it },
+                            onValueChangeFinished = { set(((dragVal / step).roundToInt() * step).coerceIn(low, high)) }
                         )
                     } else Step(title, display(current), current > low, current < high) { set((current + it * step).coerceIn(low, high)) }
                 }

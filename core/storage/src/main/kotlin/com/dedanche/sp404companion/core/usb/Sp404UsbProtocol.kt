@@ -442,16 +442,18 @@ object Sp404UsbProtocol {
                 }
             }
             WavBitFormat.PCM_24BIT -> {
-                for (s in pcm) {
-                    val v24 = (s.toInt() shl 8).coerceIn(-8388608, 8388607)
+                for (i in pcm.indices) {
+                    RenderCancellation.checkpoint(i)
+                    val v24 = (pcm[i].toInt() shl 8).coerceIn(-8388608, 8388607)
                     buf.put((v24 and 0xFF).toByte())
                     buf.put(((v24 shr 8) and 0xFF).toByte())
                     buf.put(((v24 shr 16) and 0xFF).toByte())
                 }
             }
             WavBitFormat.FLOAT_32BIT -> {
-                for (s in pcm) {
-                    val f = (s.toFloat() / 32768.0f).coerceIn(-1.0f, 1.0f)
+                for (i in pcm.indices) {
+                    RenderCancellation.checkpoint(i)
+                    val f = (pcm[i].toFloat() / 32768.0f).coerceIn(-1.0f, 1.0f)
                     buf.putFloat(f)
                 }
             }

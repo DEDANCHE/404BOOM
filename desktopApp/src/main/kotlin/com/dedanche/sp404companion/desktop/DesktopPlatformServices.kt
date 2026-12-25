@@ -2,6 +2,7 @@ package com.dedanche.sp404companion.desktop
 
 import com.dedanche.sp404companion.core.audio.AudioPlatformBridge
 import com.dedanche.sp404companion.core.audio.DecodedAudio
+import com.dedanche.sp404companion.core.audio.GrooveTempo
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.audio.PcmResampler
@@ -259,7 +260,7 @@ class JvmSp404UsbBackend(
         if (count <= 0) return 1L
         synchronized(seqLock) {
             val start = ((prefs.all()["export_wav_seq"] as? Number)?.toLong() ?: 0L) + 1L
-            prefs.commit(mapOf("export_wav_seq" to (start + count - 1L)))
+            check(prefs.commit(mapOf("export_wav_seq" to (start + count - 1L)))) { "Failed to persist WAV export sequence" }
             return start
         }
     }
@@ -274,6 +275,7 @@ class JvmSp404UsbBackend(
         withContext(Dispatchers.IO) {
             val target = (destination as? FileZipDestination)?.file?.absoluteFile
                 ?: error("Invalid ZIP destination")
+            target.parentFile?.mkdirs()
             val staged = Files.createTempFile(checkNotNull(target.parentFile).toPath(), ".404boom-", ".zip")
             try {
                 val result = FileOutputStream(staged.toFile()).use { file ->
@@ -341,6 +343,8 @@ class JvmSp404UsbBackend(
         exportStereo: Boolean, shapingConfig: KitShapingConfig?
     ) = Sp404LocalZipBuilder.exportLocalZip(outputStream, bankChar, genreTag, suggestedBpm, pads, formats, engineTag, exportStereo, shapingConfig, ::reserveSeq)
 
+    private val windowsReservedFolderRegex = Regex("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\\..*)?$", RegexOption.IGNORE_CASE)
+
     private fun sanitizeFolderName(raw: String): String {
         val cleaned = raw
             .replace('\\', '_')
@@ -349,7 +353,8 @@ class JvmSp404UsbBackend(
             .replace(Regex("[<>:\"|?*\\u0000-\\u001F]"), "_")
             .trim()
             .trimEnd('.', ' ')
-        return cleaned.ifBlank { "KIT" }
+            .ifBlank { "KIT" }
+        return if (windowsReservedFolderRegex.matches(cleaned)) "_$cleaned" else cleaned
     }
 
     override suspend fun exportUnzippedToFolder(
@@ -368,7 +373,7 @@ class JvmSp404UsbBackend(
             suffix++
         }
         require(targetDir.canonicalFile.toPath().startsWith(rootCanon)) { "Export folder escapes destination root" }
-        val stagingDir = File(root, ".tmp_${safeName}_${System.nanoTime()}")
+        val stagingDir = File(root, ".tmp_${safeName}_${java.util.UUID.randomUUID()}")
         require(stagingDir.canonicalFile.toPath().startsWith(rootCanon)) { "Staging folder escapes destination root" }
         stagingDir.mkdirs()
         val activeFormats = WavBitFormat.normalizeExports(formats).ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
@@ -377,6 +382,7 @@ class JvmSp404UsbBackend(
         var written = 0
         try {
             pads.forEachIndexed { idx, pad ->
+                ensureActive()
                 if (pad.pcm.isEmpty()) return@forEachIndexed
                 val wavs = Sp404LocalZipBuilder.encodePadWavs(pad, pads, activeFormats, exportStereo, shapingConfig, "$bankChar/$genreTag", idx)
                 for (fmt in activeFormats) {
@@ -931,15 +937,31 @@ class JvmSp404MidiBackend(
         ensureConnected()
     }
 
+    @Volatile private var closed = false
+    private val activeNotes = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+
     override fun disconnect() {
         stopMidiClock()
+        noteOffTasks.values.forEach { it.cancel(false) }
+        noteOffTasks.clear()
         synchronized(deviceLock) {
+            val receiver = openReceiver?.takeIf { openDevice?.isOpen == true }
+            if (receiver != null) {
+                for (key in activeNotes) {
+                    val ch = (key ushr 8) and 0x0F
+                    val note = key and 0x7F
+                    runCatching { receiver.send(ShortMessage(ShortMessage.NOTE_OFF, ch, note, 0), -1L) }
+                }
+            }
+            activeNotes.clear()
             closeDeviceLocked()
             selectedPort = null
         }
     }
 
     private fun sendShortMessage(msg: ShortMessage) {
+        if (closed) return
+        if (selectedPort == null) ensureConnected()
         synchronized(deviceLock) {
             val port = selectedPort ?: return
             val receiver = openReceiver?.takeIf { openDevice?.isOpen == true }
@@ -982,13 +1004,25 @@ class JvmSp404MidiBackend(
     private val noteOffTasks = java.util.concurrent.ConcurrentHashMap<Int, java.util.concurrent.ScheduledFuture<*>>()
 
     private fun sendNoteWithAutoOff(channel: Int, note: Int, velocity: Int, durationMs: Long = 120L) {
+        if (closed) return
         val key = (channel shl 8) or note
         noteOffTasks.remove(key)?.cancel(false)
-        sendShortMessage(ShortMessage(ShortMessage.NOTE_ON, channel, note, velocity))
-        val future = clockExecutor.schedule({
-            noteOffTasks.remove(key)
+        if (activeNotes.remove(key)) {
             sendShortMessage(ShortMessage(ShortMessage.NOTE_OFF, channel, note, 0))
-        }, durationMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
+        activeNotes.add(key)
+        sendShortMessage(ShortMessage(ShortMessage.NOTE_ON, channel, note, velocity))
+        val futureRef = java.util.concurrent.atomic.AtomicReference<java.util.concurrent.ScheduledFuture<*>?>()
+        val future = runCatching {
+            clockExecutor.schedule({
+                val f = futureRef.get()
+                if (f != null) noteOffTasks.remove(key, f)
+                if (activeNotes.remove(key)) {
+                    sendShortMessage(ShortMessage(ShortMessage.NOTE_OFF, channel, note, 0))
+                }
+            }, durationMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }.getOrNull() ?: return
+        futureRef.set(future)
         noteOffTasks[key] = future
     }
 
@@ -1005,20 +1039,24 @@ class JvmSp404MidiBackend(
     }
 
     private fun scheduleClockTicks(bpm: Int) {
+        if (closed) return
         clockTask.getAndSet(null)?.cancel(false)
-        val safeBpm = bpm.coerceIn(40, 240)
+        val safeBpm = GrooveTempo.clamp(bpm)
         clockBpm = safeBpm
         val periodNs = (60_000_000_000L / (safeBpm * 24L)).coerceAtLeast(1_000_000L)
-        val future = clockExecutor.scheduleAtFixedRate(
-            { if (clockRunning) sendRealtimeStatus(ShortMessage.TIMING_CLOCK) },
-            0L,
-            periodNs,
-            TimeUnit.NANOSECONDS
-        )
+        val future = runCatching {
+            clockExecutor.scheduleAtFixedRate(
+                { if (clockRunning && !closed) sendRealtimeStatus(ShortMessage.TIMING_CLOCK) },
+                0L,
+                periodNs,
+                TimeUnit.NANOSECONDS
+            )
+        }.getOrNull()
         clockTask.set(future)
     }
 
     override fun startMidiClock(bpm: Int) {
+        if (closed) return
         if (selectedPort == null) ensureConnected()
         clockRunning = true
         sendRealtimeStatus(ShortMessage.START)
@@ -1026,7 +1064,8 @@ class JvmSp404MidiBackend(
     }
 
     override fun updateMidiClockBpm(bpm: Int) {
-        clockBpm = bpm.coerceIn(40, 240)
+        if (closed) return
+        clockBpm = GrooveTempo.clamp(bpm)
         if (clockRunning) {
             scheduleClockTicks(clockBpm)
         }
@@ -1036,12 +1075,13 @@ class JvmSp404MidiBackend(
         val wasRunning = clockRunning
         clockRunning = false
         clockTask.getAndSet(null)?.cancel(false)
-        if (wasRunning) {
+        if (wasRunning && !closed) {
             sendRealtimeStatus(ShortMessage.STOP)
         }
     }
 
     override fun close() {
+        closed = true
         disconnect()
         clockExecutor.shutdownNow()
     }

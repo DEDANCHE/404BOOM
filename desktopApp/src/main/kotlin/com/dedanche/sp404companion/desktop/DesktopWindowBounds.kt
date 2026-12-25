@@ -6,7 +6,7 @@ import java.awt.Toolkit
 
 internal fun usableScreens(): List<Rectangle> {
     val env = GraphicsEnvironment.getLocalGraphicsEnvironment()
-    return (listOf(env.defaultScreenDevice) + env.screenDevices).distinct().map { device ->
+    val screens = (listOf(env.defaultScreenDevice) + env.screenDevices).distinct().map { device ->
         val config = device.defaultConfiguration
         val bounds = config.bounds
         val inset = Toolkit.getDefaultToolkit().getScreenInsets(config)
@@ -15,6 +15,7 @@ internal fun usableScreens(): List<Rectangle> {
             bounds.width - inset.left - inset.right, bounds.height - inset.top - inset.bottom
         )
     }.filter { it.width > 0 && it.height > 0 }
+    return screens.ifEmpty { listOf(Rectangle(0, 0, 1280, 800)) }
 }
 
 internal fun restoreWindowBounds(saved: Map<String, Any?>, screens: List<Rectangle>): Rectangle {

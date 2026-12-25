@@ -774,7 +774,8 @@ object FormatT8kT6k {
 
     fun encodeWavBytes(audio: ShortArray, sampleRate: Int, channels: Int): ByteArray {
         val ch = channels.coerceIn(1, 2)
-        val dataSize = audio.size * 2
+        val sampleCount = (audio.size / ch) * ch
+        val dataSize = sampleCount * 2
         val byteRate = sampleRate * ch * 2
         val blockAlign = ch * 2
 

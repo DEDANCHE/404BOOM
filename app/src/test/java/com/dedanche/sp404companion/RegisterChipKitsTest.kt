@@ -127,14 +127,23 @@ class RegisterChipKitsTest {
         ChipDrumGenre.MEGA_DRIVE_PSG, ChipDrumGenre.SID_6581_PAL, ChipDrumGenre.ATARI_POKEY_NTSC,
         ChipDrumGenre.NES_VRC6, ChipDrumGenre.NES_VRC7, ChipDrumGenre.NES_MMC5,
         ChipDrumGenre.NES_N163, ChipDrumGenre.NES_SUNSOFT_5B,
-        ChipDrumGenre.AY_3_8910, ChipDrumGenre.HUC6280
+        ChipDrumGenre.AY_3_8910, ChipDrumGenre.HUC6280,
+        ChipDrumGenre.SID_8580_PAL, ChipDrumGenre.SAA1099, ChipDrumGenre.AMIGA_PAULA
     )
 
     @Test fun eachChipOffersItsStylesAndRerollsReproduceTheSelectedStyle() {
         val byFamily = ChipDrumGenre.entries.filter { it.registerFamily != null }.groupBy { it.registerFamily }
         assertEquals(families, byFamily.keys)
+        val usedStyles = mutableSetOf<RegisterChipStyle>()
         for ((family, genres) in byFamily) {
-            assertEquals(RegisterChipStyle.entries.toSet(), genres.map { it.registerStyle }.toSet())
+            val styles = genres.mapNotNull { it.registerStyle }
+            assertEquals("Duplicate styles in $family", styles.size, styles.toSet().size)
+            assertTrue("Missing ORIGINAL in $family", RegisterChipStyle.ORIGINAL in styles)
+            assertTrue("Missing DANCEHALL in $family", RegisterChipStyle.DANCEHALL in styles)
+            assertTrue("Missing TRAP in $family", RegisterChipStyle.TRAP in styles)
+            assertTrue("Missing BRAZIL_PHONK in $family", RegisterChipStyle.BRAZIL_PHONK in styles)
+            assertEquals("Expected 8 curated styles in $family, got ${styles.size}", 8, styles.size)
+            usedStyles += styles
             for (genre in genres) {
                 fun generate(seed: Int, activePads: Set<Int> = emptySet()) =
                     ChipDrumSynth.generateRandomChipKit(genre, 36, scale, Random(seed), activePads)
@@ -172,20 +181,99 @@ class RegisterChipKitsTest {
                             patch.ay38910 && patch.ay38910ProgramVersion == Ay38910Kit.VERSION && Ay38910Kit.supports(patch.waveform)
                         ChipDrumGenre.HUC6280 ->
                             patch.huc6280 && patch.huc6280ProgramVersion == Huc6280Kit.VERSION && Huc6280Kit.supports(patch.waveform)
+                        ChipDrumGenre.SID_8580_PAL ->
+                            patch.sid8580 && patch.sid8580ProgramVersion == Sid8580Kit.VERSION && Sid8580Kit.supports(patch.waveform)
+                        ChipDrumGenre.SAA1099 ->
+                            patch.saa1099 && patch.saa1099ProgramVersion == Saa1099Kit.VERSION && Saa1099Kit.supports(patch.waveform)
+                        ChipDrumGenre.AMIGA_PAULA ->
+                            patch.amigaPaula && patch.amigaPaulaProgramVersion == AmigaPaulaKit.VERSION && AmigaPaulaKit.supports(patch.waveform)
                         else -> false
                     })
                     assertNotEquals(patch.copy(seed = 0), after.chipPatch?.copy(seed = 0))
                 }
             }
         }
+        assertEquals(RegisterChipStyle.entries.toSet(), usedStyles)
     }
 
-    @Test fun lofiTapeKickAppliesItsNegativeScaleOffset() {
-        val pads = ChipDrumSynth.generateRandomChipKit(
-            ChipDrumGenre.NES_LOFI_TAPE, 36, scale, Random(2026), emptySet()
+    @Test fun ayLfsrModesHucLowNoiseClocksAndNesExpansionsAreDistinct() {
+        val ayBase = ChipDrumPatch(
+            voice = DrumVoice.CLOSED_HAT, baseHz = 440f, decayMs = 120f,
+            lfsrRateHz = 18000f, seed = 8910, ay38910 = true, ay38910ProgramVersion = Ay38910Kit.VERSION
+        ).validated()
+        assertFalse(
+            Ay38910Kit.render(ayBase.copy(waveform = ChipWaveform.LFSR_7BIT), 127) {}
+                .contentEquals(Ay38910Kit.render(ayBase.copy(waveform = ChipWaveform.LFSR_15BIT), 127) {})
         )
-        val expectedHz = (440.0 * StrictMath.pow(2.0, (34 - 69) / 12.0)).toFloat()
-        assertEquals(expectedHz, checkNotNull(pads[0].chipPatch).baseHz, 0.001f)
+
+        val hucBase = ChipDrumPatch(
+            voice = DrumVoice.SHAKER, baseHz = 440f, decayMs = 120f, waveform = ChipWaveform.LFSR_15BIT,
+            seed = 6280, huc6280 = true, huc6280ProgramVersion = Huc6280Kit.VERSION
+        ).validated()
+        assertFalse(
+            Huc6280Kit.render(hucBase.copy(lfsrRateHz = 2500f), 127) {}
+                .contentEquals(Huc6280Kit.render(hucBase.copy(lfsrRateHz = 5000f), 127) {})
+        )
+
+        val expGenres = listOf(
+            ChipDrumGenre.NES_VRC6, ChipDrumGenre.NES_VRC7, ChipDrumGenre.NES_MMC5,
+            ChipDrumGenre.NES_N163, ChipDrumGenre.NES_SUNSOFT_5B
+        )
+        val hashes = expGenres.map { g ->
+            ChipDrumSynth.generateRandomChipKit(g, 36, scale, Random(404), setOf(0))[0].pcm.contentHashCode()
+        }.toSet()
+        assertEquals("Expected all 5 NES expansions to render distinct kick PCM", 5, hashes.size)
+    }
+
+    @Test fun sid8580Saa1099AndAmigaPaulaAreDistinctAndSupportArpKnob() {
+        for (g in ChipDrumGenre.entries) {
+            val bpm = g.suggestedBpm()
+            assertTrue("Out-of-range BPM for $g: $bpm", bpm in 60..200)
+        }
+        assertEquals(ChipDrumGenre.SID_6581_PAL, ChipDrumSynth.parseGenreOrNull("SID_LOFI_DUST"))
+        assertEquals(ChipDrumGenre.GAMEBOY_DMG, ChipDrumSynth.parseGenreOrNull("DMG_LOFI_TAPE"))
+        assertEquals(ChipDrumGenre.NES_VRC6, ChipDrumSynth.parseGenreOrNull("VRC6_ARCADE"))
+        assertNull(ChipDrumSynth.parseGenreOrNull("TOTALLY_INVALID_GENRE"))
+
+        val newChips = listOf(ChipDrumGenre.SID_8580_PAL, ChipDrumGenre.SAA1099, ChipDrumGenre.AMIGA_PAULA)
+        val kickHashes = newChips.map { g ->
+            val kit = ChipDrumSynth.generateRandomChipKit(g, 36, scale, Random(2026), setOf(0))
+            val pcm = kit[0].pcm
+            assertTrue(pcm.any { it.toInt() != 0 })
+            val meanDc = kotlin.math.abs(pcm.sumOf { it.toLong() }.toDouble() / pcm.size) / 32768.0
+            assertTrue("Excess DC offset on $g kick: $meanDc", meanDc < 0.03)
+            // Verify non-DC oscillation (peak-to-peak spread)
+            val minS = pcm.minOrNull()?.toInt() ?: 0
+            val maxS = pcm.maxOrNull()?.toInt() ?: 0
+            assertTrue("Expected oscillating waveform on $g kick", maxS - minS > 2000)
+            pcm.contentHashCode()
+        }.toSet()
+        assertEquals("Expected SID 8580, SAA1099 and Amiga Paula to render distinct kicks", 3, kickHashes.size)
+
+        val sidBell = ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.SID_8580_PAL, 36, scale, Random(8580), emptySet())[11]
+        assertTrue("Expected CUT/RES knobs on SID 8580", SynthKnobBank.knobsForPad(sidBell).map { it.id }.containsAll(listOf("tone", "chp.res")))
+
+        val sidPulse125 = checkNotNull(sidBell.chipPatch).copy(waveform = ChipWaveform.PULSE_12_5, baseHz = 110f, decayMs = 200f)
+        val p125Pcm = ChipDrumSynth.render(sidPulse125, 127) {}
+        val p125Mean = p125Pcm.sumOf { it.toLong() }.toDouble() / p125Pcm.size
+        val p125Var = p125Pcm.sumOf { val d = it - p125Mean; d * d } / p125Pcm.size
+        assertTrue("Expected SID 8580 PULSE_12_5 to oscillate instead of constant DC", kotlin.math.sqrt(p125Var) > 1000.0)
+
+        val saaBell = ChipDrumSynth.generateRandomChipKit(ChipDrumGenre.SAA1099, 36, scale, Random(1099), emptySet())[11]
+        val arpSpec = SynthKnobBank.knobsForPad(saaBell).firstOrNull { it.id == "chp.arp" }
+        assertNotNull("Expected chp.arp knob on SAA1099 bell", arpSpec)
+        val withArp = SynthKnobBank.applyNormalized(saaBell, arpSpec!!.id, 0.25f) // 5TH [0, 7, 12]
+        val pcmFlat = ChipDrumSynth.render(checkNotNull(saaBell.chipPatch), 127) {}
+        val pcmArp = ChipDrumSynth.render(checkNotNull(withArp.chipPatch), 127) {}
+        assertFalse("Expected chp.arp to audibly alter rendered PCM", pcmFlat.contentEquals(pcmArp))
+
+        for (g in listOf(ChipDrumGenre.SID_8580_PAL, ChipDrumGenre.SAA1099, ChipDrumGenre.AMIGA_PAULA, ChipDrumGenre.AY_3_8910, ChipDrumGenre.HUC6280)) {
+            val kit = ChipDrumSynth.generateRandomChipKit(g, 36, scale, Random(42), emptySet())
+            for (pad in kit) {
+                val knobs = SynthKnobBank.knobsForPad(pad)
+                assertTrue("Knob count out of 5..8 range for $g ${pad.name}: ${knobs.size}", knobs.size in 5..8)
+            }
+        }
     }
 
     @Test fun aStyledKitPreservesItsGenreAndExactPadSnapshots() {

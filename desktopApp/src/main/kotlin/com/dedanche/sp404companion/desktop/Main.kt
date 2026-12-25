@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -29,7 +28,9 @@ import com.dedanche.sp404companion.ui.screens.DesktopBackDispatcher
 import com.dedanche.sp404companion.ui.screens.cycleDesktopTheme
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
 import com.dedanche.sp404companion.ui.viewmodel.DesktopPopupRequest
+import com.dedanche.sp404companion.ui.viewmodel.EngineTab
 import com.dedanche.sp404companion.ui.viewmodel.applyMidiCcToSelectedPadKnob
+import kotlinx.coroutines.cancel
 import com.dedanche.sp404companion.ui.viewmodel.mutateSelectedPad
 import com.dedanche.sp404companion.ui.viewmodel.redoSelectedPadEdit
 import com.dedanche.sp404companion.ui.viewmodel.rerollSelectedPad
@@ -51,7 +52,12 @@ import javax.swing.SwingUtilities
 import kotlin.math.roundToInt
 
 fun main() = application {
-    val scope = rememberCoroutineScope()
+    val scope = remember {
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
+    }
+    DisposableEffect(Unit) {
+        onDispose { scope.cancel() }
+    }
     val paths = remember { DesktopPaths.create() }
     val windowPrefs = remember(paths) { DesktopKeyValueStore(paths, "desktop_window") }
     val savedWindowMap = remember(windowPrefs) { windowPrefs.all() }
@@ -115,6 +121,9 @@ fun main() = application {
             windowPrefs.commit(
                 mapOf("maximized" to (windowState.placement == WindowPlacement.Maximized)) + sizeMap + positionMap
             )
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(2000L) { viewModel.awaitPendingSaves() }
+            }
             viewModel.release()
             exitApplication()
         },
@@ -135,9 +144,11 @@ fun main() = application {
             } else {
                 val hasCmd = event.isCtrlPressed || event.isMetaPressed
                 val hasAnyMod = hasCmd || event.isAltPressed
+                val inSlicer = viewModel.state.value.activeTab == EngineTab.SLICER_TAB_ID
                 when {
                     event.key == Key.Escape -> DesktopBackDispatcher.dispatchBack()
                     DesktopBackDispatcher.hasOpenHandlers -> false
+                    inSlicer -> false
                     event.key == Key.Spacebar && !hasAnyMod -> {
                         viewModel.toggleGroovePlay()
                         true
@@ -410,9 +421,10 @@ private fun exportSelectedPadQuickWav(viewModel: RandomPadGeneratorViewModel) {
     val padIdx = state.selectedPadIndex.coerceIn(0, 15)
     val slot = state.activePads.getOrNull(padIdx) ?: return
     val pad = slot.kitPad
-    val samples = (pad.stereoPcm?.takeIf { it.isNotEmpty() } ?: pad.pcm).copyOf()
+    val wantStereo = state.exportStereo && pad.stereoPcm?.isNotEmpty() == true
+    val samples = (if (wantStereo) pad.stereoPcm!! else pad.pcm).copyOf()
     if (samples.isEmpty()) return
-    val channels = if (pad.stereoPcm?.isNotEmpty() == true) 2 else 1
+    val channels = if (wantStereo) 2 else 1
     val safeName = pad.name
         .uppercase(Locale.ROOT)
         .replace(Regex("[^A-Z0-9_-]+"), "_")
@@ -423,7 +435,13 @@ private fun exportSelectedPadQuickWav(viewModel: RandomPadGeneratorViewModel) {
     Thread {
         try {
             outDir.mkdirs()
-            val outFile = File(outDir, "%02d_%s.wav".format(Locale.ROOT, padIdx + 1, safeName))
+            val baseName = "%02d_%s".format(Locale.ROOT, padIdx + 1, safeName)
+            var outFile = File(outDir, "$baseName.wav")
+            var suffix = 2
+            while (outFile.exists()) {
+                outFile = File(outDir, "${baseName}_$suffix.wav")
+                suffix++
+            }
             val dataSize = samples.size * 2
             val sampleRate = 48000
             val buf = ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN)
@@ -441,14 +459,31 @@ private fun exportSelectedPadQuickWav(viewModel: RandomPadGeneratorViewModel) {
             buf.put("data".toByteArray(Charsets.US_ASCII))
             buf.putInt(dataSize)
             for (s in samples) buf.putShort(s)
-            outFile.writeBytes(buf.array())
-            viewModel.notifyUsbPermissionDenied("EXPORTED WAV: ${outFile.name}")
+            val tmpFile = File.createTempFile("404boom_wav_", ".tmp", outDir)
+            try {
+                tmpFile.writeBytes(buf.array())
+                try {
+                    java.nio.file.Files.move(
+                        tmpFile.toPath(), outFile.toPath(),
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                    )
+                } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                    java.nio.file.Files.move(
+                        tmpFile.toPath(), outFile.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                    )
+                }
+            } finally {
+                if (tmpFile.exists()) tmpFile.delete()
+            }
+            viewModel.setStatusMessage("EXPORTED WAV: ${outFile.name}")
             val isWindows = System.getProperty("os.name").orEmpty().lowercase(Locale.ROOT).contains("win")
             if (isWindows) {
                 runCatching { ProcessBuilder("explorer.exe", "/select,", outFile.absolutePath).start() }
             }
         } catch (e: Exception) {
-            viewModel.notifyUsbPermissionDenied("WAV EXPORT FAILED: ${e.message ?: "IO ERROR"}")
+            viewModel.setStatusMessage("WAV EXPORT FAILED: ${e.message ?: "IO ERROR"}")
         }
     }.apply { isDaemon = true; name = "QuickWavExport"; start() }
 }

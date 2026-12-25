@@ -56,10 +56,32 @@ object NesChipKit {
             val midi = (rootNote + spec.pitch - inOctave + offset).coerceIn(21, 108)
             val tuned = 440.0 * StrictMath.pow(2.0, (midi - 69) / 12.0)
             val prefix = if (expansion == NesExpansionProfile.NONE) "" else "${expansion.label} "
+            val decayScale = when (expansion) {
+                NesExpansionProfile.VRC6 -> if (spec.voice == DrumVoice.KICK || spec.voice == DrumVoice.TOM) 1.12f else 1f
+                NesExpansionProfile.VRC7 -> when (spec.voice) {
+                    DrumVoice.COWBELL -> 1.15f
+                    DrumVoice.SNARE, DrumVoice.RIMSHOT -> 0.92f
+                    else -> 1f
+                }
+                NesExpansionProfile.MMC5 -> if (spec.voice == DrumVoice.KICK || i == 12) 0.90f else 1f
+                NesExpansionProfile.NAMCO_163 -> if (spec.voice == DrumVoice.TOM || spec.voice == DrumVoice.COWBELL || spec.voice == DrumVoice.KICK) 1.16f else 1f
+                NesExpansionProfile.SUNSOFT_5B -> when (spec.voice) {
+                    DrumVoice.CLOSED_HAT -> 0.86f
+                    DrumVoice.COWBELL -> 1.14f
+                    else -> 1f
+                }
+                NesExpansionProfile.NONE -> 1f
+            }
+            val sweepBoost = when (expansion) {
+                NesExpansionProfile.VRC6 -> if (spec.voice == DrumVoice.KICK) 4f else 0f
+                NesExpansionProfile.SUNSOFT_5B -> if (spec.voice == DrumVoice.KICK) 3f else 0f
+                else -> 0f
+            }
+            val wf = if (expansion == NesExpansionProfile.VRC6 && i == 10) ChipWaveform.PULSE_12_5 else spec.waveform
             val patch = ChipDrumPatch(
-                voice = spec.voice, waveform = spec.waveform, baseHz = tuned.toFloat(),
-                decayMs = spec.decayMs * (0.94f + random.nextFloat() * 0.12f),
-                pitchSweepSemi = spec.sweep, lfsrRateHz = spec.noiseHz,
+                voice = spec.voice, waveform = wf, baseHz = tuned.toFloat(),
+                decayMs = spec.decayMs * decayScale * (0.94f + random.nextFloat() * 0.12f),
+                pitchSweepSemi = spec.sweep + sweepBoost, lfsrRateHz = spec.noiseHz,
                 toneHz = 14000f, drive = 0f, transientPunch = 0f,
                 level = 0.85f, seed = random.nextInt(),
                 nesProgramVersion = if (expansion == NesExpansionProfile.MMC5) MMC5_PCM_VERSION else CURRENT_VERSION,
@@ -178,9 +200,10 @@ object NesChipKit {
             }
         }
         if (pulse) {
-            for (step in 0 until 8) {
-                val gain = ((8 - step) * volume / 8).coerceAtLeast(1)
-                val cycle = at(step * duration / 8)
+            val pulseSteps = if (patch.nesExpansionProfile != NesExpansionProfile.NONE) 16 else 8
+            for (step in 0 until pulseSteps) {
+                val gain = ((pulseSteps - step) * volume / pulseSteps).coerceAtLeast(1)
+                val cycle = at(step * duration / pulseSteps)
                 write(cycle, 0x4000, (duty shl 6) or 0x30 or gain)
                 if (twin) write(cycle, 0x4004, 0xB0 or maxOf(1, gain * 2 / 3))
             }
@@ -235,7 +258,10 @@ object NesChipKit {
             memory,
             patch.nesExpansionProfile,
             expansionBaseHz = patch.baseHz.toDouble(),
-            expansionIsNoiseOnly = patch.waveform.isNoiseOnly
+            expansionIsNoiseOnly = patch.waveform.isNoiseOnly,
+            expansionPitchSweepSemi = patch.pitchSweepSemi.toDouble(),
+            expansionPitchDecayMs = patch.pitchDecayMs.toDouble(),
+            expansionVoice = patch.voice
         )
     }
 
@@ -275,55 +301,79 @@ object NesChipKit {
         if (expansion == NesExpansionProfile.NONE) return emptyList()
         val end = at(duration)
         val volume = (8.0 + 7.0 * velocity / 127.0).roundToInt().coerceIn(1, 15)
+        val steps = 8
+        fun envStep(step: Int, baseVol: Int): Int {
+            val frac = step.toDouble() / steps
+            return ((1.0 - frac) * (1.0 - frac) * baseVol).roundToInt().coerceIn(0, 15)
+        }
         return when (expansion) {
-            NesExpansionProfile.VRC6 -> listOf(
-                NesRegisterWrite(0, 0x9000, 0x80 or volume),
-                NesRegisterWrite(0, 0x9002, 0x70 or maxOf(1, volume * 2 / 3)),
-                NesRegisterWrite(at(duration * 0.55), 0xA000, 0x20 or volume),
-                NesRegisterWrite(end, 0x9000, 0),
-                NesRegisterWrite(end, 0x9002, 0),
-                NesRegisterWrite(end, 0xA000, 0)
-            )
-            NesExpansionProfile.VRC7 -> listOf(
-                NesRegisterWrite(0, 0x9010, 0x18),
-                NesRegisterWrite(0, 0x9011, 0x60 or volume),
-                NesRegisterWrite(at(duration * 0.5), 0x9020, 0x28),
-                NesRegisterWrite(end, 0x9010, 0),
-                NesRegisterWrite(end, 0x9011, 0),
-                NesRegisterWrite(end, 0x9020, 0)
-            )
-            NesExpansionProfile.MMC5 -> listOf(
-                NesRegisterWrite(0, 0x5000, 0x40 or volume),
-                NesRegisterWrite(0, 0x5004, 0x40 or volume),
-                NesRegisterWrite(at(duration * 0.75), 0x5010, 0x40),
-                NesRegisterWrite(end, 0x5000, 0),
-                NesRegisterWrite(end, 0x5004, 0)
-            ) + if (programVersion < MMC5_PCM_VERSION) emptyList() else {
-                val pcmDuration = minOf(40.0, duration * 0.28)
-                List(25) { step ->
-                    val progress = step / 24.0
-                    val envelope = (1.0 - progress) * (1.0 - progress)
-                    val sample = 128 + (volume * 5 * envelope *
-                        kotlin.math.sin(5.0 * kotlin.math.PI * progress)).roundToInt()
-                    NesRegisterWrite(at(pcmDuration * progress), 0x5011, sample)
+            NesExpansionProfile.VRC6 -> buildList {
+                for (step in 0 until steps) {
+                    val t = at(duration * step / steps)
+                    add(NesRegisterWrite(t, 0x9000, 0x80 or envStep(step, volume)))
+                    add(NesRegisterWrite(t, 0x9002, 0x70 or envStep(step, maxOf(1, volume * 2 / 3))))
+                    add(NesRegisterWrite(t, 0xA000, 0x20 or envStep(step, maxOf(1, volume * 3 / 4))))
+                }
+                add(NesRegisterWrite(end, 0x9000, 0))
+                add(NesRegisterWrite(end, 0x9002, 0))
+                add(NesRegisterWrite(end, 0xA000, 0))
+            }
+            NesExpansionProfile.VRC7 -> buildList {
+                add(NesRegisterWrite(0, 0x9010, 0x18))
+                for (step in 0 until steps) {
+                    val t = at(duration * step / steps)
+                    add(NesRegisterWrite(t, 0x9011, 0x60 or envStep(step, volume)))
+                }
+                add(NesRegisterWrite(at(duration * 0.5), 0x9020, 0x28))
+                add(NesRegisterWrite(end, 0x9010, 0))
+                add(NesRegisterWrite(end, 0x9011, 0))
+                add(NesRegisterWrite(end, 0x9020, 0))
+            }
+            NesExpansionProfile.MMC5 -> buildList {
+                for (step in 0 until steps) {
+                    val t = at(duration * step / steps)
+                    val v = envStep(step, volume)
+                    add(NesRegisterWrite(t, 0x5000, 0x40 or v))
+                    add(NesRegisterWrite(t, 0x5004, 0x40 or v))
+                }
+                add(NesRegisterWrite(at(duration * 0.75), 0x5010, 0x40))
+                add(NesRegisterWrite(end, 0x5000, 0))
+                add(NesRegisterWrite(end, 0x5004, 0))
+                if (programVersion >= MMC5_PCM_VERSION) {
+                    val pcmDuration = minOf(40.0, duration * 0.28)
+                    for (step in 0 until 25) {
+                        val progress = step / 24.0
+                        val envelope = (1.0 - progress) * (1.0 - progress)
+                        val sample = 128 + (volume * 5 * envelope *
+                            kotlin.math.sin(5.0 * kotlin.math.PI * progress)).roundToInt()
+                        add(NesRegisterWrite(at(pcmDuration * progress), 0x5011, sample))
+                    }
                 }
             }
-            NesExpansionProfile.NAMCO_163 -> List(profileChannelCount(expansion)) { channel ->
-                NesRegisterWrite(if (channel == 0) 0 else at(duration * channel / 12.0),
-                    0x4800 + channel * 0x40, 0x20 or (volume - channel).coerceIn(1, 15))
-            } + List(profileChannelCount(expansion)) { channel ->
-                NesRegisterWrite(end, 0x4800 + channel * 0x40, 0)
+            NesExpansionProfile.NAMCO_163 -> buildList {
+                val count = profileChannelCount(expansion)
+                for (channel in 0 until count) {
+                    val addr = 0x4800 + channel * 0x40
+                    val startMs = if (channel == 0) 0.0 else duration * channel / 16.0
+                    val baseVol = (volume - channel / 2).coerceIn(1, 15)
+                    add(NesRegisterWrite(at(startMs), addr, 0x20 or baseVol))
+                    add(NesRegisterWrite(at(startMs + (duration - startMs) * 0.55), addr, 0x20 or maxOf(1, baseVol / 2)))
+                    add(NesRegisterWrite(end, addr, 0))
+                }
             }
-            NesExpansionProfile.SUNSOFT_5B -> listOf(
-                NesRegisterWrite(0, 0xC000, 0x08),
-                NesRegisterWrite(0, 0xC001, volume),
-                NesRegisterWrite(0, 0xC002, maxOf(1, volume / 2)),
-                NesRegisterWrite(at(duration * 0.5), 0xC003, 0x10 or volume),
-                NesRegisterWrite(end, 0xC000, 0),
-                NesRegisterWrite(end, 0xC001, 0),
-                NesRegisterWrite(end, 0xC002, 0),
-                NesRegisterWrite(end, 0xC003, 0)
-            )
+            NesExpansionProfile.SUNSOFT_5B -> buildList {
+                add(NesRegisterWrite(0, 0xC000, 0x08))
+                for (step in 0 until steps) {
+                    val t = at(duration * step / steps)
+                    add(NesRegisterWrite(t, 0xC001, envStep(step, volume)))
+                    add(NesRegisterWrite(t, 0xC002, envStep(step, maxOf(1, volume / 2))))
+                }
+                add(NesRegisterWrite(at(duration * 0.5), 0xC003, 0x10 or maxOf(1, volume / 2)))
+                add(NesRegisterWrite(end, 0xC000, 0))
+                add(NesRegisterWrite(end, 0xC001, 0))
+                add(NesRegisterWrite(end, 0xC002, 0))
+                add(NesRegisterWrite(end, 0xC003, 0))
+            }
             NesExpansionProfile.NONE -> emptyList()
         }
     }

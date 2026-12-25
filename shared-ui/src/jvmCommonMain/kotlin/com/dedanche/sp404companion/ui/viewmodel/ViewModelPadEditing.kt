@@ -205,7 +205,13 @@ fun RandomPadGeneratorViewModel.saveBankSnapshot(isSlotB: Boolean) {
         bankSnapshots[tab] = if (isSlotB) a to copy else copy to b
     }
     val slotLabel = if (isSlotB) "B" else "A"
-    _state.update { it.copy(statusMessage = "SAVED BANK SNAPSHOT [$slotLabel]") }
+    _state.update {
+        it.copy(
+            bankSnapshotTabsA = if (isSlotB) it.bankSnapshotTabsA else it.bankSnapshotTabsA + tab,
+            bankSnapshotTabsB = if (isSlotB) it.bankSnapshotTabsB + tab else it.bankSnapshotTabsB,
+            statusMessage = "SAVED BANK SNAPSHOT [$slotLabel]"
+        )
+    }
 }
 
 /** Recalls whole-bank Snapshot A or B onto the active tab. */
@@ -229,31 +235,33 @@ fun RandomPadGeneratorViewModel.recallBankSnapshot(isSlotB: Boolean): Boolean {
     synchronized(padUndoLock) { bankAbShowingB[tab] = isSlotB }
     val slotLabel = if (isSlotB) "B" else "A"
     _state.update { st ->
+        val nextActiveB = if (isSlotB) st.bankSnapshotActiveB + tab else st.bankSnapshotActiveB - tab
+        val base = st.copy(bankSnapshotActiveB = nextActiveB)
         when (tab) {
-            0 -> st.copy(drumPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            1 -> st.copy(sub808Pads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            2 -> st.copy(fmPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            3 -> st.copy(modalPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            4 -> st.copy(chipPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            5 -> st.copy(additivePads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            7 -> st.copy(percPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            DrumHitBank.BASS_DRUM.tab -> st.copy(bassDrumPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            DrumHitBank.SNARE_DRUM.tab -> st.copy(snareDrumPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            DrumHitBank.COWBELL.tab -> st.copy(cowbellAgogoPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            DrumHitBank.HI_HAT.tab -> st.copy(hiHatPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            DrumHitBank.HANDCLAP.tab -> st.copy(handclapPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            12 -> st.copy(membranePads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            17 -> st.copy(africanPercPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            18 -> st.copy(asianPercPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            MalletBarSynth.TAB -> st.copy(malletPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            VintageDrumSynth.TAB -> st.copy(vintageDrumPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            0 -> base.copy(drumPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            1 -> base.copy(sub808Pads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            2 -> base.copy(fmPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            3 -> base.copy(modalPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            4 -> base.copy(chipPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            5 -> base.copy(additivePads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            7 -> base.copy(percPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            DrumHitBank.BASS_DRUM.tab -> base.copy(bassDrumPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            DrumHitBank.SNARE_DRUM.tab -> base.copy(snareDrumPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            DrumHitBank.COWBELL.tab -> base.copy(cowbellAgogoPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            DrumHitBank.HI_HAT.tab -> base.copy(hiHatPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            DrumHitBank.HANDCLAP.tab -> base.copy(handclapPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            12 -> base.copy(membranePads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            17 -> base.copy(africanPercPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            18 -> base.copy(asianPercPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            MalletBarSynth.TAB -> base.copy(malletPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
+            VintageDrumSynth.TAB -> base.copy(vintageDrumPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
             20 -> {
-                val banks = st.collectorBanks.toMutableList()
-                val idx = st.activeCollectorBankIndex.coerceIn(0, banks.lastIndex.coerceAtLeast(0))
+                val banks = base.collectorBanks.toMutableList()
+                val idx = base.activeCollectorBankIndex.coerceIn(0, banks.lastIndex.coerceAtLeast(0))
                 if (idx in banks.indices) banks[idx] = restored
-                st.copy(collectorBanks = banks, statusMessage = "RECALLED BANK [$slotLabel]")
+                base.copy(collectorBanks = banks, statusMessage = "RECALLED BANK [$slotLabel]")
             }
-            else -> st
+            else -> base
         }
     }
     persistAsync()
@@ -534,12 +542,17 @@ fun RandomPadGeneratorViewModel.setSelectedPadKnob(
         } else {
             "KNB %02d: %s".format(Locale.ROOT, padIdx + 1, shaped.name.uppercase(Locale.ROOT))
         }
+        if (!persist) {
+            // Live drag preview must NOT mutate _state so Undo/A-B retains the true pre-drag pad.
+            if (playPreview) previewPlayer.playPad(shaped)
+            return@launch
+        }
         val applied = withContext(Dispatchers.Main.immediate) {
-            commitSinglePadEdit(tab, collectorBankIdx, padIdx, slot, shaped, msg, recordUndo = persist)
+            commitSinglePadEdit(tab, collectorBankIdx, padIdx, slot, shaped, msg, recordUndo = true)
         }
         if (applied) {
             if (playPreview) previewPlayer.playPad(shaped)
-            if (persist) persistAsync()
+            persistAsync()
         }
     }
 }
@@ -875,6 +888,9 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadChipWaveform() = transformSelect
         p.dmgApu -> ChipWaveform.entries.filter(DmgChipKit::supports)
         p.megaDrivePsg -> ChipWaveform.entries.filter(MegaDrivePsgKit::supports)
         p.sid6581 -> ChipWaveform.entries.filter(Sid6581Kit::supports)
+        p.sid8580 -> ChipWaveform.entries.filter(Sid8580Kit::supports)
+        p.saa1099 -> ChipWaveform.entries.filter(Saa1099Kit::supports)
+        p.amigaPaula -> ChipWaveform.entries.filter(AmigaPaulaKit::supports)
         p.pokeyProgramVersion != 0 -> ChipWaveform.entries.filter(AtariPokeyKit::supports)
         p.ay38910 -> ChipWaveform.entries.filter(Ay38910Kit::supports)
         p.huc6280 -> ChipWaveform.entries.filter(Huc6280Kit::supports)

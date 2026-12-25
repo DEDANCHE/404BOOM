@@ -215,7 +215,12 @@ object DmgChipKit {
         }
 
         if (hasWave) {
-            val waveDuration = if (hasNoise) duration * 0.43 else duration
+            val isHybridKick = hasNoise && (patch.voice == DrumVoice.KICK || patch.noiseMix < 0.40f)
+            val waveDuration = when {
+                isHybridKick -> duration * 0.90
+                hasNoise -> duration * 0.43
+                else -> duration
+            }
             // The 256 Hz length tick must not cut off the scheduled NR32 attenuation.
             val (lengthValue, lengthFlag) = length(256, waveDuration + 4.0)
             val searchMs = minOf(4.0, waveDuration * 0.12)
@@ -229,9 +234,9 @@ object DmgChipKit {
             }
             write(0.0, 0xFF1A, 0x80)
             write(0.0, 0xFF1B, lengthValue)
-            write(0.0, 0xFF1C, if (hasNoise) 0x40 else 0x20)
+            write(0.0, 0xFF1C, if (hasNoise && !isHybridKick) 0x40 else 0x20)
             retune(0xFF1D, true, 1.0, lengthFlag)
-            if (!hasNoise) {
+            if (!hasNoise || isHybridKick) {
                 val firstStep = if (patch.voice == DrumVoice.KICK) 0.58 else 0.40
                 attenuate(waveDuration * firstStep, 0x40)
             }
@@ -239,7 +244,7 @@ object DmgChipKit {
             attenuate(waveDuration, 0)
         }
 
-        if (hasNoise) {
+        if (hasNoise && !(hasWave && patch.noiseMix <= 0.001f)) {
             val mode = if (patch.waveform == ChipWaveform.LFSR_7BIT) 8 else 0
             val initialClock = noiseIndex(patch.lfsrRateHz)
             write(0.0, 0xFF22, noiseRates[initialClock].code or mode)
@@ -247,20 +252,27 @@ object DmgChipKit {
                 write(duration * 0.31, 0xFF22, noiseRates[(initialClock - 2).coerceAtLeast(0)].code or mode)
                 write(duration * 0.68, 0xFF22, noiseRates[(initialClock - 5).coerceAtLeast(0)].code or mode)
             }
+            val isHybridKick = hasWave && (patch.voice == DrumVoice.KICK || patch.noiseMix < 0.40f)
+            val noiseVolume = when {
+                isHybridKick -> (volume * (0.35f + 0.85f * patch.noiseMix)).roundToInt().coerceIn(1, 15)
+                hasWave -> (volume * (0.65f + 0.48f * patch.noiseMix)).roundToInt().coerceIn(1, 15)
+                else -> volume
+            }
+            val noiseTotalDuration = if (isHybridKick) minOf(duration, 42.0) else duration
             val clap = patch.voice == DrumVoice.CLAP
             val bursts = if (clap) 4 else 1
             // At low NCLK the LFSR can take longer to start than an entire clap burst.
             val tapClock = if (clap) maxOf(initialClock, noiseIndex(16_384f)) else initialClock
             for (burst in 0 until bursts) {
-                val start = burst * minOf(9.5, duration / 6)
+                val start = burst * minOf(9.5, noiseTotalDuration / 6)
                 val last = burst == bursts - 1
-                val burstDuration = if (last) duration - start else minOf(4.2, duration / 10)
+                val burstDuration = if (last) noiseTotalDuration - start else minOf(4.2, noiseTotalDuration / 10)
                 val (lengthValue, lengthFlag) = length(64, burstDuration)
                 if (tapClock != initialClock) {
                     write(start, 0xFF22, noiseRates[tapClock].code or mode)
                 }
                 write(start, 0xFF20, lengthValue)
-                val volumeRegister = if (last) envelope(volume, burstDuration) else (volume * (burst + 2) / 5) shl 4
+                val volumeRegister = if (last) envelope(noiseVolume, burstDuration) else (noiseVolume * (burst + 2) / 5) shl 4
                 write(start, 0xFF21, volumeRegister)
                 write(start, 0xFF23, lengthFlag or 0x80)
                 if (last && tapClock != initialClock) {
@@ -285,6 +297,7 @@ object DmgChipKit {
                 DrumVoice.KICK -> 0.84 * StrictMath.sin(phase) + 0.12 * StrictMath.sin(phase * 2.0) + 0.04 * StrictMath.sin(phase * 3.0)
                 DrumVoice.TOM -> 0.74 * StrictMath.sin(phase) + 0.18 * StrictMath.sin(phase * 2.0) + 0.08 * StrictMath.sin(phase * 3.0)
                 DrumVoice.SNARE -> 0.68 * StrictMath.sin(phase) + 0.32 * StrictMath.sin(phase * 2.0 + PI / 2)
+                DrumVoice.COWBELL, DrumVoice.PERC -> 0.68 * StrictMath.sin(phase) + 0.24 * StrictMath.sin(phase * 3.0) + 0.08 * StrictMath.sin(phase * 5.0)
                 else -> 2.0 * StrictMath.asin(StrictMath.sin(phase)) / PI
             }
             (7.5 + 7.5 * sample).roundToInt().coerceIn(0, 15)

@@ -22,10 +22,10 @@ object PresetVaultZipBackup {
 
     private fun maxZipEntryBytes(name: String): Int =
         when {
-            name.endsWith("_stereo.f32") -> 4 * MAX_ZIP_ENTRY_BYTES
-            name.endsWith(".f32") -> 2 * MAX_ZIP_ENTRY_BYTES
-            name.endsWith("_stereo.pcm") -> 2 * MAX_ZIP_ENTRY_BYTES
-            else -> MAX_ZIP_ENTRY_BYTES
+            name.endsWith("_stereo.f32") -> 8 * MAX_ZIP_ENTRY_BYTES
+            name.endsWith(".f32") -> 4 * MAX_ZIP_ENTRY_BYTES
+            name.endsWith("_stereo.pcm") -> 4 * MAX_ZIP_ENTRY_BYTES
+            else -> 2 * MAX_ZIP_ENTRY_BYTES
         }
 
     fun export(

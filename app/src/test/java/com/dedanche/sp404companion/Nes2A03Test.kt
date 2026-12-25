@@ -89,6 +89,12 @@ class Nes2A03Test {
         oldPatch.getJSONObject("data").getJSONObject("chipPatch").remove("ay38910ProgramVersion")
         oldPatch.getJSONObject("data").getJSONObject("chipPatch").remove("huc6280")
         oldPatch.getJSONObject("data").getJSONObject("chipPatch").remove("huc6280ProgramVersion")
+        oldPatch.getJSONObject("data").getJSONObject("chipPatch").remove("sid8580")
+        oldPatch.getJSONObject("data").getJSONObject("chipPatch").remove("sid8580ProgramVersion")
+        oldPatch.getJSONObject("data").getJSONObject("chipPatch").remove("saa1099")
+        oldPatch.getJSONObject("data").getJSONObject("chipPatch").remove("saa1099ProgramVersion")
+        oldPatch.getJSONObject("data").getJSONObject("chipPatch").remove("amigaPaula")
+        oldPatch.getJSONObject("data").getJSONObject("chipPatch").remove("amigaPaulaProgramVersion")
         assertEquals(
             edited.chipPatch,
             PadPatchStorage.restore(edited.copy(chipPatch = null), oldPatch.toString()).chipPatch

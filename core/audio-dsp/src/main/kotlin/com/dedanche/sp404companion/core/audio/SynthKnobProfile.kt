@@ -165,12 +165,17 @@ object SynthKnobBank {
         spec("tone", "TONE", 150f, 12000f, "Hz", logScale = true),
         spec("808.punch", "PUNCH", -24f, 24f, "st", bipolar = true),
         spec("808.drive", "DRIVE", 0f, 100f, "%"),
-        spec("808.sub", "SUB", 0f, 100f, "%"),
-        spec("808.wave", "WAVE", 0f, 100f, "%"),
-        if (p.glideFromNote != null || p.glideMs > 0f) {
-            spec("808.glide", "GLIDE", 0f, 300f, "ms")
+        if (p.ladderFilter) {
+            spec("808.res", "RES", 0.5f, 8f, "Q")
         } else {
-            spec("808.harm2", "HARM2", 0f, 100f, "%")
+            spec("808.sub", "SUB", 0f, 100f, "%")
+        },
+        spec("808.wave", "WAVE", 0f, 100f, "%"),
+        when {
+            p.glideFromNote != null -> spec("808.glide", "GLIDE", 0f, 300f, "ms")
+            p.ladderFilter -> spec("808.accent", "ACCENT", 0f, 100f, "%")
+            p.genre in setOf(Sub808Genre.DETROIT_REESE, Sub808Genre.DNB_ROLLER) -> spec("808.unison", "UNISON", 0f, 40f, "ct")
+            else -> spec("808.harm2", "HARM2", 0f, 100f, "%")
         }
     )
 
@@ -365,8 +370,8 @@ object SynthKnobBank {
             p.megaDrivePsg && !p.waveform.isNoiseOnly -> MegaDrivePsgKit.MIN_TONE_HZ
             else -> 28f
         }
-        val maxHz = if (p.sid6581) Sid6581.frequencyHz(65535).toFloat() else 12000f
-        if (p.sid6581) {
+        val maxHz = if (p.sid6581 || p.sid8580) Sid6581.frequencyHz(65535).toFloat() else 12000f
+        if (p.sid6581 || p.sid8580) {
             val isPulse = p.waveform == ChipWaveform.PULSE_12_5 ||
                 p.waveform == ChipWaveform.PULSE_25 ||
                 p.waveform == ChipWaveform.PULSE_50 ||
@@ -406,8 +411,14 @@ object SynthKnobBank {
             if (p.hasRegisterNoiseBlend) {
                 list += spec("chp.noise", "NOISE", 0f, 100f, "%")
             }
-            if (p.pokeyProgramVersion != 0 && list.size <= 5) {
+            if (p.amigaPaula && !noiseOnly && list.size <= 5) {
+                list += spec("tone", "LED", 800f, 12000f, "Hz", logScale = true)
+            }
+            if ((p.pokeyProgramVersion != 0 || p.ay38910 || p.huc6280 || p.sid8580 || p.saa1099 || p.amigaPaula) && list.size <= 5) {
                 list += spec("chp.punch", "PUNCH", -100f, 100f, "%", bipolar = true)
+            }
+            if (!noiseOnly && (p.ay38910 || p.huc6280 || p.sid8580 || p.saa1099 || p.amigaPaula || p.pokeyProgramVersion != 0) && list.size <= 5) {
+                list += spec("chp.arp", "ARP", 0f, 4f, "arp", isInt = true)
             }
             list += spec("chp.attack", "ATTACK", 0.1f, 30f, "ms", logScale = true)
             list += spec("chp.level", "LEVEL", 0f, 100f, "%")
@@ -628,6 +639,7 @@ object SynthKnobBank {
             DrumulatorSynthBank.contains(pid) -> "CRUSH" to "BRIGHT"
             Sp12SynthBank.contains(pid) -> "BITS" to "SSMLPF"
             Tr505SynthBank.contains(pid) -> "VCA" to "HPF"
+            Tr606SynthBank.contains(pid) -> "ACCENT" to "SNAPPY"
             Tr626SynthBank.contains(pid) -> "BITS" to "LPF"
             Tr707SynthBank.contains(pid) -> "VCA" to "HPF"
             Tr727SynthBank.contains(pid) -> "VCA" to "BRIGHT"
@@ -683,8 +695,11 @@ object SynthKnobBank {
                 "808.punch" -> p.punchSemi
                 "808.drive" -> p.drive * 100f
                 "808.sub" -> p.subOsc * 100f
+                "808.res" -> p.resonance
                 "808.wave" -> p.waveShapeMix * 100f
                 "808.glide" -> p.glideMs
+                "808.accent" -> p.accent * 100f
+                "808.unison" -> p.detuneCents
                 "808.harm2" -> p.secondHarmonic * 100f
                 else -> 0f
             }
@@ -780,6 +795,13 @@ object SynthKnobBank {
                 "chp.punch" -> p.transientPunch * 100f
                 "chp.clock" -> p.tickRateHz
                 "chp.bits" -> p.bitDepth.toFloat()
+                "chp.arp" -> when {
+                    p.arpSemitones.contentEquals(intArrayOf(0, 7, 12)) -> 1f
+                    p.arpSemitones.contentEquals(intArrayOf(0, 3, 7)) -> 2f
+                    p.arpSemitones.contentEquals(intArrayOf(0, 4, 7)) -> 3f
+                    p.arpSemitones.contentEquals(intArrayOf(0, 12)) -> 4f
+                    else -> 0f
+                }
                 "chp.duty" -> if (p.dutyCycleEnd >= 0f) p.dutyCycleEnd * 100f else 50f
                 else -> 0f
             }
@@ -912,7 +934,17 @@ object SynthKnobBank {
     private fun formatRaw(raw: Float, spec: SynthKnobSpec): String {
         val v = raw.coerceIn(spec.min, spec.max)
         if (spec.isNote) return Sub808Synth.noteName(v.roundToInt())
-        if (spec.isInt) return if (spec.unit == "b") "${v.roundToInt()}b" else "${v.roundToInt()}"
+        if (spec.isInt) return when (spec.unit) {
+            "b" -> "${v.roundToInt()}b"
+            "arp" -> when (v.roundToInt()) {
+                1 -> "5TH"
+                2 -> "MIN"
+                3 -> "MAJ"
+                4 -> "OCT"
+                else -> "OFF"
+            }
+            else -> "${v.roundToInt()}"
+        }
         return when (spec.unit) {
             "Hz" -> if (v >= 1000f) "%.1fk".format(Locale.ROOT, v / 1000f) else "${v.roundToInt()}"
             "ms" -> when {
@@ -928,6 +960,7 @@ object SynthKnobBank {
                 val n = v.roundToInt()
                 if (n > 0) "+$n" else "$n"
             }
+            "ct" -> "${v.roundToInt()}ct"
             "Q" -> "%.1f".format(Locale.ROOT, v)
             else -> {
                 if (spec.max <= 0.2f) "%.2f".format(Locale.ROOT, v)
@@ -984,8 +1017,11 @@ object SynthKnobBank {
                 "808.punch" -> p.copy(punchSemi = value)
                 "808.drive" -> p.copy(drive = value / 100f)
                 "808.sub" -> p.copy(subOsc = value / 100f)
+                "808.res" -> p.copy(resonance = value)
                 "808.wave" -> p.copy(waveShapeMix = value / 100f)
                 "808.glide" -> p.copy(glideMs = value)
+                "808.accent" -> p.copy(accent = value / 100f)
+                "808.unison" -> p.copy(detuneCents = value)
                 "808.harm2" -> p.copy(secondHarmonic = value / 100f)
                 else -> p
             }.validated()
@@ -1100,6 +1136,13 @@ object SynthKnobBank {
                 "chp.punch" -> p.copy(transientPunch = value / 100f)
                 "chp.clock" -> p.copy(tickRateHz = value)
                 "chp.bits" -> p.copy(bitDepth = value.roundToInt())
+                "chp.arp" -> p.copy(arpSemitones = when (value.roundToInt()) {
+                    1 -> intArrayOf(0, 7, 12)
+                    2 -> intArrayOf(0, 3, 7)
+                    3 -> intArrayOf(0, 4, 7)
+                    4 -> intArrayOf(0, 12)
+                    else -> intArrayOf(0)
+                })
                 "chp.duty" -> p.copy(dutyCycleEnd = value / 100f)
                 else -> p
             }.validated()

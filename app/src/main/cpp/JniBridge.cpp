@@ -491,7 +491,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audi
                                      [dst](jint idx, float val) {
                                          const float safe = std::isfinite(val) ? val : 0.0f;
                                          const float clamped = std::clamp(safe, -1.0f, 1.0f);
-                                         dst[idx] = static_cast<jshort>(std::lrintf(clamped * 32767.0f));
+                                         dst[idx] = static_cast<jshort>(static_cast<int32_t>(clamped * 32767.0f));
                                      });
     env->ReleaseShortArrayElements(output, dst, ok ? 0 : JNI_ABORT);
     return ok ? JNI_TRUE : JNI_FALSE;

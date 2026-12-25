@@ -119,12 +119,15 @@ object PadTweakEngine {
                     0 -> p.copy(noiseMix = (p.noiseMix + amount * 0.12f).coerceIn(0f, 1f))
                     1 -> p.copy(pitchSweepSemi = (p.pitchSweepSemi + amount * 8f).coerceIn(-24f, 42f))
                     2 -> p.copy(tickRateHz = (p.tickRateHz + amount * 24f).coerceIn(0f, 240f))
-                    3 -> p.copy(arpSemitones = p.arpSemitones.map {
-                        (it + (if (amount > 0f) 1 else -1)).coerceIn(-24, 36)
-                    }.toIntArray().let { if (it.isEmpty()) intArrayOf(0) else it })
+                    3 -> {
+                        val arpPresets = listOf(intArrayOf(0), intArrayOf(0, 7), intArrayOf(0, 3, 7), intArrayOf(0, 4, 7), intArrayOf(0, 12))
+                        val curIdx = arpPresets.indexOfFirst { it.contentEquals(p.arpSemitones) }.let { if (it < 0) 0 else it }
+                        val nextIdx = (curIdx + if (amount > 0f) 1 else -1).mod(arpPresets.size)
+                        p.copy(arpSemitones = arpPresets[nextIdx])
+                    }
                     4 -> p.copy(dutyCycleEnd = if (p.dutyCycleEnd >= 0f) (p.dutyCycleEnd + amount * 0.10f).coerceIn(0.05f, 0.95f) else p.dutyCycleEnd)
                     5 -> p.copy(filterEnvSemi = (p.filterEnvSemi + amount * 8f).coerceIn(-36f, 48f))
-                    6 -> p.copy(bitDepth = (p.bitDepth + amount * 1f).roundToInt().coerceIn(3, 8))
+                    6 -> p.copy(bitDepth = (p.bitDepth + if (amount > 0f) 1 else -1).coerceIn(3, 8))
                     7 -> p.copy(lfsrRateHz = (p.lfsrRateHz + amount * 3000f).coerceIn(300f, 48000f))
                     8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0f, 1f))
                     else -> p
@@ -403,10 +406,12 @@ object PadTweakEngine {
                         else -> 0
                     }
                     val noiseRate = when {
-                        orig.sid6581 -> orig.lfsrRateHz * (if (noiseOnly) pitchRatio else 1f)
+                        orig.sid6581 || orig.sid8580 -> orig.lfsrRateHz * (if (noiseOnly) pitchRatio else 1f)
                         registerApu && clockSteps == 0 -> orig.lfsrRateHz
                         orig.dmgApu -> DmgChipKit.stepNoiseClock(orig.lfsrRateHz, clockSteps)
                         orig.megaDrivePsg -> MegaDrivePsgKit.stepNoiseClock(orig.lfsrRateHz, clockSteps)
+                        orig.saa1099 -> Saa1099Kit.stepNoiseClock(orig.lfsrRateHz, clockSteps)
+                        orig.amigaPaula -> AmigaPaulaKit.stepNoiseClock(orig.lfsrRateHz, clockSteps)
                         orig.pokeyProgramVersion != 0 -> AtariPokeyKit.stepNoiseClock(orig, clockSteps)
                         orig.nesProgramVersion != 0 -> NesChipKit.stepNoiseClock(orig.lfsrRateHz, clockSteps)
                         orig.ay38910 -> Ay38910Kit.stepNoiseClock(orig.lfsrRateHz, clockSteps)
@@ -431,14 +436,14 @@ object PadTweakEngine {
                         baseHz = if (registerApu && noiseOnly) orig.baseHz else orig.baseHz * pitchRatio,
                         decayMs = orig.decayMs * decayMult,
                         pitchDecayMs = orig.pitchDecayMs * subDecayMult,
-                        toneHz = if (registerApu && !orig.sid6581) orig.toneHz else orig.toneHz * toneMult,
+                        toneHz = if (registerApu && !orig.sid6581 && !orig.sid8580 && !orig.amigaPaula && !orig.saa1099) orig.toneHz else orig.toneHz * toneMult,
                         lfsrRateHz = noiseRate,
                         noiseMix = if (orig.hasRegisterNoiseBlend) orig.noiseMix + driveDelta else orig.noiseMix,
-                        filterEnvSemi = if (registerApu) orig.filterEnvSemi else orig.filterEnvSemi + toneTilt * 10f + resEnvBoost,
+                        filterEnvSemi = if (registerApu && !orig.sid6581 && !orig.sid8580) orig.filterEnvSemi else orig.filterEnvSemi + toneTilt * 10f + resEnvBoost,
                         drive = if (registerApu || orig.hasRegisterNoiseBlend) orig.drive else orig.drive + driveDelta,
                         transientPunch = if (registerApu) orig.transientPunch else orig.transientPunch + punchDelta,
                         pitchSweepSemi = nextSweep,
-                        resonance = if (registerApu && !orig.sid6581) orig.resonance else orig.resonance + resDelta
+                        resonance = if (registerApu && !orig.sid6581 && !orig.sid8580) orig.resonance else orig.resonance + resDelta
                     ).validated()
                     val updatedName = if (notePrefix != null && pitchRatio != 1f) {
                         val updatedMidi = (69.0 + 12.0 * kotlin.math.log2(p.baseHz / 440.0)).roundToInt()
@@ -792,8 +797,10 @@ object PadTweakEngine {
                             val direction = if (rng.nextBoolean()) 1 else -1
                             when {
                                 orig.megaDrivePsg -> MegaDrivePsgKit.stepNoiseClock(orig.lfsrRateHz, direction)
+                                orig.saa1099 -> Saa1099Kit.stepNoiseClock(orig.lfsrRateHz, direction)
+                                orig.amigaPaula -> AmigaPaulaKit.stepNoiseClock(orig.lfsrRateHz, direction)
                                 orig.pokeyProgramVersion != 0 -> AtariPokeyKit.stepNoiseClock(orig, direction)
-                                orig.sid6581 -> orig.lfsrRateHz * if (direction > 0) 1.059463f else 0.943874f
+                                orig.sid6581 || orig.sid8580 -> orig.lfsrRateHz * if (direction > 0) 1.059463f else 0.943874f
                                 orig.nesProgramVersion != 0 -> NesChipKit.stepNoiseClock(orig.lfsrRateHz, direction)
                                 orig.ay38910 -> Ay38910Kit.stepNoiseClock(orig.lfsrRateHz, direction)
                                 orig.huc6280 -> Huc6280Kit.stepNoiseClock(orig.lfsrRateHz, direction)
@@ -801,7 +808,7 @@ object PadTweakEngine {
                             }
                         } else orig.lfsrRateHz,
                         noiseMix = if (orig.hasRegisterNoiseBlend) orig.noiseMix + delta(0.06) else orig.noiseMix,
-                        toneHz = if (orig.sid6581) orig.toneHz * drift(0.88, 1.12) else orig.toneHz,
+                        toneHz = if (orig.sid6581 || orig.sid8580 || orig.amigaPaula || orig.saa1099) orig.toneHz * drift(0.88, 1.12) else orig.toneHz,
                         seed = newSeed
                     ).validated()
                     kp.copy(chipPatch = p, pcm = ShortArray(0))
