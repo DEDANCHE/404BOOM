@@ -58,8 +58,10 @@ internal enum class HybridVoicing(
         val hat = p.voice == DrumVoice.OPEN_HAT || p.voice == DrumVoice.CLOSED_HAT
         val calibrationDb = when {
             hat && (this == GRIME || this == DETROIT) -> .8f
-            hat && this == JAZZ -> 1.5f
-            p.voice == DrumVoice.SNARE && (this == DUST || this == DUB) -> -1.5f
+            hat && this == JAZZ -> -1f
+            p.voice == DrumVoice.CYMBAL && this == JAZZ -> -1.5f
+            p.voice == DrumVoice.SNARE && (this == DUST || this == DUB || this == JAZZ) -> -1.5f
+            p.voice == DrumVoice.COWBELL && this == PHONK -> -2f
             else -> 0f
         }
         val trimDb = when {
@@ -120,6 +122,9 @@ internal enum class HybridVoicing(
         )
         if (p.voice == DrumVoice.SNARE) return snarePatch(base, ghost, rng, pairSeed)
         if (hat && this == BOOM) return boomHat(base, slot, pairSeed, beat, rng)
+        if (this != BOOM && (hat || p.voice == DrumVoice.CYMBAL)) {
+            return metalPatch(base, slot, pairSeed, rng)
+        }
         if (this == BOOM) boomPercussion(base, slot, pairSeed, beat, rng)?.let { return it.validated() }
         // A matched pair of skins. The Amapiano bass log has its own articulation below.
         if (p.voice == DrumVoice.TOM && slot != 1) {
@@ -171,25 +176,22 @@ internal enum class HybridVoicing(
             BOOM -> if (kick) boomKick(base, rng, pairSeed, slot) else base
             GRIME -> when {
                 kick -> base.copy(bodyMode = HybridBodyMode.VA_TRI, pitchEnvSemis = 30f, pitchEnvMs = 10f, grit = maxOf(base.grit, .48f), attackMix = maxOf(base.attackMix, .52f))
-                hat -> base.copy(noiseMode = HybridNoiseMode.LFSR, filterMode = HybridFilterMode.HP, toneHz = (base.toneHz * 1.06f).coerceAtMost(14_000f), grit = maxOf(base.grit, .42f))
                 p.voice == DrumVoice.CLAP || p.voice == DrumVoice.RIMSHOT -> base.copy(transientMode = HybridTransientMode.HP_CLICK, grit = maxOf(base.grit, .52f), attackMix = maxOf(base.attackMix, .55f))
                 else -> base.copy(grit = maxOf(base.grit, .38f))
             }
             DUST -> when {
                 kick -> base.copy(bodyMode = HybridBodyMode.VA_SINE, attackMix = base.attackMix * .64f, noiseMode = HybridNoiseMode.BROWN, filterMode = HybridFilterMode.LP, grit = .28f)
-                hat || p.voice == DrumVoice.SHAKER -> base.copy(attackMix = base.attackMix * .58f, noiseMode = HybridNoiseMode.PINK, filterMode = HybridFilterMode.BP, filterQ = .85f, toneHz = base.toneHz * .82f)
+                p.voice == DrumVoice.SHAKER -> base.copy(attackMix = base.attackMix * .58f, noiseMode = HybridNoiseMode.PINK, filterMode = HybridFilterMode.BP, filterQ = .85f, toneHz = base.toneHz * .82f)
                 else -> base.copy(attackMix = base.attackMix * .67f, noiseMode = HybridNoiseMode.PINK, grit = .24f)
             }
             JAZZ -> when {
-                hat || p.voice == DrumVoice.SHAKER || p.voice == DrumVoice.CYMBAL ->
+                p.voice == DrumVoice.SHAKER ->
                     base.copy(transientMode = HybridTransientMode.HP_CLICK, attackMix = .14f,
                         noiseMode = HybridNoiseMode.PINK, filterMode = HybridFilterMode.BP, filterQ = .72f, grit = .08f)
                 kick -> base.copy(bodyMode = HybridBodyMode.VA_SINE, pitchEnvSemis = minOf(base.pitchEnvSemis, 14f), attackMix = minOf(base.attackMix, .30f), grit = .10f)
                 else -> base.copy(grit = .12f)
             }
             UKG -> when {
-                hat -> base.copy(filterMode = HybridFilterMode.BP, filterQ = 1.75f,
-                    toneHz = base.toneHz * 1.10f, noiseMix = .72f, attackMix = maxOf(base.attackMix, .32f))
                 p.voice == DrumVoice.CLAP || p.voice == DrumVoice.SHAKER ->
                     base.copy(filterMode = HybridFilterMode.BP, filterQ = 1.25f, toneHz = base.toneHz * 1.08f, decayMs = base.decayMs * .88f)
                 p.voice == DrumVoice.RIMSHOT -> base.copy(fmRatio = 2.83f, fmIndex = 5f, fmDecayMs = 7f, filterMode = HybridFilterMode.BP, filterQ = 1.4f)
@@ -197,14 +199,13 @@ internal enum class HybridVoicing(
                 else -> base
             }
             JUNGLE -> when {
-                hat -> base.copy(noiseMode = HybridNoiseMode.LFSR, attackMix = .41f, filterMode = HybridFilterMode.HP, filterQ = 1.15f)
                 kick -> base.copy(bodyMode = HybridBodyMode.VA_TRI, pitchEnvSemis = maxOf(base.pitchEnvSemis, 24f), pitchEnvMs = 8f, attackMix = maxOf(base.attackMix, .56f), grit = maxOf(base.grit, .44f))
                 p.voice == DrumVoice.CLAP || p.voice == DrumVoice.RIMSHOT -> base.copy(transientMode = HybridTransientMode.FM_2OP, fmRatio = 3.19f, fmIndex = 4.2f, fmDecayMs = 7f, grit = maxOf(base.grit, .38f))
                 else -> base.copy(attackMix = maxOf(base.attackMix, .36f))
             }
             DUB -> when {
                 kick -> base.copy(pitchEnvSemis = 14f, attackMix = .25f, bodyMix = .98f, filterMode = HybridFilterMode.LP)
-                hat || p.voice == DrumVoice.SHAKER || p.voice == DrumVoice.CYMBAL ->
+                p.voice == DrumVoice.SHAKER ->
                     base.copy(filterMode = HybridFilterMode.BP, filterQ = 1.35f, noiseMode = HybridNoiseMode.PINK, toneHz = base.toneHz * .78f)
                 else -> base.copy(filterMode = HybridFilterMode.LP, noiseMode = HybridNoiseMode.PINK,
                     bodyMode = HybridBodyMode.MODAL_COMB, combMix = .64f)
@@ -217,7 +218,7 @@ internal enum class HybridVoicing(
             DETROIT -> when {
                 kick -> base.copy(pitchEnvSemis = 39f, pitchEnvMs = 8f, bodyMode = HybridBodyMode.VA_SINE, attackMix = maxOf(base.attackMix, .48f))
                 p.voice == DrumVoice.COWBELL || p.voice == DrumVoice.RIMSHOT -> base.copy(transientMode = HybridTransientMode.FM_2OP, fmDecayMs = 14f, fmRatio = 2.41f * vary(.10f), fmIndex = 5.4f, filterMode = HybridFilterMode.BP, filterQ = 1.6f)
-                hat -> base.copy(transientMode = HybridTransientMode.FM_2OP, fmDecayMs = 8f, fmRatio = 4.62f * vary(.10f), filterMode = HybridFilterMode.HP, filterQ = 1.2f)
+                p.voice == DrumVoice.SHAKER -> base.copy(filterMode = HybridFilterMode.BP, toneHz = 7300f * vary(.14f), attackMix = .22f)
                 else -> base.copy(transientMode = HybridTransientMode.FM_2OP, fmDecayMs = 11f, fmRatio = 3.52f * vary(.14f))
             }
             IDM -> base.copy(noiseMode = HybridNoiseMode.LFSR, combMix = .62f * vary(.28f),
@@ -232,20 +233,17 @@ internal enum class HybridVoicing(
             PHONK -> when {
                 p.voice == DrumVoice.COWBELL -> base.copy(fmIndex = 6.4f, fmDecayMs = 48f, grit = .76f, combMix = .67f, filterMode = HybridFilterMode.BP, filterQ = 1.65f)
                 kick -> base.copy(grit = .64f, attackMix = .69f, pitchEnvMs = 14f, bodyMode = HybridBodyMode.VA_TRI)
-                hat -> base.copy(filterMode = HybridFilterMode.HP, filterQ = 1.15f, grit = maxOf(base.grit, .44f), attackMix = maxOf(base.attackMix, .38f))
                 p.voice == DrumVoice.CLAP -> base.copy(grit = maxOf(base.grit, .52f), attackMix = maxOf(base.attackMix, .50f))
                 else -> base
             }
             HOODTRAP -> when {
                 kick -> base.copy(bodyMode = HybridBodyMode.VA_TRI, pitchEnvSemis = 32f, pitchEnvMs = 10f, toneHz = 3400f, attackMix = .68f, grit = .60f)
-                hat -> base.copy(filterMode = HybridFilterMode.HP, filterQ = 1.15f, toneHz = 9600f, noiseMode = HybridNoiseMode.WHITE, attackMix = .44f)
                 p.voice == DrumVoice.RIMSHOT -> base.copy(bodyMode = HybridBodyMode.MODAL_COMB, baseHz = 413f * vary(.08f), combMix = .42f, modalQ = 30f, toneHz = 4000f, attackMix = .64f, decayMs = minOf(base.decayMs, 20f))
                 p.voice == DrumVoice.CLAP -> base.copy(transientMode = HybridTransientMode.HP_CLICK, toneHz = 5750f, attackMix = .58f, grit = .50f)
                 else -> base.copy(grit = maxOf(base.grit, .44f))
             }
             DRILL -> when {
                 kick -> base.copy(bodyMode = HybridBodyMode.VA_SINE, pitchEnvSemis = 32f, pitchEnvMs = 9f, toneHz = 1750f, attackMix = .62f, noiseMix = .05f, grit = .46f)
-                hat -> base.copy(filterMode = HybridFilterMode.HP, filterQ = 1.25f, toneHz = if (p.voice == DrumVoice.OPEN_HAT) 10100f else 9350f, transientMode = HybridTransientMode.FM_2OP, attackMix = .56f, noiseMode = HybridNoiseMode.WHITE)
                 p.voice == DrumVoice.RIMSHOT -> base.copy(bodyMode = HybridBodyMode.MODAL_COMB, baseHz = 247f * vary(.08f), transientMode = HybridTransientMode.FM_2OP, fmRatio = 3.25f, fmIndex = 4.6f, toneHz = 6400f, grit = .54f, attackMix = .66f)
                 p.voice == DrumVoice.CLAP -> base.copy(transientMode = HybridTransientMode.HP_CLICK, toneHz = 6350f, attackMix = .56f, grit = .48f)
                 else -> base.copy(grit = maxOf(base.grit, .42f))

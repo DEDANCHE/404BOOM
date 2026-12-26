@@ -200,9 +200,20 @@ object HybridDrumSynth {
         val isCowbell = patch.voice == DrumVoice.COWBELL
         val isHatOrCym = patch.voice in setOf(DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL, DrumVoice.SHAKER)
 
-        val rng = FastRandom(patch.seed.toLong() * SEED_MIX + 17L)
+        val seed = patch.seed.toLong()
+        val rng = FastAudioRng(seed * SEED_MIX + 17L)
+        val dynamic = SynthesisRenderProfile.current.dynamicExcitation
+        val textureSource = ExcitationNoise.forRender(seed xor 0x485942L, renderRate)
+        val bodySource = if (patch.bodyMode == HybridBodyMode.MODAL_COMB)
+            ExcitationNoise.forRender(seed xor 0x424F4459L, renderRate) else null
+        val stickSource = if (patch.transientMode == HybridTransientMode.HP_CLICK)
+            ExcitationNoise.forRender(seed xor 0x544950L, renderRate) else null
+        val handSource = if (isClap) ExcitationNoise.forRender(seed xor 0x48414E44L, renderRate) else null
+        val contact = ContactNoise.forVoice(patch.voice, renderRate, baseHz, decaySec)
+        val ride = if (dynamic && patch.voice == DrumVoice.CYMBAL && attackMix > .001)
+            RideBell(patch.seed, renderRate, baseHz, decaySec) else null
         var lfsr = (patch.seed xor 0x5A3D).let { if (it == 0) 0xACE1 else it }
-        if (style != null) lfsr = (lfsr and 0x7fff).coerceAtLeast(1)
+        if (style != null || dynamic) lfsr = (lfsr and 0x7fff).coerceAtLeast(1)
         // Rate-invariant LFSR clock accumulator (4.5 kHz .. 18 kHz driven by toneHz)
         val lfsrClockStep = ((4500.0 + toneHz * 0.72).coerceIn(4500.0, 18000.0) / renderRate).coerceIn(0.01, 1.0)
         var lfsrPhase = 1.0
@@ -424,9 +435,8 @@ object HybridDrumSynth {
             if ((tick and 1023) == 0) checkCancelled()
 
             // === Noise source (rate-invariant white / pink / brown / LFSR) ===
-            val white = rng.nextSignedDouble()
-            val whiteFilt = white * noiseRateComp
-            val noiseSample = when (patch.noiseMode) {
+            val whiteFilt = textureSource?.next() ?: (rng.nextSignedDouble() * noiseRateComp)
+            val rawTexture = when (patch.noiseMode) {
                 HybridNoiseMode.WHITE -> whiteFilt
                 HybridNoiseMode.PINK -> {
                     pk0 = pkPole0 * pk0 + whiteFilt * pkGain0
@@ -450,6 +460,8 @@ object HybridDrumSynth {
                 }
             }
 
+            val noiseSample = contact?.process(rawTexture) ?: rawTexture
+
             // === Layer 1 — Body (VA or compact 4-mode/comb bank) ===
             val curHz = (baseHz * (character?.pitchScale ?: 1.0) * 2.0.pow(pitchEnvSemis * pitchEnv / 12.0)).coerceIn(22.0, renderRate * 0.42)
             val atkRamp = if (tick < bodyAttackTicks) tick.toDouble() / bodyAttackTicks else 1.0
@@ -472,7 +484,7 @@ object HybridDrumSynth {
                 }
                 HybridBodyMode.MODAL_COMB -> {
                     val strikePulse = if (tick < strikeTicks) sin(TWO_PI * tick.toDouble() / strikeTicks) else 0.0
-                    val excite = (whiteFilt * 0.55 + strikePulse * 0.75) * impulseEnv
+                    val excite = ((bodySource?.next() ?: whiteFilt) * 0.55 + strikePulse * 0.75) * impulseEnv
                     val filters = modeFilters
                     var sum = 0.0
                     if (filters != null) {
@@ -526,11 +538,13 @@ object HybridDrumSynth {
                     }
                     HybridTransientMode.HP_CLICK -> {
                         val clickT = (tick - delaySamples) * dt
+                        val stickWhite = stickSource?.next() ?: whiteFilt
                         val rawClick = if (skin) {
                             val phase = TWO_PI * stickHz * clickT
                             val stick = sin(phase) + .57 * sin(phase * 1.87) + .34 * sin(phase * 2.64)
-                            (.47 * whiteFilt + stick * .76) * clickEnv
-                        } else (whiteFilt * .65 + .60 * sin(TWO_PI * clickHz * clickT)) * clickEnv
+                            if (dynamic && tom) (.72 * stickWhite + stick * .54) * clickEnv
+                            else (.47 * stickWhite + stick * .76) * clickEnv
+                        } else (stickWhite * .65 + .60 * sin(TWO_PI * clickHz * clickT)) * clickEnv
                         clickHpOut = clickHpAlpha * (clickHpOut + rawClick - clickHpPrev)
                         clickHpPrev = rawClick
                         val strike = if (skin) .64 * rawClick + .36 * clickHpOut else clickHpOut
@@ -543,7 +557,9 @@ object HybridDrumSynth {
             tonalLp += tonalAlpha * (layer1 - tonalLp)
             val shapedBody = tonalLp * (1.0 - toneBypass) + layer1 * toneBypass
             val attackToneScale = (0.45 + 0.55 * (toneHz / 8000.0).coerceIn(0.0, 1.0))
-            val shapedTonal = shapedBody + layer2 * attackToneScale
+            val attack = if (ride != null && tick >= delaySamples)
+                .76 * layer2 + ride.next() * attackMix * .42 else layer2
+            val shapedTonal = shapedBody + attack * attackToneScale
 
             // === Layer 3 — Noise / Texture through ResonantSvf (LP / BP / HP) ===
             val clapBurstEnv = if (isClap) {
@@ -567,7 +583,8 @@ object HybridDrumSynth {
                 wires.process(noiseSample, filteredNoise)
             } else if (skinNoise != null) {
                 // Short broadband skin slap below the brighter stick impact.
-                .72 * filteredNoise + .87 * skinNoise.processBandPass(noiseSample)
+                if (dynamic) .69 * filteredNoise + 1.21 * skinNoise.processBandPass(noiseSample)
+                else .72 * filteredNoise + .87 * skinNoise.processBandPass(noiseSample)
             } else if (metalModes == null) filteredNoise else {
                 var ringing = 0.0
                 val strike = filteredNoise + whiteFilt * impulseEnv * .42
@@ -585,7 +602,7 @@ object HybridDrumSynth {
                 val localTick = tick - handDelay
                 if (localTick < clapTailStartTick && localTick % clapSpacingTicks == 0) handEnv = .64
                 handEnv *= handStep
-                handFilter.processBandPass(whiteFilt) * handEnv
+                handFilter.processBandPass(handSource?.next() ?: whiteFilt) * handEnv
             } else 0.0
             val layer3 = if (tick >= delaySamples / 2)
                 (texture * clapBurstEnv * noiseGain + secondHand) * noiseMix else 0.0
@@ -703,18 +720,6 @@ object HybridDrumSynth {
                 z1 = 0.0; z2 = 0.0; return 0.0
             }
             return (y * gainComp).coerceIn(-4.0, 4.0)
-        }
-    }
-
-    private class FastRandom(private var state: Long) {
-        init { if (state == 0L) state = 0x5EEDBEEFL }
-        fun nextSignedDouble(): Double {
-            var x = state
-            x = x xor (x shl 13)
-            x = x xor (x ushr 7)
-            x = x xor (x shl 17)
-            state = x
-            return ((x ushr 11).toDouble() / (1L shl 53).toDouble()) * 2.0 - 1.0
         }
     }
 

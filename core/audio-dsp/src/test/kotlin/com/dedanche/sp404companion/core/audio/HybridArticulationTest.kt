@@ -7,6 +7,39 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HybridArticulationTest {
+    @Test fun trapSnaresUseTheHeadPitchWithoutASecondTransposition() {
+        for (seed in 404..467) {
+            val drill = patches(HybridDrumGenre.DRILL, seed)
+            val jersey = patches(HybridDrumGenre.HOODTRAP_JERSEY, seed)
+            assertTrue(drill[2].baseHz in 248f..288f)
+            assertTrue(jersey[2].baseHz in 195f..225f)
+            for (kit in listOf(drill, jersey)) {
+                assertTrue(kit[10].baseHz / kit[2].baseHz in .99f..1.01f)
+            }
+        }
+    }
+
+    @Test fun cymbalsAndHatsKeepTheirArticulationAcrossStyles() {
+        for (genre in HybridDrumGenre.entries - HybridDrumGenre.ANY) {
+            for (seed in 404..412) {
+                val kit = patches(genre, seed)
+                val closed = kit[4]
+                val pedal = kit[5]
+                val open = kit[6]
+                assertEquals(closed.baseHz, pedal.baseHz, 0f)
+                assertEquals(closed.baseHz, open.baseHz, 0f)
+                assertTrue(open.decayMs > maxOf(closed.decayMs, pedal.decayMs))
+                if (genre != HybridDrumGenre.BOOM_BAP_NY) {
+                    assertTrue(pedal.toneHz < closed.toneHz)
+                    for (p in listOf(closed, pedal, open, kit[15])) {
+                        assertEquals(HybridFilterMode.BP, p.filterMode)
+                        assertTrue(p.toneHz in 1800f..11000f)
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun boomPercussionSharesTomShellAndVariesArticulations() {
         val shells = mutableSetOf<Float>()
         val hands = mutableSetOf<Float>()

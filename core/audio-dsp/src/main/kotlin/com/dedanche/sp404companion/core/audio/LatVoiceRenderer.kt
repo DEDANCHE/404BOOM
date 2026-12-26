@@ -77,7 +77,7 @@ object LatVoiceRenderer {
         val bandWidth = 2500.0 * bandScale
         val fullBandCeiling = bandCeiling - bandWidth
         // Preserve the seeded excitation clock across offline output rates.
-        val noiseStride = (outputRate / 48000).coerceAtLeast(1)
+        val noiseStride = if (SynthesisRenderProfile.current.dynamicExcitation) renderRate / 96000 else (outputRate / 48000).coerceAtLeast(1)
         var heldWhite = 0.0
 
         val artDecayMult = when (p.articulation) {

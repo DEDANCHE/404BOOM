@@ -346,7 +346,8 @@ object KitShaper {
         checkCancelled: () -> Unit,
         previewStandardRate: Boolean = false
     ): KitPad = OfflineFloatAdmission.run {
-        val effectiveProfile = if (previewStandardRate) SynthesisRenderProfile.ORIGINAL else recipe.profile
+        val effectiveProfile = if (previewStandardRate && !recipe.profile.dynamicExcitation)
+            SynthesisRenderProfile.ORIGINAL else recipe.profile
         SynthesisRenderProfile.at(effectiveProfile) {
             OfflineRenderRate.withInteractivePreview(previewStandardRate) {
                 shapePadAdmitted(pad, recipe, checkCancelled, previewStandardRate = previewStandardRate)
@@ -745,12 +746,10 @@ object KitShaper {
         checkCancelled: () -> Unit = {},
         sampleRate: Int = OfflineRenderRate.HIGH
     ): Pair<FloatArray, Int> = OfflineFloatAdmission.run {
-        val profile = if (OfflineRenderRate.isInteractivePreview) {
-            SynthesisRenderProfile.ORIGINAL
-        } else {
-            pad.renderRecipe?.profile
-                ?: if (pad.pcm.isEmpty()) SynthesisRenderProfile.default else SynthesisRenderProfile.ORIGINAL
-        }
+        val stored = pad.renderRecipe?.profile
+            ?: if (pad.pcm.isEmpty()) SynthesisRenderProfile.default else SynthesisRenderProfile.ORIGINAL
+        val profile = if (OfflineRenderRate.isInteractivePreview && !stored.dynamicExcitation)
+            SynthesisRenderProfile.ORIGINAL else stored
         SynthesisRenderProfile.at(profile) { renderPadFloat(pad, padsInKit, config, exportStereo, checkCancelled, sampleRate) }
     }
 

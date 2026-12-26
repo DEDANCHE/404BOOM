@@ -58,6 +58,8 @@ object MembraneVoiceRenderer {
         private val chachaRng = FastAudioRng(p.seed.toLong() xor 0x731F29L)
         private val chachaGourd = if (p.caribbeanChacha) ResonantSvf(p.fundamentalHz.toDouble(), 1.8, renderRate) else null
         private val wireRng = FastAudioRng(p.seed.toLong() xor 0x52A96F3471L)
+        private val stickSource = ExcitationNoise.forRender(p.seed.toLong() xor 0x4D454DL, renderRate)
+        private val wireSource = ExcitationNoise.forRender(p.seed.toLong() xor 0x57495245L, renderRate)
         private val ratios = p.reference?.ratios ?: if (rim) {
             if (p.driveCharacter == DriveCharacter.WAVEFOLD) {
                 doubleArrayOf(1.0, 1.54, 2.38, 3.41, 4.72, 6.18, 7.95, 9.82)
@@ -235,7 +237,8 @@ object MembraneVoiceRenderer {
         private fun stepImpactAndRim(n: Int, pitch: Double): Double {
             val needNoise = clickEnv > 1e-8 || n <= lastRollSample || (rim && rimEnv > 1e-8)
             if (needNoise) {
-                clickLp += clickAlpha * (rng.nextSignedDouble() * kotlin.math.sqrt(renderRate / 96000.0) - clickLp)
+                val stick = stickSource?.next() ?: (rng.nextSignedDouble() * kotlin.math.sqrt(renderRate / 96000.0))
+                clickLp += clickAlpha * (stick - clickLp)
             }
             val impact = if (clickEnv > 1e-8 || n <= lastRollSample) {
                 clickPhase += clickInc * pitch
@@ -255,7 +258,7 @@ object MembraneVoiceRenderer {
 
         private fun stepWires(n: Int, body: Double): Double {
             val wires = if (p.wireBuzz > 0f && (wireEnv > 1e-8 || n <= lastRollSample)) {
-                val wWhite = wireRng.nextSignedDouble() * kotlin.math.sqrt(renderRate / 96000.0)
+                val wWhite = wireSource?.next() ?: (wireRng.nextSignedDouble() * kotlin.math.sqrt(renderRate / 96000.0))
                 val rawWire = wWhite * wireEnv
                 val rise = 1.0 - wireLagEnv
                 val chatter = if (wireEnv < 0.24) 1.0 + 0.30 * ((0.24 - wireEnv) / 0.24) * maxOf(0.0, wWhite) else 1.0

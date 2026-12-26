@@ -839,6 +839,8 @@ object AsianPercSynth {
         private val totalSamples = tail.maxFrames
         private val renderLen = totalSamples * oversample
         private val rng = FastAudioRng(p.seed.toLong() * 83492791L + 11L)
+        private val strikeNoise = ExcitationNoise.forRender(p.seed.toLong() xor 0x415349L, renderRate)
+        private val splashNoise = ExcitationNoise.forRender(p.seed.toLong() xor 0x434850L, renderRate)
 
         private val dynCutoff = (p.cutoffHz * (0.55 + 0.45 * velNorm)).coerceIn(350.0, 16000.0)
         private val mainSvf = ResonantSvf(dynCutoff, p.resonanceQ.toDouble(), renderRate)
@@ -1149,7 +1151,8 @@ object AsianPercSynth {
 
                 val effImpact = impactEnv + bounceImpactEnv
                 val needNoise = effImpact > 1e-4 || (splashHpf != null && splashEnv > 1e-5)
-                val white = if (needNoise) rng.nextSigned() * kotlin.math.sqrt(renderRate / 96000.0) else 0.0
+                val white = if (!needNoise) 0.0 else strikeNoise?.next()
+                    ?: (rng.nextSigned() * kotlin.math.sqrt(renderRate / 96000.0))
                 val stickSnap = if (effImpact > 1e-4) {
                     stickLp += stickLpAlpha * (white - stickLp)
                     snapPhase += snapStep
@@ -1165,7 +1168,7 @@ object AsianPercSynth {
                 bounceImpactEnv *= impactStep
 
                 val metallicSplash = if (splashHpf != null && splashEnv > 1e-5) {
-                    splashHpf.processHighPass(white * splashEnv * splashGain)
+                    splashHpf.processHighPass((splashNoise?.next() ?: white) * splashEnv * splashGain)
                 } else 0.0
                 splashEnv *= splashStep
 

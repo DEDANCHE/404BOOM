@@ -25,9 +25,15 @@ class VoiceRefinement(
     private val articulation: VoiceArticulation,
     seed: Int,
     sampleRate: Int,
-    private val decay: Double
+    private val decay: Double,
+    nominalPitch: Double = 440.0
 ) {
     private val rng = FastAudioRng(seed.toLong() xor 0x243F6A8885A308D3L)
+    private val gesture = if (sampleRate >= 96000 && sampleRate % 96000 == 0 &&
+        (articulation == VoiceArticulation.PEDAL || articulation == VoiceArticulation.SLAP))
+        ExcitationNoise.forRender(seed.toLong() xor 0x47455354L, sampleRate) else null
+    private val ride = if (SynthesisRenderProfile.current.dynamicExcitation && articulation == VoiceArticulation.RIDE)
+        RideBell(seed, sampleRate, nominalPitch, decay) else null
     private val collisionProbability = 220.0 / sampleRate
     private val collisionStep = exp(-1.0 / (sampleRate * .0018))
     private var collision = 0.0
@@ -41,7 +47,9 @@ class VoiceRefinement(
     private val noiseScale = kotlin.math.sqrt(sampleRate / 48000.0)
     fun process(input: Double, t: Double, pitch: Double): Double {
         if (articulation == VoiceArticulation.STANDARD && voice != DrumVoice.SHAKER) return input
-        val noise = rng.nextSignedDouble() * noiseScale
+        if (ride != null) return input * .86 + ride.next() * .092
+        // The gesture filters were voiced against 48 kHz white noise.
+        val noise = if (gesture != null) gesture.next() * sqrt(2.0) else rng.nextSignedDouble() * noiseScale
         low += noiseAlpha * (noise - low)
         brightLp += brightLpAlpha * ((noise - low) - brightLp)
         val bright = brightLp

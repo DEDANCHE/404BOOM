@@ -189,6 +189,7 @@ object HandPercSynth {
         val oversample = 2
         val outputRate = SAMPLE_RATE
         val renderRate = outputRate * oversample
+        val strikeNoise = ExcitationNoise.forRender(p.seed.toLong() xor 0x48414E44L, renderRate)
         val artDecayMult = when (p.articulation) {
             HandPercArticulation.MUFFLED -> 0.42
             HandPercArticulation.SLAP -> 0.62
@@ -464,7 +465,7 @@ object HandPercSynth {
             val cavityInput = if (djembe != null) membraneSum * .35 + pressure else membraneSum + pressure
             val cavSig = cavityFilter.processBandPass(cavityInput) * p.cavityMix * 1.45
 
-            val white = rng.nextSignedDouble() * kotlin.math.sqrt(renderRate / 96000.0)
+            val white = strikeNoise?.next() ?: (rng.nextSignedDouble() * kotlin.math.sqrt(renderRate / 96000.0))
             hpLow += hpAlpha * (white - hpLow)
             val hpNoise = white - hpLow
 

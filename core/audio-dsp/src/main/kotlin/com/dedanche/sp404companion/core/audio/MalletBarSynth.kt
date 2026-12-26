@@ -841,6 +841,10 @@ object MalletBarSynth {
         private val hertzDerivNorm = contactDurSec * renderRate
         // Keeps fixed-Hz filtered white-noise RMS invariant across 48 kHz (renderRate=96k) and 96 kHz (renderRate=192k)
         private val noiseRateScale = kotlin.math.sqrt(renderRate / 96000.0)
+        private val strikeSource = ExcitationNoise.forRender(p.seed.toLong() xor 0x424152L, renderRate)
+        private val flutterSource = ExcitationNoise.forRender(p.seed.toLong() xor 0x464C54L, renderRate)
+        private val buzzSource = ExcitationNoise.forRender(p.seed.toLong() xor 0x42555AL, renderRate)
+        private fun strikeWhite() = strikeSource?.next() ?: (rng.nextSignedDouble() * noiseRateScale)
 
         // Dual-formant zero-DC wooden impact exciter: woody body "thock" + crisp mallet-head clack
         private val thockHz = when (p.instrument) {
@@ -1185,15 +1189,15 @@ object MalletBarSynth {
             impactAgeSec += dt
             val thockDrive = if (isXylo) {
                 dhertz * (0.34 + 0.50 * effHardness) * (if (isDead) 1.38 else 1.0) +
-                    (if (clickEnv > 1e-4) rng.nextSignedDouble() * noiseRateScale * clickEnv * (0.18 + 0.26 * effHardness) else 0.0)
+                    (if (clickEnv > 1e-4) strikeWhite() * clickEnv * (0.18 + 0.26 * effHardness) else 0.0)
             } else {
                 dhertz * (0.28 + 0.42 * effHardness) * (if (isDead) 1.38 else 1.0) +
-                    (if (clickEnv > 1e-4) rng.nextSignedDouble() * noiseRateScale * clickEnv * (0.14 + 0.18 * effHardness) else 0.0)
+                    (if (clickEnv > 1e-4) strikeWhite() * clickEnv * (0.14 + 0.18 * effHardness) else 0.0)
             }
             val thock = thockSvf.processBandPass(thockDrive)
             val clickNoise = if (clickEnv > 1e-5) {
                 val clickScale = if (isXylo) 0.04 + 1.15 * effHardness.pow(1.65) else 0.05 + 0.85 * effHardness.pow(1.45)
-                val n = clickSvf.processBandPass(rng.nextSignedDouble() * noiseRateScale) * clickEnv * clickScale * rollHandBright
+                val n = clickSvf.processBandPass(strikeWhite()) * clickEnv * clickScale * rollHandBright
                 clickEnv *= clickStep
                 n
             } else 0.0
@@ -1235,8 +1239,10 @@ object MalletBarSynth {
                 0.0
             } else {
                 // Slow organic membrane flutter modulates unilateral wax-rim stopper contact (pitch-locked kazoo buzz)
-                buzzFlutter += buzzFlutterAlpha * (rng.nextSignedDouble() * noiseRateScale - buzzFlutter)
-                buzzNoiseLp += buzzNoiseAlpha * (rng.nextSignedDouble() * noiseRateScale - buzzNoiseLp)
+                val flutter = flutterSource?.next() ?: (rng.nextSignedDouble() * noiseRateScale)
+                val buzz = buzzSource?.next() ?: (rng.nextSignedDouble() * noiseRateScale)
+                buzzFlutter += buzzFlutterAlpha * (flutter - buzzFlutter)
+                buzzNoiseLp += buzzNoiseAlpha * (buzz - buzzNoiseLp)
                 // Smooth near-threshold membrane chatter: normalized LP flutter crossfades organically as gourd pressure drops
                 val edgeBlend = ((0.45 - rawGate) / 0.45).coerceIn(0.0, 1.0)
                 val normFlutter = (buzzFlutter * 18.0).coerceIn(-1.0, 1.0)

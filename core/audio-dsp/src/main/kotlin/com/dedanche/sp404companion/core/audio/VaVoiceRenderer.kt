@@ -87,7 +87,9 @@ object VaVoiceRenderer {
         val is808Clave = is808 && patch.voice == DrumVoice.PERC && patch.percMode == PercMode.WOODBLOCK
         val oversample = if (!OfflineRenderRate.isInteractivePreview && patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.55) 4 else 2
         val renderRate = SAMPLE_RATE * oversample
-        val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decay)
+        val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decay, pitch.toDouble())
+        val contact = if (is808 || is909) null else ContactNoise.forVoice(patch.voice, renderRate, pitch.toDouble(), decay)
+        val excitation = if (is808 || is909) null else ExcitationNoise.forRender(patch.seed.toLong() xor 0x5641L, renderRate)
         val colorShaper = VaMachineColorProfiles.resolve(patch)?.let { profile ->
             val rawScale = (decay * 1000.0) / profile.refDecayMs.coerceAtLeast(10.0)
             val dScale = if (rawScale.isFinite()) rawScale.coerceIn(0.45, 2.5) else 1.0
@@ -498,7 +500,8 @@ object VaVoiceRenderer {
                 }
                 dPhase = TWO_PI * oscPitch / renderRate
                 phase = (phase + dPhase).let { if (it >= TWO_PI) it % TWO_PI else it }
-                val white = noise909?.process() ?: (noiseRng.nextSignedDouble() * whiteNoiseScale)
+                val rawNoise = noise909?.process() ?: excitation?.next() ?: (noiseRng.nextSignedDouble() * whiteNoiseScale)
+                val white = contact?.process(rawNoise) ?: rawNoise
                 lowNoise += highPassAlpha * (white - lowNoise)
                 val highNoise = white - lowNoise
 

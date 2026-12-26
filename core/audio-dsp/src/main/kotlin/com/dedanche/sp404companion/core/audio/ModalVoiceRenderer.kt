@@ -201,7 +201,8 @@ object ModalVoiceRenderer {
         val minimumHz = (baseHz * minOf(1.0, initialRatio)).coerceIn(24.0, 14000.0)
         val initialHz = if (patch.pitchBendUp) baseHz else (baseHz * initialRatio).coerceIn(24.0, 14000.0)
 
-        val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec)
+        val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec, baseHz)
+        val contact = ContactNoise.forVoice(patch.voice, renderRate, baseHz, decaySec)
         val dt = 1.0 / renderRate
         val pitchControlStride = renderRate / 12000 // 12 kHz control rate for liquid pitch glides
         val controlDt = dt * pitchControlStride
@@ -597,7 +598,7 @@ object ModalVoiceRenderer {
         val headroomScale = 0.72 / (1.0 + maxOf(0.0, transientPunch.toDouble()) * 0.45)
         var modalCanReturn = false
         var rawPulse = 0.0
-        val noiseStride = outputRate / 48000
+        val noiseStride = if (SynthesisRenderProfile.current.dynamicExcitation) renderRate / 96000 else outputRate / 48000
         var heldWhite = 0.0
         var heldWire = 0.0
         val chacha = if (patch.caribbeanChacha && patch.voice == DrumVoice.SHAKER) ChachaCollisions(renderRate.toDouble()) else null
@@ -624,7 +625,7 @@ object ModalVoiceRenderer {
                     nextNoise += noiseStride
                     heldWhite = if (t < sourceSeconds) random.nextSignedDouble() else 0.0
                 }
-                val white = if (t < sourceSeconds) heldWhite else 0.0
+                val white = if (t < sourceSeconds) contact?.process(heldWhite) ?: heldWhite else 0.0
                 val exciterSig = if (chacha != null) {
                     val duration = decaySec.coerceAtLeast(0.001)
                     val arch = sin(PI * (t / duration).coerceIn(0.0, 1.0))

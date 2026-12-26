@@ -106,6 +106,8 @@ object AdditiveVoiceRenderer {
         val oversampleShift = if (!OfflineRenderRate.isInteractivePreview && patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.30) 2 else 1
         val oversample = 1 shl oversampleShift
         val renderRate = SAMPLE_RATE * oversample
+        val excitation = ExcitationNoise.forRender(patch.seed.toLong() xor 0x414444L, renderRate)
+        val malletNoise = ExcitationNoise.forRender(patch.seed.toLong() xor 0x4D4C54L, renderRate)
         val invRenderRate = 1.0 / renderRate
         val spectralLimit = if (SAMPLE_RATE == OfflineRenderRate.HIGH) 44100.0 else 19700.0
         val spectralTransition = if (SAMPLE_RATE == OfflineRenderRate.HIGH) 6800.0 else 3400.0
@@ -510,7 +512,8 @@ object AdditiveVoiceRenderer {
             outputHeadroom = 0.90
             if (patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM) limitVintageColorToTonalBand()
         }
-        val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec)
+        val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec, baseHz)
+        val contact = ContactNoise.forVoice(patch.voice, renderRate, baseHz, decaySec)
         var lastCutoff = baseCutoffHz
 
         var combPhase = 0.0
@@ -730,7 +733,8 @@ object AdditiveVoiceRenderer {
                 SynthAudioCommon.fastSinNorm(u) * (1.0 - u) * malletGain * hertzianPulseScale
             } else 0.0
             val malletSig = hertzianPulse + if (malletEnv > 1e-4) {
-                val exc = malletSvf!!.processBandPass(noiseRng.nextSignedDouble() * kotlin.math.sqrt(renderRate / 96000.0)) * malletEnv * malletGain
+                val burst = malletNoise?.next() ?: (noiseRng.nextSignedDouble() * kotlin.math.sqrt(renderRate / 96000.0))
+                val exc = malletSvf!!.processBandPass(burst) * malletEnv * malletGain
                 malletEnv *= malletDecayStep
                 exc
             } else 0.0
@@ -748,7 +752,8 @@ object AdditiveVoiceRenderer {
                 } else noiseEnv
                 val white = if (effNoiseEnv > 1e-5) {
                     noiseDrainLeft = noiseDrainReset
-                    noiseRng.nextSignedDouble() * kotlin.math.sqrt(renderRate / 96000.0) * effNoiseEnv
+                    val raw = excitation?.next() ?: (noiseRng.nextSignedDouble() * kotlin.math.sqrt(renderRate / 96000.0))
+                    (contact?.process(raw) ?: raw) * effNoiseEnv
                 } else {
                     if (noiseDrainLeft > 0) noiseDrainLeft--
                     0.0

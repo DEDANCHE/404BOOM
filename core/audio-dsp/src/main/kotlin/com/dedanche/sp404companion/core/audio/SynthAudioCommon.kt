@@ -613,7 +613,7 @@ class PostChainProcessor(
 
     // At 192 kHz, reject the band that could fold below 48 kHz before reusing the 96 kHz IIR stage.
     private val aaIirFirst = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR &&
-        profile == SynthesisRenderProfile.MULTISTAGE_IIR && sampleRate == OfflineRenderRate.STANDARD && oversample == 4
+        profile.usesMultistageIir && sampleRate == OfflineRenderRate.STANDARD && oversample == 4
     ) ButterworthLowPass(40_000.0, renderRate, order = 10) else null
     private val aaIir = if (filterType == AntiAliasFilter.BUTTERWORTH_IIR) {
         val wideband = sampleRate == OfflineRenderRate.HIGH && profile != SynthesisRenderProfile.ORIGINAL

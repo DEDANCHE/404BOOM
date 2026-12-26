@@ -149,6 +149,7 @@ object AfricanModalRenderer {
         private val oversample = if (!OfflineRenderRate.isInteractivePreview && patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.35) 4 else 2
         private val oversampleShift = if (oversample == 4) 2 else 1
         private val renderRate = SAMPLE_RATE * oversample
+        private val strikeNoise = ExcitationNoise.forRender(patch.seed.toLong() xor 0x414652L, renderRate)
         private val wgDamp = ModalRefinement.poleAtRate((rawWgDamp * (1.28 - 0.56 * effHardness)).coerceIn(0.02, 0.92), renderRate)
         private val africanPitch = AfricanPitchEnvelope(config, renderRate)
         private val africanTone = ResonantSvf(cutoff.toDouble(), config.resonanceQ.toDouble(), renderRate)
@@ -359,7 +360,7 @@ object AfricanModalRenderer {
                 if ((i and 1023) == 0) checked()
                 val t = i * dt
                 updatePitch(i)
-                val white = random.nextSignedDouble() * sqrt(renderRate / 96000.0)
+                val white = strikeNoise?.next() ?: (random.nextSignedDouble() * sqrt(renderRate / 96000.0))
                 val exciterSig = stepExciter(t, white)
                 val modalOut = stepModalBank(i, exciterSig)
                 val totalResonator = stepWaveguide(exciterSig, modalOut)

@@ -282,7 +282,8 @@ object FmVoiceRenderer {
         val pcm = if (floatOnly) null else ShortArray(length)
         var frames = length
 
-        val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec)
+        val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec, carrierHz)
+        val contact = ContactNoise.forVoice(patch.voice, renderRate, carrierHz, decaySec)
         val dt = 1.0 / renderRate
         val controlDt = dt * oversample
         val env1 = FmOperatorEnvelope(patch.operator1.takeIf { refined }, dt)
@@ -413,6 +414,8 @@ object FmVoiceRenderer {
             ratios
         }
         val noiseOversampleGain = sqrt(renderRate / 96000.0)
+        val excitation = ExcitationNoise.forRender(patch.seed.toLong() xor 0x464DL, renderRate)
+        val diffusion = if (isHat || isCymbal) ExcitationNoise.forRender(patch.seed.toLong() xor 0x44494646L, renderRate) else null
         val usesShakerSwell = isShaker && patch.articulation == VoiceArticulation.STANDARD
         val cymbalHighStep = exp(-dt / (decaySec * if (isRide) .30 else .52))
         var cymbalHighEnv = 1.0
@@ -860,7 +863,7 @@ object FmVoiceRenderer {
                 hatClusterPhases[0] = c0; hatClusterPhases[1] = c1; hatClusterPhases[2] = c2
                 hatClusterPhases[3] = c3; hatClusterPhases[4] = c4; hatClusterPhases[5] = c5
                 // Micro-phase diffusion dissolves static metallic ringing into silky B20 bronze shimmer
-                val diffJitter = random.nextSignedDouble() * (if (isCymbal) 0.11 else 0.07) * (0.35 + 0.65 * mod2Env)
+                val diffJitter = (diffusion?.next() ?: random.nextSignedDouble()) * (if (isCymbal) 0.11 else 0.07) * (0.35 + 0.65 * mod2Env)
                 val pm = fbPrev1[0] * modBloom * (effMod2Idx * guards2[0] * mod2Env * 0.18 + effFeedback * feedbackGuards[0] * fbEnv * 0.30).coerceAtMost(1.8)
                 val s0 = SynthAudioCommon.fastSinRad(c0 + pm)
                 val s1 = SynthAudioCommon.fastSinRad(c1 - pm * 0.80)
@@ -952,7 +955,9 @@ object FmVoiceRenderer {
             } else if (usesShakerSwell) shakerSwell else noiseEnv
 
             val noiseSig = if (noiseMix > 0.0) {
-                val white = if (nEnv > 1e-5) random.nextSignedDouble() * nEnv * noiseOversampleGain else 0.0
+                val rawNoise = if (nEnv <= 1e-5) 0.0 else if (excitation != null) excitation.next() * nEnv
+                    else random.nextSignedDouble() * nEnv * noiseOversampleGain
+                val white = contact?.process(rawNoise) ?: rawNoise
                 lowNoise += hpAlpha * (white - lowNoise)
                 val hpNoise = white - lowNoise
                 if (snareWireBpf != null) {

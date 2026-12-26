@@ -739,6 +739,7 @@ object Sub808Synth {
             waveShape, patch.driveCharacter == DriveCharacter.WAVEFOLD, patch.ladderFilter
         )
         private val renderRate = offlineRate * oversample
+        private val gritSource = ExcitationNoise.forRender((note * 1000L + (cents * 10).toLong()) xor 0x383038L, renderRate)
         private val texture = if (patch.genre == Sub808Genre.DONK_BOUNCE || patch.genre == Sub808Genre.AMAPIANO_LOG || patch.genre == Sub808Genre.TECHNO_RUMBLE) {
             BassTexture(patch.genre, renderRate, patch.tempoBpm.bounded(128f, 60f, 200f))
         } else null
@@ -1042,7 +1043,9 @@ object Sub808Synth {
             } else 0.0
 
             // Silky 2-pole low-passed analog tape grit (zero HF roughness on Lo-Fi sub tails)
-            val gritWhite = if (env > 0.0 && noiseGrit > 0.0) random.nextSignedDouble() * noiseGrit * 0.20 * sqrt(renderRate / 96000.0) else 0.0
+            val gritWhite = if (env <= 0.0 || noiseGrit <= 0.0) 0.0
+                else if (gritSource != null) gritSource.next() * noiseGrit * .20
+                else random.nextSignedDouble() * noiseGrit * 0.20 * sqrt(renderRate / 96000.0)
             if (noiseGrit > 0.0) {
                 gritLp1 += gritAlpha * (gritWhite - gritLp1)
                 gritLp2 += gritAlpha * (gritLp1 - gritLp2)

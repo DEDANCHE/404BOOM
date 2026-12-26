@@ -5,13 +5,17 @@ enum class SynthesisRenderProfile {
     ORIGINAL,
     WIDEBAND,
     STEEP_FILTERS,
-    MULTISTAGE_IIR;
+    MULTISTAGE_IIR,
+    DYNAMIC_EXCITATION;
+
+    val dynamicExcitation: Boolean get() = this == DYNAMIC_EXCITATION
+    val usesMultistageIir: Boolean get() = this == MULTISTAGE_IIR || dynamicExcitation
 
     val usesSteepFilters: Boolean
-        get() = this == STEEP_FILTERS || this == MULTISTAGE_IIR
+        get() = this == STEEP_FILTERS || usesMultistageIir
 
     companion object {
-        val default = MULTISTAGE_IIR
+        val default = DYNAMIC_EXCITATION
         private val active = ThreadLocal<SynthesisRenderProfile>()
         val current: SynthesisRenderProfile get() = active.get() ?: default
 

@@ -412,6 +412,8 @@ object MembraneDrumSynth {
         val totalSamples = (totalSec * SR).roundToInt().coerceIn(2200, SR * 4)
         val renderLen = totalSamples * oversample
         val rng = FastAudioRng(p.seed.toLong() * 2654435761L + 17L)
+        val stickSource = ExcitationNoise.forRender(p.seed.toLong() xor 0x4D454DL, renderRate)
+        val wireSource = ExcitationNoise.forRender(p.seed.toLong() xor 0x57495245L, renderRate)
         val phases = DoubleArray(MODE_RATIOS.size) { i -> (i * 0.137) % 1.0 }
 
         // True 2D circular Bessel radial mode weighting J_m(z_{m,n} * r) with radial nodal circles
@@ -495,7 +497,8 @@ object MembraneDrumSynth {
             val clickEnv = clickBaseEnv
             clickBaseEnv *= clickStep
             val malletClick = if (clickEnv > 1e-4) {
-                clickLp += clickLpAlpha * (rng.nextSigned() * kotlin.math.sqrt(renderRate / 96000.0) - clickLp)
+                val stick = stickSource?.next() ?: (rng.nextSigned() * kotlin.math.sqrt(renderRate / 96000.0))
+                clickLp += clickLpAlpha * (stick - clickLp)
                 val clickFreq = clickBaseFreq * pitchMult
                 val clickNyq = percussionBandGain(clickFreq, SR)
                 val clickTone = if (clickNyq > 0.0) {
@@ -509,7 +512,7 @@ object MembraneDrumSynth {
             val shell = shellSvf.processBandPass(membraneSum) * p.shellResonance * 0.85
 
             val wireNoise = if (p.wireBuzz > 0.0f && wireEnv > 1e-5) {
-                val src = rng.nextSigned() * kotlin.math.sqrt(renderRate / 96000.0) * wireEnv
+                val src = (wireSource?.next() ?: (rng.nextSigned() * kotlin.math.sqrt(renderRate / 96000.0))) * wireEnv
                 val cord = wireBpf.processBandPass(src) * 0.55 + wireHp.processHighPass(src) * 0.45
                 val w = cord * p.wireBuzz * (0.22 + 0.78 * abs(membraneSum).coerceIn(0.0, 1.0))
                 wireEnv *= wireStep
