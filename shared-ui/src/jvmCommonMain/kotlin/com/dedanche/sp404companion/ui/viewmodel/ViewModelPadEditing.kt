@@ -826,13 +826,40 @@ enum class HybridCycleTarget {
     BODY,
     TRANSIENT,
     NOISE,
-    FILTER
+    FILTER,
+    STROKE,
+    WIRE,
+    DEPTH,
+    DENSITY,
+    ROUGHNESS
 }
 
 /** Cycles one of the 3-layer mode selectors on the selected pad if it uses `[HYB]`. */
 fun RandomPadGeneratorViewModel.cycleSelectedPadHybrid(target: HybridCycleTarget) = transformSelectedPadPatch { kp ->
     val p = kp.hybridPatch ?: return@transformSelectedPadPatch null
+    fun step(value: Float) = if (value >= .999f) 0f else ((value * 10f + .001f).toInt() + 1) / 10f
     val (nextPatch, label) = when (target) {
+        HybridCycleTarget.STROKE -> {
+            if (p.strokes.isEmpty()) return@transformSelectedPadPatch null
+            val next = (p.stroke + 1) % p.strokes.size
+            p.copy(stroke = next) to "HYB -> ${p.strokes[next]}"
+        }
+        HybridCycleTarget.WIRE -> {
+            val next = step(((p.modalQ - 8f) / 32f).coerceIn(0f, 1f))
+            p.copy(modalQ = 8f + 32f * next) to "HYB WIRE -> ${(next * 100).toInt()}%"
+        }
+        HybridCycleTarget.DEPTH -> {
+            val next = step(p.combMix)
+            p.copy(combMix = next) to "HYB DEPTH -> ${(next * 100).toInt()}%"
+        }
+        HybridCycleTarget.DENSITY -> {
+            val next = step(p.density)
+            p.copy(density = next) to "HYB DENS -> ${(next * 100).toInt()}%"
+        }
+        HybridCycleTarget.ROUGHNESS -> {
+            val next = step(p.roughness)
+            p.copy(roughness = next) to "HYB ROUGH -> ${(next * 100).toInt()}%"
+        }
         HybridCycleTarget.BODY -> {
             val modes = HybridBodyMode.entries
             val next = modes[(modes.indexOf(p.bodyMode) + 1) % modes.size]
@@ -856,12 +883,7 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadHybrid(target: HybridCycleTarget
         HybridCycleTarget.NOISE -> {
             val modes = HybridNoiseMode.entries
             val next = modes[(modes.indexOf(p.noiseMode) + 1) % modes.size]
-            val tag = when (next) {
-                HybridNoiseMode.WHITE -> "WHT"
-                HybridNoiseMode.PINK -> "PNK"
-                HybridNoiseMode.BROWN -> "BRN"
-                HybridNoiseMode.LFSR -> "LFS"
-            }
+            val tag = next.tag
             p.copy(noiseMode = next).validated() to "HYB NOISE -> $tag"
         }
         HybridCycleTarget.FILTER -> {

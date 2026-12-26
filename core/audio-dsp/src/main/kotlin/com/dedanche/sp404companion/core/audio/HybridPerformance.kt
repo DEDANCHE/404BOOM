@@ -1,0 +1,202 @@
+package com.dedanche.sp404companion.core.audio
+
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.random.Random
+
+/** Density, surface texture and preferred plate gesture. The patch stores the resolved values. */
+private data class Feel(val density: Float, val rough: Float, val plate: Int, val rim: Int, val clap: Int)
+private val HybridVoicing.feel: Feel get() = when (this) {
+    HybridVoicing.BOOM -> Feel(.59f, .38f, 0, 0, 1)
+    HybridVoicing.GRIME -> Feel(.74f, .78f, 1, 1, 0)
+    HybridVoicing.DUST -> Feel(.43f, .28f, 2, 0, 1)
+    HybridVoicing.JAZZ -> Feel(.36f, .22f, 0, 2, 0)
+    HybridVoicing.UKG -> Feel(.66f, .44f, 1, 2, 1)
+    HybridVoicing.JUNGLE -> Feel(.83f, .62f, 3, 0, 2)
+    HybridVoicing.DUB -> Feel(.40f, .18f, 2, 0, 1)
+    HybridVoicing.EBM -> Feel(.78f, .90f, 3, 1, 2)
+    HybridVoicing.DETROIT -> Feel(.69f, .51f, 1, 1, 1)
+    HybridVoicing.IDM -> Feel(.31f, .93f, 2, 1, 2)
+    HybridVoicing.AMA -> Feel(.86f, .39f, 0, 2, 2)
+    HybridVoicing.PHONK -> Feel(.71f, .80f, 1, 1, 1)
+    HybridVoicing.HOODTRAP -> Feel(.58f, .57f, 2, 2, 0)
+    HybridVoicing.DRILL -> Feel(.52f, .42f, 0, 2, 0)
+}
+
+internal fun HybridDrumPatch.articulate(style: HybridVoicing, slot: Int, pairSeed: Int): HybridDrumPatch {
+    val feel = style.feel
+    val random = Random(seed xor 0x484954)
+    val gesture = when (voice) {
+        DrumVoice.TOM -> when (slot) { 1 -> 3; 9 -> 1; else -> 0 }
+        DrumVoice.CLOSED_HAT -> if (slot == 5) 2 else if (style == HybridVoicing.JAZZ) 1 else 0
+        DrumVoice.OPEN_HAT -> when (style) {
+            HybridVoicing.DRILL, HybridVoicing.UKG, HybridVoicing.JUNGLE -> 1
+            HybridVoicing.JAZZ, HybridVoicing.DUB -> 2
+            else -> 0
+        }
+        DrumVoice.CYMBAL -> feel.plate
+        DrumVoice.KICK -> when {
+            slot != 0 -> 2
+            style == HybridVoicing.DUB || style == HybridVoicing.AMA -> 1
+            else -> 0
+        }
+        DrumVoice.SNARE -> if (slot == 10) 2 else if (style == HybridVoicing.JAZZ) 1 else 0
+        DrumVoice.CLAP -> feel.clap
+        DrumVoice.RIMSHOT -> feel.rim
+        DrumVoice.SHAKER -> random.nextInt(2)
+        else -> 0
+    }
+    val color = when {
+        voice == DrumVoice.SHAKER -> HybridNoiseMode.GRAIN
+        voice == DrumVoice.CYMBAL && style in listOf(HybridVoicing.EBM, HybridVoicing.DETROIT) -> HybridNoiseMode.METAL
+        voice == DrumVoice.CLAP && style == HybridVoicing.IDM -> HybridNoiseMode.GRAIN
+        voice == DrumVoice.RIMSHOT && style == HybridVoicing.UKG -> HybridNoiseMode.BLUE
+        voice == DrumVoice.PERC && style == HybridVoicing.IDM -> HybridNoiseMode.VIOLET
+        else -> noiseMode
+    }
+    return copy(stroke = gesture, density = feel.density + .12f * (random.nextFloat() - .5f),
+        roughness = feel.rough + .12f * (random.nextFloat() - .5f), noiseMode = color,
+        familySeed = if (voice == DrumVoice.TOM || voice == DrumVoice.OPEN_HAT || voice == DrumVoice.CLOSED_HAT)
+            pairSeed else seed).validated()
+}
+
+/** Resolve gestures once, without changing the saved knob values or extending the kick tail. */
+internal fun HybridDrumPatch.performance(velocity: Int): HybridDrumPatch {
+    val force = velocity.coerceIn(1, 127) / 127f
+    fun shape(body: Float, attack: Float, air: Float, tone: Float, time: Float = 1f) =
+        copy(bodyMix = bodyMix * body, attackMix = attackMix * attack * (.82f + .18f * force),
+            noiseMix = noiseMix * air, toneHz = toneHz * tone, decayMs = decayMs * time).validated()
+    return when (voice) {
+        DrumVoice.KICK -> when (stroke) {
+            1 -> shape(1.09f, .78f, .79f, .82f).copy(pitchEnvSemis = pitchEnvSemis * .76f)
+            2 -> shape(.91f, 1.08f, .88f, 1.05f, .79f)
+            else -> shape(1f, 1.04f, .94f, 1f)
+        }
+        DrumVoice.SNARE -> when (stroke) {
+            1 -> shape(.93f, .93f, 1.05f, .92f, .93f)
+            2 -> shape(.77f, 1.14f, 1.1f, 1.12f, .83f)
+            else -> shape(1.03f, 1f, .94f, 1f)
+        }
+        DrumVoice.TOM -> when (stroke) {
+            2 -> shape(.93f, 1f, .81f, .86f, .67f)
+            3 -> shape(1f, .86f, .56f, .82f).copy(combMix = .34f, modalQ = 24f)
+            else -> this
+        }
+        DrumVoice.RIMSHOT -> when (stroke) {
+            1 -> shape(.88f, 1.15f, 1.08f, 1.21f).copy(modalQ = 38f)
+            2 -> shape(.67f, 1.14f, .85f, 1.08f, .72f).copy(transientMode = HybridTransientMode.HP_CLICK)
+            else -> shape(1.1f, .94f, .78f, .86f, .92f).copy(modalQ = 10f)
+        }
+        DrumVoice.CLOSED_HAT -> when (stroke) {
+            1 -> shape(1f, .95f, 1f, 1f, 1.21f)
+            2 -> shape(1.1f, .70f, .92f, .89f, .96f)
+            else -> shape(1f, 1f, 1f, 1f, .93f)
+        }
+        DrumVoice.OPEN_HAT -> when (stroke) {
+            1 -> shape(.97f, 1f, .96f, .98f, .79f)
+            2 -> shape(1.1f, .91f, 1f, 1.01f, 1.09f)
+            else -> this
+        }
+        DrumVoice.CYMBAL -> when (stroke) {
+            1 -> shape(1.04f, 1.26f, .75f, 1.08f, .90f)
+            2 -> shape(.86f, .73f, 1.09f, .93f)
+            3 -> shape(1.12f, .94f, 1.12f, 1.09f, 1.13f)
+            else -> this
+        }
+        else -> this
+    }
+}
+
+/** Two spring-coupled heads with a shared shell tuning. The outer amplitude envelope damps both. */
+internal class TomHeads(p: HybridDrumPatch, rate: Int) {
+    private val rack = p.stroke == 1
+    private val ratio = (if (rack) 1.29 else 1.16) + Random(p.familySeed).nextDouble(-.045, .045)
+    private val coupling = .065 + .18 * p.combMix
+    private val loss = exp(-1.0 / (rate * if (rack) .038 else .060))
+    private var top = 0.0
+    private var bottom = 0.0
+    private var topSpeed = 1.0
+    private var bottomSpeed = 0.0
+
+    fun step(phaseStep: Double): Double {
+        // Bound the integration step even for extreme pitch sweeps.
+        val w = phaseStep.coerceIn(0.0, .48)
+        val transfer = coupling * (top - bottom)
+        topSpeed -= w * (top + transfer)
+        bottomSpeed = (bottomSpeed - w * (ratio * ratio * bottom - transfer)) * loss
+        top += w * topSpeed
+        bottom += w * bottomSpeed
+        return .86 * top + .38 * bottom
+    }
+}
+
+/** Rate-independent random contacts plus a slow surface envelope. */
+internal class SurfaceNoise(p: HybridDrumPatch, private val rate: Int, decay: Double) {
+    private val rng = FastAudioRng(p.seed.toLong() xor 0x475241494EL)
+    private val stride = rate / 96000
+    private val interval = stride * (720 - (600 * p.density).toInt())
+    private val probability = (120.0 + 2400.0 * p.density * p.density) / 96000.0
+    private val fall = exp(-1.0 / (rate * (.00045 + .0013 * (1.0 - p.roughness))))
+    private val depth = p.roughness.toDouble()
+    private val levelStep = exp(-1.0 / (rate * (decay * .43).coerceIn(.006, .12)))
+    private val shaker = p.voice == DrumVoice.SHAKER
+    private val back = shaker && p.stroke == 1
+    private val grain = p.noiseMode == HybridNoiseMode.GRAIN || shaker
+    private val center = (p.toneHz * .77).coerceIn(900.0, 8300.0)
+    private val bands = if (p.noiseMode == HybridNoiseMode.METAL) {
+        val ratios = doubleArrayOf(.54, .76, 1.0, 1.32, 1.76)
+        Array(ratios.size) { i -> ResonantSvf(center * ratios[i], 4.0 + 9.0 * depth, rate) }
+    } else emptyArray()
+    // The grain contacts excite a small cavity before reaching the patch high-pass.
+    private val cavity = if (shaker && p.noiseMode == HybridNoiseMode.GRAIN)
+        ResonantSvf((p.toneHz * .84).coerceIn(3900.0, 8600.0), .76, rate) else null
+    // Four staggered shelving sections approximate +3 dB/oct at the 96 kHz source clock.
+    private val shelves = if (p.noiseMode == HybridNoiseMode.BLUE)
+        DoubleArray(4) { 1.0 - exp(-2 * PI * (240 shl (2 * it)) / 96000.0) } else null
+    private val states = DoubleArray(shelves?.size ?: 0)
+    private var env = 1.0
+    private var impact = .8
+    private var last = 0.0
+    private var change = 0.0
+    private var wander = 0.0
+    private val smoothing = 1.0 - exp(-2 * PI * 85.0 / rate)
+    private var target = 0.0
+
+    fun color(mode: HybridNoiseMode, white: Double, tick: Int): Double = when (mode) {
+        HybridNoiseMode.BLUE, HybridNoiseMode.VIOLET -> {
+            if (tick % stride == 0) {
+                if (shelves != null) {
+                    var value = white
+                    for (i in shelves.indices) {
+                        states[i] += shelves[i] * (value - states[i])
+                        value -= .5 * states[i]
+                    }
+                    change = value * 1.8
+                } else change = 1.65 * (white - last)
+                last = white
+            }
+            change
+        }
+        HybridNoiseMode.METAL -> {
+            var sum = 0.0
+            for (filter in bands) sum += filter.processBandPass(white)
+            .32 * white + sum * .57
+        }
+        else -> white
+    }
+
+    fun move(input: Double, tick: Int): Double {
+        if (tick % stride == 0) {
+            if (tick % interval == 0) target = rng.nextSignedDouble()
+            if (grain && rng.nextUnitDouble() < probability) impact = minOf(1.85, impact + rng.nextDouble(.3, 1.2))
+        }
+        wander += smoothing * (target - wander)
+        env *= levelStep
+        val variation = 1.0 + depth * (.22 * wander + .12 * (env - .5))
+        if (!grain) return input * variation
+        impact *= fall
+        val stroke = if (back) .15 + 3.2 * (1.0 - env) * env else if (shaker) .40 + .60 * env else 1.0
+        val body = if (cavity != null) cavity.process(input) * 1.65 else input
+        return body * variation * (.18 + impact) * stroke
+    }
+}

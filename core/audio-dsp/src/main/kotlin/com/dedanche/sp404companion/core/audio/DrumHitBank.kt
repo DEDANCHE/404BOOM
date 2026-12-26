@@ -123,13 +123,19 @@ enum class DrumHitBank(val tab: Int, val tag: String, val label: String) {
         // Give each engine a turn before taking another genre from it.
         val pending = ArrayDeque(sources.shuffled(random))
         val pads = ArrayList<KitPad>(size)
+        val reserve = ArrayList<KitPad>()
         while (pads.size < size && pending.isNotEmpty()) {
             checkCancelled()
             val source = pending.removeFirst()
             val hit = draw(source, group, random, checkCancelled)
             if (source.kits.hasNext()) pending.addLast(source)
-            if (hit != null) pads += hit
+            if (hit != null) {
+                if (SynthesisRenderProfile.current.expressive && pads.any { hit.similarHit(it) }) reserve += hit
+                else pads += hit
+            }
         }
+        // A small factory pool can run out of distinct hits. Preserve the bank layout in that case.
+        if (pads.size < size) pads += reserve.take(size - pads.size)
         check(pads.size == size) { "Insufficient $tag $group patches" }
         return pads
     }

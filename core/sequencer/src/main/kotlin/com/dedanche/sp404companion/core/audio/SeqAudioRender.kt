@@ -218,7 +218,7 @@ object SeqAudioRender {
 
     private fun loadSound(handle: Long, pad: KitPad): Long {
         val stereo = pad.sequenceStereoPcm()
-        val id = NativeAudio.load(handle, stereo ?: pad.pcm, pad.hatPriority(), stereo != null)
+        val id = NativeAudio.load(handle, stereo ?: pad.pcm, pad.hatPriority(), stereo != null, pad.expressiveStrikes())
         require(id != 0L) { "PATTERN EXCEEDS AUDIO SAMPLE BUDGET" }
         return id
     }

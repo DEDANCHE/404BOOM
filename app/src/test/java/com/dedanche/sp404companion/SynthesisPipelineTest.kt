@@ -144,7 +144,8 @@ class SynthesisPipelineTest {
         val wideband = shape(SynthesisRenderProfile.WIDEBAND)
         val steep = shape(SynthesisRenderProfile.STEEP_FILTERS)
         val multistage = shape(SynthesisRenderProfile.MULTISTAGE_IIR)
-        val dynamic = KitShaper.shapeKit(
+        val dynamic = shape(SynthesisRenderProfile.DYNAMIC_EXCITATION)
+        val expressive = KitShaper.shapeKit(
             pads, KitDynamicsMode.HARD_127, TailLimitMode.FULL, 404, MasterColorMode.SP1200_26KHZ
         )
         // Checksums from the pre-profile renderer, including direct 48 kHz mallet preview.
@@ -156,7 +157,8 @@ class SynthesisPipelineTest {
         }
         assertTrue(dynamic.all { it.renderRecipe?.profile == SynthesisRenderProfile.DYNAMIC_EXCITATION })
         assertFalse(dynamic.first().pcm.contentEquals(multistage.first().pcm))
-        for (shaped in original + wideband + steep + multistage + dynamic) {
+        assertTrue(expressive.all { it.renderRecipe?.profile == SynthesisRenderProfile.EXPRESSIVE })
+        for (shaped in original + wideband + steep + multistage + dynamic + expressive) {
             val json = checkNotNull(PadPatchStorage.encode(shaped))
             val restored = checkNotNull(PadPatchStorage.restoreSnapshot(KitPad(shaped.padIndex, shaped.name, ShortArray(0)), json))
             assertEquals(shaped.renderRecipe, restored.renderRecipe)

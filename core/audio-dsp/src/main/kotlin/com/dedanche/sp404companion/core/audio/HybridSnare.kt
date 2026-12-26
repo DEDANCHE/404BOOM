@@ -73,9 +73,11 @@ internal fun HybridVoicing.snarePatch(p: HybridDrumPatch, ghost: Boolean, rng: R
 }
 
 /** A short bright contact followed by a lower, broader buzz. The caller applies the wire decay. */
-internal class HybridSnareWires(toneHz: Double, rate: Int, velocity: Double) {
-    private val buzz = ResonantSvf((toneHz * .49).coerceIn(650.0, 3600.0), 1.12, rate)
-    private val contactStep = exp(-1.0 / (rate * .011))
+internal class HybridSnareWires(toneHz: Double, rate: Int, velocity: Double, tension: Double = .5) {
+    // Higher tension lifts the wire resonance but shortens its contact with the bottom head.
+    private val offset = tension - .5
+    private val buzz = ResonantSvf((toneHz * (.49 + .19 * offset)).coerceIn(650.0, 3600.0), 1.12 + .38 * offset, rate)
+    private val contactStep = exp(-1.0 / (rate * (.011 - .007 * offset)))
     private val riseStep = 1.0 - exp(-1.0 / (rate * .00068))
     private val hardness = .42 + .58 * velocity
     private var contact = 1.0

@@ -115,6 +115,8 @@ struct Sample {
     double motorCos=1, motorSin=0;
     bool vibraphone=false;
     bool fm=false;
+    bool expressive=false;
+    std::array<unsigned,4> rotation{}; // per sample and velocity, audio thread only
     int hat=0; // 1 open, 2 closed, 3 pedal
     std::array<unsigned,3> nextStrike{}; // audio callback only
     std::atomic<int> refs{0};
@@ -199,6 +201,7 @@ class Mixer {
         float leftGain=1.f,rightGain=1.f;
         uint64_t gateEnd=0;
         double samplePosition=0.,speed=1.;
+        float contact=0.f, brightness=0.f, accent=0.f, lowL=0.f, lowR=0.f;
         uint64_t born=0;
         bool damped=false;
         Svf tubeFilter;
@@ -328,6 +331,21 @@ class Mixer {
         chosen->leftGain=1.f;
         chosen->rightGain=1.f;
         chosen->samplePosition=0.;
+        chosen->contact=chosen->lowL=chosen->lowR=0.f;
+        if(s->expressive) {
+            // Four velocity responses, each with a separate round-robin cursor.
+            // The first full-strength hit is neutral. Pitch changes stay below four cents.
+            const unsigned layer = gain<40.f/127 ? 0 : gain<72.f/127 ? 1 : gain<104.f/127 ? 2 : 3;
+            const unsigned hit = s->rotation[layer]++ & 3u;
+            constexpr float air[4]={-.46f,-.27f,-.12f,0.f};
+            constexpr float pressure[4]={-.17f,-.10f,-.04f,0.f};
+            constexpr float edge[4]={0.f,-.072f,.051f,-.028f};
+            constexpr double tune[4]={1.,.9982,1.00165,.9993};
+            chosen->speed*=tune[hit];
+            chosen->brightness=air[layer]+edge[hit];
+            chosen->accent=pressure[layer]+edge[hit]*.46f;
+            chosen->contact=1.f;
+        }
         if(track>=0) {
             chosen->leftGain=seqGains[track].left;
             chosen->rightGain=seqGains[track].right;
@@ -591,7 +609,20 @@ class Mixer {
         }
         float gain=v.gain;
         if(v.fade>0) gain*=static_cast<float>(v.fade)/v.fadeSpan;
-        if(!sample.right.empty()) stereoDelta+=(read(sample.right)-x)*gain;
+        float right=sample.right.empty()?0.f:read(sample.right);
+        if(v.contact>0.f) {
+            // Separate stereo histories, matched modulation. Fade the transient EQ
+            // back to the unmodified sustain in about 35 ms at the 48 kHz mixer clock.
+            const auto shape=[&](float value, float& low) {
+                low+=.38f*(value-low);
+                return value+v.contact*(v.accent*value+v.brightness*(value-low));
+            };
+            x=shape(x,v.lowL);
+            if(!sample.right.empty()) right=shape(right,v.lowR);
+            v.contact*=.99725f;
+            if(v.contact<.0001f) v.contact=0.f;
+        }
+        if(!sample.right.empty()) stereoDelta+=(right-x)*gain;
         x*=gain;
         const bool faded=v.fade>0 && --v.fade==0;
         if(faded || v.pos>=sample.pcm.size())retire(v);

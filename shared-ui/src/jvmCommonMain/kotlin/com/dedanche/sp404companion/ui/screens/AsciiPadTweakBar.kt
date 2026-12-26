@@ -453,16 +453,21 @@ fun AsciiPadTweakBar(
                     HybridTransientMode.FM_2OP -> "FM2"
                     HybridTransientMode.HP_CLICK -> "CLK"
                 }
-                val noiseTag = when (hyb.noiseMode) {
-                    HybridNoiseMode.WHITE -> "WHT"
-                    HybridNoiseMode.PINK -> "PNK"
-                    HybridNoiseMode.BROWN -> "BRN"
-                    HybridNoiseMode.LFSR -> "LFS"
+                val noiseTag = hyb.noiseMode.tag
+                hyb.strokes.getOrNull(hyb.stroke)?.let { label ->
+                    PadTimbreControl("[$label]", accent, accent, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.STROKE) })
+                }
+                if (hyb.voice == DrumVoice.SNARE) {
+                    val tension = ((hyb.modalQ - 8f) / 32f).coerceIn(0f, 1f)
+                    PadTimbreControl("[WIRE ${(tension * 100).roundToInt()}%]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.WIRE) })
+                    PadTimbreControl("[DEPTH ${(hyb.combMix * 100).roundToInt()}%]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.DEPTH) })
                 }
                 PadTimbreControl("[BODY: $bodyTag]", accent, accent, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.BODY) })
                 PadTimbreControl("[ATK: $atkTag]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.TRANSIENT) })
                 PadTimbreControl("[NOISE: $noiseTag]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.NOISE) })
                 PadTimbreControl("[FLT: ${hyb.filterMode.name}]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.FILTER) })
+                PadTimbreControl("[DENS ${(hyb.density * 100).roundToInt()}%]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.DENSITY) })
+                PadTimbreControl("[ROUGH ${(hyb.roughness * 100).roundToInt()}%]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.ROUGHNESS) })
             }
             val malletPatch = activePad?.malletPatch
             if (malletPatch != null) {

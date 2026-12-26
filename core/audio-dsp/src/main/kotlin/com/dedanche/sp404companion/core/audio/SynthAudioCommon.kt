@@ -1018,8 +1018,10 @@ object SynthAudioCommon {
             isMallet -> ((pad.padIndex.coerceIn(0, 15) / 15.0) * 2.0 - 1.0) * 0.34
             else -> panTable[pad.padIndex and 15] * if (worldPercussion) 0.25 else 1.0
         }
+        val clap = pad.hybridPatch?.takeIf { it.voice == DrumVoice.CLAP && SynthesisRenderProfile.current.expressive }
         val width = when {
             isLowAnchor -> 0.0
+            clap != null -> .17 + .105 * clap.stroke + .09 * clap.roughness
             isMallet -> 0.24
             else -> if (worldPercussion) 0.12 else 0.32
         }

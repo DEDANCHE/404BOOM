@@ -76,18 +76,18 @@ class PadPreviewPlayer(
     private var streamingSuspendedNative = false
     private class PcmCacheKey(
         val pcm: ShortArray, val sampleRate: Int, val patch: Any? = null, val recipe: PadRenderRecipe? = null,
-        val stereo: Boolean = false, val hat: Int = 0
+        val stereo: Boolean = false, val hat: Int = 0, val expressive: Boolean = false
     ) {
         override fun equals(other: Any?): Boolean =
             other is PcmCacheKey && pcm === other.pcm && sampleRate == other.sampleRate && patch == other.patch &&
-                recipe == other.recipe && stereo == other.stereo && hat == other.hat
+                recipe == other.recipe && stereo == other.stereo && hat == other.hat && expressive == other.expressive
         override fun hashCode(): Int {
             var hash = System.identityHashCode(pcm)
             hash = 31 * hash + sampleRate
             hash = 31 * hash + patch.hashCode()
             hash = 31 * hash + recipe.hashCode()
             hash = 31 * hash + stereo.hashCode()
-            return 31 * hash + hat
+            return 31 * (31 * hash + hat) + expressive.hashCode()
         }
     }
     private data class CachedSample(val id: Long, val bytes: Long, val hasPreparedAttacks: Boolean)
@@ -378,16 +378,16 @@ class PadPreviewPlayer(
         var id = when {
             mallet != null -> NativeAudio.loadMallet(
                 handle, mallet.pcm, mallet.attacks, mallet.attackFrames,
-                mallet.tubeHz, mallet.tubeQ, mallet.motorHz, mallet.motorDepth
+                mallet.tubeHz, mallet.tubeQ, mallet.motorHz, mallet.motorDepth, key.expressive
             )
-            fmPatch != null -> NativeAudio.loadFm(handle, loadPcm, fm?.attacks, fm?.frames ?: 0, key.hat)
-            else -> NativeAudio.load(handle, loadPcm, key.hat, key.stereo)
+            fmPatch != null -> NativeAudio.loadFm(handle, loadPcm, fm?.attacks, fm?.frames ?: 0, key.hat, key.expressive)
+            else -> NativeAudio.load(handle, loadPcm, key.hat, key.stereo, key.expressive)
         }
         if (id == 0L && (mallet != null || fm != null)) {
             if (cached != null) return cached.id
             loadedWithAttacks = false
             bytes = baseBytes
-            id = NativeAudio.load(handle, loadPcm, key.hat, key.stereo)
+            id = NativeAudio.load(handle, loadPcm, key.hat, key.stereo, key.expressive)
         }
         if (id == 0L) throw NativeSampleLoadException()
         if (cached != null) {
@@ -403,7 +403,7 @@ class PadPreviewPlayer(
         val stereo = pad.sequenceStereoPcm()
         val patch = if (stereo == null && !renderedOnly) MalletPreviewSample.patch(pad) ?: FmPreviewSample.patch(pad) else null
         return PcmCacheKey(stereo ?: pad.pcm, DrumSynth.SAMPLE_RATE, patch, pad.renderRecipe.takeIf { patch != null },
-            stereo = stereo != null, hat = pad.hatPriority())
+            stereo = stereo != null, hat = pad.hatPriority(), expressive = pad.expressiveStrikes())
     }
 
     fun prepareKit(pads: List<KitPad>, selectedPadIndex: Int) = submit {

@@ -750,7 +750,16 @@ object KitShaper {
             ?: if (pad.pcm.isEmpty()) SynthesisRenderProfile.default else SynthesisRenderProfile.ORIGINAL
         val profile = if (OfflineRenderRate.isInteractivePreview && !stored.dynamicExcitation)
             SynthesisRenderProfile.ORIGINAL else stored
-        SynthesisRenderProfile.at(profile) { renderPadFloat(pad, padsInKit, config, exportStereo, checkCancelled, sampleRate) }
+        SynthesisRenderProfile.at(profile) {
+            // A single peak measurement for VA plates avoids rate-dependent limiting on short spikes.
+            val va = pad.drumPatch
+            val plate = va != null && (va.voice == DrumVoice.CYMBAL || va.voice == DrumVoice.OPEN_HAT ||
+                va.voice == DrumVoice.CLOSED_HAT)
+            if (profile.expressive && sampleRate == OfflineRenderRate.STANDARD && plate && !usesStoredAudio(pad)) {
+                val (source, channels) = renderPadFloat(pad, padsInKit, config, exportStereo, checkCancelled, OfflineRenderRate.HIGH)
+                ExportRateConverter.halfRate(source, channels, checkCancelled) to channels
+            } else renderPadFloat(pad, padsInKit, config, exportStereo, checkCancelled, sampleRate)
+        }
     }
 
     private fun renderPadFloat(

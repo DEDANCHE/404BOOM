@@ -330,6 +330,32 @@ int main() {
     }
     {
         Mixer mixer;
+        Sample drum;
+        drum.expressive=true;
+        drum.pcm.assign(512,.21f);
+        std::array<float,640> out{};
+        float previous=0;
+        for(float gain: {.20f,.45f,.68f,1.f}) {
+            std::array<float,4> attacks{};
+            for(unsigned hit=0;hit<5;++hit) {
+                drum.refs=1;
+                Command cmd;cmd.kind=Kind::Play;cmd.sample=&drum;cmd.gain=gain;
+                CHECK(mixer.enqueue(cmd));
+                tracking=true;mixer.render(out.data(),out.size());tracking=false;
+                CHECK(drum.refs==0);
+                if(hit==4) CHECK(std::abs(out[0]-attacks[0])<1e-6f);
+                else {
+                    for(unsigned j=0;j<hit;++j) CHECK(std::abs(out[0]-attacks[j])>.0001f);
+                    attacks[hit]=out[0];
+                }
+            }
+            CHECK(attacks[0]/gain>previous);
+            previous=attacks[0]/gain;
+        }
+        for(const auto count:drum.rotation) CHECK(count==5);
+    }
+    {
+        Mixer mixer;
         Sample mallet;
         mallet.pcm.assign(4000,.1f);
         mallet.attackFrames=1024;

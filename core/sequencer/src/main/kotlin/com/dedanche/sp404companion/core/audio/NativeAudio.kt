@@ -8,12 +8,12 @@ object NativeAudio {
     external fun service(handle: Long): Int
     external fun suspend(handle: Long, pause: Boolean)
     external fun device(handle: Long, deviceId: Int)
-    external fun load(handle: Long, pcm: ShortArray, hat: Int, stereo: Boolean): Long
+    external fun load(handle: Long, pcm: ShortArray, hat: Int, stereo: Boolean, expressive: Boolean = false): Long
     external fun loadMallet(
         handle: Long, pcm: ShortArray, attacks: ShortArray, attackFrames: Int,
-        tubeHz: Float, tubeQ: Float, motorHz: Float, motorDepth: Float
+        tubeHz: Float, tubeQ: Float, motorHz: Float, motorDepth: Float, expressive: Boolean = false
     ): Long
-    external fun loadFm(handle: Long, pcm: ShortArray, attacks: ShortArray?, attackFrames: Int, hat: Int): Long
+    external fun loadFm(handle: Long, pcm: ShortArray, attacks: ShortArray?, attackFrames: Int, hat: Int, expressive: Boolean = false): Long
     external fun malletPedal(handle: Long, open: Boolean): Boolean
     external fun retire(handle: Long, sampleId: Long)
     external fun play(handle: Long, sampleId: Long, group: Int, frame: Long, gain: Float): Boolean
@@ -40,6 +40,11 @@ object NativeAudio {
     external fun peak(handle: Long): Float
     external fun metrics(handle: Long): LongArray
 }
+
+/** A stored recording and a hardware emulation must replay their exact PCM. */
+internal fun KitPad.expressiveStrikes(): Boolean =
+    renderRecipe?.profile?.expressive == true && !preserveRenderedAudio && KitShaper.hasPatch(this) &&
+        chipPatch == null && vintageDrumPatch == null && sub808Patch == null && drumPatch?.rhythmModel == null
 
 data class PreviewPerformance(
     val bufferFrames: Int = 0,
