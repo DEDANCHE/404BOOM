@@ -265,7 +265,7 @@ private fun DesktopAppRoot(
     }
 
     fun pickSaveFile(title: String, defaultName: String): File? {
-        val dialog = FileDialog(null as Frame?, title, FileDialog.SAVE)
+        val dialog = FileDialog(window as Frame?, title, FileDialog.SAVE)
         return try {
             dialog.file = defaultName
             dialog.isVisible = true

@@ -235,7 +235,7 @@ fun RandomPadGeneratorViewModel.recallBankSnapshot(isSlotB: Boolean): Boolean {
         val idx = snap.activeCollectorBankIndex.coerceIn(0, banks.lastIndex.coerceAtLeast(0))
         if (idx !in banks.indices) return false
         banks[idx] = target
-        val totalBytes = banks.sumOf { b -> b.sumOf { it.kitPad.pcm.size.toLong() * 2L + it.kitPad.stereoPcm.size.toLong() * 2L } }
+        val totalBytes = banks.sumOf { b -> b.sumOf { it.kitPad.pcm.size.toLong() * 2L + (it.kitPad.stereoPcm?.size ?: 0).toLong() * 2L } }
         if (totalBytes > 48L * 1024L * 1024L) {
             _state.update { it.copy(statusMessage = "ERR: COLLECTOR MEMORY LIMIT (48 MiB)") }
             return false

@@ -800,7 +800,7 @@ fun AsciiPadMatrix(
             modifier = cellModifier,
             idx = idx,
             slot = slots.getOrNull(idx),
-            editing = idx == state.selectedPadIndex && !(slot?.isEmptyCollectorSlot() ?: true),
+            editing = idx == state.selectedPadIndex && !(slots.getOrNull(idx)?.isEmptyCollectorSlot() ?: true),
             padPrimary = if (isPrism) prismColors[idx % prismColors.size] else fg,
             themeFg = resolvedThemeFg,
             bg = bg,

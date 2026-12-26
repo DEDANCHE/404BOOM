@@ -918,5 +918,4 @@ fun AsciiBatchQueueModal(
             }
         }
     }
-    }
 }
