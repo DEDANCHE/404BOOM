@@ -415,6 +415,7 @@ object HybridDrumSynth {
         var subSplitLp = 0.0
         val hardBlend = ((grit - 0.60) / 0.40).coerceIn(0.0, 1.0)
         val toneBypass = ((toneHz - 15000.0) / 3000.0).coerceIn(0.0, 1.0)
+        val attackToneScale = .45 + .55 * (toneHz / 8000.0).coerceIn(0.0, 1.0)
 
         val postChain = PostChainProcessor(
             drive = grit * 0.72,
@@ -516,7 +517,11 @@ object HybridDrumSynth {
             val noiseSample = contact?.process(moving) ?: moving
 
             // === Layer 1 — Body (VA or compact 4-mode/comb bank) ===
-            val curHz = (baseHz * (character?.pitchScale ?: 1.0) * 2.0.pow(pitchEnvSemis * pitchEnv / 12.0)).coerceIn(22.0, renderRate * 0.42)
+            // Dust's tape flutter advances in HybridColor.process on every tick.
+            val centerHz = baseHz * (character?.pitchScale ?: 1.0)
+            // Once the pitch multiplier rounds to unity, skip pow for the remaining tail.
+            val bend = pitchEnvSemis * pitchEnv / 12.0
+            val curHz = (if (bend < 1e-16) centerHz else centerHz * 2.0.pow(bend)).coerceIn(22.0, renderRate * .42)
             val atkRamp = if (tick < bodyAttackTicks) tick.toDouble() / bodyAttackTicks else 1.0
             val layer1 = when (patch.bodyMode) {
                 HybridBodyMode.VA_SINE -> {
@@ -609,7 +614,6 @@ object HybridDrumSynth {
             // Apply smooth tonal LPF to Layer 1 body (keeps Layer 2 attack crisp on kicks while TONE shapes attack balance)
             tonalLp += tonalAlpha * (layer1 - tonalLp)
             val shapedBody = tonalLp * (1.0 - toneBypass) + layer1 * toneBypass
-            val attackToneScale = (0.45 + 0.55 * (toneHz / 8000.0).coerceIn(0.0, 1.0))
             val attack = if (ride != null && tick >= delaySamples)
                 .76 * layer2 + ride.next() * attackMix * bellGain else layer2
             val shapedTonal = shapedBody + attack * attackToneScale
@@ -715,10 +719,8 @@ object HybridDrumSynth {
         if (out.isNotEmpty()) {
             val fadeLen = minOf(out.size, maxOf((sr * 0.024).roundToInt(), 64))
             val fadeStart = out.size - fadeLen
-            for (i in 0 until fadeLen) {
-                val env = (0.5 * (1.0 + cos(PI * i.toDouble() / fadeLen.toDouble()))).toFloat()
-                out[fadeStart + i] = out[fadeStart + i] * env
-            }
+            val fade = if (sr == OfflineRenderRate.STANDARD) standardFade else highFade
+            for (i in 0 until fadeLen) out[fadeStart + i] *= fade[i]
             out[out.lastIndex] = 0f
         }
         checkCancelled()
@@ -783,10 +785,14 @@ object HybridDrumSynth {
 
     private fun noteHz(midiNote: Int): Float = (440.0 * 2.0.pow((midiNote - 69) / 12.0)).toFloat()
 
-    /**
-     * Generates a cohesive 16-pad `[HYB]` kit tailored to [HybridDrumGenre].
-     * Each genre has distinct decay scaling, FM/comb character, pocket micro-delay, and shared sampler flavor.
-     */
+    private fun tailWindow(rate: Int): FloatArray {
+        val n = (rate * .024).roundToInt()
+        return FloatArray(n) { (.5 * (1.0 + cos(PI * it / n))).toFloat() }
+    }
+    private val standardFade by lazy { tailWindow(OfflineRenderRate.STANDARD) }
+    private val highFade by lazy { tailWindow(OfflineRenderRate.HIGH) }
+
+    /** Generates a cohesive 16-pad kit tailored to [HybridDrumGenre]. */
     fun generateRandomHybridKit(
         genre: HybridDrumGenre,
         rootNote: Int,
@@ -1011,8 +1017,9 @@ object HybridDrumSynth {
             Triple("HYB CYMBAL", 0, makePatch(DrumVoice.CYMBAL, 5000f + random.nextFloat() * 2400f, decay(style.times.cymbal), 8800f + random.nextFloat() * 3400f, HybridBodyMode.MODAL_COMB, HybridTransientMode.FM_2OP, hatNoise, HybridFilterMode.HP, 0.28f, 0.80f, 0.84f, fmRatio = 3.73f + random.nextFloat() * 2.1f, fmIndex = 6.4f, noiseDecayRatio = 1.25f, modalQ = 38f))
         )
 
+        val family = HybridFamily(patches[8].third.seed, patches[4].third.seed, bpm, style)
         val selected = ArrayList<KitPad>(patches.size)
-        return patches.mapIndexed { idx, (name, mg, raw) ->
+        patches.forEachIndexed { idx, (name, mg, raw) ->
             checkCancelled()
             val pairSeed = when (raw.voice) {
                 DrumVoice.TOM -> patches[8].third.seed
@@ -1022,21 +1029,15 @@ object HybridDrumSynth {
             }
             val shaped = style.shape(raw, idx, bpm, pairSeed)
             var patch = if (SynthesisRenderProfile.current.expressive)
-                shaped.articulate(style, idx, pairSeed) else shaped
+                family.voice(shaped.articulate(style, idx, pairSeed), idx) else shaped
             val candidate = KitPad(idx, name, ShortArray(0), mg, hybridPatch = patch)
             if (SynthesisRenderProfile.current.expressive && selected.any { candidate.similarHit(it) }) {
                 patch = patch.copy(decayMs = patch.decayMs * .76f, toneHz = patch.toneHz * 1.17f,
                     attackMix = patch.attackMix * .84f).validated()
             }
-            selected += candidate.copy(hybridPatch = patch)
             val pcm = if (idx in activePadIndices) render(patch, checkCancelled = checkCancelled) else ShortArray(0)
-            KitPad(
-                padIndex = idx,
-                name = name,
-                pcm = pcm,
-                muteGroup = mg,
-                hybridPatch = patch
-            )
+            selected += candidate.copy(pcm = pcm, hybridPatch = patch)
         }
+        return selected
     }
 }

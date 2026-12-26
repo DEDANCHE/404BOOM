@@ -29,7 +29,7 @@ import com.dedanche.sp404companion.ui.screens.cycleDesktopTheme
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
 import com.dedanche.sp404companion.ui.viewmodel.DesktopPopupRequest
 import com.dedanche.sp404companion.ui.viewmodel.EngineTab
-import com.dedanche.sp404companion.ui.viewmodel.applyMidiCcToSelectedPadKnob
+import com.dedanche.sp404companion.ui.viewmodel.receivePerformance
 import kotlinx.coroutines.cancel
 import com.dedanche.sp404companion.ui.viewmodel.mutateSelectedPad
 import com.dedanche.sp404companion.ui.viewmodel.redoSelectedPadEdit
@@ -92,8 +92,8 @@ fun main() = application {
             seqMidiInputFactory = { onNote ->
                 JvmSeqMidiInputBackend(
                     onNoteOn = onNote,
-                    onControlChange = { _, cc, value ->
-                        vmRef?.applyMidiCcToSelectedPadKnob(cc, value)
+                    onPerformance = { status, key, value ->
+                        vmRef?.receivePerformance(status, key, value)
                     }
                 )
             }

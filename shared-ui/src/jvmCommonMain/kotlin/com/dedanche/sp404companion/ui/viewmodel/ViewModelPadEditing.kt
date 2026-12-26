@@ -526,13 +526,14 @@ fun RandomPadGeneratorViewModel.setSelectedPadKnob(
     normalizedValue: Float,
     playPreview: Boolean = true,
     persist: Boolean = true,
-    recordUndo: Boolean = true
+    recordUndo: Boolean = true,
+    targetPad: Int? = null
 ) {
     val snap = _state.value
     if (!isPadGridTab(snap.activeTab)) return
     val tab = snap.activeTab
     val collectorBankIdx = if (tab == 20) snap.activeCollectorBankIndex else -1
-    val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
+    val padIdx = (targetPad ?: snap.selectedPadIndex).coerceIn(0, 15)
     val slot = snap.activePads.getOrNull(padIdx) ?: return
     if (slot.isEmptyCollectorSlot() || !SynthKnobBank.supportsPad(slot.kitPad)) return
 
@@ -582,22 +583,30 @@ fun RandomPadGeneratorViewModel.setSelectedPadKnob(
 fun RandomPadGeneratorViewModel.applyMidiCcToSelectedPadKnob(
     ccNumber: Int,
     value0To127: Int,
-    baseCc: Int = KnobMidiCcMapper.DEFAULT_BASE_CC
+    baseCc: Int = KnobMidiCcMapper.DEFAULT_BASE_CC,
+    targetPad: Int? = null,
+    spec: String? = null
 ): Boolean {
     val snap = _state.value
     if (!isPadGridTab(snap.activeTab)) return false
-    val slot = snap.activePads.getOrNull(snap.selectedPadIndex.coerceIn(0, 15)) ?: return false
-    if (slot.isEmptyCollectorSlot()) return false
-    val mapped = KnobMidiCcMapper.map(slot.kitPad, ccNumber, value0To127, baseCc) ?: return false
+    val index = targetPad ?: snap.selectedPadIndex
+    val slot = snap.activePads.getOrNull(index) ?: return false
+    if (slot.isEmptyCollectorSlot() || slot.isLocked || snap.isExporting) return false
+    val mapped = if (spec == null) KnobMidiCcMapper.map(slot.kitPad, ccNumber, value0To127, baseCc) ?: return false
+        else if (SynthKnobBank.knobsForPad(slot.kitPad).any { it.id == spec })
+            KnobMidiCcMapper.KnobCcUpdate(spec, value0To127.coerceIn(0, 127) / 127f)
+        else return false
     val knobLabel = SynthKnobBank.knobsForPad(slot.kitPad).firstOrNull { it.id == mapped.specId }?.label ?: mapped.specId.uppercase(Locale.ROOT)
     val now = com.dedanche.sp404companion.ui.screens.PlatformClock.uptimeMillis()
-    val undoKey = "${snap.activeTab}:${snap.activeCollectorBankIndex}:${snap.selectedPadIndex}:${mapped.specId}"
+    val undoKey = "${snap.activeTab}:${snap.activeCollectorBankIndex}:$index:${mapped.specId}"
     val shouldRecordUndo = lastMidiCcUndoKey != undoKey || (now - lastMidiCcUndoAtMs) > 1200L
     lastMidiCcUndoKey = undoKey
     lastMidiCcUndoAtMs = now
     viewModelScope.launch(Dispatchers.Main.immediate) {
         setLiveTriggerStatus("CC$ccNumber -> $knobLabel ($value0To127)")
-        setSelectedPadKnob(mapped.specId, mapped.normalized, playPreview = true, persist = true, recordUndo = shouldRecordUndo)
+        if (_state.value.activePads.getOrNull(index) !== slot) return@launch
+        setSelectedPadKnob(mapped.specId, mapped.normalized, playPreview = true, persist = true,
+            recordUndo = shouldRecordUndo, targetPad = index)
     }
     return true
 }

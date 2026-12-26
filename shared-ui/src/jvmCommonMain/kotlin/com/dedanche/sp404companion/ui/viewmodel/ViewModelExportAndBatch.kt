@@ -229,7 +229,8 @@ fun RandomPadGeneratorViewModel.autoBuildMixtapeBatchImpl(template: MixtapeTempl
             val seedHex = "%04X".format(Locale.ROOT, seedInt)
             val rng = kotlin.random.Random(seedInt)
             val rawPads = slot.render(rng, rootNote, scale) { ensureActive() }
-            val shaped = KitShaper.shapeKit(rawPads, dyn, tail, seedInt, color) { ensureActive() }
+            val shaped = KitShaper.shapeKit(rawPads, dyn, tail, seedInt, color,
+                maxParallelism = renderParallelism()) { ensureActive() }
             val cfg = KitShapingConfig(dyn, tail, seedInt, color)
             builtEntries[slot.bank] = BatchBankEntry(
                 bankChar = slot.bank,

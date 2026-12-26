@@ -38,8 +38,8 @@ class AndroidGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 SeqMidiInput(
                     context = app,
                     onNoteOn = onNote,
-                    onControlChange = { _, cc, value ->
-                        vmRef?.applyMidiCcToSelectedPadKnob(cc, value)
+                    onPerformance = { status, key, value ->
+                        vmRef?.receivePerformance(status, key, value)
                     }
                 )
             }

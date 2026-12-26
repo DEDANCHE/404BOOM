@@ -102,6 +102,8 @@ struct MacroFilterState {
     }
 };
 
+// Stable JNI values, mirrored by KitPad.strikeFamily().
+enum class Strike { Generic, Kick, Snare, Tom, Hat, Plate };
 struct Sample {
     uint64_t id=0;
     std::vector<float> pcm;
@@ -116,6 +118,7 @@ struct Sample {
     bool vibraphone=false;
     bool fm=false;
     bool expressive=false;
+    Strike strike=Strike::Generic;
     std::array<unsigned,4> rotation{}; // per sample and velocity, audio thread only
     int hat=0; // 1 open, 2 closed, 3 pedal
     std::array<unsigned,3> nextStrike{}; // audio callback only
@@ -156,8 +159,10 @@ struct SeqBank {
     std::atomic<bool> finished{false};
 };
 enum class Kind { Play, Stop, Groove, StopGroove, StopGrooveForReload, MacroFilter, MalletPedal,
-                  Sequence, StopSequence };
+                  Sequence, StopSequence, Damp };
 struct Command {
+    uint64_t dampId=0;
+    int dampFrames=0;
     Kind kind=Kind::Stop;
     uint64_t frame=0, order=0;
     Sample* sample=nullptr;
@@ -202,6 +207,7 @@ class Mixer {
         uint64_t gateEnd=0;
         double samplePosition=0.,speed=1.;
         float contact=0.f, brightness=0.f, accent=0.f, lowL=0.f, lowR=0.f;
+        float pole=.38f, release=.99725f;
         uint64_t born=0;
         bool damped=false;
         Svf tubeFilter;
@@ -344,6 +350,39 @@ class Mixer {
             chosen->speed*=tune[hit];
             chosen->brightness=air[layer]+edge[hit];
             chosen->accent=pressure[layer]+edge[hit]*.46f;
+            chosen->pole=.38f;
+            chosen->release=.99725f;
+            // Neutral first hit. Changes are local to the voice, never the source PCM.
+            switch(s->strike) {
+            case Strike::Kick:
+                chosen->pole=.085f;
+                chosen->brightness*=.46f;
+                chosen->accent+=edge[hit]*.30f;
+                break;
+            case Strike::Snare:
+                chosen->pole=.49f;
+                chosen->release=.99865f;
+                chosen->brightness+=edge[hit]*.70f;
+                break;
+            case Strike::Tom:
+                chosen->pole=.135f;
+                chosen->release=.9981f;
+                chosen->brightness+=edge[hit]*.8f;
+                break;
+            case Strike::Hat:
+                chosen->pole=.57f;
+                chosen->brightness+=edge[hit]*.84f;
+                chosen->release=.9984f;
+                break;
+            case Strike::Plate: {
+                constexpr float zones[4]={0.f,.15f,-.12f,.045f};
+                chosen->pole=hit==1?.25f:.58f;
+                chosen->brightness+=zones[hit];
+                chosen->release=.99935f;
+                break;
+            }
+            default: break;
+            }
             chosen->contact=1.f;
         }
         if(track>=0) {
@@ -509,6 +548,16 @@ class Mixer {
                 macroFilter.set(c.macroMode,c.macroCutoff,c.macroQ);
                 macroFilterRight.set(c.macroMode,c.macroCutoff,c.macroQ);
                 break;
+            case Kind::Damp:
+                for(auto& v:voices) if(v.sample && v.sample->id==c.dampId && v.seqTrack<0) {
+                    // Closing a pedal further may shorten a fade, never restart it.
+                    if(v.fade>0) {
+                        if(v.fade<=c.dampFrames) continue;
+                        v.gain*=static_cast<float>(v.fade)/v.fadeSpan;
+                    }
+                    v.fade=v.fadeSpan=c.dampFrames;
+                }
+                break;
             case Kind::MalletPedal:
                 pedalOpen=c.held;
                 if(pedalOpen) {
@@ -612,14 +661,14 @@ class Mixer {
         float right=sample.right.empty()?0.f:read(sample.right);
         if(v.contact>0.f) {
             // Separate stereo histories, matched modulation. Fade the transient EQ
-            // back to the unmodified sustain in about 35 ms at the 48 kHz mixer clock.
+            // back to the unmodified sustain at a rate set by the instrument.
             const auto shape=[&](float value, float& low) {
-                low+=.38f*(value-low);
+                low+=v.pole*(value-low);
                 return value+v.contact*(v.accent*value+v.brightness*(value-low));
             };
             x=shape(x,v.lowL);
             if(!sample.right.empty()) right=shape(right,v.lowR);
-            v.contact*=.99725f;
+            v.contact*=v.release;
             if(v.contact<.0001f) v.contact=0.f;
         }
         if(!sample.right.empty()) stereoDelta+=(right-x)*gain;

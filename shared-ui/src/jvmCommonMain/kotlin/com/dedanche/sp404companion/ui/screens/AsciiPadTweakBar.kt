@@ -84,6 +84,7 @@ fun AsciiPadTweakBar(
     onSetKnob: (String, Float) -> Unit = { _, _ -> },
     onToggleMuteGroup: () -> Unit,
     onToggleAbPad: () -> Unit = {},
+    onPerformance: () -> Unit = {},
     onUndoPad: () -> Unit = {},
     onRedoPad: () -> Unit = {},
     onCycleMutateIntensity: () -> Unit = {},
@@ -284,6 +285,7 @@ fun AsciiPadTweakBar(
                     val rerollColor = if (canTweak) red else disabledColor
                     PadTimbreControl("[REROLL]", rerollColor, rerollColor, canTweak, onRerollPad)
                 }
+                PadTimbreControl("[MIDI · A/B]", fg, accent, canTweak, onPerformance)
                 if (state.canUndoSelectedPad && canTweak) {
                     val original = state.isAbComparingOriginal
                     PadTimbreControl(if (original) "[PAD A*]" else "[PAD A/B]", if (original) contrastOnFill(accent, bg) else accent,
@@ -339,6 +341,7 @@ fun AsciiPadTweakBar(
                 val rerollColor = if (canTweak) red else disabledColor
                 PadTimbreControl("[REROLL]", rerollColor, rerollColor, canTweak, onRerollPad)
             }
+            PadTimbreControl("[MIDI · A/B]", fg, accent, canTweak, onPerformance)
             val addPatch = activePad?.additivePatch
             if (addPatch != null) {
                 Text(

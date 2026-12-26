@@ -99,6 +99,8 @@ fun AsciiGeneratorTweakPanel(
     dim: Color,
     accent: Color
 ) {
+                    var showPerformance by remember(state.activeTab, state.selectedPadIndex) { mutableStateOf(false) }
+                    if (showPerformance) PerformanceDialog(viewModel, state, fg, bg, accent, dim) { showPerformance = false }
                     val audioPerformance by viewModel.previewPerformance.collectAsState()
                     audioPerformance.error?.let { message ->
                         Text(message, color = accent, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
@@ -148,6 +150,7 @@ fun AsciiGeneratorTweakPanel(
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.toggleSelectedPadAB()
                         },
+                        onPerformance = { showPerformance = true },
                         onUndoPad = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.undoSelectedPadEdit()

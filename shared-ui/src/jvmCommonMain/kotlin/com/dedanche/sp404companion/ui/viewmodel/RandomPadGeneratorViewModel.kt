@@ -86,6 +86,7 @@ class RandomPadGeneratorViewModel(
     }
 
     val paths: PlatformPaths = services.paths
+    internal val performanceMidi = PerformanceMidi(paths.filesDir, viewModelScope)
     val audioDecoder: AudioDecoderBackend = services.audioDecoder
     val exporter: Sp404UsbBackend = services.exporter
     val storage: LocalKitStorage = services.storage
@@ -97,6 +98,7 @@ class RandomPadGeneratorViewModel(
     val previewPerformance = previewPlayer.settings
 
     fun setPreviewForeground(value: Boolean) {
+        performanceMidi.foreground = value
         if (!value) {
             previewPlayer.setForeground(false)
             if (_state.value.isGroovePlaying) stopGroove()
@@ -1169,7 +1171,8 @@ class RandomPadGeneratorViewModel(
         }
         if (!fromSequencer) previewPlayer.playPad(
             slot.kitPad, current.activeTab * 16 + padIndex,
-            velocity = if (slot.kitPad.malletPatch?.refined == true || slot.kitPad.fmPatch?.refined == true) velocity else 127
+            velocity = if (slot.kitPad.malletPatch?.refined == true || slot.kitPad.fmPatch?.refined == true ||
+                slot.kitPad.renderRecipe?.profile?.expressive == true) velocity else 127
         )
 
         current.midiLiveTarget.bankIndex?.let { bankIdx ->
@@ -1557,7 +1560,7 @@ class RandomPadGeneratorViewModel(
                     val kp = slot.kitPad
                     if (KitShaper.hasPatch(kp)) kp.copy(preserveRenderedAudio = false) else kp
                 }
-                val shaped = shapeBank(sourcePads, dyn, tail, seedInt, color)
+                val shaped = shapeBank(sourcePads, dyn, tail, seedInt, color, maxParallelism = renderParallelism())
                 val retry = withContext(Dispatchers.Main.immediate) {
                     ensureActive()
                     var mergedSlots: List<PadSlotUi> = emptyList()

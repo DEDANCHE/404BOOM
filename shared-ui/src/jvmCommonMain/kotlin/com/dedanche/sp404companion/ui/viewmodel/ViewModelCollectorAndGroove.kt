@@ -99,6 +99,7 @@ fun RandomPadGeneratorViewModel.startGroove() {
         val lastSentClockBpm = java.util.concurrent.atomic.AtomicInteger(-1)
         launch {
             var previousPads: List<PadSlotUi>? = null
+            var previousAudition: GrooveAudition? = null
             var previousPattern: GroovePattern? = null
             var previousBpm = -1
             var previousColor: MasterColorMode? = null
@@ -109,10 +110,10 @@ fun RandomPadGeneratorViewModel.startGroove() {
                     return@collect
                 }
                 val pattern = resolveActiveGroovePattern(st)
-                if (st.activePads !== previousPads || pattern != previousPattern || st.activeBpm != previousBpm || st.masterColorMode != previousColor) {
+                if (st.activePads !== previousPads || st.audition !== previousAudition || pattern != previousPattern || st.activeBpm != previousBpm || st.masterColorMode != previousColor) {
                     val installRevision = ++revision
                     previewPlayer.updateGroove(
-                        st.activePads.map { it.kitPad }, pattern, st.activeBpm,
+                        st.activePads.map { st.audition?.resolve(it.kitPad) ?: it.kitPad }, pattern, st.activeBpm,
                         onTimedHit = { event ->
                             val current = _state.value
                             if (current.isGroovePlaying && current.activeTab == st.activeTab) {
@@ -136,6 +137,7 @@ fun RandomPadGeneratorViewModel.startGroove() {
                         }
                     }
                     previousPads = st.activePads
+                    previousAudition = st.audition
                     previousPattern = pattern
                     previousBpm = st.activeBpm
                     previousColor = st.masterColorMode

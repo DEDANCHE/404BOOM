@@ -320,11 +320,11 @@ object KitShaper {
         checkCancelled: () -> Unit,
         previewStandardRate: Boolean = false
     ): KitPad {
-        if (previewStandardRate || usesStoredAudio(pad) || pad.vintageDrumPatch != null || !hasPatch(pad)) {
+        if (usesStoredAudio(pad) || pad.vintageDrumPatch != null || !hasPatch(pad)) {
             return shapePad(pad, recipe, checkCancelled, previewStandardRate = previewStandardRate)
         }
         val key = pad.previewRenderKey(recipe)
-        previewCache.get(key)?.let { cached ->
+        previewCache.get(key, previewStandardRate)?.let { cached ->
             return OfflineFloatAdmission.run {
                 checkCancelled()
                 pad.copy(
@@ -334,9 +334,9 @@ object KitShaper {
                 )
             }
         }
-        val shaped = shapePad(pad, recipe, checkCancelled)
+        val shaped = shapePad(pad, recipe, checkCancelled, previewStandardRate)
         checkCancelled()
-        previewCache.put(key, shaped)
+        previewCache.put(key, shaped, previewStandardRate)
         return shaped
     }
 
@@ -782,9 +782,9 @@ object KitShaper {
         }
         val recipe = pad.renderRecipe
         val cfg = config ?: KitShapingConfig()
-        val rng = Random(cfg.seed xor 0x5A17)
         var vel = recipe?.velocity ?: 127
         if (recipe == null) {
+            val rng = Random(cfg.seed xor 0x5A17)
             for (p in padsInKit) {
                 val drawn = pickVelocityForPad(p.padIndex, cfg.dynamics, rng, isMelodic = p.malletPatch != null)
                 if (p.padIndex == pad.padIndex) {

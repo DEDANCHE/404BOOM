@@ -797,10 +797,11 @@ class JvmMidiService {
 
 internal class DesktopMidiInputReceiver(
     onNoteOn: (SeqAddress, Int, Long) -> Unit,
-    onControlChange: ((Int, Int, Int) -> Unit)?
+    onControlChange: ((Int, Int, Int) -> Unit)?,
+    onPerformance: ((Int, Int, Int) -> Unit)? = null
 ) : Receiver {
     // Running status and partial messages belong to one physical input only.
-    private val parser = SeqMidiInputParser(onNoteOn, onControlChange)
+    private val parser = SeqMidiInputParser(onNoteOn, onControlChange, onPerformance)
     @Volatile private var closed = false
 
     @Synchronized
@@ -815,7 +816,8 @@ internal class DesktopMidiInputReceiver(
 
 class JvmSeqMidiInputBackend(
     private val onNoteOn: (address: SeqAddress, velocity: Int, timestampNs: Long) -> Unit,
-    private val onControlChange: ((channel0: Int, ccNumber: Int, value: Int) -> Unit)? = null
+    private val onControlChange: ((channel0: Int, ccNumber: Int, value: Int) -> Unit)? = null,
+    private val onPerformance: ((Int, Int, Int) -> Unit)? = null
 ) : SeqMidiInputBackend {
     private val _connectedDevices = MutableStateFlow<List<String>>(emptyList())
     override val connectedDevices: StateFlow<List<String>> = _connectedDevices.asStateFlow()
@@ -829,7 +831,7 @@ class JvmSeqMidiInputBackend(
             runCatching {
                 val dev = MidiSystem.getMidiDevice(info)
                 if (dev is Sequencer || dev.maxTransmitters == 0) return@runCatching
-                val receiver = DesktopMidiInputReceiver(onNoteOn, onControlChange)
+                val receiver = DesktopMidiInputReceiver(onNoteOn, onControlChange, onPerformance)
                 val owned = !dev.isOpen
                 var transmitter: javax.sound.midi.Transmitter? = null
                 val cleanup = {

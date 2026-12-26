@@ -8,12 +8,13 @@ object NativeAudio {
     external fun service(handle: Long): Int
     external fun suspend(handle: Long, pause: Boolean)
     external fun device(handle: Long, deviceId: Int)
-    external fun load(handle: Long, pcm: ShortArray, hat: Int, stereo: Boolean, expressive: Boolean = false): Long
+    external fun load(handle: Long, pcm: ShortArray, hat: Int, stereo: Boolean, expressive: Boolean = false, strike: Int = 0): Long
+    external fun damp(handle: Long, sampleId: Long, ms: Int): Boolean
     external fun loadMallet(
         handle: Long, pcm: ShortArray, attacks: ShortArray, attackFrames: Int,
         tubeHz: Float, tubeQ: Float, motorHz: Float, motorDepth: Float, expressive: Boolean = false
     ): Long
-    external fun loadFm(handle: Long, pcm: ShortArray, attacks: ShortArray?, attackFrames: Int, hat: Int, expressive: Boolean = false): Long
+    external fun loadFm(handle: Long, pcm: ShortArray, attacks: ShortArray?, attackFrames: Int, hat: Int, expressive: Boolean = false, strike: Int = 0): Long
     external fun malletPedal(handle: Long, open: Boolean): Boolean
     external fun retire(handle: Long, sampleId: Long)
     external fun play(handle: Long, sampleId: Long, group: Int, frame: Long, gain: Float): Boolean
@@ -45,6 +46,15 @@ object NativeAudio {
 internal fun KitPad.expressiveStrikes(): Boolean =
     renderRecipe?.profile?.expressive == true && !preserveRenderedAudio && KitShaper.hasPatch(this) &&
         chipPatch == null && vintageDrumPatch == null && sub808Patch == null && drumPatch?.rhythmModel == null
+
+internal fun KitPad.strikeFamily(): Int = if (!expressiveStrikes()) 0 else when (voice) {
+    DrumVoice.KICK -> 1
+    DrumVoice.SNARE -> 2
+    DrumVoice.TOM -> 3
+    DrumVoice.OPEN_HAT, DrumVoice.CLOSED_HAT -> 4
+    DrumVoice.CYMBAL -> 5
+    else -> 0
+}
 
 data class PreviewPerformance(
     val bufferFrames: Int = 0,

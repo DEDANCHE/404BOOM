@@ -435,6 +435,7 @@ data class GeneratorUiState(
     val bankSnapshotActiveB: Set<Int> = emptySet(),
     val mutateIntensity: MutateIntensity = MutateIntensity.SUBTLE,
     val lastMidiCcReadout: String? = null,
+    val audition: GrooveAudition? = null,
     // In-memory last dropped slot index per collector bank
     val lastDroppedCollectorSlots: Map<Int, Int> = emptyMap(),
     // Persisted last SP-404 bank chosen in Export modal

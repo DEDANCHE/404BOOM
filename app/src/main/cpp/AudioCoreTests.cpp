@@ -15,6 +15,27 @@ using namespace boom;
 int main() {
     {
         Mixer mixer;
+        Sample cymbal, other;
+        cymbal.id=41; other.id=42;
+        cymbal.pcm.assign(2048,.2f); other.pcm.assign(2048,.1f);
+        cymbal.strike=Strike::Plate; cymbal.expressive=true;
+        for(auto* sample:{&cymbal,&other}) {
+            sample->refs=1;
+            Command play;play.kind=Kind::Play;play.sample=sample;
+            CHECK(mixer.enqueue(play));
+        }
+        std::array<float,256> out{};
+        mixer.render(out.data(),out.size());
+        Command close;close.kind=Kind::Damp;close.dampId=41;close.dampFrames=192;
+        CHECK(mixer.enqueue(close));
+        tracking=true;mixer.render(out.data(),out.size());tracking=false;
+        CHECK(cymbal.refs==0 && other.refs==1);
+        CHECK(out[0]>out[191] && out[255]>0.f);
+        for(int i=0;i<7;i++)mixer.render(out.data(),out.size());
+        CHECK(other.refs==0);
+    }
+    {
+        Mixer mixer;
         Sample pitched;
         pitched.pcm={.1f,.3f,.5f,.7f};
         SeqBank pattern;

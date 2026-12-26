@@ -18,7 +18,8 @@ import java.io.Closeable
 internal class SeqMidiInput(
     context: Context,
     private val onNoteOn: (address: SeqAddress, velocity: Int, timestampNs: Long) -> Unit,
-    private val onControlChange: ((channel: Int, cc: Int, value: Int) -> Unit)? = null
+    private val onControlChange: ((channel: Int, cc: Int, value: Int) -> Unit)? = null,
+    private val onPerformance: ((Int, Int, Int) -> Unit)? = null
 ) : SeqMidiInputBackend {
     private val midiManager: MidiManager? = context.applicationContext.getSystemService(MidiManager::class.java)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -115,7 +116,7 @@ internal class SeqMidiInput(
                         onNoteOn = { address, velocity, timestampNs ->
                             onNoteOn(address, velocity, timestampNs)
                         },
-                        onControlChange = onControlChange
+                        onControlChange = onControlChange, onPerformance = onPerformance
                     )
                     val receiver = object : MidiReceiver() {
                         override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {

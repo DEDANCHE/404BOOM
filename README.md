@@ -23,6 +23,16 @@ The Windows app supports local kit ZIP and folder exports, active kit packs, and
 3. Sculpt the selected pad in real time with the **8 contextual rotary knobs** (Android) or **8 flat sliders** (Desktop) across every engine including `[OLD]`, plus the compact 1-line Android quick bar (`[TWK]`, `A/B`, `UNDO`, `REROLL`, `MUTATE`), multi-level Undo/Redo (`Ctrl+Shift+Z` on Desktop), whole-bank A/B snapshots, and Android MIDI CC `1..8`.
 4. Save kits in the User Kit Vault, or use `[OPT]` → **EXPORT MODE** and then **EXPORT** to send a kit to the sampler or save it as files.
 
+### MIDI input and blind comparison
+
+Open **MIDI · A/B** in the pad tweak panel on Android or Windows. Scroll the toolbar horizontally on narrow screens.
+
+- Choose P1–P4 to recall a local controller profile. The default mapping plays notes 36–51 on channels 1–10 on the current grid. **LEARN NOTE** accepts any MIDI note and channel. Select a knob label and move a CC to bind it to that pad in that bank. A learned CC overrides its default. Incoming notes are never echoed to MIDI OUT.
+- Select SOFT, LINEAR, FIRM or HARD to change the velocity response. **CC4 HAT** reserves CC4 for the pedal while enabled. Position 0 lets the open hat decay naturally and 127 closes it in 8 ms. Polyphonic pressure damps the addressed plate. Channel pressure targets the last cymbal or open hat on that channel. Pressure below 16 is ignored.
+- Edit a pad, open **A/B LAB** and press A or B. **MATCH** reduces the louder side using the strongest 80 ms of each recording. **BLIND** randomly assigns X and Y. Use **REVEAL** after choosing a side. Start a groove to hear the selected take at the next pattern step. Closing the dialog restores normal playback. The comparison never replaces the kit or changes an export.
+
+New HYB rolls share shell and plate characteristics across related instruments. Boom Bap keeps a short main kick, dry snare and quieter ghost, with longer tom and cymbal decays. The generated settings are saved in the patch. No reference WAVs are bundled.
+
 ## Engines and instrument banks
 
 | Group | Tabs |
