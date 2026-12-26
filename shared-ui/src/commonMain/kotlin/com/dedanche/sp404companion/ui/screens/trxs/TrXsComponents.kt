@@ -578,14 +578,16 @@ fun TrXsWaveformView(
             val fStartIdx = (focusStart * audio.size).toInt().coerceIn(0, audio.size - 1)
             val fEndIdx = (focusEnd * audio.size).toInt().coerceIn(fStartIdx + 1, audio.size)
             val fSize = (fEndIdx - fStartIdx).coerceAtLeast(1)
-            val step = (fSize / cols).coerceAtLeast(1)
             FloatArray(cols) { c ->
-                val s = (fStartIdx + c * step).coerceIn(0, audio.size - 1)
-                val e = (fStartIdx + (c + 1) * step).coerceIn(s + 1, audio.size)
+                val s = (fStartIdx + (c.toLong() * fSize / cols).toInt()).coerceIn(0, audio.size - 1)
+                val e = (fStartIdx + ((c + 1L) * fSize / cols).toInt()).coerceIn(s + 1, audio.size)
+                val step = ((e - s) / 64).coerceAtLeast(1)
                 var mp = 0f
-                for (idx in s until e) {
+                var idx = s
+                while (idx < e) {
                     val a = abs(audio[idx].toFloat())
                     if (a > mp) mp = a
+                    idx += step
                 }
                 (mp / 32768f).coerceIn(0f, 1f)
             }
@@ -613,12 +615,16 @@ fun TrXsWaveformView(
                 .then(
                     if (slot.isUserSample && audio != null && audio.isNotEmpty()) {
                         Modifier.pointerInput(slot.padId, audio) {
+                            var dragStart = 0f
+                            var dragEnd = 1f
                             detectHorizontalDragGestures(
                                 onDragStart = { offset ->
                                     val w = size.width.toFloat().coerceAtLeast(1f)
+                                    dragStart = latestStartTrim
+                                    dragEnd = latestEndTrim
                                     val touchFrac = (latestFocusStart + (offset.x / w) * latestSpan).coerceIn(0f, 1f)
-                                    val distStart = abs(touchFrac - latestStartTrim)
-                                    val distEnd = abs(touchFrac - latestEndTrim)
+                                    val distStart = abs(touchFrac - dragStart)
+                                    val distEnd = abs(touchFrac - dragEnd)
                                     val picked = if (distStart <= distEnd) TrDragHandle.START else TrDragHandle.END
                                     activeHandle = picked
                                     zoomAnchorHandle = picked
@@ -639,18 +645,12 @@ fun TrXsWaveformView(
                                     change.consume()
                                     val w = size.width.toFloat().coerceAtLeast(1f)
                                     val deltaFrac = (dragAmount / w) * latestSpan
-                                    val curStart = latestStartTrim
-                                    val curEnd = latestEndTrim
                                     if (activeHandle == TrDragHandle.START) {
-                                        val newStart = (curStart + deltaFrac).coerceIn(0f, curEnd - 0.01f)
-                                        if (abs(newStart - curStart) > 0.0005f) {
-                                            latestOnTrimChange(newStart, curEnd)
-                                        }
+                                        dragStart = (dragStart + deltaFrac).coerceIn(0f, dragEnd - 0.01f)
+                                        latestOnTrimChange(dragStart, dragEnd)
                                     } else if (activeHandle == TrDragHandle.END) {
-                                        val newEnd = (curEnd + deltaFrac).coerceIn(curStart + 0.01f, 1f)
-                                        if (abs(newEnd - curEnd) > 0.0005f) {
-                                            latestOnTrimChange(curStart, newEnd)
-                                        }
+                                        dragEnd = (dragEnd + deltaFrac).coerceIn(dragStart + 0.01f, 1f)
+                                        latestOnTrimChange(dragStart, dragEnd)
                                     }
                                 }
                             )
@@ -950,10 +950,11 @@ fun TrAsciiPillButton(
     val effFg = if (enabled) fg else fg.copy(alpha = 0.35f)
     Box(
         modifier = modifier
+            .heightIn(min = 36.dp)
             .background(if (filled && enabled) effFg else bg)
             .border(1.dp, effFg)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 3.dp, vertical = 6.dp),
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(

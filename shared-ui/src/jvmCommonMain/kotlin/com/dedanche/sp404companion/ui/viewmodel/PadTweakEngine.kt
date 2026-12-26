@@ -223,6 +223,8 @@ object PadTweakEngine {
                     3 -> p.copy(drive = (p.drive + amount * 0.08f).coerceIn(0f, 0.60f))
                     4 -> p.copy(transientPunch = (p.transientPunch + amount * 0.12f).coerceIn(-1f, 1f))
                     5 -> p.copy(resonance = (p.resonance + amount * 0.10f).coerceIn(-0.5f, 0.5f))
+                    6 -> p.copy(characterA = (p.characterA + amount * 0.12f).coerceIn(0f, 1f))
+                    7 -> p.copy(characterB = (p.characterB + amount * 0.12f).coerceIn(0f, 1f))
                     else -> p
                 }
                 kp.copy(vintageDrumPatch = q.validated(), pcm = ShortArray(0), preserveRenderedAudio = false)

@@ -562,6 +562,7 @@ fun RandomPadGeneratorViewModel.openTrXsKitImpl(
     switchToTrXsTab: Boolean = false
 ) {
     if (source == null) return
+    trXsAudioPlayer.stop()
     cancelTrXsBackgroundJobs()
     val before = _state.value
     _state.update { it.copy(statusMessage = "OPENING TR-Xs KIT...") }
@@ -742,6 +743,7 @@ private suspend fun decodeSourceForTrXs(
         Triple(decoded.pcmData, decoded.sampleRate, decoded.channels.coerceIn(1, 2))
     }
     checkCancelled()
+    require(srcRate in 8000..192000) { "UNSUPPORTED SAMPLE RATE ($srcRate Hz)" }
     val targetSr = if (srcRate == 22050) 22050 else 44100
     val srcFrames = rawAudio.size.toLong() / channels
     val estDstShorts = (srcFrames * targetSr / srcRate).coerceAtLeast(1L) * channels
@@ -765,6 +767,7 @@ private suspend fun decodeSourceForTrXs(
 
 fun RandomPadGeneratorViewModel.loadTrXsSampleImpl(source: PlatformDocumentSource?) {
     if (source == null) return
+    trXsAudioPlayer.stop()
     cancelTrXsBackgroundJobs()
     val snap = _state.value
     val targetMachine = snap.trXsActiveMachine
@@ -826,6 +829,7 @@ fun RandomPadGeneratorViewModel.loadTrXsSampleImpl(source: PlatformDocumentSourc
 
 fun RandomPadGeneratorViewModel.loadTrXsSampleFolderImpl(folder: PlatformFolderSource?) {
     if (folder == null) return
+    trXsAudioPlayer.stop()
     cancelTrXsBackgroundJobs()
     val originalKit = _state.value.activeTrXsKit
     val targetMachine = originalKit.machine
@@ -860,16 +864,19 @@ fun RandomPadGeneratorViewModel.loadTrXsSampleFolderImpl(folder: PlatformFolderS
                 totalBytes += alloc
                 TrSampleClassifier.DiscoveredSample(cand.cleanName, audio, sr, ch)
             }
-            require(rejected == 0) { "$rejected AUDIO FILE(S) REJECTED - KIT UNCHANGED" }
-            folderName to decodedByPad
+            if (decodedByPad.isEmpty() && rejected > 0) {
+                error("$rejected AUDIO FILE(S) REJECTED - KIT UNCHANGED")
+            }
+            Triple(folderName, decodedByPad, rejected)
         }
 
         withContext(Dispatchers.Main.immediate) {
             ensureActive()
             result.fold(
-                onSuccess = { (folderName, mapping) ->
+                onSuccess = { (folderName, mapping, skippedCount) ->
+                    val skipSuffix = if (skippedCount > 0) " (SKIPPED $skippedCount)" else ""
                     if (mapping.isEmpty()) {
-                        _state.update { it.copy(statusMessage = "NO COMPATIBLE AUDIO FOUND IN '$folderName'") }
+                        _state.update { it.copy(statusMessage = "NO COMPATIBLE AUDIO FOUND IN '$folderName'$skipSuffix") }
                         return@fold
                     }
                     val live = _state.value

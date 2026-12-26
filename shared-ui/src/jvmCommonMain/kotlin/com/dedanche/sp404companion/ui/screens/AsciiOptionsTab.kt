@@ -147,18 +147,22 @@ fun AsciiOptionsTab(
                     viewModel.updateOptions(masterColorMode = next)
                 }
             }
-            if (!isDesktopPlatform || section == 2) {
+            if (!isDesktopPlatform) {
                 OptionRow(
                     label = "BUS FX ROUTING",
                     value = "[${state.busFxMode.label}]",
-                    fg = fg,
-                    valueColor = accent,
+                    fg = if (state.isExporting) dim else fg,
+                    valueColor = if (state.isExporting) dim else accent,
                     dim = dim
                 ) {
-                    val modes = BusFxRoutingMode.entries
-                    val next = modes[(modes.indexOf(state.busFxMode) + 1) % modes.size]
-                    viewModel.updateOptions(busFxMode = next)
+                    if (!state.isExporting) {
+                        val modes = BusFxRoutingMode.entries
+                        val next = modes[(modes.indexOf(state.busFxMode) + 1) % modes.size]
+                        viewModel.updateOptions(busFxMode = next)
+                    }
                 }
+            }
+            if (!isDesktopPlatform || section == 2) {
 
                 if (isDesktopPlatform) {
                     OptionRow("MIDI OUT PORT", selectedMidiPort ?: "AUTO", fg, fg, dim) {
@@ -204,9 +208,9 @@ fun AsciiOptionsTab(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
-                    val usbReady = state.usbConnected
-                    val midiFg = if (usbReady) fg else dim.copy(alpha = 0.5f)
-                    val midiAccent = if (usbReady) accent else dim.copy(alpha = 0.5f)
+                    val midiReady = viewModel.isHardwareMidiReady()
+                    val midiFg = if (midiReady) fg else dim.copy(alpha = 0.5f)
+                    val midiAccent = if (midiReady) accent else dim.copy(alpha = 0.5f)
                     val volBankIdx = state.midiLiveTarget.bankIndex ?: (state.hardwareInspectBank - 'A').coerceIn(0, 9)
                     val volBankChar = 'A' + volBankIdx
                     Row(
@@ -215,29 +219,29 @@ fun AsciiOptionsTab(
                     ) {
                         Text(
                             text = if (state.hardwareBus1FxOn) "[BUS1:ON]" else "[BUS1:BYP]",
-                            color = if (usbReady && state.hardwareBus1FxOn) bg else midiFg,
+                            color = if (midiReady && state.hardwareBus1FxOn) contrastOnFill(accent, bg) else midiFg,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
                                 .weight(1f)
-                                .background(if (usbReady && state.hardwareBus1FxOn) accent else bg)
+                                .background(if (midiReady && state.hardwareBus1FxOn) accent else bg)
                                 .border(1.dp, midiAccent)
-                                .clickable(enabled = usbReady) { viewModel.toggleHardwareBusFx(Sp404FxBus.BUS_1) }
+                                .clickable(enabled = midiReady) { viewModel.toggleHardwareBusFx(Sp404FxBus.BUS_1) }
                                 .padding(vertical = 6.dp),
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                         Text(
                             text = if (state.hardwareBus2FxOn) "[BUS2:ON]" else "[BUS2:BYP]",
-                            color = if (usbReady && state.hardwareBus2FxOn) bg else midiFg,
+                            color = if (midiReady && state.hardwareBus2FxOn) contrastOnFill(accent, bg) else midiFg,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
                                 .weight(1f)
-                                .background(if (usbReady && state.hardwareBus2FxOn) accent else bg)
+                                .background(if (midiReady && state.hardwareBus2FxOn) accent else bg)
                                 .border(1.dp, midiAccent)
-                                .clickable(enabled = usbReady) { viewModel.toggleHardwareBusFx(Sp404FxBus.BUS_2) }
+                                .clickable(enabled = midiReady) { viewModel.toggleHardwareBusFx(Sp404FxBus.BUS_2) }
                                 .padding(vertical = 6.dp),
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
@@ -248,7 +252,7 @@ fun AsciiOptionsTab(
                             fontSize = 10.sp,
                             modifier = Modifier
                                 .border(1.dp, midiFg)
-                                .clickable(enabled = usbReady) {
+                                .clickable(enabled = midiReady) {
                                     val levels = listOf(40, 75, 100, 127)
                                     val cur = levels.indexOfFirst { it >= state.hardwareBankVolume }
                                     val next = levels[(cur + 1) % levels.size]
@@ -263,7 +267,7 @@ fun AsciiOptionsTab(
                             fontSize = 10.sp,
                             modifier = Modifier
                                 .border(1.dp, dim)
-                                .clickable(enabled = usbReady) { viewModel.triggerChromaticNote(state.rootNote) }
+                                .clickable(enabled = midiReady) { viewModel.triggerChromaticNote(state.rootNote) }
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                         )
                     }
@@ -280,7 +284,7 @@ fun AsciiOptionsTab(
                             fontSize = 10.sp,
                             modifier = Modifier
                                 .border(1.dp, dim)
-                                .clickable { fxBusSel = if (fxBusSel == Sp404FxBus.BUS_1) Sp404FxBus.BUS_2 else Sp404FxBus.BUS_1 }
+                                .clickable(enabled = midiReady) { fxBusSel = if (fxBusSel == Sp404FxBus.BUS_1) Sp404FxBus.BUS_2 else Sp404FxBus.BUS_1 }
                                 .padding(horizontal = 6.dp, vertical = 5.dp)
                         )
                         Text(
@@ -290,7 +294,7 @@ fun AsciiOptionsTab(
                             fontSize = 10.sp,
                             modifier = Modifier
                                 .border(1.dp, dim)
-                                .clickable { fxCtrlIdx = if (fxCtrlIdx >= 6) 1 else fxCtrlIdx + 1 }
+                                .clickable(enabled = midiReady) { fxCtrlIdx = if (fxCtrlIdx >= 6) 1 else fxCtrlIdx + 1 }
                                 .padding(horizontal = 6.dp, vertical = 5.dp)
                         )
                         HARDWARE_CC_PRESETS.forEach { v ->
@@ -302,7 +306,7 @@ fun AsciiOptionsTab(
                                 modifier = Modifier
                                     .weight(1f)
                                     .border(1.dp, dim)
-                                    .clickable(enabled = usbReady) { viewModel.sendHardwareBusFxParam(fxBusSel, fxCtrlIdx, v) }
+                                    .clickable(enabled = midiReady) { viewModel.sendHardwareBusFxParam(fxBusSel, fxCtrlIdx, v) }
                                     .padding(vertical = 5.dp),
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
@@ -561,8 +565,8 @@ fun AsciiOptionsTab(
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
-                Text("Ctrl + Tab switches themes in the main window. Add Shift to go back.",
-                    color = dim, fontSize = 13.sp)
+                Text("Ctrl+Tab switches themes. Shortcuts: Ctrl+G roll, Ctrl+S quick WAV, Ctrl+E export, Ctrl+Z undo, Ctrl+R reroll, Ctrl+M mutate, Ctrl+L lock, Space groove, 1-4/Q-R/A-F/Z-V play pads.",
+                    color = dim, fontSize = 12.sp)
             } else if (!isDesktopPlatform) {
                 Row(
                     modifier = Modifier
@@ -604,7 +608,7 @@ fun AsciiOptionsTab(
                     )
                 }
             }
-            if (!isDesktopPlatform || section == 1) {
+            if (!isDesktopPlatform) {
                 OptionRow(
                     label = "PREVIEW AUDIO OUT",
                     value = "[${state.previewAudioRouting.label}]",
@@ -614,7 +618,8 @@ fun AsciiOptionsTab(
                 ) {
                     viewModel.togglePreviewAudioRouting()
                 }
-
+            }
+            if (!isDesktopPlatform || section == 1) {
                 OptionRow(
                     label = "NATIVE C++ SVF MACRO",
                     value = "[${state.liveMacroFilter.label}]",
@@ -637,17 +642,32 @@ fun AsciiOptionsTab(
                 }
             }
             if (!isDesktopPlatform || section == 0) {
+                var unlockArmed by remember { mutableStateOf(false) }
+                LaunchedEffect(unlockArmed) {
+                    if (unlockArmed) {
+                        kotlinx.coroutines.delay(3000L)
+                        unlockArmed = false
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, fg)
-                        .clickable { viewModel.unlockAllPads() }
+                        .background(if (unlockArmed) accent else Color.Transparent)
+                        .border(1.dp, if (unlockArmed) accent else fg)
+                        .clickable {
+                            if (unlockArmed) {
+                                unlockArmed = false
+                                viewModel.unlockAllPads()
+                            } else {
+                                unlockArmed = true
+                            }
+                        }
                         .padding(10.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "[ UNLOCK ALL PADS (ALL ENGINES) ]",
-                        color = fg,
+                        text = if (unlockArmed) "[ CONFIRM UNLOCK ALL? ]" else "[ UNLOCK ALL PADS (ALL ENGINES) ]",
+                        color = if (unlockArmed) contrastOnFill(accent, bg) else fg,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold
                     )

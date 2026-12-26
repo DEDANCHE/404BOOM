@@ -194,7 +194,7 @@ fun RandomPadGeneratorViewModel.toggleMidiClockSyncImpl() {
 }
 
 fun RandomPadGeneratorViewModel.toggleHardwareBusFxImpl(bus: Sp404FxBus) {
-    if (!_state.value.usbConnected) {
+    if (!isHardwareMidiReady()) {
         _state.update { it.copy(statusMessage = "SP-404MKII NOT CONNECTED") }
         return
     }
@@ -215,7 +215,7 @@ fun RandomPadGeneratorViewModel.toggleHardwareBusFxImpl(bus: Sp404FxBus) {
 }
 
 fun RandomPadGeneratorViewModel.sendHardwareBusFxParamImpl(bus: Sp404FxBus, paramIdx: Int, value: Int) {
-    if (!_state.value.usbConnected) {
+    if (!isHardwareMidiReady()) {
         _state.update { it.copy(statusMessage = "SP-404MKII NOT CONNECTED") }
         return
     }
@@ -225,7 +225,7 @@ fun RandomPadGeneratorViewModel.sendHardwareBusFxParamImpl(bus: Sp404FxBus, para
 }
 
 fun RandomPadGeneratorViewModel.setHardwareBankVolumeImpl(bankIdx: Int, level: Int) {
-    if (!_state.value.usbConnected) {
+    if (!isHardwareMidiReady()) {
         _state.update { it.copy(statusMessage = "SP-404MKII NOT CONNECTED") }
         return
     }

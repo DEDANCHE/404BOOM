@@ -164,7 +164,7 @@ fun AsciiPadBlenderModal(
                 dim = dim
             ) {
                 if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                slotA = if (filledIndices.size >= 2) {
+                slotA = if (filledIndices.isNotEmpty()) {
                     val pos = filledIndices.indexOf(slotA)
                     filledIndices[(pos + 1) % filledIndices.size]
                 } else (slotA + 1) % 16
@@ -177,7 +177,7 @@ fun AsciiPadBlenderModal(
                 dim = dim
             ) {
                 if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                slotB = if (filledIndices.size >= 2) {
+                slotB = if (filledIndices.isNotEmpty()) {
                     val pos = filledIndices.indexOf(slotB)
                     filledIndices[(pos + 1) % filledIndices.size]
                 } else (slotB + 1) % 16
@@ -428,64 +428,74 @@ fun AsciiSampleChopModal(
             OptionRow(
                 label = "SLICE MODE",
                 value = "[${chopMode.label}]",
-                fg = fg,
-                valueColor = accent,
+                fg = if (isChopping) dim else fg,
+                valueColor = if (isChopping) dim else accent,
                 dim = dim
             ) {
-                val list = ChopMode.entries
-                chopMode = list[(list.indexOf(chopMode) + 1) % list.size]
+                if (!isChopping) {
+                    val list = ChopMode.entries
+                    chopMode = list[(list.indexOf(chopMode) + 1) % list.size]
+                }
             }
             if (chopMode == ChopMode.TRANSIENT_AUTO) {
                 OptionRow(
                     label = "TRANSIENT SENS",
                     value = "[${(sensitivity * 100).roundToInt()}%]",
-                    fg = fg,
-                    valueColor = fg,
+                    fg = if (isChopping) dim else fg,
+                    valueColor = if (isChopping) dim else fg,
                     dim = dim
                 ) {
-                    val opts = listOf(0.25f, 0.45f, 0.65f, 0.85f)
-                    sensitivity = opts[(opts.indexOf(sensitivity) + 1) % opts.size]
+                    if (!isChopping) {
+                        val opts = listOf(0.25f, 0.45f, 0.65f, 0.85f)
+                        sensitivity = opts[(opts.indexOf(sensitivity) + 1) % opts.size]
+                    }
                 }
             }
             OptionRow(
                 label = "RESAMPLE PITCH",
                 value = "[${if (pitchSemis >= 0f) "+" else ""}${pitchSemis.roundToInt()} ST]",
-                fg = fg,
-                valueColor = accent,
+                fg = if (isChopping) dim else fg,
+                valueColor = if (isChopping) dim else accent,
                 dim = dim
             ) {
-                val opts = listOf(-12f, -7f, -5f, -2f, 0f, 2f, 5f, 7f, 12f)
-                pitchSemis = opts[(opts.indexOf(pitchSemis) + 1) % opts.size]
+                if (!isChopping) {
+                    val opts = listOf(-12f, -7f, -5f, -2f, 0f, 2f, 5f, 7f, 12f)
+                    pitchSemis = opts[(opts.indexOf(pitchSemis) + 1) % opts.size]
+                }
             }
             OptionRow(
                 label = "COLOR FX",
                 value = "[${chopColor.label}]",
-                fg = fg,
-                valueColor = fg,
+                fg = if (isChopping) dim else fg,
+                valueColor = if (isChopping) dim else fg,
                 dim = dim
             ) {
-                val list = MasterColorMode.entries
-                chopColor = list[(list.indexOf(chopColor) + 1) % list.size]
+                if (!isChopping) {
+                    val list = MasterColorMode.entries
+                    chopColor = list[(list.indexOf(chopColor) + 1) % list.size]
+                }
             }
             OptionRow(
                 label = "CHOKE MUTE GRP",
                 value = if (chokeGroup > 0) "[MG $chokeGroup]" else "[OFF]",
-                fg = fg,
-                valueColor = fg,
+                fg = if (isChopping) dim else fg,
+                valueColor = if (isChopping) dim else fg,
                 dim = dim
             ) {
-                chokeGroup = if (chokeGroup >= 2) 0 else chokeGroup + 1
+                if (!isChopping) {
+                    chokeGroup = if (chokeGroup >= 2) 0 else chokeGroup + 1
+                }
             }
             val estBpm = state.importedEstimatedBpm
             if (estBpm != null) {
                 OptionRow(
                     label = "APPLY EST TEMPO",
                     value = if (applyEstBpm) "[YES (~${estBpm.roundToInt()})]" else "[NO]",
-                    fg = fg,
-                    valueColor = accent,
+                    fg = if (isChopping) dim else fg,
+                    valueColor = if (isChopping) dim else accent,
                     dim = dim
                 ) {
-                    applyEstBpm = !applyEstBpm
+                    if (!isChopping) applyEstBpm = !applyEstBpm
                 }
             }
 
@@ -514,7 +524,7 @@ fun AsciiSampleChopModal(
             ) {
                 Text(
                     text = "[ PLAY SAMPLE ]",
-                    color = fg,
+                    color = if (!isChopping) fg else dim,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -523,8 +533,8 @@ fun AsciiSampleChopModal(
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .border(1.dp, fg)
-                        .clickable {
+                        .border(1.dp, if (!isChopping) fg else dim)
+                        .clickable(enabled = !isChopping) {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.clearPreviewError()
                             viewModel.auditionImportedSample(pitchSemis)

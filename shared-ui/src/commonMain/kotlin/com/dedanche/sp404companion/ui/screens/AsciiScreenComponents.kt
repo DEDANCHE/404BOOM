@@ -272,7 +272,8 @@ fun AsciiActionButton(
                 fontFamily = FontFamily.SansSerif,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
@@ -298,7 +299,9 @@ fun AsciiActionButton(
                 color = if (enabled) fg else fg.copy(alpha = 0.4f),
                 fontFamily = FontFamily.Monospace,
                 fontSize = if (isDesktopPlatform) 16.sp else 13.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
@@ -332,6 +335,7 @@ fun AsciiExportCheckboxRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = if (isDesktopPlatform) 30.dp else 38.dp)
             .background(if (checked && enabled) accent.copy(alpha = 0.14f) else bg)
             .border(1.dp, if (!enabled) dim.copy(alpha = 0.35f) else if (checked) accent else dim)
             .clickable(enabled = enabled, onClick = onToggle)
@@ -413,25 +417,38 @@ fun AsciiOledPeakMeter(
     modifier: Modifier,
     onToggleGroove: (() -> Unit)?
 ) {
-    val vuBars by peakBars.collectAsState()
+    val vuBarsState = peakBars.collectAsState()
     if (expanded) {
-        val meter = modifier.fillMaxWidth().height(16.dp).semantics { contentDescription = "Peak meter" }
+        val meter = modifier
+            .height(if (isDesktopPlatform) 18.dp else 24.dp)
+            .semantics { contentDescription = "Peak meter" }
         val action = if (onToggleGroove == null) meter else meter.clickable(
             onClickLabel = if (groovePlaying) "Stop groove" else "Start groove",
             onClick = onToggleGroove
         )
-        Row(
-            modifier = action.border(1.dp, if (groovePlaying) accent else fg.copy(alpha = 0.35f))
-                .padding(horizontal = 3.dp, vertical = 3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            repeat(8) { segment ->
-                val color = if (segment < vuBars) peakSegmentColor(segment) else fg.copy(alpha = 0.18f)
-                Box(Modifier.weight(1f).fillMaxHeight().background(color))
-            }
-        }
+        Box(
+            modifier = action
+                .border(1.dp, if (groovePlaying) accent else fg.copy(alpha = 0.35f))
+                .padding(horizontal = 3.dp, vertical = 3.dp)
+                .drawBehind {
+                    val bars = vuBarsState.value
+                    val gap = 2.dp.toPx()
+                    val segCount = 8
+                    val segW = ((size.width - gap * (segCount - 1)) / segCount).coerceAtLeast(1f)
+                    val dimSeg = fg.copy(alpha = 0.18f)
+                    for (segment in 0 until segCount) {
+                        val color = if (segment < bars) peakSegmentColor(segment) else dimSeg
+                        drawRect(
+                            color = color,
+                            topLeft = Offset(segment * (segW + gap), 0f),
+                            size = Size(segW, size.height)
+                        )
+                    }
+                }
+        )
         return
     }
+    val vuBars = vuBarsState.value
     val vuAscii = remember(vuBars, fg) {
         buildAnnotatedString {
             append('[')
@@ -453,7 +470,7 @@ fun AsciiOledPeakMeter(
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         softWrap = false,
-        modifier = if (onToggleGroove == null) Modifier.padding(start = 4.dp) else Modifier
+        modifier = if (onToggleGroove == null) modifier.padding(start = 4.dp) else modifier
             .clickable(onClickLabel = if (groovePlaying) "Stop groove" else "Start groove", onClick = onToggleGroove)
             .padding(start = 4.dp)
     )

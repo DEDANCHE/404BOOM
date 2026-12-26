@@ -615,8 +615,24 @@ fun TrXsManagerScreen(
         AlertDialog(
             onDismissRequest = { confirmConversion = false },
             containerColor = bg,
-            title = { Text("CONVERT -> ${conversionTarget.machine.displayName}", color = accent) },
-            text = { Text(warning, color = fg) },
+            modifier = Modifier.border(1.5.dp, accent),
+            title = {
+                Text(
+                    "CONVERT -> ${conversionTarget.machine.displayName}",
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    warning,
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp
+                )
+            },
             confirmButton = {
                 TrAsciiPillButton("[REPLACE]", palette.danger, bg) {
                     confirmConversion = false

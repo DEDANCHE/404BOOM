@@ -32,12 +32,31 @@ fun AsciiTheme.cycleDesktopTheme(reverse: Boolean): AsciiTheme {
     return desktopThemes[(index + if (reverse) desktopThemes.size - 1 else 1) % desktopThemes.size]
 }
 
+private val DefaultTrSurface = TrManagerSurface(
+    window = Color(0xFF141619),
+    panel = Color(0xFF1E2227),
+    panelHigh = Color(0xFF282D34),
+    panelLow = Color(0xFF101214),
+    header = Color(0xFF1A1E22),
+    control = Color(0xFF2A3038),
+    controlHover = Color(0xFF353C46),
+    controlPress = Color(0xFF1D2126),
+    border = Color(0xFF3C444F),
+    text = Color(0xFFE6EAEE),
+    muted = Color(0xFF98A2AD),
+    accent = Color(0xFFF04424),
+    accentHover = Color(0xFFFF5C3D),
+    accentDark = Color(0xFF9E2B15),
+    signal = Color(0xFF4ADE80),
+    screen = Color(0xFF0A0C0E)
+)
+
 @Composable
 internal fun DialogChoice(
     label: String, modifier: Modifier = Modifier, active: Boolean = false,
     enabled: Boolean = true, primary: Boolean = false, onClick: () -> Unit
 ) {
-    val tr = checkNotNull(LocalTrManagerSurface.current)
+    val tr = LocalTrManagerSurface.current ?: DefaultTrSurface
     val shape = RoundedCornerShape(6.dp)
     val fill = when {
         primary && enabled -> tr.accent
@@ -63,7 +82,7 @@ internal fun DialogChoice(
 
 @Composable
 internal fun DialogHeading(title: String, detail: String) {
-    val tr = checkNotNull(LocalTrManagerSurface.current)
+    val tr = LocalTrManagerSurface.current ?: DefaultTrSurface
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(4.dp, 24.dp).background(tr.accent))
         Spacer(Modifier.width(10.dp))
@@ -79,14 +98,18 @@ internal fun DesktopKitExport(
     onOpenBatch: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val tr = checkNotNull(LocalTrManagerSurface.current)
-    val ready = !state.isExporting && state.exportWavFormats.isNotEmpty()
-    val pads = state.activePads.count { !it.isEmptyCollectorSlot() && it.kitPad.pcm.isNotEmpty() }
-    val size = remember(state.activePads, state.exportWavFormats, state.exportStereo, state.exportAsZip) {
-        String.format(Locale.ROOT, "%.2f MiB", state.estimatedExportBytes() / 1048576.0)
+    val tr = LocalTrManagerSurface.current ?: DefaultTrSurface
+    val exportTab = viewModel.resolveExportTab(state)
+    val exportState = if (exportTab == state.activeTab) state else state.copy(activeTab = exportTab)
+    val hasProtectedCollectorPads = exportTab == 20 &&
+        exportState.activePads.any { it.collectorRecovery != null || it.collectorMemoryDeferred }
+    val ready = !state.isExporting && state.exportWavFormats.isNotEmpty() && !hasProtectedCollectorPads
+    val pads = exportState.activePads.count { !it.isEmptyCollectorSlot() && it.kitPad.pcm.isNotEmpty() }
+    val size = remember(exportState.activePads, state.exportWavFormats, state.exportStereo, state.exportAsZip) {
+        String.format(Locale.ROOT, "%.2f MiB", exportState.estimatedExportBytes() / 1048576.0)
     }
-    var bank by remember(state.activeTab, state.activeCollectorBankIndex) {
-        mutableStateOf(if (state.isPadsTab) 'A' + state.activeCollectorBankIndex.coerceIn(0, 9)
+    var bank by remember(exportTab, state.activeCollectorBankIndex) {
+        mutableStateOf(if (exportTab == 20) 'A' + state.activeCollectorBankIndex.coerceIn(0, 9)
             else state.lastExportBank ?: 'A')
     }
     val queued = state.batchQueue.containsKey(bank)
@@ -142,7 +165,7 @@ internal fun DesktopKitExport(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DialogChoice(if (queued) "Replace queued bank $bank" else "Queue bank $bank",
-                    Modifier.weight(1f), enabled = !state.isExporting && pads > 0) {
+                    Modifier.weight(1f), enabled = !state.isExporting && pads > 0 && !hasProtectedCollectorPads) {
                     viewModel.queueActiveKitToBank(bank)
                 }
                 DialogChoice("Open queue (${state.batchQueue.size})", Modifier.weight(1f),
@@ -156,7 +179,7 @@ internal fun DesktopKitExport(
             DialogChoice("Cancel", Modifier.weight(1f), onClick = onDismiss)
             DialogChoice("Export bank $bank  ·  " + if (state.exportAsZip) "ZIP" else "WAV folder",
                 Modifier.weight(2f), enabled = ready && pads > 0, primary = true) {
-                viewModel.recordLastExportBank(bank)
+                if (exportTab != 20) viewModel.recordLastExportBank(bank)
                 onDismiss()
                 viewModel.requestKitExport(bank, exportUsb = false, exportFile = true) { }
             }

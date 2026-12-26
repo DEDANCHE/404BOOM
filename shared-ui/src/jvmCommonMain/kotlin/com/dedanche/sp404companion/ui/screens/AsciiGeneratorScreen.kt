@@ -21,6 +21,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -230,17 +232,29 @@ fun AsciiGeneratorScreen(
     PlatformBackHandler(enabled = slicing && studio.full && !studio.showExport) {
         if (!studio.saving && !studio.analysing) studio.full = false
     }
-    val pressedPadKeys = remember(state.activeTab, studio) { mutableSetOf<Key>() }
-    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(windowFocused, studio.showExport, showOptionsPopup) {
-        if (!windowFocused || studio.showExport || showOptionsPopup) {
-            pressedPadKeys.clear()
-            if (slicing) studio.stopPreview?.invoke()
-        }
+    PlatformBackHandler(enabled = !isDesktopPlatform && !state.isEngineTab && !(slicing && studio.full) &&
+        !(showOptionsPopup || showGenrePicker || showScalePicker || showBankPicker || showVaultModal ||
+            showBatchModal || showBlendModal || showPadTweakPopup || padActionPopupIndex != null || state.showSampleChopModal)
+    ) {
+        viewModel.setTab(viewModel.lastKitTab)
     }
     val hasOpenModal = showOptionsPopup || studio.showExport || showGenrePicker || showScalePicker || showBankPicker ||
         showVaultModal || showBatchModal || showBlendModal || showPadTweakPopup ||
         padActionPopupIndex != null || state.showSampleChopModal
+    val pressedPadKeys = remember(state.activeTab, studio) { mutableSetOf<Key>() }
+    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(windowFocused, hasOpenModal) {
+        if (!windowFocused || hasOpenModal) {
+            pressedPadKeys.clear()
+            if (slicing) studio.stopPreview?.invoke()
+        }
+    }
+    val rootFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(hasOpenModal, state.activeTab) {
+        if (isDesktopPlatform && !hasOpenModal) {
+            runCatching { rootFocusRequester.requestFocus() }
+        }
+    }
 
     val rootBgModifier = if (trSurface != null) {
         Modifier.background(
@@ -260,6 +274,7 @@ fun AsciiGeneratorScreen(
             .then(rootBgModifier)
             .systemBarsPadding()
             .padding(8.dp)
+            .focusRequester(rootFocusRequester)
             .focusable()
             .onPreviewKeyEvent { event ->
                 val padIdx = padIndexForKey(event.key) ?: return@onPreviewKeyEvent false
@@ -291,14 +306,9 @@ fun AsciiGeneratorScreen(
         val isLandscape = isDesktopPlatform || screenWidth > maxHeight || isWideScreen
         LaunchedEffect(
             state.activeTab,
+            state.activeCollectorBankIndex,
             isLandscape,
-            showGenrePicker,
-            showScalePicker,
-            showBankPicker,
-            showVaultModal,
-            showBatchModal,
-            showBlendModal,
-            state.showSampleChopModal
+            hasOpenModal
         ) {
             activeDrag = null
         }
@@ -570,7 +580,8 @@ fun AsciiGeneratorScreen(
                             color = accent,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
                         )
                         Text("[X]", color = accent, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                     }
@@ -646,7 +657,9 @@ fun AsciiGeneratorScreen(
                         color = accent,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
-                        modifier = Modifier.clickable { showFolders = !showFolders }
+                        modifier = Modifier
+                            .clickable { showFolders = !showFolders }
+                            .padding(vertical = if (isDesktopPlatform) 2.dp else 6.dp)
                     )
                     if (showFolders) {
                         SelectionContainer {
@@ -774,13 +787,12 @@ fun AsciiGeneratorScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(bg.copy(alpha = 0.78f))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = { padActionPopupIndex = null }
                         )
-                        .padding(16.dp),
+                        .padding(if (isDesktopPlatform) 16.dp else 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(
@@ -1004,6 +1016,9 @@ fun AsciiGeneratorScreen(
                 Text(
                     text = if (targetLabel != null) {
                         "[+ ${drag.label.take(10)} -> $targetLabel]"
+                    } else if (isDesktopPlatform) {
+                        val bIdx = state.activeCollectorBankIndex.coerceIn(0, 9)
+                        "[DRAG ${drag.label.take(10)} -> SP404 B${'A' + bIdx}]"
                     } else {
                         "[DRAG ${drag.label.take(10)} -> 404 / 6S / 8S]"
                     },

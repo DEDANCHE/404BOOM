@@ -4,7 +4,9 @@ import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -13,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -166,35 +169,59 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                                 onOpenPadTweak = onOpenPadTweak
                             )
                         }
-                        AsciiPadMatrix(
-                            state = state,
-                            isLandscape = true,
-                            fg = primaryGridColor,
-                            bg = bg,
-                            dim = dim,
-                            prismColors = prismColors,
-                            viewModel = viewModel,
-                            enableDragDrop = !isPads && isDesktopPlatform,
-                            onPadDragMove = drag::onMove,
-                            onPadDragEnd = drag::onEnd,
-                            onPadDragCancel = drag::onCancel,
-                            onOpenPadActions = onOpenPadActions,
-                            onOpenPadTweak = onOpenPadTweak,
-                            modifier = Modifier.weight(1f).fillMaxWidth()
-                        )
                         if (!isDesktopPlatform && !isPads) {
-                            AsciiRotaryKnobPanel(
+                            Row(
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AsciiPadMatrix(
+                                    state = state,
+                                    isLandscape = true,
+                                    fg = primaryGridColor,
+                                    bg = bg,
+                                    dim = dim,
+                                    prismColors = prismColors,
+                                    viewModel = viewModel,
+                                    enableDragDrop = false,
+                                    onPadDragMove = drag::onMove,
+                                    onPadDragEnd = drag::onEnd,
+                                    onPadDragCancel = drag::onCancel,
+                                    onOpenPadActions = onOpenPadActions,
+                                    onOpenPadTweak = onOpenPadTweak,
+                                    modifier = Modifier.weight(1.3f).fillMaxHeight()
+                                )
+                                AsciiRotaryKnobPanel(
+                                    state = state,
+                                    haptics = haptics,
+                                    isLandscape = true,
+                                    bg = bg,
+                                    fg = primaryGridColor,
+                                    onSetKnob = { specId, value ->
+                                        viewModel.setSelectedPadKnob(specId, value)
+                                    },
+                                    onLivePreview = { specId, value ->
+                                        viewModel.setSelectedPadKnob(specId, value, playPreview = true, persist = false)
+                                    },
+                                    modifier = Modifier.weight(1f).fillMaxHeight()
+                                )
+                            }
+                        } else {
+                            AsciiPadMatrix(
                                 state = state,
-                                haptics = haptics,
                                 isLandscape = true,
-                                bg = bg,
                                 fg = primaryGridColor,
-                                onSetKnob = { specId, value ->
-                                    viewModel.setSelectedPadKnob(specId, value)
-                                },
-                                onLivePreview = { specId, value ->
-                                    viewModel.setSelectedPadKnob(specId, value, playPreview = true, persist = false)
-                                }
+                                bg = bg,
+                                dim = dim,
+                                prismColors = prismColors,
+                                viewModel = viewModel,
+                                enableDragDrop = !isPads && isDesktopPlatform,
+                                onPadDragMove = drag::onMove,
+                                onPadDragEnd = drag::onEnd,
+                                onPadDragCancel = drag::onCancel,
+                                onOpenPadActions = onOpenPadActions,
+                                onOpenPadTweak = onOpenPadTweak,
+                                modifier = Modifier.weight(1f).fillMaxWidth()
                             )
                         }
                         if (!isPads && isDesktopPlatform) {
@@ -316,7 +343,8 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                             },
                             onLivePreview = { specId, value ->
                                 viewModel.setSelectedPadKnob(specId, value, playPreview = true, persist = false)
-                            }
+                            },
+                            modifier = Modifier.heightIn(max = 180.dp)
                         )
                     }
                     if (!isPads && isDesktopPlatform) {
@@ -403,6 +431,7 @@ private fun AndroidPadQuickBar(
     accent: Color,
     onOpenPadTweak: (Int) -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
     val idx = state.selectedPadIndex.coerceIn(0, 15)
     val slot = state.activePads.getOrNull(idx)
     val isEmpty = slot == null || slot.isEmptyCollectorSlot()
@@ -429,71 +458,92 @@ private fun AndroidPadQuickBar(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .weight(1f)
+                .heightIn(min = 32.dp)
                 .border(1.dp, if (canTwk) accent else dim.copy(alpha = 0.45f))
                 .clickable(enabled = canTwk, role = Role.Button) {
-                    viewModel.selectPadForTweaking(idx)
+                    if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onOpenPadTweak(idx)
                 }
-                .padding(horizontal = 5.dp, vertical = 5.dp)
+                .padding(horizontal = 5.dp, vertical = 7.dp)
         )
-        val canUndo = canTwk && state.canUndoSelectedPad
-        val comparingOrig = state.isAbComparingOriginal
-        Text(
-            text = if (comparingOrig) "A*" else "A/B",
-            color = if (canUndo) (if (comparingOrig) bg else accent) else dim.copy(alpha = 0.45f),
-            fontFamily = FontFamily.Monospace,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier
-                .then(if (canUndo && comparingOrig) Modifier.background(accent) else Modifier)
-                .border(1.dp, if (canUndo) accent else dim.copy(alpha = 0.45f))
-                .clickable(enabled = canUndo, role = Role.Button) { viewModel.toggleSelectedPadAB() }
-                .padding(horizontal = 4.dp, vertical = 5.dp)
-        )
-        Text(
-            text = "UNDO",
-            color = if (canUndo) fg else dim.copy(alpha = 0.45f),
-            fontFamily = FontFamily.Monospace,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier
-                .border(1.dp, if (canUndo) fg else dim.copy(alpha = 0.45f))
-                .clickable(enabled = canUndo, role = Role.Button) { viewModel.undoSelectedPadEdit() }
-                .padding(horizontal = 4.dp, vertical = 5.dp)
-        )
-        val canRedo = canTwk && state.canRedoSelectedPad
-        if (canRedo) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val canUndo = canTwk && state.canUndoSelectedPad
+            val comparingOrig = state.isAbComparingOriginal
             Text(
-                text = "RDO",
-                color = accent,
+                text = if (comparingOrig) "A*" else "A/B",
+                color = if (canUndo) (if (comparingOrig) contrastOnFill(accent, bg) else accent) else dim.copy(alpha = 0.45f),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 softWrap = false,
                 modifier = Modifier
-                    .border(1.dp, accent)
-                    .clickable(role = Role.Button) { viewModel.redoSelectedPadEdit() }
-                    .padding(horizontal = 4.dp, vertical = 5.dp)
+                    .heightIn(min = 32.dp)
+                    .then(if (canUndo && comparingOrig) Modifier.background(accent) else Modifier)
+                    .border(1.dp, if (canUndo) accent else dim.copy(alpha = 0.45f))
+                    .clickable(enabled = canUndo, role = Role.Button) {
+                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.toggleSelectedPadAB()
+                    }
+                    .padding(horizontal = 5.dp, vertical = 7.dp)
+            )
+            Text(
+                text = "UNDO",
+                color = if (canUndo) fg else dim.copy(alpha = 0.45f),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .heightIn(min = 32.dp)
+                    .border(1.dp, if (canUndo) fg else dim.copy(alpha = 0.45f))
+                    .clickable(enabled = canUndo, role = Role.Button) {
+                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.undoSelectedPadEdit()
+                    }
+                    .padding(horizontal = 5.dp, vertical = 7.dp)
+            )
+            val canRedo = canTwk && state.canRedoSelectedPad
+            Text(
+                text = "RDO",
+                color = if (canRedo) accent else dim.copy(alpha = 0.45f),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .heightIn(min = 32.dp)
+                    .border(1.dp, if (canRedo) accent else dim.copy(alpha = 0.45f))
+                    .clickable(enabled = canRedo, role = Role.Button) {
+                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.redoSelectedPadEdit()
+                    }
+                    .padding(horizontal = 5.dp, vertical = 7.dp)
+            )
+            Text(
+                text = state.mutateIntensity.label.take(3),
+                color = if (canEdit) accent else dim.copy(alpha = 0.45f),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .heightIn(min = 32.dp)
+                    .border(1.dp, if (canEdit) accent else dim.copy(alpha = 0.45f))
+                    .clickable(enabled = canEdit, role = Role.Button) {
+                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.cycleMutateIntensity()
+                    }
+                    .padding(horizontal = 5.dp, vertical = 7.dp)
             )
         }
-        Text(
-            text = state.mutateIntensity.label.take(3),
-            color = if (canEdit) accent else dim.copy(alpha = 0.45f),
-            fontFamily = FontFamily.Monospace,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier
-                .border(1.dp, if (canEdit) accent else dim.copy(alpha = 0.45f))
-                .clickable(enabled = canEdit, role = Role.Button) { viewModel.cycleMutateIntensity() }
-                .padding(horizontal = 4.dp, vertical = 5.dp)
-        )
         Text(
             text = "REROLL",
             color = if (canEdit) fg else dim.copy(alpha = 0.45f),

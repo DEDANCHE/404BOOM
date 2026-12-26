@@ -118,10 +118,21 @@ fun AsciiVaultModal(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(if (isDesktopPlatform) Color.Black.copy(alpha = 0.55f) else (tr?.window ?: bg.copy(alpha = 0.97f)))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                if (isDesktopPlatform) onDismiss()
+            }
+            .imePadding()
+            .padding(if (isDesktopPlatform) 16.dp else 0.dp),
+        contentAlignment = Alignment.Center
+    ) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .widthIn(max = 760.dp)
             .background(if (tr != null) tr.window else bg.copy(alpha = 0.97f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .border(if (tr != null) BorderStroke(1.dp, tr.border) else BorderStroke(2.dp, headerBorderBrush), if (tr != null) RoundedCornerShape(6.dp) else androidx.compose.ui.graphics.RectangleShape)
-            .imePadding()
             .padding(10.dp)
     ) {
         Column(
@@ -195,20 +206,40 @@ fun AsciiVaultModal(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+                val canSaveVault = state.isEngineTab && !state.isExporting
                 Text(
                     text = "[ SAVE ]",
-                    color = bg,
+                    color = if (canSaveVault) contrastOnFill(fg, bg) else dim,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
-                        .background(if (state.isExporting) dim else fg)
-                        .clickable(enabled = !state.isExporting) {
+                        .background(if (canSaveVault) fg else bg)
+                        .then(if (canSaveVault) Modifier else Modifier.border(1.dp, dim))
+                        .clickable(enabled = canSaveVault) {
                             viewModel.saveActiveKitToVault(kitNameInput, kitTagsInput)
                             kitNameInput = ""
                             kitTagsInput = ""
                         }
                         .padding(horizontal = 10.dp, vertical = 7.dp)
+                )
+            }
+            if (!state.isEngineTab) {
+                Text(
+                    text = "SWITCH TO AN ENGINE TAB TO SAVE OR MORPH KITS",
+                    color = dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp
+                )
+            }
+            if (state.statusMessage.isNotBlank()) {
+                Text(
+                    text = state.statusMessage,
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -301,15 +332,17 @@ fun AsciiVaultModal(
                         }
                         .padding(horizontal = 6.dp, vertical = 6.dp)
                 )
+                val canLoadCode = !state.isExporting && shareCodeInput.isNotBlank()
                 Text(
                     text = "[LOAD]",
-                    color = bg,
+                    color = if (canLoadCode) contrastOnFill(accent, bg) else dim,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
-                        .background(accent)
-                        .clickable {
+                        .background(if (canLoadCode) accent else bg)
+                        .then(if (canLoadCode) Modifier else Modifier.border(1.dp, dim))
+                        .clickable(enabled = canLoadCode) {
                             if (viewModel.importKitShareCode(shareCodeInput)) {
                                 onDismiss()
                             }
@@ -383,13 +416,13 @@ fun AsciiVaultModal(
                     if (state.canPrevActive) {
                         Text(
                             text = "[MORPH PREV]",
-                            color = accent,
+                            color = if (!state.isExporting && state.isEngineTab) accent else dim,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
-                                .border(1.dp, accent)
-                                .clickable {
+                                .border(1.dp, if (!state.isExporting && state.isEngineTab) accent else dim)
+                                .clickable(enabled = !state.isExporting && state.isEngineTab) {
                                     viewModel.morphWithPrevHistory()
                                     onDismiss()
                                 }
@@ -398,22 +431,22 @@ fun AsciiVaultModal(
                     }
                     Text(
                         text = "[BAK ZIP]",
-                        color = fg,
+                        color = if (!state.isExporting) fg else dim,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 9.sp,
                         modifier = Modifier
                             .border(1.dp, dim)
-                            .clickable { onLaunchVaultBackup() }
+                            .clickable(enabled = !state.isExporting) { onLaunchVaultBackup() }
                             .padding(horizontal = 5.dp, vertical = 2.dp)
                     )
                     Text(
                         text = "[RST ZIP]",
-                        color = fg,
+                        color = if (!state.isExporting) fg else dim,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 9.sp,
                         modifier = Modifier
                             .border(1.dp, dim)
-                            .clickable { onLaunchVaultRestore() }
+                            .clickable(enabled = !state.isExporting) { onLaunchVaultRestore() }
                             .padding(horizontal = 5.dp, vertical = 2.dp)
                     )
                 }
@@ -578,6 +611,7 @@ fun AsciiVaultModal(
                 }
             }
         }
+    }
     }
 }
 
@@ -773,23 +807,65 @@ fun AsciiBatchQueueModal(
                 }
             }
 
+            if (state.statusMessage.isNotBlank()) {
+                Text(
+                    text = state.statusMessage,
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            var clearBatchArmed by remember { mutableStateOf(false) }
+            var flashUsbArmed by remember { mutableStateOf(false) }
+            LaunchedEffect(clearBatchArmed) {
+                if (clearBatchArmed) {
+                    kotlinx.coroutines.delay(3000L)
+                    clearBatchArmed = false
+                }
+            }
+            LaunchedEffect(flashUsbArmed) {
+                if (flashUsbArmed) {
+                    kotlinx.coroutines.delay(3000L)
+                    flashUsbArmed = false
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 val canClearBatch = state.batchQueue.isNotEmpty() && !state.isExporting
                 val canBatchWav = state.batchQueue.isNotEmpty() && !state.isExporting && state.exportWavFormats.isNotEmpty()
-                val canFlashUsb = state.batchQueue.isNotEmpty() && !state.isExporting &&
+                val canFlashUsb = !isDesktopPlatform && state.batchQueue.isNotEmpty() && !state.isExporting &&
                     state.exportTarget != UsbExportTarget.LOCAL_SD_ZIP
                 Text(
-                    text = "[ CLEAR ]",
-                    color = if (canClearBatch) fg else dim,
+                    text = if (clearBatchArmed) "[CLEAR?]" else "[ CLEAR ]",
+                    color = if (clearBatchArmed) contrastOnFill(accent, bg) else if (canClearBatch) fg else dim,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     modifier = Modifier
-                        .border(1.dp, dim)
-                        .clickable(enabled = canClearBatch) { viewModel.clearBatchQueue() }
+                        .background(if (clearBatchArmed) accent else Color.Transparent)
+                        .border(1.dp, if (clearBatchArmed) accent else dim)
+                        .clickable(enabled = canClearBatch) {
+                            if (clearBatchArmed) {
+                                clearBatchArmed = false
+                                viewModel.clearBatchQueue()
+                            } else {
+                                clearBatchArmed = true
+                            }
+                        }
                         .padding(horizontal = 10.dp, vertical = 8.dp)
+                )
+                Text(
+                    text = if (state.exportAsZip) "[ZIP]" else "[DIR]",
+                    color = if (!state.isExporting) accent else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .border(1.dp, if (!state.isExporting) accent else dim)
+                        .clickable(enabled = !state.isExporting) { viewModel.toggleExportAsZip() }
+                        .padding(horizontal = 8.dp, vertical = 8.dp)
                 )
                 Text(
                     text = if (state.exportAsZip) "[ BATCH ZIP ]" else "[ BATCH DIR ]",
@@ -811,27 +887,36 @@ fun AsciiBatchQueueModal(
                         .padding(vertical = 8.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
-                Text(
-                    text = "[ FLASH USB (${state.batchQueue.size}) ]",
-                    color = bg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .weight(1f)
-                        .background(if (canFlashUsb) accent else dim)
-                        .clickable(enabled = canFlashUsb) {
-                            onDismiss()
-                            viewModel.exportBatchQueueToSp404(
-                                onNeedUsbPermission = { device ->
-                                    onRequestBatchUsbPermission(device)
+                if (!isDesktopPlatform) {
+                    Text(
+                        text = if (flashUsbArmed) "[FLASH USB?]" else "[ FLASH USB (${state.batchQueue.size}) ]",
+                        color = if (canFlashUsb) contrastOnFill(accent, bg) else dim,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(if (canFlashUsb) accent else bg)
+                            .then(if (canFlashUsb) Modifier else Modifier.border(1.dp, dim))
+                            .clickable(enabled = canFlashUsb) {
+                                if (flashUsbArmed) {
+                                    flashUsbArmed = false
+                                    onDismiss()
+                                    viewModel.exportBatchQueueToSp404(
+                                        onNeedUsbPermission = { device ->
+                                            onRequestBatchUsbPermission(device)
+                                        }
+                                    )
+                                } else {
+                                    flashUsbArmed = true
                                 }
-                            )
-                        }
-                        .padding(vertical = 8.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
+                            }
+                            .padding(vertical = 8.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
             }
         }
+    }
     }
 }

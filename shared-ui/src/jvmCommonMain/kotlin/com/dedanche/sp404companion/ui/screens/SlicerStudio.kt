@@ -193,7 +193,9 @@ internal class SlicerSession(val frames: Int) {
     }
     fun replaceGrid(values: List<Int>) {
         // A new grid creates new slices. Undo restores the previous directions as well.
-        if (values != marks && values.size in 2..17 && values.first() >= 0 && values.last() <= frames &&
+        val hasEdits = values != marks || reversedPads.isNotEmpty() ||
+            mixes.any { it != SliceMix() } || order != List(16) { it }
+        if (hasEdits && values.size in 2..17 && values.first() >= 0 && values.last() <= frames &&
             values.zipWithNext().all { (a, b) -> b - a >= 64 }) {
             edit(values, directions = emptySet())
             mixes = List(16) { SliceMix() }
@@ -234,8 +236,8 @@ internal class SlicerSession(val frames: Int) {
             }
             if (selected in reversedPads) add(boundary - 1)
         }
-        edit(marks.toMutableList().apply { removeAt(boundary) }, directions = next)
         val removed = if (selected == boundary) boundary - 1 else boundary
+        edit(marks.toMutableList().apply { removeAt(boundary) }, directions = next)
         mixes = mixes.filterIndexed { i, _ -> i != removed } + SliceMix()
         order = order.filter { it != removed }.map { if (it > removed) it - 1 else it } + 15
         if (point >= 0) locate(point)
@@ -250,7 +252,8 @@ internal class SlicerSession(val frames: Int) {
 @Composable
 private fun Label(value: String, ink: Color, size: Int = 11, bold: Boolean = false) {
     Text(value, color = ink, fontFamily = if (isDesktopPlatform && bold) FontFamily.SansSerif else FontFamily.Monospace,
-        maxLines = 1, softWrap = false, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+        maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
         fontSize = (if (isDesktopPlatform) size + 2 else size).sp)
 }
 
@@ -314,33 +317,37 @@ private fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Col
     val currentStart = rememberUpdatedState(start)
     val currentSpan = rememberUpdatedState(span)
     val zoomedChannelBins = remember(audio, start, span, canvasWidthPx) {
-        if (audio == null || span > 131072 || canvasWidthPx <= 0) null
+        if (audio == null || s.frames <= 0 || audio.pcmData.isEmpty() || span > 131072 || canvasWidthPx <= 0) null
         else {
-            val channels = audio.channels
-            val points = minOf(canvasWidthPx, span)
-            val precision = audio.pcmFloat?.takeIf { it.size == audio.pcmData.size }
-            Array(channels) { ch ->
-                val lows = FloatArray(points)
-                val highs = FloatArray(points)
-                val framesA = IntArray(points)
-                val spansB = IntArray(points)
-                for (i in 0 until points) {
-                    val a = start + (i.toLong() * span / points).toInt()
-                    val b = start + ((i + 1L) * span / points).toInt()
-                    var low = 1f
-                    var high = -1f
-                    for (frame in a until b) {
-                        val index = frame * channels + ch
-                        val sample = (precision?.get(index) ?: (audio.pcmData[index] / 32768f)).coerceIn(-1f, 1f)
-                        low = min(low, sample)
-                        high = max(high, sample)
+            val channels = audio.channels.coerceAtLeast(1)
+            val safeFrames = minOf(s.frames, audio.pcmData.size / channels)
+            if (safeFrames <= 0) null
+            else {
+                val points = minOf(canvasWidthPx, span.coerceAtLeast(1))
+                val precision = audio.pcmFloat?.takeIf { it.size == audio.pcmData.size }
+                Array(channels) { ch ->
+                    val lows = FloatArray(points)
+                    val highs = FloatArray(points)
+                    val framesA = IntArray(points)
+                    val spansB = IntArray(points)
+                    for (i in 0 until points) {
+                        val a = (start + (i.toLong() * span / points).toInt()).coerceIn(0, safeFrames - 1)
+                        val b = (start + ((i + 1L) * span / points).toInt()).coerceIn(a + 1, safeFrames)
+                        var low = 1f
+                        var high = -1f
+                        for (frame in a until b) {
+                            val index = frame * channels + ch
+                            val sample = (precision?.get(index) ?: (audio.pcmData[index] / 32768f)).coerceIn(-1f, 1f)
+                            low = min(low, sample)
+                            high = max(high, sample)
+                        }
+                        lows[i] = low
+                        highs[i] = high
+                        framesA[i] = a
+                        spansB[i] = b - a
                     }
-                    lows[i] = low
-                    highs[i] = high
-                    framesA[i] = a
-                    spansB[i] = b - a
+                    Triple(lows, highs, framesA to spansB)
                 }
-                Triple(lows, highs, framesA to spansB)
             }
         }
     }
@@ -389,36 +396,44 @@ private fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Col
                     }
                 )
             }
-            .pointerInput(s, enabled, start, span, s.count, s.locating) {
+            .pointerInput(s, enabled, s.locating) {
                 if (!enabled) return@pointerInput
                 if (s.locating) {
                     detectDragGestures { change, _ ->
                         change.consume()
-                        s.locate(start + (change.position.x / size.width.coerceAtLeast(1) * span).roundToInt())
+                        s.locate(currentStart.value + (change.position.x / size.width.coerceAtLeast(1) * currentSpan.value).roundToInt())
                     }
                     return@pointerInput
                 }
                 var index = -1
                 var before = s.marks
-                detectDragGestures(
-                    onDragStart = { point ->
-                        before = s.marks
-                        fun distance(i: Int) = abs((before[i] - start).toFloat() / span * size.width - point.x)
-                        index = before.indices.minByOrNull { distance(it) }?.takeIf { distance(it) < 24.dp.toPx() } ?: -1
-                    },
-                    onDragEnd = {
-                        if (index >= 0 && before.size == s.marks.size) s.edit(s.marks, before)
-                        index = -1
-                    },
-                    onDragCancel = {
-                        if (index >= 0 && before.size == s.marks.size) s.marks = before
-                        index = -1
+                try {
+                    detectDragGestures(
+                        onDragStart = { point ->
+                            before = s.marks
+                            val st = currentStart.value
+                            val sp = currentSpan.value.coerceAtLeast(1)
+                            fun distance(i: Int) = abs((before[i] - st).toFloat() / sp * size.width - point.x)
+                            index = before.indices.minByOrNull { distance(it) }?.takeIf { distance(it) < 24.dp.toPx() } ?: -1
+                        },
+                        onDragEnd = {
+                            if (index >= 0 && before.size == s.marks.size && s.marks != before) s.edit(s.marks, before)
+                            index = -1
+                        },
+                        onDragCancel = {
+                            if (index >= 0 && before.size == s.marks.size) s.marks = before
+                            index = -1
+                        }
+                    ) { change, _ ->
+                        if (index in s.marks.indices && before.size == s.marks.size) {
+                            change.consume()
+                            val frame = currentStart.value + (change.position.x / size.width.coerceAtLeast(1) * currentSpan.value).roundToInt()
+                            s.marks = s.move(index, frame, audio)
+                        }
                     }
-                ) { change, _ ->
-                    if (index in s.marks.indices && before.size == s.marks.size) {
-                        change.consume()
-                        val frame = start + (change.position.x / size.width.coerceAtLeast(1) * span).roundToInt()
-                        s.marks = s.move(index, frame, audio)
+                } finally {
+                    if (index >= 0 && before.size == s.marks.size && s.marks != before) {
+                        s.edit(s.marks, before)
                     }
                 }
             }) {
@@ -1070,7 +1085,7 @@ internal fun SlicerStudio(
                         .semantics {
                             role = Role.Button
                             if (filled && ready) onClick {
-                                s.cue?.invoke(i)
+                                s.trigger?.invoke(slot)
                                 true
                             }
                         }
@@ -1112,12 +1127,16 @@ internal fun SlicerStudio(
                             val to = ((s.marks[i + 1].toLong() * data.size + s.frames - 1) / s.frames).toInt()
                             Canvas(Modifier.fillMaxWidth(if (largePads) 1f else .7f).height(if (largePads) 32.dp else 10.dp)) {
                                 val mid = size.height / 2
-                                for (j in from until to) {
-                                    val fraction = (j - from + .5f) / (to - from)
+                                val range = (to - from).coerceAtLeast(1)
+                                val step = max(1, range / 48)
+                                var j = from
+                                while (j < to) {
+                                    val fraction = (j - from + .5f) / range
                                     val x = size.width * (if (reversed && !s.rawCue) 1f - fraction else fraction)
                                     val h = max(.5f, mid * data[j])
                                     drawLine(if (desktop) stripe else tint.copy(.8f), Offset(x, mid - h), Offset(x, mid + h),
-                                        max(1f, size.width / (to - from) * .75f))
+                                        max(1f, size.width / (range / step.toFloat()).coerceAtLeast(1f) * .75f))
+                                    j += step
                                 }
                             }
                         }
@@ -1167,7 +1186,9 @@ internal fun SlicerStudio(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Box(Modifier.weight(1f)) { Label(title, fg) }
                         SliceKey("−", fg, bg, ready && minus, modifier = Modifier.width(42.dp)) { change(-1) }
-                        Label(value, accent, bold = true)
+                        Box(Modifier.widthIn(min = 64.dp), contentAlignment = Alignment.Center) {
+                            Label(value, accent, bold = true)
+                        }
                         SliceKey("+", fg, bg, ready && plus, modifier = Modifier.width(42.dp)) { change(1) }
                     }
                 }
@@ -1189,6 +1210,11 @@ internal fun SlicerStudio(
                         androidx.compose.material3.Slider(
                             value = dragVal, enabled = ready,
                             valueRange = low.toFloat()..high.toFloat(),
+                            colors = androidx.compose.material3.SliderDefaults.colors(
+                                thumbColor = accent,
+                                activeTrackColor = accent,
+                                inactiveTrackColor = fg.copy(alpha = 0.28f)
+                            ),
                             onValueChange = { dragVal = it },
                             onValueChangeFinished = { set(((dragVal / step).roundToInt() * step).coerceIn(low, high)) }
                         )

@@ -311,8 +311,10 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues {
             fine = (chipPatch.megaDrivePsg || chipPatch.pokeyProgramVersion != 0) && chipPatch.waveform.isNoiseOnly),
         dec = formatCompactMs(chipPatch.decayMs),
         ton = formatCompactHz(
-            if (chipPatch.usesRegisterChip && !chipPatch.sid6581 && chipPatch.waveform == ChipWaveform.HYBRID_TRI_LFSR)
-                chipNoiseClockHz(chipPatch) else chipPatch.toneHz,
+            if (chipPatch.usesRegisterChip && !chipPatch.sid6581 && !chipPatch.sid8580 &&
+                !chipPatch.saa1099 && !chipPatch.amigaPaula &&
+                chipPatch.waveform == ChipWaveform.HYBRID_TRI_LFSR
+            ) chipNoiseClockHz(chipPatch) else chipPatch.toneHz,
             fine = chipPatch.hasRegisterNoiseBlend
         ),
         drv = "%d%%".format(Locale.ROOT, ((if (chipPatch.hasRegisterNoiseBlend) chipPatch.noiseMix else chipPatch.drive) * 100f).roundToInt()),
@@ -401,7 +403,7 @@ private fun chipPitchControlHz(patch: ChipDrumPatch): Float = when {
     patch.waveform.isNoiseOnly -> chipNoiseClockHz(patch)
     patch.megaDrivePsg -> MegaDrivePsgKit.toneClockHz(patch.baseHz)
     patch.pokeyProgramVersion != 0 -> AtariPokeyKit.toneHz(patch)
-    patch.sid6581 -> Sid6581.frequencyHz(Sid6581.frequencyWord(patch.baseHz.toDouble())).toFloat()
+    patch.sid6581 || patch.sid8580 -> Sid6581.frequencyHz(Sid6581.frequencyWord(patch.baseHz.toDouble())).toFloat()
     else -> patch.baseHz
 }
 
@@ -413,9 +415,9 @@ fun chipWaveformTag(patch: ChipDrumPatch): String = when {
     patch.megaDrivePsg && patch.waveform == ChipWaveform.LFSR_7BIT -> "PER"
     patch.megaDrivePsg && patch.waveform == ChipWaveform.LFSR_15BIT -> "WHT"
     patch.megaDrivePsg && patch.waveform == ChipWaveform.PULSE_50 -> "SQ"
-    patch.sid6581 && patch.waveform == ChipWaveform.TRIANGLE_4BIT -> "TRI12"
-    patch.sid6581 && patch.waveform == ChipWaveform.LFSR_15BIT -> "N23"
-    patch.sid6581 && patch.waveform == ChipWaveform.HYBRID_TRI_LFSR -> "TRI+N"
+    (patch.sid6581 || patch.sid8580) && patch.waveform == ChipWaveform.TRIANGLE_4BIT -> "TRI12"
+    (patch.sid6581 || patch.sid8580) && patch.waveform == ChipWaveform.LFSR_15BIT -> "N23"
+    (patch.sid6581 || patch.sid8580) && patch.waveform == ChipWaveform.HYBRID_TRI_LFSR -> "TRI+N"
     else -> chipWaveformTag(patch.waveform)
 }
 

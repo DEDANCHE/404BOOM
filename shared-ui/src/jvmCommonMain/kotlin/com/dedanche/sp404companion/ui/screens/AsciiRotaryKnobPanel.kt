@@ -61,7 +61,7 @@ private val TrLabelWhite = Color(0xFFD8DCD9)
 
 /**
  * Android-only TR-style 4x2 rotary potentiometer panel rendered directly below the 16 pads
- * for every synthesis engine except `[OLD]`.
+ * for every synthesis engine (including `[OLD]`).
  */
 @Composable
 fun AsciiRotaryKnobPanel(
@@ -98,6 +98,7 @@ fun AsciiRotaryKnobPanel(
                     .append(':').append(p.amigaPaula)
                     .append(':').append(p.pokeyProgramVersion)
                     .append(':').append(p.nesProgramVersion)
+                    .append(':').append(p.nesExpansionProfile.ordinal)
                     .append(';')
             }
             it.additivePatch?.let { p -> append("ADD:").append(p.voice.ordinal).append(';') }
@@ -166,6 +167,7 @@ fun AsciiRotaryKnobPanel(
                         val norm = remember(state.activeTab, pad, spec.id) { SynthKnobBank.readNormalized(pad, spec) }
                         val formatted = remember(state.activeTab, pad, spec.id) { SynthKnobBank.formatValue(pad, spec) }
                         TrRotaryKnobCell(
+                            activeTab = state.activeTab,
                             padIndex = idx,
                             spec = spec,
                             modelNorm = norm,
@@ -198,6 +200,7 @@ fun AsciiRotaryKnobPanel(
 
 @Composable
 private fun TrRotaryKnobCell(
+    activeTab: Int,
     padIndex: Int,
     spec: SynthKnobSpec,
     modelNorm: Float,
@@ -216,12 +219,12 @@ private fun TrRotaryKnobCell(
     onLivePreview: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    var isDragging by remember(padIndex, spec.id, spec.label) { mutableStateOf(false) }
-    var dragNorm by remember(padIndex, spec.id, spec.label) { mutableFloatStateOf(modelNorm) }
-    var pendingNorm by remember(padIndex, spec.id, spec.label) { mutableFloatStateOf(Float.NaN) }
-    var commitSeq by remember(padIndex, spec.id, spec.label) { mutableIntStateOf(0) }
-    var commitBaseline by remember(padIndex, spec.id, spec.label) { mutableFloatStateOf(Float.NaN) }
-    LaunchedEffect(padIndex, spec.id, spec.label, modelNorm) {
+    var isDragging by remember(activeTab, padIndex, spec.id, spec.label) { mutableStateOf(false) }
+    var dragNorm by remember(activeTab, padIndex, spec.id, spec.label) { mutableFloatStateOf(modelNorm) }
+    var pendingNorm by remember(activeTab, padIndex, spec.id, spec.label) { mutableFloatStateOf(Float.NaN) }
+    var commitSeq by remember(activeTab, padIndex, spec.id, spec.label) { mutableIntStateOf(0) }
+    var commitBaseline by remember(activeTab, padIndex, spec.id, spec.label) { mutableFloatStateOf(Float.NaN) }
+    LaunchedEffect(activeTab, padIndex, spec.id, spec.label, modelNorm) {
         if (isDragging) return@LaunchedEffect
         val pending = pendingNorm
         if (!pending.isNaN()) {
@@ -236,9 +239,10 @@ private fun TrRotaryKnobCell(
             dragNorm = modelNorm
         }
     }
-    LaunchedEffect(padIndex, spec.id, spec.label, commitSeq) {
+    LaunchedEffect(activeTab, padIndex, spec.id, spec.label, commitSeq) {
         if (commitSeq > 0 && !pendingNorm.isNaN()) {
-            delay(1200L)
+            val fastSettle = abs(modelNorm - pendingNorm) <= 0.015f
+            delay(if (fastSettle) 120L else 1200L)
             if (!isDragging && !pendingNorm.isNaN()) {
                 pendingNorm = Float.NaN
                 commitBaseline = Float.NaN
@@ -250,14 +254,17 @@ private fun TrRotaryKnobCell(
     val currentOnLivePreview by rememberUpdatedState(onLivePreview)
     val currentDragNorm by rememberUpdatedState(dragNorm)
     val currentModelNorm by rememberUpdatedState(modelNorm)
+    val currentSpec by rememberUpdatedState(spec)
+    val currentHapticsEnabled by rememberUpdatedState(hapticsEnabled)
+    val currentHaptics by rememberUpdatedState(haptics)
     val density = LocalDensity.current
     val dragRangePx = with(density) { (if (compact) 140.dp else 180.dp).toPx() }
 
-    val displayText by remember(padIndex, spec.id, spec.label, modelFormatted) {
+    val displayText by remember(activeTab, padIndex, spec.id, spec.label, modelFormatted) {
         derivedStateOf {
             when {
-                isDragging -> SynthKnobBank.formatNormalized(dragNorm, spec)
-                !pendingNorm.isNaN() -> SynthKnobBank.formatNormalized(pendingNorm, spec)
+                isDragging -> SynthKnobBank.formatNormalized(dragNorm, currentSpec)
+                !pendingNorm.isNaN() -> SynthKnobBank.formatNormalized(pendingNorm, currentSpec)
                 else -> modelFormatted
             }
         }
@@ -265,13 +272,14 @@ private fun TrRotaryKnobCell(
     val zeroNorm = remember(spec) {
         if (spec.bipolar && spec.max > spec.min) ((0f - spec.min) / (spec.max - spec.min)).coerceIn(0f, 1f) else 0f
     }
+    val currentZeroNorm by rememberUpdatedState(zeroNorm)
 
     val valueFontSize = (knobSize.value * 0.18f).coerceIn(8.5f, 13.5f).sp
     val labelFontSize = (knobSize.value * 0.155f).coerceIn(8.5f, 11.5f).sp
 
     Column(
         modifier = modifier
-            .pointerInput(padIndex, spec.id, spec.label, enabled, dragRangePx) {
+            .pointerInput(activeTab, padIndex, spec.id, spec.label, enabled, dragRangePx) {
                 if (!enabled) return@pointerInput
                 var lastPreviewMs = 0L
                 var crossedZeroArmed = true
@@ -280,7 +288,7 @@ private fun TrRotaryKnobCell(
                         val startNorm = if (!pendingNorm.isNaN()) pendingNorm else currentModelNorm
                         dragNorm = startNorm
                         lastPreviewMs = PlatformClock.uptimeMillis()
-                        crossedZeroArmed = abs(startNorm - zeroNorm) > 0.03f
+                        crossedZeroArmed = abs(startNorm - currentZeroNorm) > 0.03f
                         isDragging = true
                     },
                     onDragEnd = {
@@ -302,13 +310,14 @@ private fun TrRotaryKnobCell(
                         val prev = dragNorm
                         val next = (prev - dragAmount / dragRangePx).coerceIn(0f, 1f)
                         if (abs(next - prev) > 0.0005f) {
-                            if (spec.bipolar && hapticsEnabled) {
-                                val nearZero = abs(next - zeroNorm) <= 0.025f
-                                val crossed = (prev < zeroNorm && next >= zeroNorm) || (prev > zeroNorm && next <= zeroNorm)
+                            val z = currentZeroNorm
+                            if (currentSpec.bipolar && currentHapticsEnabled) {
+                                val nearZero = abs(next - z) <= 0.025f
+                                val crossed = (prev < z && next >= z) || (prev > z && next <= z)
                                 if (crossed || (nearZero && crossedZeroArmed)) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    currentHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     crossedZeroArmed = false
-                                } else if (!nearZero && abs(next - zeroNorm) > 0.06f) {
+                                } else if (!nearZero && abs(next - z) > 0.06f) {
                                     crossedZeroArmed = true
                                 }
                             }
@@ -325,17 +334,17 @@ private fun TrRotaryKnobCell(
                     }
                 )
             }
-            .pointerInput(padIndex, spec.id, spec.label, enabled) {
+            .pointerInput(activeTab, padIndex, spec.id, spec.label, enabled) {
                 if (!enabled) return@pointerInput
                 detectTapGestures(
                     onDoubleTap = {
-                        val resetNorm = SynthKnobBank.defaultNormalized(spec)
+                        val resetNorm = SynthKnobBank.defaultNormalized(currentSpec)
                         commitBaseline = currentModelNorm
                         pendingNorm = resetNorm
                         commitSeq++
                         dragNorm = resetNorm
-                        if (hapticsEnabled) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (currentHapticsEnabled) {
+                            currentHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
                         currentOnCommit(resetNorm)
                     }

@@ -14,6 +14,7 @@ expect fun PlatformPopupWindow(
     onDismiss: () -> Unit,
     widthDp: Int = 640,
     heightDp: Int = 680,
+    onBack: (() -> Boolean)? = null,
     content: @Composable () -> Unit
 )
 

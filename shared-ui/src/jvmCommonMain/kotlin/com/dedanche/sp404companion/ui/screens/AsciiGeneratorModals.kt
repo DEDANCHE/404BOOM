@@ -2,6 +2,7 @@ package com.dedanche.sp404companion.ui.screens
 
 import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import com.dedanche.sp404companion.core.audio.DrumHitBank
@@ -50,14 +51,19 @@ fun AsciiGeneratorModals(
     if (visibility.scalePicker) {
         AsciiScalePickerModal(state, fg, bg, dim, accent, headerBorderBrush, viewModel, actions.dismissScale)
     }
-    if (visibility.genrePicker && state.activeTab != 20 && DrumHitBank.forTab(state.activeTab) == null) {
+    if (visibility.genrePicker && state.isEngineTab) {
+        val genreBackRef = remember { arrayOf<(() -> Boolean)?>(null) }
         PlatformPopupWindow(
             title = "404BOOM — Genres",
             onDismiss = actions.dismissGenre,
             widthDp = 640,
-            heightDp = 700
+            heightDp = 700,
+            onBack = { genreBackRef[0]?.invoke() == true }
         ) {
-            AsciiGenrePickerModal(state, fg, bg, dim, accent, prismColors, headerBorderBrush, viewModel, actions.dismissGenre)
+            AsciiGenrePickerModal(
+                state, fg, bg, dim, accent, prismColors, headerBorderBrush, viewModel, actions.dismissGenre,
+                onRegisterBackHandler = { handler -> genreBackRef[0] = handler }
+            )
         }
     }
     if (visibility.bankPicker) {

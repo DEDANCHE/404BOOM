@@ -278,7 +278,7 @@ private fun DesktopAppRoot(
     }
 
     fun pickOpenFile(title: String): File? {
-        val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
+        val dialog = FileDialog(window as Frame?, title, FileDialog.LOAD)
         return try {
             dialog.isVisible = true
             val dir = dialog.directory ?: return null
@@ -318,7 +318,7 @@ private fun DesktopAppRoot(
             var useDetected = false
             val confirmAction = {
                 JOptionPane.showConfirmDialog(
-                    null,
+                    window,
                     "SP-404MK2 SD card detected:\n${root.absolutePath}\n\nUse this folder?",
                     "404BOOM — SD Card",
                     JOptionPane.YES_NO_OPTION,
@@ -344,7 +344,7 @@ private fun DesktopAppRoot(
             isAcceptAllFileFilterUsed = false
             if (lastFolder != null) currentDirectory = lastFolder
         }
-        return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+        return if (chooser.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) {
             chooser.selectedFile?.also { folderPrefs.commit(mapOf("last_folder" to it.absolutePath)) }
         } else null
     }

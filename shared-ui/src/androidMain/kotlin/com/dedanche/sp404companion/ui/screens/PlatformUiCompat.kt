@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
@@ -23,13 +25,18 @@ actual fun PlatformPopupWindow(
     onDismiss: () -> Unit,
     widthDp: Int,
     heightDp: Int,
+    onBack: (() -> Boolean)?,
     content: @Composable () -> Unit
 ) {
     val configuration = LocalConfiguration.current
     val popupWidth = minOf(widthDp, (configuration.screenWidthDp * 94) / 100)
     val popupHeight = minOf(heightDp, (configuration.screenHeightDp * 94) / 100)
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = { if (onBack?.invoke() != true) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Surface(
+            color = Color.Transparent,
             modifier = Modifier
                 .width(popupWidth.dp)
                 .height(popupHeight.dp)

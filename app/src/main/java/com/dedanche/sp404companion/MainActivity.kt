@@ -14,10 +14,11 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.graphics.Color
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
-import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -198,19 +199,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun resolveDisplayName(uri: Uri): String {
-        runCatching {
-            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0 && c.moveToFirst()) {
-                    val raw = c.getString(idx).orEmpty().substringBeforeLast('.').trim()
-                    if (raw.isNotBlank()) return raw
-                }
-            }
-        }
-        return uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.ifBlank { "SAMPLE" } ?: "SAMPLE"
-    }
-
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
@@ -248,7 +236,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         volumeControlStream = AudioManager.STREAM_MUSIC
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+        )
         usbManager = getSystemService(Context.USB_SERVICE) as? UsbManager
 
         val filter = IntentFilter().apply {
@@ -383,6 +374,19 @@ class MainActivity : ComponentActivity() {
                 attached == null -> finishUsbPermission(pending, null)
                 mgr.hasPermission(attached) -> finishUsbPermission(pending, attached)
                 System.currentTimeMillis() - pending.requestedAtMs > 10_000L -> finishUsbPermission(pending, null)
+                else -> window?.decorView?.postDelayed({
+                    val stillPending = viewModel.pendingUsbPermission ?: return@postDelayed
+                    if (stillPending.token != pending.token) return@postDelayed
+                    val recheck = mgr.deviceList[stillPending.device.deviceName]?.takeIf {
+                        it.deviceId == stillPending.device.deviceId && it.vendorId == stillPending.device.vendorId &&
+                            it.productId == stillPending.device.productId
+                    }
+                    when {
+                        recheck == null -> finishUsbPermission(stillPending, null)
+                        mgr.hasPermission(recheck) -> finishUsbPermission(stillPending, recheck)
+                        else -> finishUsbPermission(stillPending, null)
+                    }
+                }, 500L)
             }
         }
     }

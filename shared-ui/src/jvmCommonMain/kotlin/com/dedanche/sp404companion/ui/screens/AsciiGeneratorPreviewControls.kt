@@ -6,8 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,18 +36,45 @@ fun AsciiGeneratorPreviewControls(
     onShowVault: () -> Unit,
     onShowBatch: () -> Unit
 ) {
+    val tr = LocalTrManagerSurface.current
+    val effectiveFg = tr?.text ?: fg
+    val effectiveBg = tr?.screen ?: bg
+    val effectiveAccent = tr?.accent ?: accent
+    val chipMinH = if (isDesktopPlatform) 22.dp else 30.dp
+    val chipPadH = if (isDesktopPlatform) 4.dp else 6.dp
+    val chipPadV = if (isDesktopPlatform) 1.dp else 4.dp
+    val chipFont = if (isDesktopPlatform) 9.sp else 10.sp
+
     Row(
-        modifier = if (showPadTweakBar) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()),
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (showPadTweakBar) {
+            Text(
+                text = if (state.isGroovePlaying) "[■]" else "[▶]",
+                color = if (state.isGroovePlaying) contrastOnFill(effectiveAccent, effectiveBg) else effectiveAccent,
+                fontFamily = FontFamily.Monospace,
+                fontSize = chipFont,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .heightIn(min = chipMinH)
+                    .background(if (state.isGroovePlaying) effectiveAccent else effectiveBg)
+                    .border(1.dp, effectiveAccent)
+                    .clickable {
+                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.toggleGroovePlay()
+                    }
+                    .padding(horizontal = chipPadH, vertical = chipPadV)
+            )
+        }
         AsciiOledPeakMeter(
             peakBars = viewModel.previewPeakBars,
-            fg = fg,
-            accent = accent,
+            fg = effectiveFg,
+            accent = effectiveAccent,
             groovePlaying = state.isGroovePlaying,
             expanded = showPadTweakBar,
-            modifier = if (showPadTweakBar) Modifier.weight(1f) else Modifier,
+            modifier = if (showPadTweakBar) Modifier.width(if (isDesktopPlatform) 88.dp else 58.dp) else Modifier,
             onToggleGroove = if (showPadTweakBar) {
                 {
                     if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -56,49 +84,50 @@ fun AsciiGeneratorPreviewControls(
         )
         if (showPadTweakBar && !state.isExporting) {
             Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (!state.isPadsTab) {
                     Text(
                         text = "[VLT:${state.savedKits.size}]",
-                        color = fg,
+                        color = effectiveFg,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
+                        fontSize = chipFont,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
-                            .border(1.dp, fg)
+                            .heightIn(min = chipMinH)
+                            .border(1.dp, effectiveFg)
                             .clickable {
                                 if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onShowVault()
                             }
-                            .padding(horizontal = 3.dp, vertical = 1.dp)
+                            .padding(horizontal = chipPadH, vertical = chipPadV)
                     )
                 }
                 Text(
                     text = "[Q:${state.batchQueue.size}]",
-                    color = if (state.batchQueue.isNotEmpty()) contrastOnFill(accent, bg) else accent,
+                    color = if (state.batchQueue.isNotEmpty()) contrastOnFill(effectiveAccent, effectiveBg) else effectiveAccent,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
+                    fontSize = chipFont,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
-                        .background(if (state.batchQueue.isNotEmpty()) accent else bg)
-                        .border(1.dp, accent)
+                        .heightIn(min = chipMinH)
+                        .background(if (state.batchQueue.isNotEmpty()) effectiveAccent else effectiveBg)
+                        .border(1.dp, effectiveAccent)
                         .clickable {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onShowBatch()
                         }
-                        .padding(horizontal = 3.dp, vertical = 1.dp)
+                        .padding(horizontal = chipPadH, vertical = chipPadV)
                 )
                 if (state.canPrevActive) {
-                    AsciiHistoryButton("[PREV]", accent, bg) {
+                    AsciiHistoryButton("[PREV]", effectiveAccent, effectiveBg) {
                         if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         viewModel.stepPrevKit()
                     }
                 }
                 if (state.canNextActive) {
-                    AsciiHistoryButton("[NEXT]", accent, bg) {
+                    AsciiHistoryButton("[NEXT]", effectiveAccent, effectiveBg) {
                         if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         viewModel.stepNextKit()
                     }
@@ -117,6 +146,7 @@ private fun AsciiHistoryButton(label: String, accent: Color, bg: Color, onClick:
         fontSize = 10.sp,
         fontWeight = FontWeight.Bold,
         modifier = Modifier
+            .heightIn(min = if (isDesktopPlatform) 22.dp else 30.dp)
             .background(accent)
             .clickable(onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 1.dp)

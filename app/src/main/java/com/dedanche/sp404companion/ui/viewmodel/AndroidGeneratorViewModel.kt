@@ -19,6 +19,7 @@ import com.dedanche.sp404companion.core.usb.UsbPowerMonitor
 
 class AndroidGeneratorViewModel(app: Application) : AndroidViewModel(app) {
     val core: RandomPadGeneratorViewModel = run {
+        var vmRef: RandomPadGeneratorViewModel? = null
         val services = PlatformServices(
             paths = PlatformPaths(app.filesDir, app.cacheDir),
             storage = LocalKitStorage(app),
@@ -30,7 +31,7 @@ class AndroidGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             trXsAudioFactory = { previewPlayer -> TrXsAudioPlayer(previewPlayer) },
             rolandUsbMidi = RolandUsbMidi(app.applicationContext),
             midiTrigger = Sp404UsbMidiTrigger(app, viewModelScope) { reason ->
-                core.notifyUsbMidiFailure(reason)
+                vmRef?.notifyUsbMidiFailure(reason)
             },
             powerMonitor = UsbPowerMonitor(app),
             seqMidiInputFactory = { onNote ->
@@ -38,12 +39,12 @@ class AndroidGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                     context = app,
                     onNoteOn = onNote,
                     onControlChange = { _, cc, value ->
-                        core.applyMidiCcToSelectedPadKnob(cc, value)
+                        vmRef?.applyMidiCcToSelectedPadKnob(cc, value)
                     }
                 )
             }
         )
-        RandomPadGeneratorViewModel(services, viewModelScope)
+        RandomPadGeneratorViewModel(services, viewModelScope).also { vmRef = it }
     }
 
     override fun onCleared() {

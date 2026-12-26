@@ -76,27 +76,40 @@ internal data class SlicerProject(
 
 internal fun DecodedAudio.mixId(): String {
     val crc = CRC32()
+    val buf = ByteArray(8192)
+    var pos = 0
     for (sample in pcmData) {
-        crc.update(sample.toInt())
-        crc.update(sample.toInt() ushr 8)
+        val v = sample.toInt()
+        buf[pos++] = v.toByte()
+        buf[pos++] = (v ushr 8).toByte()
+        if (pos >= buf.size) {
+            crc.update(buf, 0, pos)
+            pos = 0
+        }
     }
+    if (pos > 0) crc.update(buf, 0, pos)
     sourceCuts.forEach { crc.update(it.toString().toByteArray()) }
     return "$channels-$totalFrames-${crc.value}"
 }
 
 // Two one-pole crossovers at 220 Hz and 3 kHz. Accumulate energy independently per channel.
 internal fun DecodedAudio.bandColors(check: () -> Unit): List<Color> {
-    val n = min(totalFrames, 16384)
-    val slow = FloatArray(channels)
-    val fast = FloatArray(channels)
+    val safeChannels = channels.coerceAtLeast(1)
+    val safeFrames = minOf(totalFrames, pcmData.size / safeChannels)
+    if (safeFrames <= 0) return emptyList()
+    val n = min(safeFrames, 16384)
+    val slow = FloatArray(safeChannels)
+    val fast = FloatArray(safeChannels)
     return List(n) { bin ->
         if (bin % 128 == 0) check()
         var bass = 0f
         var mid = 0f
         var high = 0f
-        for (f in (bin.toLong() * totalFrames / n).toInt() until ((bin + 1L) * totalFrames / n).toInt()) {
-            for (c in 0 until channels) {
-                val x = pcmData[f * channels + c] / 32768f
+        val startF = (bin.toLong() * safeFrames / n).toInt()
+        val endF = ((bin + 1L) * safeFrames / n).toInt()
+        for (f in startF until endF) {
+            for (c in 0 until safeChannels) {
+                val x = pcmData[f * safeChannels + c] / 32768f
                 slow[c] += .0284f * (x - slow[c])
                 fast[c] += .325f * (x - fast[c])
                 bass += abs(slow[c])

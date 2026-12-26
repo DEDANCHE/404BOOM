@@ -139,20 +139,23 @@ fun AsciiGenrePickerModal(
     prismColors: List<Color>,
     headerBorderBrush: Brush,
     viewModel: RandomPadGeneratorViewModel,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onRegisterBackHandler: (((() -> Boolean)?) -> Unit)? = null
 ) {
     val isPrism = prismColors.isNotEmpty()
-    var chipFamily by remember { mutableStateOf<ChipDrumGenre?>(null) }
-    var nesChipSubmenuOpen by remember { mutableStateOf(false) }
-    var malletInstrument by remember { mutableStateOf<MalletInstrument?>(null) }
-    var vaModel by remember { mutableStateOf<VaRhythmModel?>(null) }
-    var oldSubmenuMachine by remember { mutableStateOf<VintageMachineGroup?>(null) }
-    val inSubmenu = (state.isChipTab && (chipFamily != null || nesChipSubmenuOpen)) ||
+    var chipFamily by remember(state.activeTab) { mutableStateOf<ChipDrumGenre?>(null) }
+    var nesChipSubmenuOpen by remember(state.activeTab) { mutableStateOf(false) }
+    var chipSearchQuery by remember(state.activeTab) { mutableStateOf("") }
+    var malletInstrument by remember(state.activeTab) { mutableStateOf<MalletInstrument?>(null) }
+    var vaModel by remember(state.activeTab) { mutableStateOf<VaRhythmModel?>(null) }
+    var oldSubmenuMachine by remember(state.activeTab) { mutableStateOf<VintageMachineGroup?>(null) }
+    val inSubmenu = (state.isChipTab && (chipFamily != null || nesChipSubmenuOpen || chipSearchQuery.isNotBlank())) ||
         (state.isMalletTab && malletInstrument != null) ||
         (state.activeTab == 0 && vaModel != null) ||
         (state.activeTab == VintageDrumSynth.TAB && oldSubmenuMachine != null)
     val returnToCategories: () -> Unit = {
         when {
+            state.isChipTab && chipSearchQuery.isNotBlank() -> chipSearchQuery = ""
             state.isChipTab && chipFamily != null -> chipFamily = null
             state.isChipTab && nesChipSubmenuOpen -> nesChipSubmenuOpen = false
             state.isChipTab -> chipFamily = null
@@ -160,6 +163,19 @@ fun AsciiGenrePickerModal(
             state.activeTab == VintageDrumSynth.TAB -> oldSubmenuMachine = null
             else -> vaModel = null
         }
+    }
+    val currentInSubmenu by rememberUpdatedState(inSubmenu)
+    val currentReturnToCategories by rememberUpdatedState(returnToCategories)
+    DisposableEffect(onRegisterBackHandler) {
+        onRegisterBackHandler?.invoke {
+            if (currentInSubmenu) {
+                currentReturnToCategories()
+                true
+            } else {
+                false
+            }
+        }
+        onDispose { onRegisterBackHandler?.invoke(null) }
     }
     val rootListState = rememberLazyListState()
     val malletListState = key(malletInstrument) { rememberLazyListState() }
@@ -244,6 +260,44 @@ fun AsciiGenrePickerModal(
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
+            if (state.isChipTab) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .border(1.dp, dim)
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        if (chipSearchQuery.isEmpty()) {
+                            Text("FILTER 120 CHP GENRES...", color = dim, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                        }
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = chipSearchQuery,
+                            onValueChange = { chipSearchQuery = it.take(32) },
+                            singleLine = true,
+                            textStyle = androidx.compose.ui.text.TextStyle(color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(accent),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (chipSearchQuery.isNotEmpty()) {
+                        Text(
+                            text = "[CLR]",
+                            color = dim,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            modifier = Modifier
+                                .border(1.dp, dim)
+                                .clickable { chipSearchQuery = "" }
+                                .padding(horizontal = 6.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 state = when {
@@ -293,6 +347,24 @@ fun AsciiGenrePickerModal(
                         )
                     }
                     4 -> when {
+                        chipSearchQuery.isNotBlank() -> {
+                            val needle = chipSearchQuery.trim().uppercase()
+                            val filtered = viewModel.availableChipGenres.filter {
+                                it.label.uppercase().contains(needle) ||
+                                    it.shortLabel.uppercase().contains(needle) ||
+                                    (it.registerStyle?.label?.uppercase()?.contains(needle) == true)
+                            }
+                            items(filtered, key = { it.name }) { genre ->
+                                GenrePickerRow(
+                                    label = genre.label,
+                                    selected = genre == state.selectedChipGenre,
+                                    opensSubmenu = false, fg = fg, bg = bg, dim = dim
+                                ) {
+                                    viewModel.selectChipGenre(genre)
+                                    onDismiss()
+                                }
+                            }
+                        }
                         chipFamily != null -> items(
                             viewModel.availableChipGenres.filter { it.registerFamily == chipFamily },
                             key = { it.name }
@@ -320,10 +392,10 @@ fun AsciiGenrePickerModal(
                             val isNes = genre == ChipDrumGenre.NES_NTSC
                             GenrePickerRow(
                                 label = if (isNes) "NES" else genre.label,
-                                selected = if (isAny) {
-                                    state.selectedChipGenre == ChipDrumGenre.ANY
-                                } else {
-                                    genre.registerFamily == state.selectedChipGenre.registerFamily
+                                selected = when {
+                                    isAny -> state.selectedChipGenre == ChipDrumGenre.ANY
+                                    isNes -> state.selectedChipGenre.registerFamily in nesChipFamilies
+                                    else -> genre.registerFamily == state.selectedChipGenre.registerFamily
                                 },
                                 opensSubmenu = !isAny, fg = fg, bg = bg, dim = dim
                             ) {
@@ -364,8 +436,7 @@ fun AsciiGenrePickerModal(
                     }
                     VintageDrumSynth.TAB -> {
                         val itemColor = if (isPrism) prismColors.prismAt(4) else accent
-                        val selectedMachine =
-                            state.selectedVintageDrumGenre.machineGroup ?: state.resolvedVintageDrumGenre.machineGroup
+                        val selectedMachine = state.selectedVintageDrumGenre.machineGroup
                         val effectiveBank = state.selectedVintageDrumGenre.takeIf { it != VintageDrumGenre.ANY }
                             ?: state.resolvedVintageDrumGenre
                         val submenuMachine = oldSubmenuMachine
@@ -397,12 +468,19 @@ fun AsciiGenrePickerModal(
                                 }
                             }
                             items(machines, key = { it.name }) { machine ->
+                                val machineBanks = VintageDrumSynth.factoryBanks.filter { it.machineGroup == machine }
+                                val hasSubmenu = machineBanks.size > 1
                                 GenrePickerRow(
                                     label = machine.label,
                                     selected = selectedMachine == machine,
-                                    opensSubmenu = true, fg = itemColor, bg = bg, dim = dim
+                                    opensSubmenu = hasSubmenu, fg = itemColor, bg = bg, dim = dim
                                 ) {
-                                    oldSubmenuMachine = machine
+                                    if (hasSubmenu) {
+                                        oldSubmenuMachine = machine
+                                    } else {
+                                        viewModel.selectVintageDrumGenre(machineBanks.first())
+                                        onDismiss()
+                                    }
                                 }
                             }
                         }
@@ -516,22 +594,36 @@ private fun GenrePickerRow(
     label: String, selected: Boolean, opensSubmenu: Boolean,
     fg: Color, bg: Color, dim: Color, onClick: () -> Unit
 ) {
-    val marker = when {
-        selected -> "(*)"
-        opensSubmenu -> "[>]"
-        else -> "( )"
-    }
-    Text(
-        text = "$marker ${label.uppercase()}",
-        color = if (selected) bg else fg,
-        fontFamily = FontFamily.Monospace,
-        fontSize = if (isDesktopPlatform) 14.sp else 13.sp,
+    val marker = if (selected) "(*)" else "( )"
+    val rowInk = if (selected) contrastOnFill(fg, bg) else fg
+    Row(
         modifier = Modifier.fillMaxWidth()
             .background(if (selected) fg else bg)
             .border(1.dp, dim)
             .clickable(onClick = onClick)
-            .padding(8.dp)
-    )
+            .padding(8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "$marker ${label.uppercase()}",
+            color = rowInk,
+            fontFamily = FontFamily.Monospace,
+            fontSize = if (isDesktopPlatform) 14.sp else 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (opensSubmenu) {
+            Text(
+                text = "[>]",
+                color = rowInk,
+                fontFamily = FontFamily.Monospace,
+                fontSize = if (isDesktopPlatform) 13.sp else 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
 }
 
 @Composable
@@ -740,40 +832,74 @@ fun AsciiExportBankModal(
                 fontWeight = FontWeight.Bold
             )
 
-            val canExportNow = ((!localSd && state.exportUsb404Banks) || state.exportWavFormats.isNotEmpty()) && !state.isExporting
+            val exportTab = viewModel.resolveExportTab(state)
+            val exportState = if (exportTab == state.activeTab) state else state.copy(activeTab = exportTab)
+            val padCount = exportState.activePads.count { !it.isEmptyCollectorSlot() && it.kitPad.pcm.isNotEmpty() }
+            val hasProtectedCollectorPads = exportTab == 20 &&
+                exportState.activePads.any { it.collectorRecovery != null || it.collectorMemoryDeferred }
+            val canExportNow = padCount > 0 && !hasProtectedCollectorPads &&
+                ((!localSd && state.exportUsb404Banks) || state.exportWavFormats.isNotEmpty()) && !state.isExporting
+            var armedUsbBank by remember { mutableStateOf<Char?>(null) }
+            LaunchedEffect(armedUsbBank) {
+                if (armedUsbBank != null) {
+                    kotlinx.coroutines.delay(3000L)
+                    armedUsbBank = null
+                }
+            }
             val triggerBankExport: (Char, Boolean) -> Unit = { bank, recordBank ->
-                if (recordBank) viewModel.recordLastExportBank(bank)
-                onDismiss()
                 val doUsb = !localSd && state.exportUsb404Banks
-                val doWav = hasWavSelection
-                viewModel.requestKitExport(bank, exportUsb = doUsb, exportFile = doWav) { device ->
-                    onRequestUsbPermission(device, bank)
+                if (doUsb && armedUsbBank != bank) {
+                    armedUsbBank = bank
+                } else {
+                    armedUsbBank = null
+                    if (recordBank) viewModel.recordLastExportBank(bank)
+                    onDismiss()
+                    val doWav = hasWavSelection
+                    viewModel.requestKitExport(bank, exportUsb = doUsb, exportFile = doWav) { device ->
+                        onRequestUsbPermission(device, bank)
+                    }
                 }
             }
 
             val banks = SP404_BANKS
             banks.chunked(5).forEachIndexed { rIdx, rowBanks ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     rowBanks.forEachIndexed { cIdx, bank ->
                         val bIdx = rIdx * 5 + cIdx
                         val isLastBank = state.lastExportBank == bank
-                        val bankColor = if (!canExportNow) dim else if (isLastBank) accent else if (isPrism) prismColors[bIdx % prismColors.size] else fg
+                        val isArmed = armedUsbBank == bank
+                        val bankColor = when {
+                            !canExportNow -> dim
+                            isArmed || isLastBank -> accent
+                            isPrism -> prismColors[bIdx % prismColors.size]
+                            else -> fg
+                        }
                         Box(
                             modifier = Modifier
-                                .size(50.dp)
-                                .border(if (isLastBank && canExportNow) 2.dp else 1.dp, bankColor)
+                                .weight(1f)
+                                .heightIn(min = 44.dp)
+                                .background(if (isArmed) accent else Color.Transparent)
+                                .border(if ((isLastBank || isArmed) && canExportNow) 2.dp else 1.dp, bankColor)
                                 .clickable(enabled = canExportNow) {
                                     if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    triggerBankExport(bank, true)
+                                    triggerBankExport(bank, exportTab != 20)
                                 },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (isLastBank) "[$bank*]" else "[$bank]",
-                                color = bankColor,
+                                text = when {
+                                    isArmed -> "[$bank?]"
+                                    isLastBank -> "[$bank*]"
+                                    else -> "[$bank]"
+                                },
+                                color = if (isArmed) contrastOnFill(accent, bg) else bankColor,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
                             )
                         }
                     }
@@ -788,34 +914,45 @@ fun AsciiExportBankModal(
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold
             )
+            val canQueue = !state.isExporting && padCount > 0 && !hasProtectedCollectorPads
             banks.chunked(5).forEach { rowBanks ->
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     rowBanks.forEach { bank ->
                         val queued = state.batchQueue.containsKey(bank)
-                        val queueBorder = if (state.isExporting) dim else accent
+                        val queueBorder = if (!canQueue) dim else accent
                         Text(
                             text = if (queued) "[*$bank]" else "[+$bank]",
-                            color = if (state.isExporting) dim else if (queued) bg else accent,
+                            color = if (!canQueue) dim else if (queued) contrastOnFill(accent, bg) else accent,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             modifier = Modifier
-                                .background(if (queued && !state.isExporting) accent else bg)
+                                .weight(1f)
+                                .background(if (queued && canQueue) accent else bg)
                                 .border(1.dp, queueBorder)
-                                .clickable(enabled = !state.isExporting) {
+                                .clickable(enabled = canQueue) {
                                     if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     viewModel.queueActiveKitToBank(bank)
                                 }
-                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                .padding(horizontal = 4.dp, vertical = 5.dp)
                         )
                     }
                 }
             }
 
+            val defaultTargetBank = if (exportTab == 20) {
+                ('A' + state.activeCollectorBankIndex.coerceIn(0, 9))
+            } else {
+                state.lastExportBank ?: 'A'
+            }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "[ EXPORT NOW ]",
-                color = if (canExportNow) bg else dim,
+                text = if (armedUsbBank == defaultTargetBank) "[ CONFIRM USB BANK $defaultTargetBank? ]" else "[ EXPORT NOW (BANK $defaultTargetBank) ]",
+                color = if (canExportNow) contrastOnFill(accent, bg) else dim,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier
@@ -823,12 +960,7 @@ fun AsciiExportBankModal(
                     .then(if (canExportNow) Modifier else Modifier.border(1.dp, dim))
                     .clickable(enabled = canExportNow) {
                         if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        val targetBank = if (state.activeTab == 20) {
-                            ('A' + state.activeCollectorBankIndex.coerceIn(0, 9))
-                        } else {
-                            state.lastExportBank ?: 'A'
-                        }
-                        triggerBankExport(targetBank, state.activeTab != 20)
+                        triggerBankExport(defaultTargetBank, exportTab != 20)
                     }
                     .padding(horizontal = 16.dp, vertical = 7.dp)
             )
@@ -836,7 +968,7 @@ fun AsciiExportBankModal(
                 if (state.batchQueue.isNotEmpty()) {
                     Text(
                         text = "[ OPEN QUEUE (${state.batchQueue.size}) ]",
-                        color = bg,
+                        color = contrastOnFill(accent, bg),
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier

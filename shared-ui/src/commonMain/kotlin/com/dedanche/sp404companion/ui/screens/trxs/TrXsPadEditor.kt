@@ -112,8 +112,11 @@ fun TrXsPadEditorSection(
     modifier: Modifier = Modifier
 ) {
     val pitchInt = pitchSemitones.roundToInt()
-    val pitchFits = pitchInt == 0 || TrDspProcessor.pitchFits(activeSlot.audio?.size ?: 0, activeSlot.channels, pitchInt.toFloat())
+    val rawSize = activeSlot.audio?.size ?: 0
     val hasTrim = startTrim > 0f || endTrim < 1f
+    val trimmedEstSize = if (hasTrim) (rawSize * (endTrim - startTrim).coerceIn(0.01f, 1f)).roundToInt() else rawSize
+    val pitchFits = pitchInt == 0 || TrDspProcessor.pitchFits(rawSize, activeSlot.channels, pitchInt.toFloat())
+    val previewPitchFits = pitchInt == 0 || TrDspProcessor.pitchFits(trimmedEstSize, activeSlot.channels, pitchInt.toFloat())
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -168,7 +171,7 @@ fun TrXsPadEditorSection(
                 label = if (isRenderingPreview) "[...]" else "[PLAY]",
                 fg = fg,
                 bg = bg,
-                enabled = pitchFits,
+                enabled = previewPitchFits && !isRenderingPreview,
                 modifier = Modifier.weight(1f)
             ) {
                 if (!activeSlot.isUserSample || activeSlot.audio == null) {
@@ -285,7 +288,7 @@ fun TrXsPadEditorSection(
                 ) {
                     Text(
                         text = if (!pitchFits) ">4MB: TRIM" else "PITCH ${if (pitchInt > 0) "+$pitchInt" else "$pitchInt"}st",
-                        color = fg,
+                        color = if (!pitchFits) palette.danger else fg,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
@@ -648,6 +651,7 @@ fun TrXsPadEditorSection(
                 bg = bg,
                 modifier = Modifier.fillMaxWidth()
             ) {
+                onCancelPreview()
                 onPushUndo(TrKitUndoEntry(mapOf(activeSlot.index to captureSlotSnapshot(activeSlot)), "CLEAR ${activeSlot.padId}"))
                 val updated = kit.shallowCopyWithUpdatedSlot(slotIndex = activeSlot.index) { slot ->
                     slot.audio = null

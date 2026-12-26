@@ -118,11 +118,16 @@ class RandomPadGeneratorViewModel(
         viewModelScope.launch { _state.update { it.copy(statusMessage = "ERR: MIDI CC $reason") } }
     }
 
+    fun isHardwareMidiReady(): Boolean =
+        _state.value.usbConnected || runCatching { midiTrigger.listOutputPorts().isNotEmpty() }.getOrDefault(false)
+
     val midiTrigger: Sp404MidiBackend = services.midiTrigger
     val powerMonitor: UsbPowerBackend = services.powerMonitor
     private val externalMidiInput = runCatching {
         services.seqMidiInputFactory { _, _, _ -> }
     }.getOrNull()
+    var lastMidiCcUndoKey: String? = null
+    var lastMidiCcUndoAtMs: Long = 0L
 
     var drumRollJob: Job? = null
     var sub808RollJob: Job? = null
@@ -222,6 +227,10 @@ class RandomPadGeneratorViewModel(
     fun livePadActivity(index: Int): StateFlow<Boolean> = livePadActivityFlows[index]
     private val _liveTriggerStatus = MutableStateFlow<Pair<String, String>?>(null)
     val liveTriggerStatus: StateFlow<Pair<String, String>?> = _liveTriggerStatus.asStateFlow()
+
+    internal fun setLiveTriggerStatus(message: String) {
+        _liveTriggerStatus.value = _state.value.statusMessage to message
+    }
 
     fun updateLiveGrooveStep(step: Int) {
         _liveGrooveStep.value = step
@@ -329,8 +338,11 @@ class RandomPadGeneratorViewModel(
                 .collect { (pads, selected) -> previewPlayer.prepareKit(pads.orEmpty().map { it.kitPad }, selected) }
         }
         refreshUsbStatus()
-        startTrXsAutosaveWritersImpl()
-        loadTrXsAutosavesImpl()
+        runCatching { externalMidiInput?.start() }
+        if (!com.dedanche.sp404companion.ui.screens.isDesktopPlatform) {
+            startTrXsAutosaveWritersImpl()
+            loadTrXsAutosavesImpl()
+        }
         startupRestoreJob = sessionIoScope.launch {
             sessionPersistence.previousWriter?.join()
             val startupPair = sessionPersistence.loadStartupSnapshot()

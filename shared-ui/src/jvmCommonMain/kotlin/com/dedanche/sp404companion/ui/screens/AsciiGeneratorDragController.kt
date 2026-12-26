@@ -3,6 +3,7 @@ package com.dedanche.sp404companion.ui.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -23,7 +24,7 @@ class GeneratorDragController(
     private val dropInflatePx: Float
 ) {
     var containerPosInRoot by mutableStateOf(Offset.Zero)
-    var containerWidthPx by mutableStateOf(0)
+    var containerWidthPx by mutableIntStateOf(0)
     var sp404DropBounds by mutableStateOf<Rect?>(null)
     var tr6sDropBounds by mutableStateOf<Rect?>(null)
     var tr8sDropBounds by mutableStateOf<Rect?>(null)

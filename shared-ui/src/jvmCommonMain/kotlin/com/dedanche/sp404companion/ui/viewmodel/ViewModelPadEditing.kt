@@ -199,16 +199,17 @@ fun RandomPadGeneratorViewModel.saveBankSnapshot(isSlotB: Boolean) {
     val snap = _state.value
     if (!isPadGridTab(snap.activeTab)) return
     val tab = snap.activeTab
+    val key = snap.activeBankSnapshotKey
     val copy = snap.activePads.map { it.copy(kitPad = it.kitPad.deepCopyAudio()) }
     synchronized(padUndoLock) {
-        val (a, b) = bankSnapshots[tab] ?: (null to null)
-        bankSnapshots[tab] = if (isSlotB) a to copy else copy to b
+        val (a, b) = bankSnapshots[key] ?: (null to null)
+        bankSnapshots[key] = if (isSlotB) a to copy else copy to b
     }
     val slotLabel = if (isSlotB) "B" else "A"
     _state.update {
         it.copy(
-            bankSnapshotTabsA = if (isSlotB) it.bankSnapshotTabsA else it.bankSnapshotTabsA + tab,
-            bankSnapshotTabsB = if (isSlotB) it.bankSnapshotTabsB + tab else it.bankSnapshotTabsB,
+            bankSnapshotTabsA = if (isSlotB) it.bankSnapshotTabsA else it.bankSnapshotTabsA + key,
+            bankSnapshotTabsB = if (isSlotB) it.bankSnapshotTabsB + key else it.bankSnapshotTabsB,
             statusMessage = "SAVED BANK SNAPSHOT [$slotLabel]"
         )
     }
@@ -219,8 +220,9 @@ fun RandomPadGeneratorViewModel.recallBankSnapshot(isSlotB: Boolean): Boolean {
     val snap = _state.value
     if (!isPadGridTab(snap.activeTab)) return false
     val tab = snap.activeTab
+    val key = snap.activeBankSnapshotKey
     val target = synchronized(padUndoLock) {
-        val pair = bankSnapshots[tab] ?: return@synchronized null
+        val pair = bankSnapshots[key] ?: return@synchronized null
         if (isSlotB) pair.second else pair.first
     } ?: run {
         val slotLabel = if (isSlotB) "B" else "A"
@@ -228,14 +230,25 @@ fun RandomPadGeneratorViewModel.recallBankSnapshot(isSlotB: Boolean): Boolean {
         return false
     }
     if (tab == 3 && !acceptsBankPads(tab, target)) return false
+    if (tab == 20) {
+        val banks = snap.collectorBanks.toMutableList()
+        val idx = snap.activeCollectorBankIndex.coerceIn(0, banks.lastIndex.coerceAtLeast(0))
+        if (idx !in banks.indices) return false
+        banks[idx] = target
+        val totalBytes = banks.sumOf { b -> b.sumOf { it.kitPad.pcm.size.toLong() * 2L + it.kitPad.stereoPcm.size.toLong() * 2L } }
+        if (totalBytes > 48L * 1024L * 1024L) {
+            _state.update { it.copy(statusMessage = "ERR: COLLECTOR MEMORY LIMIT (48 MiB)") }
+            return false
+        }
+    }
     cancelRollForTab(tab)
     tweakJob?.cancel()
     clearPadUndoForTab(tab)
     val restored = target.map { it.copy(kitPad = it.kitPad.deepCopyAudio()) }
-    synchronized(padUndoLock) { bankAbShowingB[tab] = isSlotB }
+    synchronized(padUndoLock) { bankAbShowingB[key] = isSlotB }
     val slotLabel = if (isSlotB) "B" else "A"
     _state.update { st ->
-        val nextActiveB = if (isSlotB) st.bankSnapshotActiveB + tab else st.bankSnapshotActiveB - tab
+        val nextActiveB = if (isSlotB) st.bankSnapshotActiveB + key else st.bankSnapshotActiveB - key
         val base = st.copy(bankSnapshotActiveB = nextActiveB)
         when (tab) {
             0 -> base.copy(drumPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
@@ -268,10 +281,17 @@ fun RandomPadGeneratorViewModel.recallBankSnapshot(isSlotB: Boolean): Boolean {
     return true
 }
 
-/** Toggles between whole-bank Snapshot A and Snapshot B on the active tab. */
+/** Toggles between whole-bank Snapshot A and Snapshot B on the active tab (recalling the sole slot if only one exists). */
 fun RandomPadGeneratorViewModel.toggleBankAB() {
-    val tab = _state.value.activeTab
-    val nextIsB = synchronized(padUndoLock) { !(bankAbShowingB[tab] ?: false) }
+    val key = _state.value.activeBankSnapshotKey
+    val nextIsB = synchronized(padUndoLock) {
+        val pair = bankSnapshots[key] ?: return@synchronized !(bankAbShowingB[key] ?: false)
+        when {
+            pair.first != null && pair.second == null -> false
+            pair.first == null && pair.second != null -> true
+            else -> !(bankAbShowingB[key] ?: false)
+        }
+    }
     recallBankSnapshot(nextIsB)
 }
 
@@ -505,7 +525,8 @@ fun RandomPadGeneratorViewModel.setSelectedPadKnob(
     specId: String,
     normalizedValue: Float,
     playPreview: Boolean = true,
-    persist: Boolean = true
+    persist: Boolean = true,
+    recordUndo: Boolean = true
 ) {
     val snap = _state.value
     if (!isPadGridTab(snap.activeTab)) return
@@ -548,7 +569,7 @@ fun RandomPadGeneratorViewModel.setSelectedPadKnob(
             return@launch
         }
         val applied = withContext(Dispatchers.Main.immediate) {
-            commitSinglePadEdit(tab, collectorBankIdx, padIdx, slot, shaped, msg, recordUndo = true)
+            commitSinglePadEdit(tab, collectorBankIdx, padIdx, slot, shaped, msg, recordUndo = recordUndo)
         }
         if (applied) {
             if (playPreview) previewPlayer.playPad(shaped)
@@ -569,9 +590,14 @@ fun RandomPadGeneratorViewModel.applyMidiCcToSelectedPadKnob(
     if (slot.isEmptyCollectorSlot()) return false
     val mapped = KnobMidiCcMapper.map(slot.kitPad, ccNumber, value0To127, baseCc) ?: return false
     val knobLabel = SynthKnobBank.knobsForPad(slot.kitPad).firstOrNull { it.id == mapped.specId }?.label ?: mapped.specId.uppercase(Locale.ROOT)
+    val now = com.dedanche.sp404companion.ui.screens.PlatformClock.uptimeMillis()
+    val undoKey = "${snap.activeTab}:${snap.activeCollectorBankIndex}:${snap.selectedPadIndex}:${mapped.specId}"
+    val shouldRecordUndo = lastMidiCcUndoKey != undoKey || (now - lastMidiCcUndoAtMs) > 1200L
+    lastMidiCcUndoKey = undoKey
+    lastMidiCcUndoAtMs = now
     viewModelScope.launch(Dispatchers.Main.immediate) {
-        _state.update { it.copy(lastMidiCcReadout = "CC$ccNumber -> $knobLabel ($value0To127)") }
-        setSelectedPadKnob(mapped.specId, mapped.normalized, playPreview = true, persist = false)
+        setLiveTriggerStatus("CC$ccNumber -> $knobLabel ($value0To127)")
+        setSelectedPadKnob(mapped.specId, mapped.normalized, playPreview = true, persist = true, recordUndo = shouldRecordUndo)
     }
     return true
 }

@@ -53,6 +53,7 @@ actual fun PlatformPopupWindow(
     onDismiss: () -> Unit,
     widthDp: Int,
     heightDp: Int,
+    onBack: (() -> Boolean)?,
     content: @Composable () -> Unit
 ) {
     val work = androidx.compose.runtime.remember {
@@ -72,7 +73,7 @@ actual fun PlatformPopupWindow(
         resizable = true,
         onKeyEvent = { event ->
             if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
-                onDismiss()
+                if (onBack?.invoke() != true) onDismiss()
                 true
             } else {
                 false

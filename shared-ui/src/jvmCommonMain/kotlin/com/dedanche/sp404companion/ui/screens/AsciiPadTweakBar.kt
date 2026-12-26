@@ -124,10 +124,10 @@ fun AsciiPadTweakBar(
     val isChoke = (activePad?.muteGroup ?: 0) > 0
     val canTweak = hasPad && !state.isExporting
     val disabledColor = dim.copy(alpha = 0.45f)
-    val panelSize = when {
-        isDesktopPlatform -> Modifier.fillMaxSize().panelScroll(key(state.activeTab, idx) { rememberScrollState() }, accent)
-        isLandscape -> Modifier.heightIn(max = 144.dp).verticalScroll(rememberScrollState())
-        else -> Modifier
+    val panelSize = if (isDesktopPlatform) {
+        Modifier.fillMaxSize().panelScroll(key(state.activeTab, idx) { rememberScrollState() }, accent)
+    } else {
+        Modifier.fillMaxSize().verticalScroll(key(state.activeTab, idx) { rememberScrollState() })
     }
     val tr = LocalTrManagerSurface.current
     val panelContainerMod = if (tr != null) {
@@ -225,28 +225,30 @@ fun AsciiPadTweakBar(
             }
         }
         if (samplePatch != null) {
-            val vintageKnobParameters = SynthKnobBank.knobsForPad(activePad).map { spec ->
-                val norm = SynthKnobBank.readNormalized(activePad, spec)
-                val step = if ((spec.isInt || spec.isNote) && spec.max > spec.min) {
-                    1f / (spec.max - spec.min)
-                } else 0.04f
-                val zeroNorm = if (spec.bipolar && spec.max > spec.min) {
-                    ((0f - spec.min) / (spec.max - spec.min)).coerceIn(0f, 1f)
-                } else 0f
-                TweakParameter(
-                    label = spec.label,
-                    value = formatDesktopKnobValue(norm, spec),
-                    minus = { onSetKnob(spec.id, (norm - step).coerceIn(0f, 1f)) },
-                    plus = { onSetKnob(spec.id, (norm + step).coerceIn(0f, 1f)) },
-                    normalized = norm,
-                    bipolar = spec.bipolar,
-                    zeroNormalized = zeroNorm,
-                    resetNormalized = SynthKnobBank.defaultNormalized(spec),
-                    stepNormalized = step,
-                    onSetNormalized = { target -> onSetKnob(spec.id, target.coerceIn(0f, 1f)) },
-                    formatPreview = { n -> formatDesktopKnobValue(n, spec) },
-                    stateKey = "${state.activeTab}:${idx}:${spec.id}"
-                )
+            val vintageKnobParameters = remember(activePad, state.activeTab, idx) {
+                SynthKnobBank.knobsForPad(activePad).map { spec ->
+                    val norm = SynthKnobBank.readNormalized(activePad, spec)
+                    val step = if ((spec.isInt || spec.isNote) && spec.max > spec.min) {
+                        1f / (spec.max - spec.min)
+                    } else 0.04f
+                    val zeroNorm = if (spec.bipolar && spec.max > spec.min) {
+                        ((0f - spec.min) / (spec.max - spec.min)).coerceIn(0f, 1f)
+                    } else 0f
+                    TweakParameter(
+                        label = spec.label,
+                        value = formatDesktopKnobValue(norm, spec),
+                        minus = { onSetKnob(spec.id, (norm - step).coerceIn(0f, 1f)) },
+                        plus = { onSetKnob(spec.id, (norm + step).coerceIn(0f, 1f)) },
+                        normalized = norm,
+                        bipolar = spec.bipolar,
+                        zeroNormalized = zeroNorm,
+                        resetNormalized = SynthKnobBank.defaultNormalized(spec),
+                        stepNormalized = step,
+                        onSetNormalized = { target -> onSetKnob(spec.id, target.coerceIn(0f, 1f)) },
+                        formatPreview = { n -> formatDesktopKnobValue(n, spec) },
+                        stateKey = "${state.activeTab}:${idx}:${spec.id}:${spec.label}"
+                    )
+                }
             }
             Column(verticalArrangement = Arrangement.spacedBy(if (isDesktopPlatform) 8.dp else 6.dp)) {
                 for (parameter in vintageKnobParameters) {
@@ -260,39 +262,56 @@ fun AsciiPadTweakBar(
                     )
                 }
             }
-            val showSampleToolbar = !state.isVintageDrumTab || ((state.canUndoSelectedPad || state.canRedoSelectedPad) && canTweak)
-            if (showSampleToolbar) {
-                val sampleToolbarScroll = key(state.activeTab, idx) { rememberScrollState() }
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(sampleToolbarScroll),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (!state.isVintageDrumTab) {
-                        val chokeColor = if (canTweak && isChoke) accent else dim
-                        PadTimbreControl(
-                            label = if (isChoke) "[MG${kitPad?.muteGroup}]" else "[FREE]",
-                            color = if (!canTweak) disabledColor else if (isChoke) bg else fg,
-                            border = if (canTweak) chokeColor else disabledColor,
-                            enabled = canTweak,
-                            onClick = onToggleMuteGroup,
-                            fill = if (canTweak && isChoke) accent else Color.Transparent
-                        )
-                    }
-                    if (!state.isPadsTab && !state.isVintageDrumTab) {
-                        val red = if (bg.luminance() > 0.5f) Color(0xFFD32F2F) else Color(0xFFFF5252)
-                        val rerollColor = if (canTweak) red else disabledColor
-                        PadTimbreControl("[REROLL]", rerollColor, rerollColor, canTweak, onRerollPad)
-                    }
-                    if (state.canUndoSelectedPad && canTweak) {
-                        val original = state.isAbComparingOriginal
-                        PadTimbreControl(if (original) "[A*]" else "[A/B]", if (original) bg else accent,
-                            accent, true, onToggleAbPad, fill = if (original) accent else Color.Transparent)
-                        PadTimbreControl("[UND]", fg, dim, true, onUndoPad)
-                    }
-                    if (state.canRedoSelectedPad && canTweak) {
-                        PadTimbreControl("[RDO]", fg, accent, true, onRedoPad)
-                    }
+            val sampleToolbarScroll = key(state.activeTab, idx) { rememberScrollState() }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(sampleToolbarScroll),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!state.isVintageDrumTab) {
+                    val chokeColor = if (canTweak && isChoke) accent else dim
+                    PadTimbreControl(
+                        label = if (isChoke) "[MG${kitPad?.muteGroup}]" else "[FREE]",
+                        color = if (!canTweak) disabledColor else if (isChoke) contrastOnFill(accent, bg) else fg,
+                        border = if (canTweak) chokeColor else disabledColor,
+                        enabled = canTweak,
+                        onClick = onToggleMuteGroup,
+                        fill = if (canTweak && isChoke) accent else Color.Transparent
+                    )
+                }
+                if (!state.isPadsTab && !state.isVintageDrumTab) {
+                    val red = if (bg.luminance() > 0.5f) Color(0xFFD32F2F) else Color(0xFFFF5252)
+                    val rerollColor = if (canTweak) red else disabledColor
+                    PadTimbreControl("[REROLL]", rerollColor, rerollColor, canTweak, onRerollPad)
+                }
+                if (state.canUndoSelectedPad && canTweak) {
+                    val original = state.isAbComparingOriginal
+                    PadTimbreControl(if (original) "[PAD A*]" else "[PAD A/B]", if (original) contrastOnFill(accent, bg) else accent,
+                        accent, true, onToggleAbPad, fill = if (original) accent else Color.Transparent)
+                    PadTimbreControl("[UND]", fg, dim, true, onUndoPad)
+                }
+                if (state.canRedoSelectedPad && canTweak) {
+                    PadTimbreControl("[RDO]", fg, accent, true, onRedoPad)
+                }
+                PadTimbreControl(
+                    label = if (state.hasBankSnapshotA) "[+A*]" else "[+A]",
+                    color = if (state.hasBankSnapshotA && !state.isBankSnapshotShowingB) contrastOnFill(accent, bg) else fg,
+                    border = if (state.hasBankSnapshotA) accent else dim,
+                    enabled = !state.isExporting,
+                    onClick = { onSaveBankSnapshot(false) },
+                    fill = if (state.hasBankSnapshotA && !state.isBankSnapshotShowingB) accent else Color.Transparent
+                )
+                PadTimbreControl(
+                    label = if (state.hasBankSnapshotB) "[+B*]" else "[+B]",
+                    color = if (state.hasBankSnapshotB && state.isBankSnapshotShowingB) contrastOnFill(accent, bg) else fg,
+                    border = if (state.hasBankSnapshotB) accent else dim,
+                    enabled = !state.isExporting,
+                    onClick = { onSaveBankSnapshot(true) },
+                    fill = if (state.hasBankSnapshotB && state.isBankSnapshotShowingB) accent else Color.Transparent
+                )
+                if (state.hasBankSnapshotA || state.hasBankSnapshotB) {
+                    val bankLabel = if (state.isBankSnapshotShowingB) "[BNK B/A]" else "[BNK A/B]"
+                    PadTimbreControl(bankLabel, accent, accent, !state.isExporting, onToggleBankAB)
                 }
             }
             return@Column
@@ -503,7 +522,7 @@ fun AsciiPadTweakBar(
             }
             if (state.canUndoSelectedPad && canTweak) {
                 val original = state.isAbComparingOriginal
-                PadTimbreControl(if (original) "[A*]" else "[A/B]", if (original) bg else accent,
+                PadTimbreControl(if (original) "[PAD A*]" else "[PAD A/B]", if (original) contrastOnFill(accent, bg) else accent,
                     accent, true, onToggleAbPad, fill = if (original) accent else Color.Transparent)
                 PadTimbreControl("[UND]", fg, dim, true, onUndoPad)
             }
@@ -513,7 +532,7 @@ fun AsciiPadTweakBar(
             PadTimbreControl("[${state.mutateIntensity.label}]", accent, dim, canTweak, onCycleMutateIntensity)
             PadTimbreControl(
                 label = if (state.hasBankSnapshotA) "[+A*]" else "[+A]",
-                color = if (state.hasBankSnapshotA && !state.isBankSnapshotShowingB) bg else fg,
+                color = if (state.hasBankSnapshotA && !state.isBankSnapshotShowingB) contrastOnFill(accent, bg) else fg,
                 border = if (state.hasBankSnapshotA) accent else dim,
                 enabled = !state.isExporting,
                 onClick = { onSaveBankSnapshot(false) },
@@ -521,14 +540,14 @@ fun AsciiPadTweakBar(
             )
             PadTimbreControl(
                 label = if (state.hasBankSnapshotB) "[+B*]" else "[+B]",
-                color = if (state.hasBankSnapshotB && state.isBankSnapshotShowingB) bg else fg,
+                color = if (state.hasBankSnapshotB && state.isBankSnapshotShowingB) contrastOnFill(accent, bg) else fg,
                 border = if (state.hasBankSnapshotB) accent else dim,
                 enabled = !state.isExporting,
                 onClick = { onSaveBankSnapshot(true) },
                 fill = if (state.hasBankSnapshotB && state.isBankSnapshotShowingB) accent else Color.Transparent
             )
             if (state.hasBankSnapshotA || state.hasBankSnapshotB) {
-                val bankLabel = if (state.isBankSnapshotShowingB) "[B/A]" else "[A/B]"
+                val bankLabel = if (state.isBankSnapshotShowingB) "[BNK B/A]" else "[BNK A/B]"
                 PadTimbreControl(bankLabel, accent, accent, !state.isExporting, onToggleBankAB)
             }
         }
@@ -715,14 +734,46 @@ internal fun TweakSliderRow(
         }
     val rowKey = parameter.stateKey ?: parameter.label
     var isDragging by remember(rowKey) { mutableStateOf(false) }
-    var dragNorm by remember(rowKey) { mutableStateOf(modelNormalized) }
+    var dragNorm by remember(rowKey) { mutableFloatStateOf(modelNormalized) }
+    var pendingNorm by remember(rowKey) { mutableFloatStateOf(Float.NaN) }
+    var commitBaseline by remember(rowKey) { mutableFloatStateOf(Float.NaN) }
+    var commitSeq by remember(rowKey) { mutableIntStateOf(0) }
     LaunchedEffect(rowKey, modelNormalized) {
-        if (!isDragging) dragNorm = modelNormalized
+        if (isDragging) return@LaunchedEffect
+        val pending = pendingNorm
+        if (!pending.isNaN()) {
+            val settled = kotlin.math.abs(modelNormalized - pending) <= 0.015f ||
+                (!commitBaseline.isNaN() && kotlin.math.abs(modelNormalized - commitBaseline) > 0.0005f)
+            if (settled) {
+                pendingNorm = Float.NaN
+                commitBaseline = Float.NaN
+                dragNorm = modelNormalized
+            }
+        } else {
+            dragNorm = modelNormalized
+        }
     }
-    val normalized = if (isDragging && parameter.onSetNormalized != null) dragNorm else modelNormalized
-    val displayValue = if (isDragging && parameter.formatPreview != null) {
-        parameter.formatPreview.invoke(dragNorm)
-    } else parameter.value
+    LaunchedEffect(rowKey, commitSeq) {
+        if (commitSeq > 0 && !pendingNorm.isNaN()) {
+            val fast = kotlin.math.abs(modelNormalized - pendingNorm) <= 0.015f
+            delay(if (fast) 120L else 1200L)
+            if (!isDragging && !pendingNorm.isNaN()) {
+                pendingNorm = Float.NaN
+                commitBaseline = Float.NaN
+                dragNorm = modelNormalized
+            }
+        }
+    }
+    val normalized = when {
+        isDragging && parameter.onSetNormalized != null -> dragNorm
+        !pendingNorm.isNaN() && parameter.onSetNormalized != null -> pendingNorm
+        else -> modelNormalized
+    }
+    val displayValue = when {
+        isDragging && parameter.formatPreview != null -> parameter.formatPreview.invoke(dragNorm)
+        !pendingNorm.isNaN() && parameter.formatPreview != null -> parameter.formatPreview.invoke(pendingNorm)
+        else -> parameter.value
+    }
 
     val latestMinus by rememberUpdatedState(parameter.minus)
     val latestPlus by rememberUpdatedState(parameter.plus)
@@ -737,7 +788,11 @@ internal fun TweakSliderRow(
         val direct = latestSet
         val step = latestStep
         if (direct != null && step != null) {
-            val next = (dragNorm + dir * step).coerceIn(0f, 1f)
+            val base = if (!pendingNorm.isNaN()) pendingNorm else dragNorm
+            val next = (base + dir * step).coerceIn(0f, 1f)
+            commitBaseline = latestNorm
+            pendingNorm = next
+            commitSeq++
             dragNorm = next
             direct(next)
         } else if (dir < 0) latestMinus() else latestPlus()
@@ -763,14 +818,14 @@ internal fun TweakSliderRow(
             text = parameter.label,
             color = tr?.muted ?: dim,
             fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
-            fontSize = if (isDesktopPlatform) 13.sp else 15.sp,
+            fontSize = if (isDesktopPlatform) 13.sp else 12.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
-            overflow = TextOverflow.Clip,
-            modifier = Modifier.width(if (isDesktopPlatform) 68.dp else 52.dp)
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(if (isDesktopPlatform) 68.dp else 56.dp)
         )
-        TweakStepButton("[-]", "${parameter.label} −", controlColor, enabled, Modifier.widthIn(min = 36.dp)) { stepAction(-1) }
+        TweakStepButton("[-]", "${parameter.label} −", controlColor, enabled, Modifier.widthIn(min = 36.dp).fillMaxHeight()) { stepAction(-1) }
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -780,17 +835,30 @@ internal fun TweakSliderRow(
                     if (enabled) {
                         Modifier
                             .pointerInput(rowKey) {
+                                var lastTapMs = 0L
                                 detectTapGestures(
                                     onTap = { offset ->
-                                        val target = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                        val direct = latestSet
-                                        if (direct != null) direct(target)
-                                        else if (target >= latestNorm) latestPlus() else latestMinus()
-                                    },
-                                    onDoubleTap = {
+                                        val now = PlatformClock.uptimeMillis()
+                                        val isDouble = (now - lastTapMs) in 1L..300L
+                                        lastTapMs = if (isDouble) 0L else now
                                         val direct = latestSet
                                         val reset = latestReset
-                                        if (direct != null && reset != null) direct(reset)
+                                        if (isDouble && direct != null && reset != null) {
+                                            commitBaseline = latestNorm
+                                            pendingNorm = reset
+                                            commitSeq++
+                                            dragNorm = reset
+                                            direct(reset)
+                                        } else {
+                                            val target = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                            if (direct != null) {
+                                                commitBaseline = latestNorm
+                                                pendingNorm = target
+                                                commitSeq++
+                                                dragNorm = target
+                                                direct(target)
+                                            } else if (target >= latestNorm) latestPlus() else latestMinus()
+                                        }
                                     }
                                 )
                             }
@@ -810,12 +878,17 @@ internal fun TweakSliderRow(
                                         accum = 0f
                                         val direct = latestSet
                                         if (isDragging && direct != null) {
+                                            commitBaseline = latestNorm
+                                            pendingNorm = currentDrag
+                                            commitSeq++
                                             isDragging = false
                                             direct(currentDrag)
                                         }
                                     },
                                     onDragCancel = {
                                         accum = 0f
+                                        pendingNorm = Float.NaN
+                                        commitBaseline = Float.NaN
                                         if (isDragging) isDragging = false
                                     },
                                     onHorizontalDrag = { change, dragAmount ->
@@ -942,7 +1015,7 @@ internal fun TweakSliderRow(
                 }
             }
         }
-        TweakStepButton("[+]", "${parameter.label} +", controlColor, enabled, Modifier.widthIn(min = 36.dp)) { stepAction(1) }
+        TweakStepButton("[+]", "${parameter.label} +", controlColor, enabled, Modifier.widthIn(min = 36.dp).fillMaxHeight()) { stepAction(1) }
         Text(
             text = displayValue,
             color = valueColor,
@@ -998,7 +1071,7 @@ private fun TweakStepButton(
             })
         } else Modifier
     Box(
-        modifier = modifier.then(gestures).heightIn(min = if (isDesktopPlatform) 36.dp else 26.dp),
+        modifier = modifier.then(gestures).heightIn(min = if (isDesktopPlatform) 36.dp else 40.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = color, fontFamily = FontFamily.Monospace,

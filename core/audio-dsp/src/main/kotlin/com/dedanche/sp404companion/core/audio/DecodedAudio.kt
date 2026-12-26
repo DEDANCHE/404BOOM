@@ -12,7 +12,33 @@ data class DecodedAudio(
     val peaks: FloatArray,
     val pcmFloat: FloatArray? = null,
     val sourceCuts: List<Int> = emptyList()
-)
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is DecodedAudio) return false
+        return channels == other.channels &&
+            sampleRate == other.sampleRate &&
+            totalFrames == other.totalFrames &&
+            durationMs == other.durationMs &&
+            sourceCuts == other.sourceCuts &&
+            pcmData.contentEquals(other.pcmData) &&
+            peaks.contentEquals(other.peaks) &&
+            ((pcmFloat == null && other.pcmFloat == null) ||
+                (pcmFloat != null && other.pcmFloat != null && pcmFloat.contentEquals(other.pcmFloat)))
+    }
+
+    override fun hashCode(): Int {
+        var result = pcmData.contentHashCode()
+        result = 31 * result + channels
+        result = 31 * result + sampleRate
+        result = 31 * result + totalFrames
+        result = 31 * result + durationMs.hashCode()
+        result = 31 * result + peaks.contentHashCode()
+        result = 31 * result + (pcmFloat?.contentHashCode() ?: 0)
+        result = 31 * result + sourceCuts.hashCode()
+        return result
+    }
+}
 
 fun generateWaveformPeaks(pcm: ShortArray, channels: Int, targetPoints: Int): FloatArray {
     val ch = channels.coerceAtLeast(1)

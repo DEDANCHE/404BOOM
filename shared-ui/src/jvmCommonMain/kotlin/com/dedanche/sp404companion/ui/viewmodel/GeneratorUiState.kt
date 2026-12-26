@@ -470,14 +470,17 @@ data class GeneratorUiState(
     val isAbComparingOriginal: Boolean
         get() = activeUndoKey in padAbOriginalKeys
 
+    val activeBankSnapshotKey: Int
+        get() = if (activeTab == 20) 1000 + activeCollectorBankIndex.coerceIn(0, 9) else activeTab
+
     val hasBankSnapshotA: Boolean
-        get() = activeTab in bankSnapshotTabsA
+        get() = activeBankSnapshotKey in bankSnapshotTabsA
 
     val hasBankSnapshotB: Boolean
-        get() = activeTab in bankSnapshotTabsB
+        get() = activeBankSnapshotKey in bankSnapshotTabsB
 
     val isBankSnapshotShowingB: Boolean
-        get() = activeTab in bankSnapshotActiveB
+        get() = activeBankSnapshotKey in bankSnapshotActiveB
 
     /** Estimates total uncompressed WAV payload bytes for the active kit & selected formats. */
     fun estimatedExportBytes(): Long {

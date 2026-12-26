@@ -800,7 +800,7 @@ fun AsciiPadMatrix(
             modifier = cellModifier,
             idx = idx,
             slot = slots.getOrNull(idx),
-            editing = isDesktopPlatform && idx == state.selectedPadIndex,
+            editing = idx == state.selectedPadIndex && !(slot?.isEmptyCollectorSlot() ?: true),
             padPrimary = if (isPrism) prismColors[idx % prismColors.size] else fg,
             themeFg = resolvedThemeFg,
             bg = bg,
@@ -831,7 +831,7 @@ fun AsciiPadGrid(
 ) {
     val columns = if (isLandscape && !isDesktopPlatform) 8 else 4
     SquarePadGrid(modifier, columns, if (isDesktopPlatform) 6 else 4) { index, box, edge ->
-        cell(index, box, edge < if (isDesktopPlatform) 132.dp else 76.dp)
+        cell(index, box, edge < if (isDesktopPlatform) 148.dp else 76.dp)
     }
 }
 
@@ -1138,13 +1138,16 @@ fun AsciiPadFace(
                             fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.weight(1f)
                                 .clip(chipShape)
                                 .border(1.dp, chipBorder, chipShape)
                                 .background(if (lit) bg.copy(alpha = 0.2f) else chipBg)
                                 .clickable(onClick = onMutatePad)
-                                .padding(vertical = 5.dp)
+                                .padding(horizontal = 2.dp, vertical = 5.dp)
                         )
                     }
                     if (onRerollPad != null) {
@@ -1154,13 +1157,16 @@ fun AsciiPadFace(
                             fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.weight(1f)
                                 .clip(chipShape)
                                 .border(1.dp, chipBorder, chipShape)
                                 .background(if (lit) bg.copy(alpha = 0.2f) else chipBg)
                                 .clickable(onClick = onRerollPad)
-                                .padding(vertical = 5.dp)
+                                .padding(horizontal = 2.dp, vertical = 5.dp)
                         )
                     }
                 }

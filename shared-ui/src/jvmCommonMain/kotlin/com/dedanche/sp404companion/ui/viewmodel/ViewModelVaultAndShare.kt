@@ -47,6 +47,7 @@ fun RandomPadGeneratorViewModel.morphWithVaultKitImpl(kit: SavedUserKit) {
 
 fun RandomPadGeneratorViewModel.morphWithPrevHistoryImpl() {
     val current = _state.value
+    if (current.isExporting) return
     val tab = current.activeTab
     val basePads = current.activePads
     if (tab !in VALID_ENGINE_TABS || basePads.size != 16) return
@@ -246,7 +247,10 @@ fun RandomPadGeneratorViewModel.writeActiveKitPackImpl(sink: PlatformDocumentSin
 }
 
 fun RandomPadGeneratorViewModel.canSaveActiveKit(current: GeneratorUiState): Boolean {
-    if (current.activeTab !in VALID_ENGINE_TABS || current.activePads.size != 16) return false
+    if (current.activeTab !in VALID_ENGINE_TABS || current.activePads.size != 16) {
+        _state.update { it.copy(statusMessage = "SWITCH TO AN ENGINE TAB TO SAVE KIT") }
+        return false
+    }
     if (acceptsBankPads(current.activeTab, current.activePads)) return true
     _state.update { it.copy(statusMessage = "ERR: KIT CONTAINS INCOMPATIBLE PADS") }
     return false
@@ -595,6 +599,10 @@ fun RandomPadGeneratorViewModel.acceptsBankPads(tab: Int, slots: List<PadSlotUi>
 }
 
 fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean {
+    if (_state.value.isExporting) {
+        _state.update { it.copy(statusMessage = "EXPORT IN PROGRESS — TRY AGAIN LATER") }
+        return false
+    }
     if (rawCode.substringAfter('|', "").substringBefore('|').trim().equals("MDL", ignoreCase = true)) {
         _state.update { it.copy(statusMessage = "ERR: MDL SHARE CODES ARE NOT SUPPORTED") }
         return false
@@ -700,7 +708,7 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
                 }
             }
             3 -> {
-                val g = HybridDrumGenre.valueOf(decoded.genreName)
+                val g = runCatching { HybridDrumGenre.valueOf(decoded.genreName) }.getOrElse { HybridDrumGenre.ANY }
                 val resG = HybridDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
                     val rawPads = HybridDrumSynth.generateAtTempo(resG, decoded.rootNote, decoded.scale,
