@@ -50,8 +50,8 @@ internal class HybridFamily(shellSeed: Int, private val plateSeed: Int, bpm: Int
         DrumVoice.KICK -> copy(decayMs = minOf(decayMs * if (slot == 0) 1.27f else 1.07f, beatMs * .104f))
         DrumVoice.SNARE -> copy(
             decayMs = minOf(decayMs * if (slot == 10) 1f else 1.12f, beatMs * .095f),
-            bodyMix = bodyMix * .84f, attackMix = attackMix * 1.08f,
-            noiseMix = noiseMix * 1.16f, toneHz = toneHz * .87f, filterQ = filterQ * 1.18f)
+            bodyMix = bodyMix * .87f, attackMix = attackMix * .98f,
+            noiseMix = noiseMix * 1.18f, toneHz = toneHz * .93f, filterQ = filterQ * 1.18f)
         DrumVoice.CLAP -> copy(stroke = 2, decayMs = minOf(decayMs * 1.28f, beatMs * .11f),
             toneHz = toneHz * .77f, filterQ = filterQ * 1.14f)
         DrumVoice.CLOSED_HAT -> copy(decayMs = minOf(decayMs * 1.13f, beatMs * .095f), toneHz = toneHz * 1.09f)

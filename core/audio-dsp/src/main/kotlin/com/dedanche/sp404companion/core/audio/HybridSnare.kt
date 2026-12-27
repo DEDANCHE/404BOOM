@@ -34,7 +34,7 @@ internal fun HybridVoicing.snarePatch(p: HybridDrumPatch, ghost: Boolean, rng: R
 
     val voiced = when (this) {
         // Same shell for the backbeat and ghost, independent strike variation.
-        // Calibrated to C:\Users\andre\Desktop\BOOMBAP (226 snares: dom=210Hz, cent=7.6kHz, hi2k=44%).
+        // Preserve the dry wooden shell and its fast wire release across all eight families.
         HybridVoicing.BOOM -> when (Random(snareSeed xor 0x534E).nextInt(8)) {
             0 -> hit(1.11f, 2860f, .86f, .82f, .78f, 3.5f, .08f)
             1 -> hit(.85f, 3240f, .98f, .51f, .42f, 2.2f, .12f)
@@ -45,23 +45,23 @@ internal fun HybridVoicing.snarePatch(p: HybridDrumPatch, ghost: Boolean, rng: R
             6 -> hit(.91f, 4120f, .78f, .39f, .96f, 1.7f, .06f)
             else -> hit(1.02f, 2980f, .93f, .73f, .53f, 5.2f, .15f)
         }
-        HybridVoicing.GRIME -> hit(1.03f, 4250f, .76f, .71f, .83f, 4.4f, .18f)
-        HybridVoicing.DUST -> hit(.90f, 2460f, .84f, .37f, .72f, 2.4f, .07f)
-        HybridVoicing.JAZZ -> hit(1.04f, 3680f, .70f, .26f, .89f, 1.8f, .26f)
-        HybridVoicing.UKG -> hit(1.29f, 5150f, .66f, .72f, .70f, 5.3f, .19f, 2.8f, 3.42f)
-        HybridVoicing.JUNGLE -> hit(1.09f, 4700f, .82f, .60f, .94f, 4.7f, .16f)
-        HybridVoicing.DUB -> hit(.84f, 2280f, .87f, .29f, .68f, 2.8f, .32f)
-        HybridVoicing.EBM -> hit(.94f, 3920f, .78f, .76f, .85f, 6.8f, .52f, 5.4f, 4.17f)
-        HybridVoicing.DETROIT -> hit(1.13f, 5100f, .74f, .60f, .86f, 6f, .22f, 3.3f, 2.03f)
-        HybridVoicing.IDM -> hit(1.19f, 4380f, .64f, .68f, .78f, 7f, .37f, 5.8f, 4.73f * spread(.24f))
+        HybridVoicing.GRIME -> hit(.97f, 3550f, .85f, .60f, .74f, 3.8f, .16f)
+        HybridVoicing.DUST -> hit(.97f, 2350f, .88f, .33f, .68f, 2.2f, .07f)
+        HybridVoicing.JAZZ -> hit(.97f, 3050f, .79f, .22f, .77f, 1.8f, .22f)
+        HybridVoicing.UKG -> hit(1.18f, 4670f, .72f, .62f, .70f, 4.7f, .18f, 2.4f, 3.42f)
+        HybridVoicing.JUNGLE -> hit(1.04f, 3910f, .90f, .51f, .82f, 4.1f, .18f)
+        HybridVoicing.DUB -> hit(.91f, 2170f, .90f, .26f, .65f, 2.7f, .30f)
+        HybridVoicing.EBM -> hit(.89f, 3660f, .83f, .68f, .81f, 6.3f, .47f, 4.9f, 4.17f)
+        HybridVoicing.DETROIT -> hit(.97f, 4100f, .84f, .49f, .74f, 5.2f, .20f, 2.7f, 2.03f)
+        HybridVoicing.IDM -> hit(1.10f, 4040f, .70f, .61f, .74f, 6.6f, .35f, 5.5f, 4.73f * spread(.24f))
             .copy(noiseMode = HybridNoiseMode.LFSR)
-        HybridVoicing.AMA -> hit(1.24f, 3440f, .83f, .59f, .56f, 3.1f, .22f)
-        HybridVoicing.PHONK -> hit(1.06f, 4950f, .81f, .72f, .87f, 4.8f, .11f)
+        HybridVoicing.AMA -> hit(1.27f, 3720f, .84f, .52f, .61f, 3.0f, .19f)
+        HybridVoicing.PHONK -> hit(1.07f, 4750f, .84f, .62f, .86f, 4.3f, .11f)
         // These two kits already draw the head and ghost around their target pitches.
-        HybridVoicing.HOODTRAP -> hit(1f, 5550f, .76f, .78f, .80f, 4.4f, .10f)
-        HybridVoicing.DRILL -> hit(1f, 7900f, .64f, .84f, .92f, 5.6f, .14f, 3.2f, 3.65f)
-        HybridVoicing.SOUL -> hit(1f, 3150f, .85f, .41f, .60f, 2.6f, .16f)
-        HybridVoicing.BIG -> hit(1f, 4720f, .85f, .77f, .97f, 5.1f, .34f, 2.9f, 2.36f)
+        HybridVoicing.HOODTRAP -> hit(1f, 5270f, .79f, .67f, .79f, 4.1f, .10f)
+        HybridVoicing.DRILL -> hit(1f, 7240f, .71f, .71f, .88f, 5.1f, .13f, 2.9f, 3.65f)
+        HybridVoicing.SOUL -> hit(1.09f, 3370f, .86f, .37f, .64f, 2.5f, .16f)
+        HybridVoicing.BIG -> hit(1.03f, 4190f, .90f, .67f, .89f, 4.7f, .30f, 2.6f, 2.36f)
     }
     if (this != HybridVoicing.BOOM) return voiced.validated()
     val touch = Random(snareSeed xor 0x57495245)

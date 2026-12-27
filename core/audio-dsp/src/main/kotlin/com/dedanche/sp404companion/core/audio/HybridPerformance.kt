@@ -8,7 +8,7 @@ import kotlin.random.Random
 private data class Feel(val density: Float, val rough: Float, val plate: Int, val rim: Int, val clap: Int)
 private val HybridVoicing.feel: Feel get() = when (this) {
     HybridVoicing.BOOM -> Feel(.59f, .38f, 0, 0, 1)
-    HybridVoicing.GRIME -> Feel(.74f, .78f, 1, 1, 0)
+    HybridVoicing.GRIME -> Feel(.74f, .78f, 1, 1, 1)
     HybridVoicing.DUST -> Feel(.43f, .28f, 2, 0, 1)
     HybridVoicing.JAZZ -> Feel(.36f, .22f, 0, 2, 0)
     HybridVoicing.UKG -> Feel(.66f, .44f, 1, 2, 1)
@@ -19,8 +19,8 @@ private val HybridVoicing.feel: Feel get() = when (this) {
     HybridVoicing.IDM -> Feel(.31f, .93f, 2, 1, 2)
     HybridVoicing.AMA -> Feel(.86f, .39f, 0, 2, 2)
     HybridVoicing.PHONK -> Feel(.71f, .80f, 1, 1, 1)
-    HybridVoicing.HOODTRAP -> Feel(.58f, .57f, 2, 2, 0)
-    HybridVoicing.DRILL -> Feel(.52f, .42f, 0, 2, 0)
+    HybridVoicing.HOODTRAP -> Feel(.58f, .57f, 2, 2, 1)
+    HybridVoicing.DRILL -> Feel(.52f, .42f, 0, 2, 1)
     HybridVoicing.SOUL -> Feel(.38f, .23f, 0, 0, 1)
     HybridVoicing.BIG -> Feel(.81f, .78f, 3, 1, 2)
 }

@@ -67,31 +67,32 @@ object VaRhythmKits {
             it.copy(patch = it.patch.copy(pitchDecayMs = 16f, noiseDecayMs = decay * 0.55f))
         }
 
-    // Panel controls centered. Tom/conga tuning follows Roland's service chart.
-    // Envelope constants are fitted to Fischer's individual-output recordings.
+    // Keep service-chart tuning. LC50/MC50/HC50 reach 90% energy at 89/45/40 ms.
+    // The conga resonator uses 1.15 times the patch decay before diode damping.
     private val tr808Factory = listOf(
-        conga("Low Conga", 185f, 55f),
-        conga("Mid Conga", 280f, 30f),
-        pad("Bass Drum", KICK, 52f, 264f, 950f, .24f, bridge = .94f).let {
+        conga("Low Conga", 185f, 63f),
+        conga("Mid Conga", 280f, 33f),
+        pad("Bass Drum", KICK, 51.2f, 264f, 950f, .24f, bridge = .94f).let {
             it.copy(patch = it.patch.copy(pitchDecayMs = 18f))
         },
-        pad("Snare Drum", SNARE, 173f, 24f, 8800f, noise = .86f, bridge = .92f).let {
-            it.copy(patch = it.patch.copy(noiseDecayMs = 29f, snareSnappy = .68f))
+        pad("Snare Drum", SNARE, 172.5f, 25f, 8800f, noise = .86f, bridge = .92f).let {
+            it.copy(patch = it.patch.copy(noiseDecayMs = 30f, snareSnappy = .66f))
         },
         pad("Closed Hat", CLOSED_HAT, 340f, 21f, 17400f, choke = ChokeGroups.HATS),
         pad("Maracas", SHAKER, 5500f, 17f, 16800f, noise = .96f),
         pad("Open Hat", OPEN_HAT, 340f, 115f, 15600f, choke = ChokeGroups.HATS),
-        pad("Rim Shot", RIMSHOT, 469f, 9f, 9000f, noise = .02f, bridge = .94f),
+        pad("Rim Shot", RIMSHOT, 473f, 9f, 9000f, noise = .02f, bridge = .94f),
         pad("Hand Clap", CLAP, 350f, 30f, 8600f, noise = .96f).let {
             it.copy(patch = it.patch.copy(clapSpreadMs = 12.6f))
         },
-        tom808("Low Tom", 90f, 92f, 1400f),
-        tom808("High Tom", 185f, 40f, 2300f),
+        tom808("Low Tom", 90f, 89f, 1400f),
+        tom808("High Tom", 185f, 41f, 2300f),
         pad("Cowbell", COWBELL, 540f, 87f, 6800f).let {
             it.copy(patch = it.patch.copy(bellRatio = 800f / 540f, bellDamping = .28f))
         },
-        conga("High Conga", 400f, 24f),
-        pad("Clave", PERC, 810f, 10f, 7600f, bridge = .92f),
+        conga("High Conga", 400f, 29f),
+        // The clave's sounding mode is 3.06 times its control frequency.
+        pad("Clave", PERC, 792f, 10f, 7600f, bridge = .92f),
         tom808("Mid Tom", 135f, 58f, 1800f),
         pad("Cymbal", CYMBAL, 4000f, 590f, 15800f)
     ).mapIndexed { index, pad ->
@@ -151,7 +152,7 @@ object VaRhythmKits {
     )
 
     private fun snare909(name: String, decay: Float, noiseDecay: Float, snappy: Float, level: Float): Pad =
-        pad(name, SNARE, 151f, decay, 11500f, .05f, .92f).let {
+        pad(name, SNARE, 149.5f, decay, 11500f, .05f, .92f).let {
             it.copy(patch = it.patch.copy(
                 attackMs = 4f, pitchDecayMs = 7f, noiseDecayMs = noiseDecay, snareSnappy = snappy, level = level
             ))
@@ -159,8 +160,8 @@ object VaRhythmKits {
 
     // Jason Baker's dry takes near the center controls, plus short/long and soft variations.
     private val tr909Factory = listOf(
-        kick909("Long Bass Drum", 48f, 119f, .32f),
-        kick909("Short Bass Drum", 54f, 48f, .48f).let {
+        kick909("Long Bass Drum", 49f, 119f, .32f),
+        kick909("Short Bass Drum", 55f, 48f, .48f).let {
             it.copy(patch = it.patch.copy(attackMs = 4f))
         },
         kick909("Bass Drum", 49f, 89f, .42f),
@@ -170,18 +171,19 @@ object VaRhythmKits {
         pad("Open Hat", OPEN_HAT, 360f, 123f, 16800f, choke = ChokeGroups.HATS).let {
             it.copy(patch = it.patch.copy(attackMs = 7f))
         },
-        pad("Rim Shot", RIMSHOT, 220f, 27f, 9000f, noise = .02f),
+        pad("Rim Shot", RIMSHOT, 222f, 27f, 9000f, noise = .02f),
         pad("Hand Clap", CLAP, 315f, 39f, 9400f, noise = .96f).let {
             it.copy(patch = it.patch.copy(clapSpreadMs = 10.8f))
         },
-        pad("Low Tom", TOM, 81f, 66f, 2750f, .44f, .27f),
-        pad("High Tom", TOM, 120f, 42f, 3350f, .40f, .25f),
+        // Baker LT3D7, MT3D7 and HT3D7. Leave room for the pitch sweep above the tuning.
+        pad("Low Tom", TOM, 80f, 65f, 2750f, .44f, .27f),
+        pad("High Tom", TOM, 126f, 42f, 3350f, .40f, .25f),
         pad("Ride", CYMBAL, 4320f, 394f, 17400f).let {
             it.copy(patch = it.patch.copy(attackMs = 3f, articulation = VoiceArticulation.RIDE, level = .56f))
         },
         snare909("Soft Snare", 31f, 29f, .27f, .60f),
-        pad("Mid Tom", TOM, 102f, 49f, 3100f, .46f, .28f),
-        pad("Soft Rim Shot", RIMSHOT, 220f, 27f, 9000f, noise = .015f).let {
+        pad("Mid Tom", TOM, 106f, 45f, 3100f, .46f, .28f),
+        pad("Soft Rim Shot", RIMSHOT, 222f, 27f, 9000f, noise = .015f).let {
             it.copy(patch = it.patch.copy(level = .60f))
         },
         pad("Crash", CYMBAL, 4400f, 250f, 15200f)
@@ -259,6 +261,7 @@ object VaRhythmKits {
         sharedScaleOverride: Float? = null
     ): DrumPatch {
         val style = flavor.baseStyle?.let { VaPatchGenerator.randomPatch(center.voice, it, random) }
+        val reference = VaReference[flavor]
         val standard = DrumPatch.default(center.voice)
         val tr909 = flavor.rhythmModel == VaRhythmModel.TR909
         val tunable = center.voice == DrumVoice.TOM ||
@@ -285,7 +288,8 @@ object VaRhythmKits {
             (1f + (style.toneHz / standard.toneHz - 1f) * strength).coerceIn(.62f, 1.38f)
         } else 1f
         val snappy = if (hasSnappy && style != null) {
-            (center.snareSnappy + .82f * (style.snareSnappy - .5f)).coerceIn(.20f, .98f)
+            val wire = center.snareSnappy + .82f * (style.snareSnappy - .5f) + (reference?.snappyOffset() ?: 0f)
+            if (tr909 && center.snareSnappy < .5f) wire.coerceIn(.15f, .43f) else wire.coerceIn(.20f, .98f)
         } else center.snareSnappy
         val click = if (tr909 && center.voice == DrumVoice.KICK && style != null) {
             center.clickLevel * (0.72f + 0.68f * style.transientPunch.coerceIn(0f, 1f))
@@ -294,14 +298,15 @@ object VaRhythmKits {
             val strength = if (center.voice == DrumVoice.SNARE) .72f else .38f
             (center.noise + (style.noise - center.noise) * strength).coerceIn(0f, 1f)
         } else center.noise
-        val noiseDecayMs = if (center.voice == DrumVoice.SNARE && style != null) {
-            val effectiveStyleNoiseDecay = if (style.noiseDecayMs > 0f) style.noiseDecayMs else style.decayMs
-            (center.noiseDecayMs + (effectiveStyleNoiseDecay - center.noiseDecayMs) * .68f)
-                .coerceIn(5f, 420f)
-        } else if (hasNoise && style != null) {
+        val noiseDecayMs = if (hasNoise && style != null) {
+            // Transfer the style's noise/body proportion. Absolute style time would
+            // apply the style duration twice when decayRatio scales both layers below.
             val centerDecay = if (center.noiseDecayMs > 0f) center.noiseDecayMs else center.decayMs
-            val styleDecay = if (style.noiseDecayMs > 0f) style.noiseDecayMs else style.decayMs
-            (centerDecay + (styleDecay - centerDecay) * .52f).coerceIn(5f, 900f)
+            val proportion = if (style.noiseDecayMs > 0f && style.decayMs > 0f) {
+                (style.noiseDecayMs / style.decayMs).coerceIn(.45f, 1.65f)
+            } else 1f
+            val strength = if (hasSnappy) .68f else .52f
+            centerDecay * (1f + (proportion - 1f) * strength)
         } else center.noiseDecayMs
         val attackMs = if (style != null) {
             (center.attackMs + (style.attackMs - center.attackMs) * .25f).coerceIn(.1f, 30f)
@@ -350,20 +355,23 @@ object VaRhythmKits {
         } else 0f
         val sweepBoost = if (aggressive909 && center.voice in setOf(KICK, SNARE, TOM)) 0.06f else 0f
         val pitchTolerance = random.between(.993, 1.007)
+        val tuning = reference?.pitchScale(center, pitchScale) ?: pitchScale
         val pitch = if (center.voice == CLOSED_HAT || center.voice == OPEN_HAT) center.pitchHz
-            else center.pitchHz * pitchScale * pitchTolerance
-        val decayRatio = decayScale * random.between(.94, 1.06)
+            else center.pitchHz * tuning * pitchTolerance
+        val decayRatio = (reference?.decayScale(center, decayScale, flavor) ?: decayScale) * random.between(.94, 1.06)
+        val toneRatio = toneScale * (reference?.toneScale(center) ?: 1f)
+        val punch = if (center.voice == KICK) reference?.kickPunch() ?: 0f else 0f
         return center.copy(
             rhythmModel = flavor.rhythmModel,
             pitchHz = pitch,
             decayMs = center.decayMs * decayRatio,
             noiseDecayMs = noiseDecayMs * decayRatio,
             noise = noise,
-            toneHz = center.toneHz * toneScale * random.between(.96, 1.04),
+            toneHz = center.toneHz * toneRatio * random.between(.96, 1.04),
             sweep = (sweep + sweepBoost).coerceIn(0f, 1f),
             drive = (center.drive + driveBoost + if (style != null) style.drive * .24f else 0f).coerceIn(0f, 1f),
             attackMs = attackMs,
-            transientPunch = transientPunch,
+            transientPunch = transientPunch + punch,
             resonance = resonance,
             pitchDecayMs = pitchDecayMs,
             filterEnvSemi = filterEnvSemi,
