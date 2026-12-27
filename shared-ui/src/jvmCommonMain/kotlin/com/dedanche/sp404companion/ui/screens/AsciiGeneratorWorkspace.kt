@@ -437,7 +437,7 @@ private fun AndroidPadQuickBar(
     val isEmpty = slot == null || slot.isEmptyCollectorSlot()
     val padName = slot?.kitPad?.name?.uppercase(Locale.ROOT)?.ifBlank { "EMPTY" } ?: "EMPTY"
     val canTwk = !isEmpty && !state.isExporting
-    val canEdit = canTwk && !state.isPadsTab && !state.isVintageDrumTab
+    val canEdit = canTwk && !state.isVintageDrumTab
 
     Row(
         modifier = Modifier

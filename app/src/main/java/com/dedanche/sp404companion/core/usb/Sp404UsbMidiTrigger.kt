@@ -150,7 +150,8 @@ class Sp404UsbMidiTrigger(
             3 -> 18
             4 -> 80
             5 -> 81
-            else -> 82
+            6 -> 82
+            else -> return
         }
         sendCc(bus.midiChannel0, cc, value)
     }

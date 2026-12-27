@@ -49,7 +49,7 @@ struct MacroFilterState {
     double resonanceQ = 0.707;
     double wetMix = 0.0;
     Svf svf;
-    int control = 0;
+    uint32_t control = 0;
 
     void set(int m, double cutoff, double q) {
         const int nextMode = std::clamp(m, 0, 2);
@@ -281,7 +281,7 @@ class Mixer {
 #endif
     }
     void fadeVoices() {
-        for(auto& v:voices)if(v.sample && v.fade==0)v.fade=fadeLength;
+        for(auto& v:voices)if(v.sample)shortenFade(v,fadeLength);
     }
     void retire(Voice& v) {if(v.sample)v.sample->refs.fetch_sub(1,std::memory_order_release);v={};}
     void discard(Command& c) {
@@ -289,12 +289,20 @@ class Mixer {
         if(c.bank)c.bank->finished.store(true,std::memory_order_release);
         if(c.sequence)c.sequence->finished.store(true,std::memory_order_release);
     }
+    static void shortenFade(Voice& v,int targetFrames) {
+        if(targetFrames<=0) targetFrames=1;
+        if(v.fade>0) {
+            if(v.fade<=targetFrames) return;
+            v.gain*=static_cast<float>(v.fade)/static_cast<float>(std::max(1,v.fadeSpan));
+        }
+        v.fade=v.fadeSpan=targetFrames;
+    }
     bool start(Sample* s,int group,float gain,int track=-1,uint64_t gateEnd=0,double speed=1.) {
         if(!s || s->pcm.empty()) {if(s)s->refs.fetch_sub(1,std::memory_order_release);return false;}
-        if(group>0) for(auto& v:voices)if(v.sample && v.group==group && v.fade==0) {
-            v.fadeSpan=(v.sample->hat==1 && s->hat>=2) ?
+        if(group>0) for(auto& v:voices)if(v.sample && v.group==group) {
+            const int chokeFrames=(v.sample->hat==1 && s->hat>=2) ?
                 (s->hat==3 ? rate*8/1000 : rate*18/1000) : fadeLength;
-            v.fade=v.fadeSpan;
+            shortenFade(v,chokeFrames);
         }
         const uint32_t freeVoices=slotMask & ~activeVoices;
         Voice* chosen;
@@ -303,8 +311,10 @@ class Mixer {
             chosen=&voices[index];
             activeVoices|=1u<<index;
         } else {
-            chosen=&*std::min_element(voices.begin(),voices.end(),[](const Voice& a,const Voice& b){
-                if((a.fade>0)!=(b.fade>0)) return a.fade>0;
+            chosen=&*std::min_element(voices.begin(),voices.end(),[this](const Voice& a,const Voice& b){
+                const bool retA = a.fade>0 && a.fade<=fadeLength;
+                const bool retB = b.fade>0 && b.fade<=fadeLength;
+                if(retA!=retB) return retA;
                 const float remA = 1.0f - static_cast<float>(std::min(a.pos, a.sample->pcm.size())) / static_cast<float>(std::max<size_t>(1, a.sample->pcm.size()));
                 const float remB = 1.0f - static_cast<float>(std::min(b.pos, b.sample->pcm.size())) / static_cast<float>(std::max<size_t>(1, b.sample->pcm.size()));
                 const float av = a.gain * remA;
@@ -318,7 +328,7 @@ class Mixer {
             const unsigned index=firstSetBit(freeTails);
             auto& tail=tails[index];
             tail=*chosen;
-            tail.fade=tail.fade>0?tail.fade:fadeLength;
+            shortenFade(tail,fadeLength);
             activeTails|=1u<<index;
             *chosen={};
         }
@@ -551,11 +561,7 @@ class Mixer {
             case Kind::Damp:
                 for(auto& v:voices) if(v.sample && v.sample->id==c.dampId && v.seqTrack<0) {
                     // Closing a pedal further may shorten a fade, never restart it.
-                    if(v.fade>0) {
-                        if(v.fade<=c.dampFrames) continue;
-                        v.gain*=static_cast<float>(v.fade)/v.fadeSpan;
-                    }
-                    v.fade=v.fadeSpan=c.dampFrames;
+                    shortenFade(v,c.dampFrames);
                 }
                 break;
             case Kind::MalletPedal:

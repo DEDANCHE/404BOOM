@@ -423,6 +423,7 @@ fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
             }
             reshapeJobs.remove(targetTab)?.cancel()
             lastKitTab = targetTab
+            cancelRollForTab(targetTab)
             when (targetTab) {
                 1 -> {
                     sub808RollJob?.cancel()

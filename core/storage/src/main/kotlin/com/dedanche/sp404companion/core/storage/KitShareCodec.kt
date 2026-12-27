@@ -156,7 +156,7 @@ object KitShareCodec {
         if (engineTag == "HYB" && HybridDrumGenre.entries.none { it.name == genreName }) return null
         if (engineTag == "OLD" && VintageDrumSynth.parseGenreOrNull(genreName) == null) return null
         if (engineTag == "ADD" && AdditiveDrumGenre.entries.none { it.name == genreName }) return null
-        if (engineTag == "PRC" && MembraneDrumGenre.entries.none { it.name == genreName }) return null
+        if ((engineTag == "PRC" || engineTag == "DRM") && MembraneDrumGenre.entries.none { it.name == genreName }) return null
         if (engineTag == "CHP" && ChipDrumSynth.parseGenreOrNull(genreName) == null) return null
         if (!exact && engineTag == "CHP") return null
         val rootNote = parseKeyName(parts[3]) ?: 36

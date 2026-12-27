@@ -160,9 +160,9 @@ class PadPreviewPlayer(
     @Volatile var routingMode = PreviewAudioRouting.PHONE_LOCAL
         set(value) {
             field = value
-            submit {
+            submit(requiresNativeHandle = false) {
                 streamingPreview?.cancel()
-                applyDevice()
+                if (handle != 0L) applyDevice()
                 nextServiceNs = 0L
                 schedulePoll(0)
             }
@@ -811,7 +811,7 @@ class PadPreviewPlayer(
         }
     }
 
-    fun releaseAll() = submit {
+    fun releaseAll() = submit(requiresNativeHandle = false) {
         if (streamingSuspendedNative) {
             // Cancel without bumping streamingPreviewToken so launchStreamingPreview's finally
             // resumes Oboe only AFTER AudioTrack.release() completes (and skips if backgrounded).
@@ -823,14 +823,14 @@ class PadPreviewPlayer(
         }
     }
     fun setForeground(value: Boolean) {
-        submit {
+        submit(requiresNativeHandle = false) {
             if (foreground == value) return@submit
             foreground = value
             if (value) {
                 if (!streamingSuspendedNative) {
                     val latch = streamingReleaseLatch
                     if (latch != null) latch.await(200, TimeUnit.MILLISECONDS)
-                    resumeNativeAudio()
+                    if (handle != 0L) resumeNativeAudio()
                 } else {
                     schedulePoll(0)
                 }
@@ -840,7 +840,7 @@ class PadPreviewPlayer(
                 streamingPreview?.cancel()
                 streamingPreview = null
                 streamingSuspendedNative = false
-                NativeAudio.suspend(handle, true)
+                if (handle != 0L) NativeAudio.suspend(handle, true)
                 pendingPoll?.cancel(false)
                 pendingPoll = null
                 meterActiveUntilNs = 0L

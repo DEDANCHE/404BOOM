@@ -42,7 +42,7 @@ internal fun HybridVoicing.metalPatch(p: HybridDrumPatch, slot: Int, pairSeed: I
         open -> spec.hat * .93f
         else -> spec.hat.toFloat()
     }
-    val soft = this == HybridVoicing.JAZZ || this == HybridVoicing.DUB || this == HybridVoicing.DUST
+    val soft = this == HybridVoicing.JAZZ || this == HybridVoicing.DUB || this == HybridVoicing.DUST || this == HybridVoicing.SOUL
     val force = when {
         pedal -> .56f
         ride -> .63f

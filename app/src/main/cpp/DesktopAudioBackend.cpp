@@ -180,7 +180,8 @@ private:
                                         reinterpret_cast<void**>(&audioClient)))) {
                 releaseSession();
                 if (++deviceRetries <= maxDeviceRetries && running.load(std::memory_order_acquire)) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+                    if (stopEvent) WaitForSingleObject(stopEvent, 250);
+                    else std::this_thread::sleep_for(std::chrono::milliseconds(250));
                     continue;
                 }
                 if (SUCCEEDED(comHr)) CoUninitialize();
@@ -253,7 +254,7 @@ private:
                         } else {
                             mixIsFloat = false;
                         }
-                        if (mixFormat->nSamplesPerSec == static_cast<DWORD>(rate) &&
+                        if (mixChannels > 0 && mixFormat->nSamplesPerSec == static_cast<DWORD>(rate) &&
                             ((mixIsFloat && mixBits == 32) || (!mixIsFloat && mixBits == 16))) {
                             if (SUCCEEDED(audioClient->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, requestedDuration, 0,
                                                                   mixFormat, nullptr))) {
@@ -270,7 +271,8 @@ private:
             if (!initialized || !audioClient) {
                 releaseSession();
                 if (++deviceRetries <= maxDeviceRetries && running.load(std::memory_order_acquire)) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+                    if (stopEvent) WaitForSingleObject(stopEvent, 250);
+                    else std::this_thread::sleep_for(std::chrono::milliseconds(250));
                     continue;
                 }
                 if (SUCCEEDED(comHr)) CoUninitialize();
@@ -279,9 +281,14 @@ private:
             }
 
             UINT32 bufFrames = 0;
-            if (FAILED(audioClient->GetBufferSize(&bufFrames)) || bufFrames == 0 ||
+            if (mixChannels <= 0 || FAILED(audioClient->GetBufferSize(&bufFrames)) || bufFrames == 0 ||
                 FAILED(audioClient->GetService(__uuidof(IAudioRenderClient), reinterpret_cast<void**>(&renderClient)))) {
                 releaseSession();
+                if (++deviceRetries <= maxDeviceRetries && running.load(std::memory_order_acquire)) {
+                    if (stopEvent) WaitForSingleObject(stopEvent, 250);
+                    else std::this_thread::sleep_for(std::chrono::milliseconds(250));
+                    continue;
+                }
                 if (SUCCEEDED(comHr)) CoUninitialize();
                 runFallbackLoop();
                 return;
@@ -494,6 +501,7 @@ private:
         currentBufferFrames.store(blockFrames, std::memory_order_relaxed);
         engineModeValue.store(3, std::memory_order_relaxed);
         std::vector<float> scratch(static_cast<size_t>(blockFrames) * 2, 0.f);
+        bool exitUnrecoverable = false;
         while (running.load(std::memory_order_acquire)) {
             const auto begin = std::chrono::steady_clock::now();
             engine.renderFloatBlock(scratch.data(), blockFrames, 2);
@@ -520,10 +528,17 @@ private:
                     offset += static_cast<snd_pcm_uframes_t>(written);
                 }
             }
-            if (unrecoverable) break;
+            if (unrecoverable) {
+                exitUnrecoverable = true;
+                break;
+            }
         }
         snd_pcm_drop(pcm);
         snd_pcm_close(pcm);
+        if (exitUnrecoverable && running.load(std::memory_order_acquire)) {
+            opened.store(false, std::memory_order_release);
+            engine.handleStreamError();
+        }
     }
 #endif
 

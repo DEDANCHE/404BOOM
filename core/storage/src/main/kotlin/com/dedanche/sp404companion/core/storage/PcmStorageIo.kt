@@ -108,7 +108,8 @@ object PcmStorageIo {
     }
 
     private fun writePcm(file: File, pcm: ShortArray, publish: (File, File) -> Unit) {
-        require(pcm.size <= MAX_PCM_SAMPLES) { "PCM exceeds storage limit" }
+        val maxSamples = if (file.name.endsWith("_stereo.pcm")) MAX_PCM_SAMPLES else MAX_PCM_SAMPLES / 2
+        require(pcm.size <= maxSamples) { "PCM exceeds storage limit" }
         writeSampleBlocks(file, pcm.size, Short.SIZE_BYTES, publish) { buffer, offset, count ->
             buffer.asShortBuffer().put(pcm, offset, count)
         }

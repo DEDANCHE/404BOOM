@@ -231,6 +231,10 @@ fun RandomPadGeneratorViewModel.recallBankSnapshot(isSlotB: Boolean): Boolean {
     }
     if (tab == 3 && !acceptsBankPads(tab, target)) return false
     if (tab == 20) {
+        if (target.any { it.collectorRecovery != null || it.collectorMemoryDeferred }) {
+            _state.update { it.copy(statusMessage = "ERR: PROTECTED OR DEFERRED COLLECTOR PAD") }
+            return false
+        }
         val banks = snap.collectorBanks.toMutableList()
         val idx = snap.activeCollectorBankIndex.coerceIn(0, banks.lastIndex.coerceAtLeast(0))
         if (idx !in banks.indices) return false
@@ -243,7 +247,7 @@ fun RandomPadGeneratorViewModel.recallBankSnapshot(isSlotB: Boolean): Boolean {
     }
     cancelRollForTab(tab)
     tweakJob?.cancel()
-    clearPadUndoForTab(tab)
+    if (tab == 20) clearPadUndoForTab(tab, snap.activeCollectorBankIndex) else clearPadUndoForTab(tab)
     val restored = target.map { it.copy(kitPad = it.kitPad.deepCopyAudio()) }
     synchronized(padUndoLock) { bankAbShowingB[key] = isSlotB }
     val slotLabel = if (isSlotB) "B" else "A"
@@ -605,7 +609,7 @@ fun RandomPadGeneratorViewModel.applyMidiCcToSelectedPadKnob(
     viewModelScope.launch(Dispatchers.Main.immediate) {
         setLiveTriggerStatus("CC$ccNumber -> $knobLabel ($value0To127)")
         if (_state.value.activePads.getOrNull(index) !== slot) return@launch
-        setSelectedPadKnob(mapped.specId, mapped.normalized, playPreview = true, persist = true,
+        setSelectedPadKnob(mapped.specId, mapped.normalized, playPreview = !snap.isGroovePlaying, persist = true,
             recordUndo = shouldRecordUndo, targetPad = index)
     }
     return true

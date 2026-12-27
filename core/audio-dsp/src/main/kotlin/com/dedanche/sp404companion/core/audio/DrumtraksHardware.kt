@@ -138,7 +138,8 @@ object DrumtraksHardware {
         val out = when (drumVoice) {
             DrumVoice.CLOSED_HAT -> {
                 val holdFrames = (sampleRate * 0.004).toInt()
-                val decay = exp(-1.0 / (0.055 * sampleRate))
+                val tau = 0.055 * patch.decayScale.coerceIn(0.10f, 1.0f)
+                val decay = exp(-1.0 / (tau * sampleRate))
                 var env = 1.0
                 OfflineFloatAdmission.floats(audio.size) { i ->
                     if (i >= holdFrames) env *= decay

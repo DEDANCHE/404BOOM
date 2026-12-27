@@ -228,11 +228,11 @@ object SynthKnobBank {
     private fun hybridKnobs(p: HybridDrumPatch): List<SynthKnobSpec> {
         val isHatFamily = p.voice in setOf(DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL, DrumVoice.SHAKER)
         val minPitch = if (isHatFamily) 400f else 28f
-        val maxPitch = if (isHatFamily) 12000f else 2400f
+        val maxPitch = if (isHatFamily) 14000f else 2400f
         val head = listOf(
             spec("pitch", "PITCH", minPitch, maxPitch, "Hz", logScale = true),
-            spec("decay", "DECAY", 20f, 1800f, "ms", logScale = true),
-            spec("tone", "TONE", 160f, 18000f, "Hz", logScale = true)
+            spec("decay", "DECAY", 20f, 2400f, "ms", logScale = true),
+            spec("tone", "TONE", 120f, 19000f, "Hz", logScale = true)
         )
         val tail = when (p.voice) {
             DrumVoice.KICK, DrumVoice.TOM -> listOf(
@@ -372,6 +372,7 @@ object SynthKnobBank {
         }
         val maxHz = if (p.sid6581 || p.sid8580) Sid6581.frequencyHz(65535).toFloat() else 12000f
         if (p.sid6581 || p.sid8580) {
+            val noiseOnly = p.waveform.isNoiseOnly
             val isPulse = p.waveform == ChipWaveform.PULSE_12_5 ||
                 p.waveform == ChipWaveform.PULSE_25 ||
                 p.waveform == ChipWaveform.PULSE_50 ||
@@ -383,12 +384,13 @@ object SynthKnobBank {
                 else -> spec("chp.pdec", "P.DEC", 2f, 300f, "ms", logScale = true)
             }
             return listOf(
-                spec("pitch", "PITCH", minHz, maxHz, "Hz", logScale = true),
+                if (noiseOnly) spec("chp.lfsr", "LFSR", 300f, if (p.sid6581) Sid6581.MAX_NOISE_HZ else 48000f, "Hz", logScale = true)
+                else spec("pitch", "PITCH", minHz, maxHz, "Hz", logScale = true),
                 spec("decay", "DECAY", 20f, 1200f, "ms", logScale = true),
-                spec("tone", "CUT", 500f, 18000f, "Hz", logScale = true),
+                spec("tone", "CUT", Sid6581.MIN_CUTOFF_HZ, 18000f, "Hz", logScale = true),
                 spec("chp.res", "RES", 0.7f, 3.55f, "Q"),
                 spec("chp.fenv", "FENV", -36f, 48f, "st", bipolar = true),
-                spec("chp.sweep", "SWEEP", -24f, 42f, "st", bipolar = true),
+                if (noiseOnly) spec("chp.level", "LEVEL", 0f, 100f, "%") else spec("chp.sweep", "SWEEP", -24f, 42f, "st", bipolar = true),
                 extra,
                 spec("chp.attack", "ATTACK", 0.1f, 30f, "ms", logScale = true)
             )
@@ -414,10 +416,10 @@ object SynthKnobBank {
             if (p.amigaPaula && !noiseOnly && list.size <= 5) {
                 list += spec("tone", "LED", 800f, 12000f, "Hz", logScale = true)
             }
-            if ((p.pokeyProgramVersion != 0 || p.ay38910 || p.huc6280 || p.sid8580 || p.saa1099 || p.amigaPaula) && list.size <= 5) {
+            if ((p.pokeyProgramVersion != 0 || p.ay38910 || p.huc6280 || p.saa1099 || p.amigaPaula) && list.size <= 5) {
                 list += spec("chp.punch", "PUNCH", -100f, 100f, "%", bipolar = true)
             }
-            if (!noiseOnly && (p.ay38910 || p.huc6280 || p.sid8580 || p.saa1099 || p.amigaPaula || p.pokeyProgramVersion != 0) && list.size <= 5) {
+            if (!noiseOnly && (p.ay38910 || p.huc6280 || p.saa1099 || p.amigaPaula || p.pokeyProgramVersion != 0) && list.size <= 5) {
                 list += spec("chp.arp", "ARP", 0f, 4f, "arp", isInt = true)
             }
             list += spec("chp.attack", "ATTACK", 0.1f, 30f, "ms", logScale = true)

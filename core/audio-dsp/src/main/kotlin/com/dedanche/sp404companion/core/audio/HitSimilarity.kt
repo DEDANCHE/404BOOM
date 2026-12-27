@@ -30,5 +30,49 @@ internal fun KitPad.similarHit(other: KitPad): Boolean {
         return a.partialCount == b.partialCount && abs(a.noiseMix - b.noiseMix) < .08f &&
             close(a.fundamentalHz, b.fundamentalHz, a.decayMs, b.decayMs, a.toneHz, b.toneHz)
     }
+    chipPatch?.let { a ->
+        val b = other.chipPatch ?: return false
+        return a.waveform == b.waveform && a.bitDepth == b.bitDepth &&
+            a.dmgApu == b.dmgApu && a.megaDrivePsg == b.megaDrivePsg &&
+            a.sid6581 == b.sid6581 && a.sid8580 == b.sid8580 &&
+            a.ay38910 == b.ay38910 && a.huc6280 == b.huc6280 &&
+            a.saa1099 == b.saa1099 && a.amigaPaula == b.amigaPaula &&
+            a.nesExpansionProfile == b.nesExpansionProfile &&
+            abs(a.noiseMix - b.noiseMix) < .08f &&
+            close(a.baseHz, b.baseHz, a.decayMs, b.decayMs, a.toneHz, b.toneHz)
+    }
+    modalPatch?.let { a ->
+        val b = other.modalPatch ?: return false
+        return a.geometry == b.geometry && a.exciter == b.exciter &&
+            close(a.fundamentalHz, b.fundamentalHz, a.decayMs, b.decayMs, a.toneHz, b.toneHz)
+    }
+    membranePatch?.let { a ->
+        val b = other.membranePatch ?: return false
+        return a.role == b.role && abs(a.shellResonance - b.shellResonance) < .08f &&
+            close(a.fundamentalHz, b.fundamentalHz, a.decayMs, b.decayMs, a.cutoffHz, b.cutoffHz)
+    }
+    percPatch?.let { a ->
+        val b = other.percPatch ?: return false
+        return a.body == b.body &&
+            close(a.carrierHz, b.carrierHz, a.decayMs, b.decayMs, a.toneHz, b.toneHz)
+    }
+    africanPercPatch?.let { a ->
+        val b = other.africanPercPatch ?: return false
+        return a.voiceType == b.voiceType &&
+            close(a.fundamentalHz, b.fundamentalHz, a.decayMs, b.decayMs, a.cutoffHz, b.cutoffHz)
+    }
+    asianPercPatch?.let { a ->
+        val b = other.asianPercPatch ?: return false
+        return a.voiceType == b.voiceType &&
+            close(a.fundamentalHz, b.fundamentalHz, a.decayMs, b.decayMs, a.cutoffHz, b.cutoffHz)
+    }
+    sub808Patch?.let { a ->
+        val b = other.sub808Patch ?: return false
+        val fa = (440.0 * Math.pow(2.0, (a.rootNote + a.tuneCents / 100.0 - 69.0) / 12.0)).toFloat()
+        val fb = (440.0 * Math.pow(2.0, (b.rootNote + b.tuneCents / 100.0 - 69.0) / 12.0)).toFloat()
+        return a.rootNote == b.rootNote && a.ladderFilter == b.ladderFilter &&
+            abs(a.waveShapeMix - b.waveShapeMix) < .08f &&
+            close(fa, fb, a.decayMs, b.decayMs, a.toneHz, b.toneHz)
+    }
     return false
 }

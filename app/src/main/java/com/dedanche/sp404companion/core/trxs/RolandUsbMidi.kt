@@ -548,10 +548,10 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                             sendDataStream(inputPort, receiver, modelId, CMD_SEND_TONE, intArrayOf(toneId, 1), rec.toneEntry, onChunkSent)
                             sendDataStream(inputPort, receiver, modelId, CMD_SEND_PCM_TONE, intArrayOf(toneId, 1), rec.pcmtEntry, onChunkSent)
 
-                            val commitToneAddr = addrOffset(UTILITY_BASE, intArrayOf(CMD_WRITE_TONE))
-                            val commitToneMsg = buildSysExMessage(modelId, CMD_DT1, commitToneAddr, enc7(toneId, 2))
-                            inputPort.send(commitToneMsg, 0, commitToneMsg.size)
-                            Thread.sleep(64)
+                            val toneWriteAck = askCommand(inputPort, receiver, modelId, CMD_WRITE_TONE, enc7(toneId, 2))
+                            if ((toneWriteAck.firstOrNull()?.toInt() ?: 0) != 0) {
+                                throw IllegalStateException("The ${kit.machine.displayName} rejected sample write for '${slot.name.ifEmpty { pid }}'.")
+                            }
 
                             toneIds.add(toneId)
                             userIdx++
@@ -563,10 +563,10 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                         val kitBodyBytes = FormatT8kT6k.buildKitBody(kit, toneIds)
                         sendDataStream(inputPort, receiver, modelId, CMD_SEND_KIT, intArrayOf(slotIdx, 1), kitBodyBytes, onChunkSent)
 
-                        val commitKitAddr = addrOffset(UTILITY_BASE, intArrayOf(CMD_WRITE_KIT))
-                        val commitKitMsg = buildSysExMessage(modelId, CMD_DT1, commitKitAddr, enc7(slotIdx, 2))
-                        inputPort.send(commitKitMsg, 0, commitKitMsg.size)
-                        Thread.sleep(64)
+                        val kitWriteAck = askCommand(inputPort, receiver, modelId, CMD_WRITE_KIT, enc7(slotIdx, 2))
+                        if ((kitWriteAck.firstOrNull()?.toInt() ?: 0) != 0) {
+                            throw IllegalStateException("The ${kit.machine.displayName} rejected kit write to Slot $targetSlot.")
+                        }
                     } finally {
                         // Unlock panel
                         val unlockMsg = buildSysExMessage(modelId, CMD_DT1, lockAddr, byteArrayOf(0))

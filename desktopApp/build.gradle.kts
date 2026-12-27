@@ -109,7 +109,10 @@ tasks.register("buildDesktopNativeAudio") {
             }
         }
         runCmd("cmake", "-S", cppDir.absolutePath, "-B", buildDir.absolutePath, "-DCMAKE_BUILD_TYPE=Release", "-DBOOM_BUILD_DESKTOP_JNI=ON")
-        if (osName.contains("win")) {
+        val cacheFile = File(buildDir, "CMakeCache.txt")
+        val isVisualStudio = osName.contains("win") && cacheFile.isFile &&
+            cacheFile.readText().contains("CMAKE_GENERATOR:INTERNAL=Visual Studio")
+        if (isVisualStudio) {
             runCmd("cmake", "--build", buildDir.absolutePath, "--config", "Release", "--target", "boom_audio", "--", "/p:TrackFileAccess=false", "/nr:false")
         } else {
             runCmd("cmake", "--build", buildDir.absolutePath, "--config", "Release", "--target", "boom_audio")
@@ -126,6 +129,7 @@ tasks.register("buildDesktopNativeAudio") {
 }
 
 sourceSets.named("main") {
+    resources.exclude("native/**")
     resources.srcDir(layout.buildDirectory.dir("generated-native-resources"))
 }
 

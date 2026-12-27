@@ -22,8 +22,15 @@ data class PerformanceProfile(
     fun pad(channel: Int, note: Int): Int? =
         notes[channel * 128 + note] ?: (note - 36).takeIf { it in 0..15 && channel in 0..9 }
 
+    fun knobKey(bank: Int, id: Int): Int = bank * 2048 + id
+    fun knobFor(bank: Int, id: Int): LearnedKnob? =
+        knobs[knobKey(bank, id)] ?: knobs[id]?.takeIf { it.bank == bank }
+
     fun bindNote(key: Int, pad: Int) = copy(notes = notes.filterValues { it != pad } + (key to pad))
-    fun bindKnob(key: Int, knob: LearnedKnob) = copy(knobs = knobs.filterValues { it != knob } + (key to knob))
+    fun bindKnob(key: Int, knob: LearnedKnob) = copy(
+        knobs = knobs.filter { (k, v) -> v != knob && !(k == key && v.bank == knob.bank) } + (knobKey(knob.bank, key) to knob)
+    )
+    fun unbindKnob(knob: LearnedKnob) = copy(knobs = knobs.filterValues { it != knob })
 
     // CC4 convention: released = 0, closed = 127. A released pedal leaves the patch decay intact.
     fun fadeMs(position: Int): Int? {

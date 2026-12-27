@@ -20,7 +20,7 @@ internal class HybridColor(
     private val airDrive = 1.0 + grit * when (style) {
         HybridVoicing.EBM, HybridVoicing.GRIME -> 1.45
         HybridVoicing.HOODTRAP, HybridVoicing.DRILL -> 1.25
-        HybridVoicing.DUST, HybridVoicing.JAZZ, HybridVoicing.DUB -> .38
+        HybridVoicing.DUST, HybridVoicing.JAZZ, HybridVoicing.DUB, HybridVoicing.SOUL -> .38
         else -> .85
     }
     private val flutter = style == HybridVoicing.DUST

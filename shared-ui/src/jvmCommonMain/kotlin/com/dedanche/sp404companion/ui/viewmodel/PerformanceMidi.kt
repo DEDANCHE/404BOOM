@@ -2,13 +2,13 @@ package com.dedanche.sp404companion.ui.viewmodel
 
 import com.dedanche.sp404companion.core.audio.*
 import com.dedanche.sp404companion.core.seq.*
+import com.dedanche.sp404companion.core.storage.PcmStorageIo
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.ByteArrayOutputStream
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.util.Properties
 
 internal data class LearnTarget(val bank: Int, val pad: Int, val spec: String?)
@@ -25,41 +25,64 @@ internal class PerformanceMidi(dir: File, private val scope: CoroutineScope) {
     val lastPlate = IntArray(16) { -1 }
     var foreground = true
     private var revision = 0
+    @Volatile private var saveJob: Job? = null
+    private val loadJob: Job
 
     init {
-        scope.launch {
+        loadJob = scope.launch {
             val data = withContext(Dispatchers.IO) {
                 runCatching { Properties().apply { file.inputStream().use { load(it) } } }.getOrNull()
             } ?: return@launch
-            if (revision != 0) return@launch
-            for (i in profiles.indices) {
-                val notes = mutableMapOf<Int, Int>()
-                val knobs = mutableMapOf<Int, LearnedKnob>()
-                for (key in data.stringPropertyNames()) {
-                    val id = key.substringAfterLast('.').toIntOrNull()?.takeIf { it in 0..2047 } ?: continue
-                    val value = data.getProperty(key)
-                    if (key.startsWith("$i.n.")) value.toIntOrNull()?.takeIf { it in 0..15 }?.let { notes[id] = it }
-                    if (key.startsWith("$i.k.")) {
-                        val parts = value.split(',', limit = 3)
-                        if (parts.size != 3) continue
-                        val bank = parts[0].toIntOrNull() ?: continue
-                        val pad = parts[1].toIntOrNull()?.takeIf { it in 0..15 } ?: continue
-                        knobs[id] = LearnedKnob(bank, pad, parts[2])
+            mutex.withLock {
+                if (revision != 0) return@withLock
+                for (i in profiles.indices) {
+                    val notes = mutableMapOf<Int, Int>()
+                    val knobs = mutableMapOf<Int, LearnedKnob>()
+                    for (key in data.stringPropertyNames()) {
+                        if (key.startsWith("$i.n.")) {
+                            val id = key.substringAfterLast('.').toIntOrNull()?.takeIf { it in 0..2047 } ?: continue
+                            data.getProperty(key).toIntOrNull()?.takeIf { it in 0..15 }?.let { notes[id] = it }
+                        } else if (key.startsWith("$i.k.")) {
+                            val rest = key.removePrefix("$i.k.")
+                            val value = data.getProperty(key)
+                            if ('.' in rest) {
+                                // New bank-scoped format: $i.k.<bank>.<ccId> = <pad>,<spec>
+                                val bank = rest.substringBefore('.').toIntOrNull() ?: continue
+                                val ccId = rest.substringAfter('.').toIntOrNull()?.takeIf { it in 0..2047 } ?: continue
+                                val parts = value.split(',', limit = 2)
+                                if (parts.size != 2) continue
+                                val pad = parts[0].toIntOrNull()?.takeIf { it in 0..15 } ?: continue
+                                knobs[bank * 2048 + ccId] = LearnedKnob(bank, pad, parts[1])
+                            } else {
+                                // Legacy format: $i.k.<ccId> = <bank>,<pad>,<spec>
+                                val id = rest.toIntOrNull()?.takeIf { it in 0..2047 } ?: continue
+                                val parts = value.split(',', limit = 3)
+                                if (parts.size != 3) continue
+                                val bank = parts[0].toIntOrNull() ?: continue
+                                val pad = parts[1].toIntOrNull()?.takeIf { it in 0..15 } ?: continue
+                                knobs[bank * 2048 + id] = LearnedKnob(bank, pad, parts[2])
+                            }
+                        }
                     }
+                    profiles[i] = PerformanceProfile(
+                        StrikeCurve.entries.find { it.name == data.getProperty("$i.curve") } ?: StrikeCurve.LINEAR,
+                        data.getProperty("$i.pedal").toBoolean(), data.getProperty("$i.pressure", "true").toBoolean(),
+                        notes, knobs)
                 }
-                profiles[i] = PerformanceProfile(
-                    StrikeCurve.entries.find { it.name == data.getProperty("$i.curve") } ?: StrikeCurve.LINEAR,
-                    data.getProperty("$i.pedal").toBoolean(), data.getProperty("$i.pressure", "true").toBoolean(),
-                    notes, knobs)
+                slot.value = (data.getProperty("slot")?.toIntOrNull() ?: 0).coerceIn(profiles.indices)
+                current.value = profiles[slot.value]
             }
-            slot.value = (data.getProperty("slot")?.toIntOrNull() ?: 0).coerceIn(profiles.indices)
-            current.value = profiles[slot.value]
         }
     }
 
+    suspend fun awaitPendingSave() {
+        saveJob?.join()
+    }
+
     fun select(index: Int) {
-        slot.value = index
-        update(profiles[index])
+        val safe = index.coerceIn(profiles.indices)
+        slot.value = safe
+        update(profiles[safe])
     }
 
     fun update(profile: PerformanceProfile) {
@@ -71,7 +94,8 @@ internal class PerformanceMidi(dir: File, private val scope: CoroutineScope) {
         val version = ++revision
         val snapshot = profiles.copyOf()
         val active = slot.value
-        scope.launch {
+        saveJob = scope.launch {
+            runCatching { loadJob.join() }
             mutex.withLock {
                 if (version != revision) return@withLock
                 val saved = withContext(Dispatchers.IO) {
@@ -83,12 +107,16 @@ internal class PerformanceMidi(dir: File, private val scope: CoroutineScope) {
                             data["$i.pedal"] = p.pedal.toString()
                             data["$i.pressure"] = p.pressure.toString()
                             p.notes.forEach { (id, pad) -> data["$i.n.$id"] = pad.toString() }
-                            p.knobs.forEach { (id, knob) -> data["$i.k.$id"] = "${knob.bank},${knob.pad},${knob.spec}" }
+                            p.knobs.forEach { (k, knob) ->
+                                val ccId = k % 2048
+                                data["$i.k.${knob.bank}.$ccId"] = "${knob.pad},${knob.spec}"
+                            }
                         }
+                        val out = ByteArrayOutputStream()
+                        data.store(out, null)
                         file.parentFile?.mkdirs()
-                        val temp = File(file.parentFile, file.name + ".tmp")
-                        temp.outputStream().use { data.store(it, null) }
-                        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                        PcmStorageIo.writeAtomicBytes(file, out.toByteArray())
+                        file.parentFile?.let { PcmStorageIo.syncDirectory(it) }
                     }.isSuccess
                 }
                 if (!saved) message.value = "Profile save failed"
@@ -128,27 +156,30 @@ fun RandomPadGeneratorViewModel.receivePerformance(status: Int, key: Int, value:
                 val index = p.pad(channel, key) ?: return@launch
                 val pad = st.activePads.getOrNull(index)?.kitPad ?: return@launch
                 if (pad.pcm.isEmpty()) return@launch
-                previewPlayer.playPad(pad, velocity = p.curve.apply(value))
+                val hit = st.audition?.resolve(pad) ?: pad
+                previewPlayer.playPad(hit, velocity = p.curve.apply(value))
                 if (pad.voice == DrumVoice.CYMBAL || pad.voice == DrumVoice.OPEN_HAT) midi.lastPlate[channel] = index
-                if (pad.voice == DrumVoice.OPEN_HAT) p.fadeMs(midi.pedal[channel])?.let { previewPlayer.dampPad(pad, it) }
+                if (pad.voice == DrumVoice.OPEN_HAT) p.fadeMs(midi.pedal[channel])?.let { previewPlayer.dampPad(hit, it) }
                 flashPad(index, false, pad.name)
             }
             0xa0, 0xd0 -> if (p.pressure && value >= 16) {
                 val index = if (kind == 0xd0) midi.lastPlate[channel] else p.pad(channel, key) ?: return@launch
                 val pad = st.activePads.getOrNull(index)?.kitPad ?: return@launch
+                val hit = st.audition?.resolve(pad) ?: pad
                 if (pad.voice == DrumVoice.CYMBAL || pad.voice == DrumVoice.OPEN_HAT)
-                    previewPlayer.dampPad(pad, 8 + (127 - value) * 2)
+                    previewPlayer.dampPad(hit, 8 + (127 - value) * 2)
             }
             0xb0 -> {
                 if (key == 4 && p.pedal) {
                     midi.pedal[channel] = value
                     val ms = p.fadeMs(value) ?: return@launch
-                    for (slot in st.activePads) if (slot.kitPad.voice == DrumVoice.OPEN_HAT)
-                        previewPlayer.dampPad(slot.kitPad, ms)
+                    for (slot in st.activePads) if (slot.kitPad.voice == DrumVoice.OPEN_HAT) {
+                        val hit = st.audition?.resolve(slot.kitPad) ?: slot.kitPad
+                        previewPlayer.dampPad(hit, ms)
+                    }
                 } else {
-                    val knob = p.knobs[id]
-                    if (knob == null || knob.bank == bank)
-                        applyMidiCcToSelectedPadKnob(key, value, targetPad = knob?.pad, spec = knob?.spec)
+                    val knob = p.knobFor(bank, id)
+                    applyMidiCcToSelectedPadKnob(key, value, targetPad = knob?.pad, spec = knob?.spec)
                 }
             }
         }

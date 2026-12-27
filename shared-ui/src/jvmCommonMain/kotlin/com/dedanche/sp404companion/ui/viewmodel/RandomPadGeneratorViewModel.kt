@@ -1356,8 +1356,8 @@ class RandomPadGeneratorViewModel(
     fun tweakSelectedPadEngineParameter(parameter: Int, delta: Float) =
         tweakSelectedPadEngineParameterImpl(parameter, delta)
     fun refreshIoDevices() {
-        runCatching { externalMidiInput?.start() }
         viewModelScope.launch(Dispatchers.IO) {
+            runCatching { externalMidiInput?.start() }
             val audioDevice = services.audioBridge.selectedOutputDeviceName()
             services.audioBridge.selectOutputDevice(audioDevice)
             previewPlayer.refreshOutputDevice()
@@ -1618,6 +1618,7 @@ class RandomPadGeneratorViewModel(
     }
 
     suspend fun awaitPendingSaves() {
+        performanceMidi.awaitPendingSave()
         sessionPersistence.close()
         sessionPersistence.writer.join()
     }

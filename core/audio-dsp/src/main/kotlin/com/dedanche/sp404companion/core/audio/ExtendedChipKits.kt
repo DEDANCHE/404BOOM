@@ -160,12 +160,16 @@ object Sid8580Kit {
 
                 val saw = 2.0 * phase - 1.0
                 val tri = 1.0 - 4.0 * abs(phase - 0.5)
-                val duty = when (p.waveform) {
+                val baseDuty = when (p.waveform) {
                     ChipWaveform.PULSE_12_5 -> 0.125
                     ChipWaveform.PULSE_25 -> 0.25
                     ChipWaveform.PULSE_75 -> 0.75
                     else -> 0.5
                 }
+                val duty = if (p.dutyCycleEnd >= 0f) {
+                    val dutyProgress = (t / (p.decayMs / 1000.0).coerceAtLeast(0.02)).coerceIn(0.0, 1.0)
+                    (baseDuty + (p.dutyCycleEnd.toDouble() - baseDuty) * dutyProgress).coerceIn(0.05, 0.95)
+                } else baseDuty
                 // Authentic MOS 8580 clean combined waveforms (AND-like crisp blend for all duties)
                 val combinedPulseSaw = if (phase < duty) {
                     val localRamp = 2.0 * (phase / duty) - 1.0
@@ -341,12 +345,16 @@ object Saa1099Kit {
                     noiseSample = if ((lfsr and 1) == 0) -1.0 else 1.0
                 }
 
-                val duty = when (p.waveform) {
+                val baseDuty = when (p.waveform) {
                     ChipWaveform.PULSE_12_5 -> 0.125
                     ChipWaveform.PULSE_25 -> 0.25
                     ChipWaveform.PULSE_75 -> 0.75
                     else -> 0.5
                 }
+                val duty = if (p.dutyCycleEnd >= 0f) {
+                    val dutyProgress = (t / (p.decayMs / 1000.0).coerceAtLeast(0.02)).coerceIn(0.0, 1.0)
+                    (baseDuty + (p.dutyCycleEnd.toDouble() - baseDuty) * dutyProgress).coerceIn(0.05, 0.95)
+                } else baseDuty
                 val sqA = if (phaseA < duty) 1.0 else -1.0
                 val sqB = if (phaseB < 0.5) 1.0 else -1.0
                 val hwEnv = if (isBell) 0.55 + 0.45 * (1.0 - envPhase) else 1.0

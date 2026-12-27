@@ -137,11 +137,13 @@ class DesktopAudioPlatformBridge(
     }
 }
 
+private val desktopKvLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
 class DesktopKeyValueStore(paths: PlatformPaths, namespace: String) : KeyValueStore {
     private val safeNamespace = namespace.replace(Regex("[^A-Za-z0-9_-]"), "_")
     private val atomicFile = JvmAtomicFile(File(File(paths.filesDir, "prefs"), "$safeNamespace.json"))
     // Multiple services can open the same preferences file.
-    private val lock = atomicFile.baseFile.canonicalPath.intern()
+    private val lock = desktopKvLocks.computeIfAbsent(atomicFile.baseFile.canonicalPath) { Any() }
     override val identityKey: Any = lock
 
     private fun readJsonLocked(): JSONObject {
@@ -1000,32 +1002,38 @@ class JvmSp404MidiBackend(
     }
 
     override fun setBankVolume(bankIndex: Int, level0To127: Int) {
-        sendCc(bankIndex.coerceIn(0, 9), 7, level0To127)
+        if (bankIndex !in 0..9) return
+        sendCc(bankIndex, 7, level0To127)
     }
 
+    private val noteOffLock = Any()
     private val noteOffTasks = java.util.concurrent.ConcurrentHashMap<Int, java.util.concurrent.ScheduledFuture<*>>()
 
     private fun sendNoteWithAutoOff(channel: Int, note: Int, velocity: Int, durationMs: Long = 120L) {
         if (closed) return
         val key = (channel shl 8) or note
-        noteOffTasks.remove(key)?.cancel(false)
-        if (activeNotes.remove(key)) {
-            sendShortMessage(ShortMessage(ShortMessage.NOTE_OFF, channel, note, 0))
+        synchronized(noteOffLock) {
+            noteOffTasks.remove(key)?.cancel(false)
+            if (activeNotes.remove(key)) {
+                sendShortMessage(ShortMessage(ShortMessage.NOTE_OFF, channel, note, 0))
+            }
+            activeNotes.add(key)
+            sendShortMessage(ShortMessage(ShortMessage.NOTE_ON, channel, note, velocity))
+            val futureRef = java.util.concurrent.atomic.AtomicReference<java.util.concurrent.ScheduledFuture<*>?>()
+            val future = runCatching {
+                clockExecutor.schedule({
+                    synchronized(noteOffLock) {
+                        val f = futureRef.get()
+                        if (f != null && !noteOffTasks.remove(key, f)) return@schedule
+                        if (activeNotes.remove(key)) {
+                            sendShortMessage(ShortMessage(ShortMessage.NOTE_OFF, channel, note, 0))
+                        }
+                    }
+                }, durationMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            }.getOrNull() ?: return
+            futureRef.set(future)
+            noteOffTasks[key] = future
         }
-        activeNotes.add(key)
-        sendShortMessage(ShortMessage(ShortMessage.NOTE_ON, channel, note, velocity))
-        val futureRef = java.util.concurrent.atomic.AtomicReference<java.util.concurrent.ScheduledFuture<*>?>()
-        val future = runCatching {
-            clockExecutor.schedule({
-                val f = futureRef.get()
-                if (f != null) noteOffTasks.remove(key, f)
-                if (activeNotes.remove(key)) {
-                    sendShortMessage(ShortMessage(ShortMessage.NOTE_OFF, channel, note, 0))
-                }
-            }, durationMs, java.util.concurrent.TimeUnit.MILLISECONDS)
-        }.getOrNull() ?: return
-        futureRef.set(future)
-        noteOffTasks[key] = future
     }
 
     override fun triggerChromatic(note: Int, velocity: Int) {

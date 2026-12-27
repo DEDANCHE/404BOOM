@@ -136,13 +136,14 @@ Copyright © 2026 DEDANCHE.
 
 ### `[OLD]` Vintage Drums
 
-`[OLD]` supplies sounds to the five `[ENG3]` banks. Tap **[MACHINE]** to choose one of **twelve synthesized drum machines** (all voice and pad names omit the `SYNTH` prefix):
+`[OLD]` supplies sounds to the five `[ENG3]` banks. Tap **[MACHINE]** to choose one of **thirteen synthesized drum machines** (all voice and pad names omit the `SYNTH` prefix):
 
 - **DMX SYNTH** — the DMX kit rendered by pure synthesis (no samples). Each voice model was fitted only to the bundled DMX voice at its playback clock by `tools/audio/calibrate_old_synth.py`, then written to a virtual 8-bit companded EPROM and played through the DMX clock and DAC stage. `PIT` changes the playback clock like the DMX.
 - **LM2 SYNTH** — 16-pad LM2 kit rendered by pure synthesis and calibrated only on the bundled LM-2 capture/ROM resources.
 - **DRUMTRAKS SYNTH** — the 16-pad Drumtraks kit rendered by pure synthesis, calibrated only on the bundled Drumtraks EPROM bank.
 - **DRUMULATOR SYNTH** — pure-synthesis variants of all six bundled Drumulator kits, calibrated only on the corresponding Drumulator preset resources.
 - **SP-12 SYNTH** — Kit A and Kit B rendered by pure synthesis. Both kits use models fitted only to the bundled SP-12 ROM slices and reproduced through a virtual 12-bit SP-12 DAC.
+- **TR-606** — 16-pad pure-synthesis Roland TR-606 Drumatix (1981) kit with bridged-T analog kick/snare/toms and 6-oscillator metallic cymbals/hats.
 - **505 SYNTH** — 16-pad pure-synthesis 505 kit calibrated only on the bundled 25 kHz TR-505 voices.
 - **626 SYNTH** — Kit A and Kit B rendered by pure synthesis, calibrated only on the bundled 25 kHz TR-626 WAV voices.
 - **707 SYNTH** — 16-pad pure-synthesis TR-707 kit calibrated at 25 kHz clean float (no 8-bit tail noise floor).
@@ -171,7 +172,7 @@ Live playback uses three velocity layers with two alternating attacks per layer 
 
 ### Native Audio Engine (`Oboe` / C++)
 - `AudioCore.h`: smooth-attack bus limiter + continuous `tanh` soft knee above `0.70f` and a dedicated mallet bus with a knee at `0.46f`. Choke fades last `10 ms`.
-- `AudioEngine.cpp`: the initial Oboe buffer requests eight bursts, with a minimum of 768 frames.
+- `OboeAudioBackend.cpp`: the initial Oboe buffer requests eight bursts, with a minimum of 768 frames.
 
 ### `[CHP]` Atari POKEY NTSC
 In `[CHP]`, choose **Atari POKEY NTSC**, then pick Original Drum / Percussion, Arcade 80s Coin & Laser, Phonk 8-Bit, 90s Dancehall Casio / 8-Bit, or Boom Bap. Each kit has 16 pads synthesized from POKEY register writes. The `AUTO` groove uses the selected kit's own pad layout.
@@ -186,13 +187,13 @@ See the [CHP implementation roadmap](docs/CHP-roadmap.md) for the shipped NES/Fa
 - **Layer 3 — Noise / Texture**: rate-invariant `WHITE`, `PINK`, `BROWN`, or `LFSR` chip noise routed through a resonant multimode SVF (`LP` / `BP` / `HP`).
 - **Output color**: continuous sub-protected SP-1200-style clock reduction & tape warmth drive, plus a 24 ms half-cosine fade-out on every render.
 
-12 concrete genres + `ANY`: `NY Boom Bap`, `SP-1200 Grime`, `Dusty Lo-Fi`, `Jazz Hop`, `UK Garage / 2-Step`, `Jungle / Breakbeat`, `Dub Techno`, `Industrial / EBM`, `Electro / Detroit`, `IDM / Glitch`, `Amapiano / Shatta`, and `Trap / Phonk`. Each pad exposes 8 voice-contextual knobs (`PITCH`, `DECAY`, `TONE` + 5 best params per family) and 4 quick-cycle pills in `[TWK]` (`[BODY]`, `[ATK]`, `[NOISE]`, `[FLT]`). `[HYB]` accepts only HYB kits. MDL vault entries, share codes and mixed MDL/HYB banks are unsupported.
+16 concrete genres + `ANY`: `NY Boom Bap`, `SP-1200 Grime`, `Dusty Lo-Fi`, `Jazz Hop`, `UK Garage / 2-Step`, `Jungle / Breakbeat`, `Dub Techno`, `Industrial / EBM`, `Electro / Detroit`, `IDM / Glitch`, `Amapiano / Shatta`, `Trap / Phonk`, `Hoodtrap / Jersey`, `UK / NY Drill`, `Neo-Soul / R&B`, and `Big Beat`. Each pad exposes 8 voice-contextual knobs (`PITCH`, `DECAY`, `TONE` + 5 best params per family) and 4 quick-cycle pills in `[TWK]` (`[BODY]`, `[ATK]`, `[NOISE]`, `[FLT]`). `[HYB]` accepts only HYB kits. MDL vault entries, share codes and mixed MDL/HYB banks are unsupported.
 
 HYB uses the current BPM override when rolling a kit or a single pad. Otherwise each style uses its suggested tempo. The generator stores the resulting envelope times and sound profile in each patch. Changing the playback tempo leaves existing pads untouched. Roll again to use the new timing, or lock the sounds you want to keep.
 
 The ghost snare on pad 11 receives a 5–8 dB trim relative to the main snare's nominal gain, applied after level matching. The measured difference varies with the transient, drive and velocity. Open hats and cymbals use six inharmonic resonators. Claps combine staggered bursts with a second filtered strike. The GRIT control blends separate midrange and high-frequency saturation while the low band bypasses this stage.
 
-New rolls use the revised tuning and style settings (including 1,183-WAV calibrated NY Boom Bap voicing and refined per-genre articulation across all 11 other `[HYB]` styles). A seed alone may produce different results across versions. Use a HYB snapshot or WAV export to retain a specific performance.
+New rolls use the revised tuning and style settings (including 1,183-WAV calibrated NY Boom Bap voicing and refined per-genre articulation across all 15 other `[HYB]` styles). A seed alone may produce different results across versions. Use a HYB snapshot or WAV export to retain a specific performance.
 
 ### Caribbean & Engine Notes
 - `[HYB]`, `[PRC]`, `[LAT]`, `[AFR]`, `[VA]`, `[FM]`, `[ADD]`, and `[808]` include Shatta (99–110 BPM), Bèlè (100 BPM), and Gwo Ka (110 BPM) procedural kits and grooves (`[PRC]`, `[LAT]`, and `[AFR]` expose Bèlè/Gwo Ka in the active genre picker; `[HYB]` exposes `Amapiano / Shatta`).

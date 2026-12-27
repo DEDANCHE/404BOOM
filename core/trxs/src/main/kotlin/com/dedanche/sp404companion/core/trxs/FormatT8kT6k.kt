@@ -341,8 +341,8 @@ object FormatT8kT6k {
             "A ${kit.extension} kit file requires at least 1 user sample; the ${kit.machine.displayName} fails with a Read Error when importing kits without audio."
         }
 
-        val totalPcmBytes = addr - kit.baseAddress
-        require(totalPcmBytes <= KitData.MAX_KIT_BYTES) {
+        val totalPcmBytes = (addr.toLong() and 0xFFFFFFFFL) - (kit.baseAddress.toLong() and 0xFFFFFFFFL)
+        require(totalPcmBytes in 0L..KitData.MAX_KIT_BYTES.toLong()) {
             "Kit '${kit.name}' exceeds the 12.00 MB (96-block) hardware limit. Enable Mono, 22.05 kHz, or Fit 1-Blk."
         }
 
@@ -793,8 +793,8 @@ object FormatT8kT6k {
         bb.putShort(16.toShort())
         bb.put("data".toByteArray(StandardCharsets.US_ASCII))
         bb.putInt(dataSize)
-        for (s in audio) {
-            bb.putShort(s)
+        for (i in 0 until sampleCount) {
+            bb.putShort(audio[i])
         }
         return bb.array()
     }

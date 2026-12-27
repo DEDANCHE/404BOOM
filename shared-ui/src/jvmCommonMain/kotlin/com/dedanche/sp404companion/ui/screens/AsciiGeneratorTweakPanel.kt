@@ -99,7 +99,7 @@ fun AsciiGeneratorTweakPanel(
     dim: Color,
     accent: Color
 ) {
-                    var showPerformance by remember(state.activeTab, state.selectedPadIndex) { mutableStateOf(false) }
+                    var showPerformance by remember(state.activeTab) { mutableStateOf(false) }
                     if (showPerformance) PerformanceDialog(viewModel, state, fg, bg, accent, dim) { showPerformance = false }
                     val audioPerformance by viewModel.previewPerformance.collectAsState()
                     audioPerformance.error?.let { message ->

@@ -112,6 +112,23 @@ object PadPatchStorage {
             if (!chipPatch.has("amigaPaula")) chipPatch.addProperty("amigaPaula", false)
             if (!chipPatch.has("amigaPaulaProgramVersion")) chipPatch.addProperty("amigaPaulaProgramVersion", 0)
         }
+        if (type == com.dedanche.sp404companion.core.audio.HybridDrumPatch::class.java) {
+            val hyb = tree.asJsonObject
+            if (!hyb.has("density")) hyb.addProperty("density", 0.5f)
+            if (!hyb.has("roughness")) hyb.addProperty("roughness", 0.5f)
+            if (!hyb.has("stroke")) hyb.addProperty("stroke", 0)
+            if (!hyb.has("familySeed")) hyb.addProperty("familySeed", 0)
+        }
+        if (type == MembraneDrumPatch::class.java) {
+            val mem = tree.asJsonObject
+            if (!mem.has("rollSpacingMs")) mem.addProperty("rollSpacingMs", 44f)
+            if (!mem.has("rollStrength")) mem.addProperty("rollStrength", 0.55f)
+            if (!mem.has("bloomDirection")) mem.addProperty("bloomDirection", 1f)
+        }
+        if (type == Sub808Patch::class.java) {
+            val sub = tree.asJsonObject
+            if (!sub.has("tempoBpm")) sub.addProperty("tempoBpm", 128f)
+        }
         val restored = gson.fromJson(tree, type) ?: return null
         if (!hasValidNonNullProperties(restored)) return null
         val reEncoded = JsonParser.parseString(gson.toJson(restored))

@@ -945,11 +945,18 @@ fun AsciiGeneratorScreen(
                                     .padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
+                        val twkPreviewControls: @Composable () -> Unit = {
+                            AsciiGeneratorPreviewControls(
+                                state, viewModel, haptics, fg, bg, accent, showPadTweakBar,
+                                onShowVault = { showPadTweakPopup = false; showVaultModal = true },
+                                onShowBatch = { showPadTweakPopup = false; showBatchModal = true }
+                            )
+                        }
                         AsciiGeneratorTweakPanel(
                             state = state,
                             viewModel = viewModel,
                             haptics = haptics,
-                            previewControls = previewControls,
+                            previewControls = twkPreviewControls,
                             isLandscape = isLandscape,
                             panelWidth = screenWidth,
                             fg = fg,
