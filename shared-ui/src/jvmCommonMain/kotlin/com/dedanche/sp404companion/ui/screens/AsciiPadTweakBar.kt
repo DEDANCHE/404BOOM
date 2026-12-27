@@ -67,6 +67,7 @@ import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AsciiPadTweakBar(
     state: GeneratorUiState,
@@ -251,23 +252,22 @@ fun AsciiPadTweakBar(
                     )
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(if (isDesktopPlatform) 8.dp else 6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (isDesktopPlatform) 5.dp else 4.dp)) {
                 for (parameter in vintageKnobParameters) {
                     TweakSliderRow(
                         parameter = parameter,
                         fg = fg,
                         dim = dim,
                         accent = accent,
-                        modifier = Modifier.fillMaxWidth().height(if (isDesktopPlatform) 40.dp else 48.dp),
+                        modifier = Modifier.fillMaxWidth().height(if (isDesktopPlatform) 32.dp else 34.dp),
                         enabled = canTweak
                     )
                 }
             }
-            val sampleToolbarScroll = key(state.activeTab, idx) { rememberScrollState() }
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(sampleToolbarScroll),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (!state.isVintageDrumTab) {
                     val chokeColor = if (canTweak && isChoke) accent else dim
@@ -285,7 +285,7 @@ fun AsciiPadTweakBar(
                     val rerollColor = if (canTweak) red else disabledColor
                     PadTimbreControl("[REROLL]", rerollColor, rerollColor, canTweak, onRerollPad)
                 }
-                PadTimbreControl("[MIDI · A/B]", fg, accent, canTweak, onPerformance)
+                PadTimbreControl("[MIDI · A/B]", if (canTweak) fg else disabledColor, if (canTweak) accent else disabledColor, canTweak, onPerformance)
                 if (state.canUndoSelectedPad && canTweak) {
                     val original = state.isAbComparingOriginal
                     PadTimbreControl(if (original) "[PAD A*]" else "[PAD A/B]", if (original) contrastOnFill(accent, bg) else accent,
@@ -319,246 +319,6 @@ fun AsciiPadTweakBar(
             return@Column
         }
         if (!hasPad && state.isVintageDrumTab) return@Column
-        val toolbarScroll = key(state.activeTab, idx) { rememberScrollState() }
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(toolbarScroll),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val chokeColor = if (canTweak && isChoke) accent else dim
-            PadTimbreControl(
-                label = if (isChoke) "[MG${kitPad?.muteGroup}]" else "[FREE]",
-                color = if (!canTweak) disabledColor else if (isChoke) bg else fg,
-                border = if (canTweak) chokeColor else disabledColor,
-                enabled = canTweak,
-                onClick = onToggleMuteGroup,
-                fill = if (canTweak && isChoke) accent else Color.Transparent
-            )
-            PadTimbreControl("[MUTATE]", if (canTweak) fg else disabledColor,
-                if (canTweak) dim else disabledColor, canTweak, onMutatePad)
-            if (!state.isPadsTab) {
-                val red = if (bg.luminance() > 0.5f) Color(0xFFD32F2F) else Color(0xFFFF5252)
-                val rerollColor = if (canTweak) red else disabledColor
-                PadTimbreControl("[REROLL]", rerollColor, rerollColor, canTweak, onRerollPad)
-            }
-            PadTimbreControl("[MIDI · A/B]", fg, accent, canTweak, onPerformance)
-            val addPatch = activePad?.additivePatch
-            if (addPatch != null) {
-                Text(
-                    text = "[SPEC: ${addPatch.spectralMode.label.uppercase()}]",
-                    color = accent,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .border(1.dp, accent)
-                        .clickable(enabled = canTweak, onClick = onCycleAddMode)
-                        .padding(horizontal = 7.dp, vertical = 6.dp)
-                )
-                Text(
-                    text = "[FRM: ${(addPatch.formantDepth * 100f).roundToInt()}%]",
-                    color = fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .border(1.dp, dim)
-                        .clickable(enabled = canTweak, onClick = onCycleAddFormant)
-                        .padding(horizontal = 7.dp, vertical = 6.dp)
-                )
-                val oddTag = when {
-                    addPatch.oddEvenBalance < -0.3f -> "ODD"
-                    addPatch.oddEvenBalance > 0.3f -> "EVEN"
-                    else -> "BAL"
-                }
-                Text(
-                    text = "[HARM: $oddTag]",
-                    color = fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .border(1.dp, dim)
-                        .clickable(enabled = canTweak, onClick = onCycleAddOddEven)
-                        .padding(horizontal = 7.dp, vertical = 6.dp)
-                )
-            }
-            if (chipPatch != null) {
-                Text(
-                    text = "[WAVE: ${chipWaveformTag(chipPatch)}]",
-                    color = accent,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .border(1.dp, accent)
-                        .clickable(enabled = canTweak, onClick = onCycleChipWaveform)
-                        .padding(horizontal = 7.dp, vertical = 6.dp)
-                )
-                Text(
-                    text = when {
-                        chipPatch.dmgApu -> "[DMG-01]"
-                        chipPatch.megaDrivePsg -> "[MD PSG]"
-                        chipPatch.sid6581 -> "[SID 6581]"
-                        chipPatch.sid8580 -> "[SID 8580]"
-                        chipPatch.saa1099 -> "[SAA1099]"
-                        chipPatch.amigaPaula -> "[PAULA 8B]"
-                        chipPatch.pokeyProgramVersion != 0 -> "[POKEY NTSC]"
-                        chipPatch.nesExpansionProfile == NesExpansionProfile.VRC6 -> "[VRC6]"
-                        chipPatch.nesExpansionProfile == NesExpansionProfile.VRC7 -> "[VRC7]"
-                        chipPatch.nesExpansionProfile == NesExpansionProfile.MMC5 -> "[MMC5]"
-                        chipPatch.nesExpansionProfile == NesExpansionProfile.NAMCO_163 -> "[NAMCO 163]"
-                        chipPatch.nesExpansionProfile == NesExpansionProfile.SUNSOFT_5B -> "[SUNSOFT 5B]"
-                        chipPatch.ay38910 -> "[AY-3-8910]"
-                        chipPatch.huc6280 -> "[HuC6280]"
-                        isRegisterApu -> "[2A03 NTSC]"
-                        else -> "[DAC: ${chipPatch.bitDepth}B]"
-                    },
-                    color = fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .border(1.dp, dim)
-                        .clickable(enabled = canTweak && !isRegisterApu, onClick = onCycleChipBitDepth)
-                        .padding(horizontal = 7.dp, vertical = 6.dp)
-                )
-                if (!isRegisterApu) Text(
-                    text = "[CLK: ${chipClockModeTag(chipPatch)}]",
-                    color = if (chipPatch.sidNonlinearFilter) accent else fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .border(1.dp, if (chipPatch.sidNonlinearFilter) accent else dim)
-                        .clickable(enabled = canTweak && !isRegisterApu, onClick = onCycleChipClockMode)
-                        .padding(horizontal = 7.dp, vertical = 6.dp)
-                )
-            }
-            activePad?.fmPatch?.let { patch ->
-                FmPadTimbreControls(patch, idx, fg, dim, accent, canTweak, onCycleFm)
-            }
-            activePad?.hybridPatch?.let { hyb ->
-                val bodyTag = when (hyb.bodyMode) {
-                    HybridBodyMode.VA_SINE -> "SIN"
-                    HybridBodyMode.VA_TRI -> "TRI"
-                    HybridBodyMode.VA_SAW -> "SAW"
-                    HybridBodyMode.MODAL_COMB -> "MOD"
-                }
-                val atkTag = when (hyb.transientMode) {
-                    HybridTransientMode.FM_2OP -> "FM2"
-                    HybridTransientMode.HP_CLICK -> "CLK"
-                }
-                val noiseTag = hyb.noiseMode.tag
-                hyb.strokes.getOrNull(hyb.stroke)?.let { label ->
-                    PadTimbreControl("[$label]", accent, accent, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.STROKE) })
-                }
-                if (hyb.voice == DrumVoice.SNARE) {
-                    val tension = ((hyb.modalQ - 8f) / 32f).coerceIn(0f, 1f)
-                    PadTimbreControl("[WIRE ${(tension * 100).roundToInt()}%]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.WIRE) })
-                    PadTimbreControl("[DEPTH ${(hyb.combMix * 100).roundToInt()}%]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.DEPTH) })
-                }
-                PadTimbreControl("[BODY: $bodyTag]", accent, accent, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.BODY) })
-                PadTimbreControl("[ATK: $atkTag]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.TRANSIENT) })
-                PadTimbreControl("[NOISE: $noiseTag]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.NOISE) })
-                PadTimbreControl("[FLT: ${hyb.filterMode.name}]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.FILTER) })
-                PadTimbreControl("[DENS ${(hyb.density * 100).roundToInt()}%]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.DENSITY) })
-                PadTimbreControl("[ROUGH ${(hyb.roughness * 100).roundToInt()}%]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.ROUGHNESS) })
-            }
-            val malletPatch = activePad?.malletPatch
-            if (malletPatch != null) {
-                Text(
-                    text = "[INST: ${malletPatch.instrument.label.uppercase()}]",
-                    color = accent,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .border(1.dp, accent)
-                        .clickable(enabled = canTweak, onClick = onCycleMalletInstrument)
-                        .padding(horizontal = 7.dp, vertical = 6.dp)
-                )
-                PadTimbreControl("[POS ${(malletPatch.strikePosition * 100f).roundToInt()}%]", fg, dim, canTweak, onCycleMalletStrike)
-                if (malletPatch.instrument == MalletInstrument.VIBRAPHONE) {
-                    val hz = malletPatch.motorSettingHz
-                    val speed = if (hz == 0f) "OFF" else "%.1f Hz".format(Locale.ROOT, hz)
-                    PadTimbreControl("[MOTOR $speed]", fg, dim, canTweak, { onCycleMalletMotor(false) })
-                    PadTimbreControl("[DEPTH ${(malletPatch.motorSettingDepth * 100f).roundToInt()}%]", fg, dim, canTweak, { onCycleMalletMotor(true) })
-                    val detune = if (malletPatch.refined) malletPatch.resonatorDetune else 1f
-                    val cents = (1200 * kotlin.math.log2(detune)).roundToInt()
-                    PadTimbreControl("[TUBE ${"%+d".format(Locale.ROOT, cents)}c]", fg, dim, canTweak, onCycleMalletTubeTuning)
-                    val pedal = if (malletPedalOpen) "OPEN" else "DAMP"
-                    PadTimbreControl("[PEDAL $pedal]", accent, accent, true, onToggleMalletPedal)
-                }
-                val buzzActive = malletPatch.buzzAmount > 0.02f
-                val artActive = malletPatch.articulation != MalletArticulation.SINGLE
-                val buzzControlAvailable = malletPatch.buzzControlAvailable
-                if (buzzControlAvailable) {
-                    Text(
-                        text = "[BUZZ: ${(malletPatch.buzzAmount * 100f).roundToInt()}%]",
-                        color = if (buzzActive) accent else fg,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .border(1.dp, if (buzzActive) accent else dim)
-                            .clickable(enabled = canTweak, onClick = onCycleMalletBuzz)
-                            .padding(horizontal = 7.dp, vertical = 6.dp)
-                    )
-                }
-                Text(
-                    text = "[ART: ${malletPatch.articulation.shortLabel}]",
-                    color = if (artActive) accent else fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .border(1.dp, if (artActive) accent else dim)
-                        .clickable(enabled = canTweak, onClick = onCycleMalletArticulation)
-                        .padding(horizontal = 7.dp, vertical = 6.dp)
-                )
-            }
-            if (state.canUndoSelectedPad && canTweak) {
-                val original = state.isAbComparingOriginal
-                PadTimbreControl(if (original) "[PAD A*]" else "[PAD A/B]", if (original) contrastOnFill(accent, bg) else accent,
-                    accent, true, onToggleAbPad, fill = if (original) accent else Color.Transparent)
-                PadTimbreControl("[UND]", fg, dim, true, onUndoPad)
-            }
-            if (state.canRedoSelectedPad && canTweak) {
-                PadTimbreControl("[RDO]", fg, accent, true, onRedoPad)
-            }
-            PadTimbreControl("[${state.mutateIntensity.label}]", accent, dim, canTweak, onCycleMutateIntensity)
-            PadTimbreControl(
-                label = if (state.hasBankSnapshotA) "[+A*]" else "[+A]",
-                color = if (state.hasBankSnapshotA && !state.isBankSnapshotShowingB) contrastOnFill(accent, bg) else fg,
-                border = if (state.hasBankSnapshotA) accent else dim,
-                enabled = !state.isExporting,
-                onClick = { onSaveBankSnapshot(false) },
-                fill = if (state.hasBankSnapshotA && !state.isBankSnapshotShowingB) accent else Color.Transparent
-            )
-            PadTimbreControl(
-                label = if (state.hasBankSnapshotB) "[+B*]" else "[+B]",
-                color = if (state.hasBankSnapshotB && state.isBankSnapshotShowingB) contrastOnFill(accent, bg) else fg,
-                border = if (state.hasBankSnapshotB) accent else dim,
-                enabled = !state.isExporting,
-                onClick = { onSaveBankSnapshot(true) },
-                fill = if (state.hasBankSnapshotB && state.isBankSnapshotShowingB) accent else Color.Transparent
-            )
-            if (state.hasBankSnapshotA || state.hasBankSnapshotB) {
-                val bankLabel = if (state.isBankSnapshotShowingB) "[BNK B/A]" else "[BNK A/B]"
-                PadTimbreControl(bankLabel, accent, accent, !state.isExporting, onToggleBankAB)
-            }
-        }
         val isMalletPad = kitPad?.malletPatch != null || (kitPad == null && state.isMalletTab)
         val hasSidFilter = chipPatch?.sid6581 == true || chipPatch?.sid8580 == true
         val hasApuNoiseControl = isRegisterApu && !hasSidFilter && chipPatch?.waveform == ChipWaveform.HYBRID_TRI_LFSR
@@ -651,16 +411,190 @@ fun AsciiPadTweakBar(
                 }
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(if (isDesktopPlatform) 8.dp else 6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(if (isDesktopPlatform) 5.dp else 4.dp)) {
             for (parameter in displayedParameters) {
                 TweakSliderRow(
                     parameter = parameter,
                     fg = fg,
                     dim = dim,
                     accent = accent,
-                    modifier = Modifier.fillMaxWidth().height(if (isDesktopPlatform) 40.dp else 48.dp),
+                    modifier = Modifier.fillMaxWidth().height(if (isDesktopPlatform) 32.dp else 34.dp),
                     enabled = canTweak
                 )
+            }
+        }
+        val addPatch = activePad?.additivePatch
+        val malletPatch = activePad?.malletPatch
+        val hasEngineTimbre = addPatch != null || chipPatch != null || activePad?.fmPatch != null ||
+            activePad?.hybridPatch != null || malletPatch != null
+        if (hasEngineTimbre) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (addPatch != null) {
+                    PadTimbreControl("[SPEC: ${addPatch.spectralMode.label.uppercase()}]",
+                        if (canTweak) accent else disabledColor, if (canTweak) accent else disabledColor, canTweak, onCycleAddMode)
+                    PadTimbreControl("[FRM: ${(addPatch.formantDepth * 100f).roundToInt()}%]",
+                        if (canTweak) fg else disabledColor, if (canTweak) dim else disabledColor, canTweak, onCycleAddFormant)
+                    val oddTag = when {
+                        addPatch.oddEvenBalance < -0.3f -> "ODD"
+                        addPatch.oddEvenBalance > 0.3f -> "EVEN"
+                        else -> "BAL"
+                    }
+                    PadTimbreControl("[HARM: $oddTag]",
+                        if (canTweak) fg else disabledColor, if (canTweak) dim else disabledColor, canTweak, onCycleAddOddEven)
+                }
+                if (chipPatch != null) {
+                    PadTimbreControl("[WAVE: ${chipWaveformTag(chipPatch)}]",
+                        if (canTweak) accent else disabledColor, if (canTweak) accent else disabledColor, canTweak, onCycleChipWaveform)
+                    val chipBadge = when {
+                        chipPatch.dmgApu -> "[DMG-01]"
+                        chipPatch.megaDrivePsg -> "[MD PSG]"
+                        chipPatch.sid6581 -> "[SID 6581]"
+                        chipPatch.sid8580 -> "[SID 8580]"
+                        chipPatch.saa1099 -> "[SAA1099]"
+                        chipPatch.amigaPaula -> "[PAULA 8B]"
+                        chipPatch.pokeyProgramVersion != 0 -> "[POKEY NTSC]"
+                        chipPatch.nesExpansionProfile == NesExpansionProfile.VRC6 -> "[VRC6]"
+                        chipPatch.nesExpansionProfile == NesExpansionProfile.VRC7 -> "[VRC7]"
+                        chipPatch.nesExpansionProfile == NesExpansionProfile.MMC5 -> "[MMC5]"
+                        chipPatch.nesExpansionProfile == NesExpansionProfile.NAMCO_163 -> "[NAMCO 163]"
+                        chipPatch.nesExpansionProfile == NesExpansionProfile.SUNSOFT_5B -> "[SUNSOFT 5B]"
+                        chipPatch.ay38910 -> "[AY-3-8910]"
+                        chipPatch.huc6280 -> "[HuC6280]"
+                        isRegisterApu -> "[2A03 NTSC]"
+                        else -> "[DAC: ${chipPatch.bitDepth}B]"
+                    }
+                    PadTimbreControl(
+                        label = chipBadge,
+                        color = if (!canTweak || isRegisterApu) disabledColor else fg,
+                        border = if (!canTweak || isRegisterApu) disabledColor else dim,
+                        enabled = canTweak && !isRegisterApu,
+                        onClick = onCycleChipBitDepth
+                    )
+                    if (!isRegisterApu) {
+                        PadTimbreControl(
+                            label = "[CLK: ${chipClockModeTag(chipPatch)}]",
+                            color = if (!canTweak) disabledColor else if (chipPatch.sidNonlinearFilter) accent else fg,
+                            border = if (!canTweak) disabledColor else if (chipPatch.sidNonlinearFilter) accent else dim,
+                            enabled = canTweak,
+                            onClick = onCycleChipClockMode
+                        )
+                    }
+                }
+                activePad?.fmPatch?.let { patch ->
+                    FmPadTimbreControls(patch, idx, fg, dim, accent, canTweak, onCycleFm)
+                }
+                activePad?.hybridPatch?.let { hyb ->
+                    val bodyTag = when (hyb.bodyMode) {
+                        HybridBodyMode.VA_SINE -> "SIN"
+                        HybridBodyMode.VA_TRI -> "TRI"
+                        HybridBodyMode.VA_SAW -> "SAW"
+                        HybridBodyMode.MODAL_COMB -> "MOD"
+                    }
+                    val atkTag = when (hyb.transientMode) {
+                        HybridTransientMode.FM_2OP -> "FM2"
+                        HybridTransientMode.HP_CLICK -> "CLK"
+                    }
+                    val noiseTag = hyb.noiseMode.tag
+                    hyb.strokes.getOrNull(hyb.stroke)?.let { label ->
+                        PadTimbreControl("[$label]", accent, accent, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.STROKE) })
+                    }
+                    if (hyb.voice == DrumVoice.SNARE) {
+                        val tension = ((hyb.modalQ - 8f) / 32f).coerceIn(0f, 1f)
+                        PadTimbreControl("[WIRE ${(tension * 100).roundToInt()}%]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.WIRE) })
+                        PadTimbreControl("[DEPTH ${(hyb.combMix * 100).roundToInt()}%]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.DEPTH) })
+                    }
+                    PadTimbreControl("[BODY: $bodyTag]", accent, accent, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.BODY) })
+                    PadTimbreControl("[ATK: $atkTag]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.TRANSIENT) })
+                    PadTimbreControl("[NOISE: $noiseTag]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.NOISE) })
+                    PadTimbreControl("[FLT: ${hyb.filterMode.name}]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.FILTER) })
+                    PadTimbreControl("[DENS ${(hyb.density * 100).roundToInt()}%]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.DENSITY) })
+                    PadTimbreControl("[ROUGH ${(hyb.roughness * 100).roundToInt()}%]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.ROUGHNESS) })
+                }
+                if (malletPatch != null) {
+                    PadTimbreControl("[INST: ${malletPatch.instrument.label.uppercase()}]",
+                        if (canTweak) accent else disabledColor, if (canTweak) accent else disabledColor, canTweak, onCycleMalletInstrument)
+                    PadTimbreControl("[POS ${(malletPatch.strikePosition * 100f).roundToInt()}%]", fg, dim, canTweak, onCycleMalletStrike)
+                    if (malletPatch.instrument == MalletInstrument.VIBRAPHONE) {
+                        val hz = malletPatch.motorSettingHz
+                        val speed = if (hz == 0f) "OFF" else "%.1f Hz".format(Locale.ROOT, hz)
+                        PadTimbreControl("[MOTOR $speed]", fg, dim, canTweak, { onCycleMalletMotor(false) })
+                        PadTimbreControl("[DEPTH ${(malletPatch.motorSettingDepth * 100f).roundToInt()}%]", fg, dim, canTweak, { onCycleMalletMotor(true) })
+                        val detune = if (malletPatch.refined) malletPatch.resonatorDetune else 1f
+                        val cents = (1200 * kotlin.math.log2(detune)).roundToInt()
+                        PadTimbreControl("[TUBE ${"%+d".format(Locale.ROOT, cents)}c]", fg, dim, canTweak, onCycleMalletTubeTuning)
+                        val pedal = if (malletPedalOpen) "OPEN" else "DAMP"
+                        PadTimbreControl("[PEDAL $pedal]", accent, accent, true, onToggleMalletPedal)
+                    }
+                    val buzzActive = malletPatch.buzzAmount > 0.02f
+                    val artActive = malletPatch.articulation != MalletArticulation.SINGLE
+                    if (malletPatch.buzzControlAvailable) {
+                        PadTimbreControl("[BUZZ: ${(malletPatch.buzzAmount * 100f).roundToInt()}%]",
+                            if (!canTweak) disabledColor else if (buzzActive) accent else fg,
+                            if (!canTweak) disabledColor else if (buzzActive) accent else dim,
+                            canTweak, onCycleMalletBuzz)
+                    }
+                    PadTimbreControl("[ART: ${malletPatch.articulation.shortLabel}]",
+                        if (!canTweak) disabledColor else if (artActive) accent else fg,
+                        if (!canTweak) disabledColor else if (artActive) accent else dim,
+                        canTweak, onCycleMalletArticulation)
+                }
+            }
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            val chokeColor = if (canTweak && isChoke) accent else dim
+            PadTimbreControl(
+                label = if (isChoke) "[MG${kitPad?.muteGroup}]" else "[FREE]",
+                color = if (!canTweak) disabledColor else if (isChoke) contrastOnFill(accent, bg) else fg,
+                border = if (canTweak) chokeColor else disabledColor,
+                enabled = canTweak,
+                onClick = onToggleMuteGroup,
+                fill = if (canTweak && isChoke) accent else Color.Transparent
+            )
+            PadTimbreControl("[MUTATE]", if (canTweak) fg else disabledColor,
+                if (canTweak) dim else disabledColor, canTweak, onMutatePad)
+            if (!state.isPadsTab) {
+                val red = if (bg.luminance() > 0.5f) Color(0xFFD32F2F) else Color(0xFFFF5252)
+                val rerollColor = if (canTweak) red else disabledColor
+                PadTimbreControl("[REROLL]", rerollColor, rerollColor, canTweak, onRerollPad)
+            }
+            PadTimbreControl("[MIDI · A/B]", if (canTweak) fg else disabledColor, if (canTweak) accent else disabledColor, canTweak, onPerformance)
+            if (state.canUndoSelectedPad && canTweak) {
+                val original = state.isAbComparingOriginal
+                PadTimbreControl(if (original) "[PAD A*]" else "[PAD A/B]", if (original) contrastOnFill(accent, bg) else accent,
+                    accent, true, onToggleAbPad, fill = if (original) accent else Color.Transparent)
+                PadTimbreControl("[UND]", fg, dim, true, onUndoPad)
+            }
+            if (state.canRedoSelectedPad && canTweak) {
+                PadTimbreControl("[RDO]", fg, accent, true, onRedoPad)
+            }
+            PadTimbreControl("[${state.mutateIntensity.label}]", if (canTweak) accent else disabledColor, if (canTweak) dim else disabledColor, canTweak, onCycleMutateIntensity)
+            PadTimbreControl(
+                label = if (state.hasBankSnapshotA) "[+A*]" else "[+A]",
+                color = if (state.hasBankSnapshotA && !state.isBankSnapshotShowingB) contrastOnFill(accent, bg) else fg,
+                border = if (state.hasBankSnapshotA) accent else dim,
+                enabled = !state.isExporting,
+                onClick = { onSaveBankSnapshot(false) },
+                fill = if (state.hasBankSnapshotA && !state.isBankSnapshotShowingB) accent else Color.Transparent
+            )
+            PadTimbreControl(
+                label = if (state.hasBankSnapshotB) "[+B*]" else "[+B]",
+                color = if (state.hasBankSnapshotB && state.isBankSnapshotShowingB) contrastOnFill(accent, bg) else fg,
+                border = if (state.hasBankSnapshotB) accent else dim,
+                enabled = !state.isExporting,
+                onClick = { onSaveBankSnapshot(true) },
+                fill = if (state.hasBankSnapshotB && state.isBankSnapshotShowingB) accent else Color.Transparent
+            )
+            if (state.hasBankSnapshotA || state.hasBankSnapshotB) {
+                val bankLabel = if (state.isBankSnapshotShowingB) "[BNK B/A]" else "[BNK A/B]"
+                PadTimbreControl(bankLabel, accent, accent, !state.isExporting, onToggleBankAB)
             }
         }
     }
@@ -826,14 +760,14 @@ internal fun TweakSliderRow(
             text = parameter.label,
             color = tr?.muted ?: dim,
             fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
-            fontSize = if (isDesktopPlatform) 13.sp else 12.sp,
+            fontSize = if (isDesktopPlatform) 12.sp else 11.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(if (isDesktopPlatform) 68.dp else 56.dp)
+            modifier = Modifier.width(if (isDesktopPlatform) 60.dp else 50.dp)
         )
-        TweakStepButton("[-]", "${parameter.label} −", controlColor, enabled, Modifier.widthIn(min = 36.dp).fillMaxHeight()) { stepAction(-1) }
+        TweakStepButton("[-]", "${parameter.label} −", controlColor, enabled, Modifier.widthIn(min = 30.dp).fillMaxHeight()) { stepAction(-1) }
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -922,8 +856,8 @@ internal fun TweakSliderRow(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Canvas(Modifier.fillMaxWidth().height(18.dp)) {
-                val trackH = 6.dp.toPx()
+            Canvas(Modifier.fillMaxWidth().height(14.dp)) {
+                val trackH = 5.dp.toPx()
                 val trackY = (size.height - trackH) / 2f
                 val corner = CornerRadius(3.dp.toPx(), 3.dp.toPx())
                 if (tr != null) {
@@ -1023,17 +957,17 @@ internal fun TweakSliderRow(
                 }
             }
         }
-        TweakStepButton("[+]", "${parameter.label} +", controlColor, enabled, Modifier.widthIn(min = 36.dp).fillMaxHeight()) { stepAction(1) }
+        TweakStepButton("[+]", "${parameter.label} +", controlColor, enabled, Modifier.widthIn(min = 30.dp).fillMaxHeight()) { stepAction(1) }
         Text(
             text = displayValue,
             color = valueColor,
             fontFamily = FontFamily.Monospace,
-            fontSize = if (isDesktopPlatform) 14.sp else 15.sp,
+            fontSize = if (isDesktopPlatform) 13.sp else 12.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.End,
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.width(if (isDesktopPlatform) 76.dp else 68.dp)
+            modifier = Modifier.width(if (isDesktopPlatform) 66.dp else 56.dp)
         )
     }
 }
@@ -1079,11 +1013,11 @@ private fun TweakStepButton(
             })
         } else Modifier
     Box(
-        modifier = modifier.then(gestures).heightIn(min = if (isDesktopPlatform) 36.dp else 40.dp),
+        modifier = modifier.then(gestures).heightIn(min = 30.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = color, fontFamily = FontFamily.Monospace,
-            fontSize = if (isDesktopPlatform) 16.sp else 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            fontSize = if (isDesktopPlatform) 14.sp else 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -1131,20 +1065,25 @@ private fun PadTimbreControl(
     label: String, color: Color, border: Color, enabled: Boolean, onClick: () -> Unit,
     fill: Color = Color.Transparent
 ) {
-    Text(
-        text = label,
-        color = color,
-        fontFamily = FontFamily.Monospace,
-        fontSize = if (isDesktopPlatform) 13.sp else 9.sp,
-        fontWeight = FontWeight.Bold,
-        maxLines = 1,
+    Box(
         modifier = Modifier
+            .heightIn(min = if (isDesktopPlatform) 34.dp else 38.dp)
             .border(1.dp, border)
             .background(fill)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(
-                horizontal = if (isDesktopPlatform) 10.dp else 7.dp,
-                vertical = if (isDesktopPlatform) 7.dp else 6.dp
-            )
-    )
+                horizontal = if (isDesktopPlatform) 11.dp else 10.dp,
+                vertical = if (isDesktopPlatform) 7.dp else 8.dp
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = color,
+            fontFamily = FontFamily.Monospace,
+            fontSize = if (isDesktopPlatform) 13.sp else 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
 }

@@ -930,16 +930,19 @@ fun AsciiGeneratorScreen(
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
                             horizontalArrangement = Arrangement.End
                         ) {
                             Text(
                                 text = "[X]",
                                 color = fg,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 16.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clickable { showPadTweakPopup = false }.padding(8.dp)
+                                modifier = Modifier
+                                    .border(1.dp, dim)
+                                    .clickable { showPadTweakPopup = false }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
                         AsciiGeneratorTweakPanel(
