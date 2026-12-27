@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Expanded `[VA]` to 16 genres per machine and `[HYB]` and `[FM]` to 16 each. Menus, wildcard rolls and hit banks share the same active lists. Added automatic grooves for Hardgroove, Breaks, Neo-Soul and Amapiano.
+
 - **`[OLD]` Expanded to 13 pure-synthesis drum machines (no `SYNTH` prefix in voice/pad names)**:
   - Added **Roland TR-606 Drumatix (1981)** (`MACHINE=25`, 16 analog circuit-modeled voices: bridged-T kick/snare/toms + 2× oversampled HD14584B 6-oscillator metallic bank with 3440/7100 Hz bandpass filters and native `ACCENT`/`SNAPPY` controls).
   - Added **Korg DDD-1 (1986)** (`MACHINE=22`, 32 kHz float), **Alesis HR-16 (1987)** (`MACHINE=23`, 32 kHz float), and **Yamaha RX5 (1986)** (`MACHINE=24`, 32 kHz float, **48 voices across 3 banks**: `Kit A` standard, `Kit B` Heavy/E-Tom/FX, and `Kit C` Latin & Perc — calibrated from KB6 references).

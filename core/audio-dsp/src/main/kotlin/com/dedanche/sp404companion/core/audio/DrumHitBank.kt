@@ -93,9 +93,9 @@ enum class DrumHitBank(val tab: Int, val tag: String, val label: String) {
             }.iterator())
         }
 
-        addSource("VA", CuratedGenreSets.va808 + CuratedGenreSets.va909, KitGenerator::generateRandomKit)
+        addSource("VA", CuratedGenreSets.va, KitGenerator::generateRandomKit)
         addSource("FM", CuratedGenreSets.fm, FmDrumSynth::generateRandomFmKit)
-        addSource("HYB", HybridDrumGenre.entries.filterNot { it == HybridDrumGenre.ANY }, HybridDrumSynth::generateRandomHybridKit)
+        addSource("HYB", CuratedGenreSets.hybrid, HybridDrumSynth::generateRandomHybridKit)
         addSource("ADD", CuratedGenreSets.additive, AdditiveDrumSynth::generateRandomAdditiveKit)
         addSource("CHP", ChipDrumGenre.entries.filterNot { it == ChipDrumGenre.ANY }, ChipDrumSynth::generateRandomChipKit)
         addSource("OLD", VintageDrumSynth.factoryBanks, ::oldDrumKit)

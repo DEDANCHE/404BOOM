@@ -24,6 +24,8 @@ private val HybridVoicing.metals: MetalProfile
         HybridVoicing.PHONK -> MetalProfile(7700, 5500, .38f, 1.14f)
         HybridVoicing.HOODTRAP -> MetalProfile(8150, 6500, .42f, 1.24f)
         HybridVoicing.DRILL -> MetalProfile(8750, 7100, .46f, 1.37f)
+        HybridVoicing.SOUL -> MetalProfile(4950, 3980, .16f, .88f, HybridNoiseMode.PINK)
+        HybridVoicing.BIG -> MetalProfile(7000, 5420, .43f, 1.31f)
     }
 
 internal fun HybridVoicing.metalPatch(p: HybridDrumPatch, slot: Int, pairSeed: Int, rng: Random): HybridDrumPatch {

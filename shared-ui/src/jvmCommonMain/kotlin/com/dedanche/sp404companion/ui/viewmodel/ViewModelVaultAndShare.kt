@@ -568,7 +568,7 @@ fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
                 }
                 else -> {
                     drumRollJob?.cancel()
-                    val sel = runCatching { KitFlavor.valueOf(decodedGenreName) }.getOrElse { snap.resolvedDrumGenre }
+                    val sel = KitFlavor.fromSaved(decodedGenreName) ?: snap.resolvedDrumGenre
                     val g = DrumSynth.resolveFlavor(sel)
                     val (canPrev, canNext) = drumHistory.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
                     _state.update { it.copy(activeTab = 0, selectedDrumGenre = sel, resolvedDrumGenre = g, drumSeedHex = kit.seedHex, drumPads = loadedPads, canPrevDrumKit = canPrev, canNextDrumKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED VA: ${kit.name.uppercase()}") }
@@ -955,7 +955,7 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
                 }
             }
             else -> {
-                val g = runCatching { KitFlavor.valueOf(decoded.genreName) }.getOrElse { KitFlavor.RANDOM }
+                val g = KitFlavor.fromSaved(decoded.genreName) ?: KitFlavor.RANDOM
                 val resG = KitGenerator.resolveFlavor(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
                     val rawPads = KitGenerator.generateRandomKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)

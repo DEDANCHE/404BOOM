@@ -17,11 +17,12 @@ import kotlin.random.Random
 class VaRhythmKitsTest {
     private val titles = listOf(KitFlavor.TR808_CLASSIC, KitFlavor.TR909_CLASSIC)
 
-    @Test fun everyStyleBelongsToAtLeastOneMachine() {
+    @Test fun machineMenusCoverAllStylesExceptStandaloneCaribbeanKits() {
         val legacy = KitFlavor.entries.filter { it != KitFlavor.RANDOM && it.rhythmModel == VaRhythmModel.VA }
         val variants = KitFlavor.entries.filter { it.baseStyle != null }
-        assertEquals(legacy.toSet(), variants.mapNotNull { it.baseStyle }.toSet())
-        assertTrue(variants.isNotEmpty())
+        val standalone = setOf(KitFlavor.BELE, KitFlavor.GWO_KA)
+        assertEquals(legacy.toSet() - standalone, variants.mapNotNull { it.baseStyle }.toSet())
+        assertEquals(32, variants.size)
 
         for (variant in variants) {
             assertEquals(variant.baseStyle?.suggestedBpm(), variant.suggestedBpm())

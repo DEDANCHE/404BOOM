@@ -48,7 +48,9 @@ object FmKitGenerator {
     ): List<KitPad> {
         val checked = fmCancellation(checkCancelled)
         checked()
-        val targetGenre = FmDrumSynth.resolveGenre(genre, random)
+        val requested = FmDrumSynth.resolveGenre(genre, random)
+        val arrangement = FmArrangement.entries.firstOrNull { it.genre == requested }
+        val targetGenre = arrangement?.source ?: requested
         val pads = ArrayList<KitPad>(16)
 
         val shortNoiseTail = targetGenre == FmDrumGenre.DANCEHALL_90S || targetGenre == FmDrumGenre.LOFI_TX81Z
@@ -1091,7 +1093,11 @@ object FmKitGenerator {
             ) VoiceArticulation.MUTED else VoiceArticulation.SLAP,
             seed = nextSeed()
         ).validated()
-        val ghostSnareName = when (targetGenre) {
+        val ghostSnareName = when (requested) {
+            FmDrumGenre.NEW_JACK_SWING -> "FM Swing Ghost"
+            FmDrumGenre.UK_GARAGE -> "FM Skip Ghost"
+            FmDrumGenre.DUB_TECHNO -> "FM Dub Ghost"
+            FmDrumGenre.AMAPIANO_LOG -> "FM Log Ghost"
             FmDrumGenre.LIQUID_DNB -> "FM Break Ghost"
             FmDrumGenre.DX_80S_ELECTRO -> "FM Electro Ghost"
             FmDrumGenre.DANCEHALL_90S -> "FM Yard Ghost"
@@ -1103,7 +1109,7 @@ object FmKitGenerator {
             FmDrumGenre.FS1R_FORMANT -> "FM Breath Ghost"
             FmDrumGenre.WEST_COAST_FM -> "FM LPG Ghost"
             FmDrumGenre.EFM_MINIMAL -> "FM Micro Ghost"
-            FmDrumGenre.ANY -> "FM Ghost Snr"
+            FmDrumGenre.ANY -> error("A wildcard must resolve before generating pads")
         }
 
         val shakerArche = random.nextInt(3)
@@ -1144,7 +1150,11 @@ object FmKitGenerator {
             articulation = if (random.nextBoolean()) VoiceArticulation.FORWARD else VoiceArticulation.BACKWARD,
             seed = nextSeed()
         ).validated()
-        val shakerName = when (targetGenre) {
+        val shakerName = when (requested) {
+            FmDrumGenre.NEW_JACK_SWING -> "FM Swing Cabasa"
+            FmDrumGenre.UK_GARAGE -> "FM 2-Step Shaker"
+            FmDrumGenre.DUB_TECHNO -> "FM Dub Shaker"
+            FmDrumGenre.AMAPIANO_LOG -> "FM Sand"
             FmDrumGenre.DX_80S_ELECTRO, FmDrumGenre.DIGITONE_CLUB, FmDrumGenre.LIQUID_DNB, FmDrumGenre.DANCEHALL_90S -> "FM Cabasa"
             FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.VOLCA_METALLIC, FmDrumGenre.GABBER_DIST_FM -> "FM Grit Shaker"
             FmDrumGenre.AMBIENT_BELL -> "FM Glass Shk"
@@ -1152,7 +1162,7 @@ object FmKitGenerator {
             FmDrumGenre.FS1R_FORMANT -> "FM Air Shaker"
             FmDrumGenre.WEST_COAST_FM -> "FM Wave Shaker"
             FmDrumGenre.EFM_MINIMAL -> "FM Crisp Shaker"
-            FmDrumGenre.ANY -> "FM Shaker"
+            FmDrumGenre.ANY -> error("A wildcard must resolve before generating pads")
         }
 
         val isZapPerc = targetGenre in setOf(
@@ -1220,7 +1230,11 @@ object FmKitGenerator {
             vintageMode = vintage,
             seed = nextSeed()
         ).validated()
-        val percVoiceName = when (targetGenre) {
+        val percVoiceName = when (requested) {
+            FmDrumGenre.NEW_JACK_SWING -> "FM Swing Tom"
+            FmDrumGenre.UK_GARAGE -> "FM Skip Perc"
+            FmDrumGenre.DUB_TECHNO -> "FM Dub Perc"
+            FmDrumGenre.AMAPIANO_LOG -> "FM Log Zap"
             FmDrumGenre.DANCEHALL_90S -> "FM Yard Zap"
             FmDrumGenre.DX_80S_ELECTRO -> "FM Syn Tom"
             FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.GABBER_DIST_FM -> "FM Pipe Clang"
@@ -1232,7 +1246,7 @@ object FmKitGenerator {
             FmDrumGenre.FS1R_FORMANT -> "FM Formant Talk"
             FmDrumGenre.WEST_COAST_FM -> "FM Buchla Zap"
             FmDrumGenre.EFM_MINIMAL -> "FM EFM Perc"
-            FmDrumGenre.ANY -> "FM Talk Perc"
+            FmDrumGenre.ANY -> error("A wildcard must resolve before generating pads")
         }
 
         val isRideGenre = targetGenre in setOf(
@@ -1296,7 +1310,11 @@ object FmKitGenerator {
             articulation = if (isRideGenre && random.nextBoolean()) VoiceArticulation.RIDE else VoiceArticulation.STANDARD,
             seed = nextSeed()
         ).validated()
-        val cymbalName = when (targetGenre) {
+        val cymbalName = when (requested) {
+            FmDrumGenre.NEW_JACK_SWING -> "FM Swing Crash"
+            FmDrumGenre.UK_GARAGE -> "FM 2-Step Ride"
+            FmDrumGenre.DUB_TECHNO -> "FM Dub Wash"
+            FmDrumGenre.AMAPIANO_LOG -> "FM Air Crash"
             FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.VOLCA_METALLIC, FmDrumGenre.GABBER_DIST_FM -> "FM China Trash"
             FmDrumGenre.LIQUID_DNB, FmDrumGenre.AMBIENT_BELL, FmDrumGenre.LOFI_TX81Z -> "FM Ride Cym"
             FmDrumGenre.DIGITONE_CLUB -> "FM Digitone Cym"
@@ -1305,7 +1323,7 @@ object FmKitGenerator {
             FmDrumGenre.FS1R_FORMANT -> "FM Shimmer Ride"
             FmDrumGenre.WEST_COAST_FM -> "FM Bronze Wash"
             FmDrumGenre.EFM_MINIMAL -> "FM Thin Ride"
-            FmDrumGenre.ANY -> "FM Crash Cym"
+            FmDrumGenre.ANY -> error("A wildcard must resolve before generating pads")
         }
 
         val upperFmPads = listOf(
@@ -1328,7 +1346,13 @@ object FmKitGenerator {
             )
         }
 
-        return renderKit(pads, activePadIndices, renderVersion, checked, hatAnchor = hatClosed, ghostIndex = 12)
+        if (arrangement != null) {
+            for (index in pads.indices) {
+                checked()
+                pads[index] = arrangement.applyTo(pads[index])
+            }
+        }
+        return renderKit(pads, activePadIndices, renderVersion, checked, hatAnchor = requireNotNull(pads[4].fmPatch), ghostIndex = 12)
     }
 
     private fun renderKit(

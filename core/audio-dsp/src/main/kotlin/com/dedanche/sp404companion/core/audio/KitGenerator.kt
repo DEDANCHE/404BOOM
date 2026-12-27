@@ -218,8 +218,6 @@ enum class KitFlavor(
     TR808_TRAP_DRILL(VaRhythmModel.TR808, { TRAP_DRILL }),
     TR808_WEST_COAST(VaRhythmModel.TR808, { WEST_COAST }),
     TR808_SHATTA(VaRhythmModel.TR808, { SHATTA }),
-    TR808_BELE(VaRhythmModel.TR808, { BELE }),
-    TR808_GWO_KA(VaRhythmModel.TR808, { GWO_KA }),
 
     TR909_CLASSIC("TR-909 Classic", "9X9", rhythmModel = VaRhythmModel.TR909),
     TR909_ACID_RAVE(VaRhythmModel.TR909, { ACID_RAVE }),
@@ -235,7 +233,12 @@ enum class KitFlavor(
     TR909_TECH_HOUSE_GROOVE(VaRhythmModel.TR909, { TECH_HOUSE_GROOVE }),
     TR909_TECHNO_CLUB(VaRhythmModel.TR909, { TECHNO_CLUB }),
     TR909_UK_GARAGE(VaRhythmModel.TR909, { UK_GARAGE }),
-    TR909_SHATTA(VaRhythmModel.TR909, { SHATTA }),
+    HARDGROOVE("Hardgroove Techno", "Hardgroove", "Short punches, rolling toms and syncopated metal"),
+    TRANCE("Uplifting Trance", "Trance", "Firm tuned kicks, wide claps and open offbeats"),
+    BREAKS("Progressive Breaks", "Breaks", "Broken kicks, snappy layered snares and clipped hats"),
+    TR909_HARDGROOVE(VaRhythmModel.TR909, { HARDGROOVE }),
+    TR909_TRANCE(VaRhythmModel.TR909, { TRANCE }),
+    TR909_BREAKS(VaRhythmModel.TR909, { BREAKS }),
     TR808_FACTORY("Réglage usine", "8X8 USINE", rhythmModel = VaRhythmModel.TR808),
     TR909_FACTORY("Réglage usine", "9X9 USINE", rhythmModel = VaRhythmModel.TR909),
     TR808_SHORT("Réglage court", "8X8 COURT", rhythmModel = VaRhythmModel.TR808);
@@ -248,10 +251,19 @@ enum class KitFlavor(
     val shortLabel: String get() = baseStyle?.let { "${rhythmModel.label} ${it.shortLabel}" } ?: shortTitle
     val isFixedPreset: Boolean
         get() = this == TR808_FACTORY || this == TR909_FACTORY || this == TR808_SHORT
+
+    companion object {
+        /** Retired machine aliases are read only at the storage boundary. */
+        fun fromSaved(name: String): KitFlavor? = when (name) {
+            "TR808_BELE" -> BELE
+            "TR808_GWO_KA" -> GWO_KA
+            "TR909_SHATTA" -> TR808_SHATTA
+            else -> entries.firstOrNull { it.name == name }
+        }
+    }
 }
 
 object KitGenerator {
-    private val wildcardStyles = CuratedGenreSets.va808 + CuratedGenreSets.va909
 
     /**
      * Resolves [KitFlavor.RANDOM] to a concrete style flavor.
@@ -261,7 +273,7 @@ object KitGenerator {
         random: Random = Random.Default
     ): KitFlavor {
         if (flavor != KitFlavor.RANDOM) return flavor
-        return wildcardStyles.random(random)
+        return CuratedGenreSets.va.random(random)
     }
 
     /**
@@ -326,8 +338,9 @@ object KitGenerator {
         val pads = mutableListOf<KitPad>()
         val genre808 = when (targetFlavor) {
             KitFlavor.SHATTA -> Sub808Genre.SHATTA
-            KitFlavor.BELE -> Sub808Genre.BELE
-            KitFlavor.GWO_KA -> Sub808Genre.GWO_KA
+            KitFlavor.HARDGROOVE -> Sub808Genre.TECHNO_RUMBLE
+            KitFlavor.TRANCE -> Sub808Genre.UK_GARAGE
+            KitFlavor.BREAKS -> Sub808Genre.DNB_ROLLER
             KitFlavor.ACID_RAVE -> Sub808Genre.ACID_303
             KitFlavor.AMAPIANO_LOG -> Sub808Genre.AMAPIANO_LOG
             KitFlavor.TRAP_DRILL -> Sub808Genre.TRAP_DRILL

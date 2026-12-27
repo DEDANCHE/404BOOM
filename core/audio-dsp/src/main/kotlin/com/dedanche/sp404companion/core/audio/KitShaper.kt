@@ -49,6 +49,9 @@ fun KitFlavor.suggestedBpm(): Int = when (this) {
     KitFlavor.DRILL_UK_SLIDE -> 142
     KitFlavor.INDUSTRIAL_EBM -> 132
     KitFlavor.TECH_HOUSE_GROOVE -> 126
+    KitFlavor.HARDGROOVE -> 142
+    KitFlavor.TRANCE -> 138
+    KitFlavor.BREAKS -> 132
     KitFlavor.RANDOM -> 115
     KitFlavor.TR808_CLASSIC, KitFlavor.TR808_FACTORY, KitFlavor.TR808_SHORT -> 124
     KitFlavor.TR909_CLASSIC, KitFlavor.TR909_FACTORY -> 126
@@ -95,6 +98,10 @@ fun FmDrumGenre.suggestedBpm(): Int = when (this) {
     FmDrumGenre.DANCEHALL_90S -> 96
     FmDrumGenre.GABBER_DIST_FM -> 168
     FmDrumGenre.LOFI_TX81Z -> 86
+    FmDrumGenre.NEW_JACK_SWING -> 106
+    FmDrumGenre.UK_GARAGE -> 132
+    FmDrumGenre.DUB_TECHNO -> 120
+    FmDrumGenre.AMAPIANO_LOG -> 112
     FmDrumGenre.ANY -> 126
 }
 

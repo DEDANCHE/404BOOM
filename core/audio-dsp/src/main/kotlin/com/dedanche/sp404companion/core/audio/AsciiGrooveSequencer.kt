@@ -187,6 +187,35 @@ object AsciiGrooveSequencer {
         )
     )
 
+    private val HARDGROOVE = GroovePattern("HARDGROOVE", 54, listOf(
+        listOf(2, 4), listOf(9), listOf(6), listOf(5, 10),
+        listOf(2, 3), listOf(5), listOf(6, 9), listOf(7),
+        listOf(2, 4), listOf(10), listOf(6), listOf(5, 9),
+        listOf(2, 8), listOf(12), listOf(6, 10), listOf(5)
+    ))
+
+    private val BREAKS_GROOVE = GroovePattern("BREAKS", 54, listOf(
+        listOf(2, 4, 15), emptyList(), listOf(4), listOf(2),
+        listOf(3, 4), emptyList(), listOf(6), listOf(12),
+        listOf(4), listOf(2), listOf(2, 4), emptyList(),
+        listOf(3, 4), listOf(12), listOf(6), listOf(7)
+    ))
+
+    private val SOUL_GROOVE = GroovePattern("NEO SOUL", 61, listOf(
+        listOf(2, 4), emptyList(), listOf(4), listOf(5),
+        listOf(3, 4), emptyList(), listOf(4), listOf(2),
+        listOf(4), listOf(7), listOf(2, 6), emptyList(),
+        listOf(3, 4), emptyList(), listOf(4), listOf(5)
+    ))
+
+    // The FM kit's log drum pair occupies slots 8 and 9.
+    private val LOG_GROOVE = GroovePattern("AMAPIANO", 56, listOf(
+        listOf(2, 13), listOf(4), listOf(6), listOf(8, 13),
+        listOf(2, 7), listOf(13), listOf(6), listOf(9),
+        listOf(2, 13), listOf(8), listOf(6, 13), listOf(4),
+        listOf(2, 7), listOf(9, 13), listOf(6), listOf(8)
+    ))
+
     private val BOOM_BAP_GROOVE = GroovePattern(
         name = "BOOM-BAP",
         swingPercent = 59,
@@ -1046,7 +1075,12 @@ object AsciiGrooveSequencer {
                 KitFlavor.SHATTA -> SHATTA_GROOVE
                 KitFlavor.BELE -> CaribbeanGrooves.pattern("BELE_DOU")
                 KitFlavor.GWO_KA -> CaribbeanGrooves.pattern("LEWOZ")
-                KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.NEO_SOUL, KitFlavor.WEST_COAST -> BOOM_BAP_GROOVE
+                KitFlavor.BOOM_BAP, KitFlavor.LOFI_CHILL, KitFlavor.WEST_COAST -> BOOM_BAP_GROOVE
+                KitFlavor.DRILL_UK_SLIDE -> UK_DRILL_GROOVE
+                KitFlavor.NEO_SOUL -> SOUL_GROOVE
+                KitFlavor.HARDGROOVE -> HARDGROOVE
+                KitFlavor.TRANCE -> FOUR_FLOOR_GROOVE.copy(name = "TRANCE", swingPercent = 50)
+                KitFlavor.BREAKS -> BREAKS_GROOVE
                 KitFlavor.TR808_CLASSIC, KitFlavor.TR808_FACTORY, KitFlavor.TR808_SHORT,
                 KitFlavor.TR909_CLASSIC, KitFlavor.TR909_FACTORY,
                 KitFlavor.HOUSE_909, KitFlavor.DETROIT_TECHNO, KitFlavor.FRENCH_HOUSE, KitFlavor.HARDCORE_909, KitFlavor.TECH_HOUSE_GROOVE, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.ELECTRO_808, KitFlavor.SYNTHWAVE_80S, KitFlavor.MIAMI_BASS,
@@ -1058,6 +1092,10 @@ object AsciiGrooveSequencer {
                 else -> TRAP_DRILL_GROOVE
             }
             2 -> when (fmGenre) {
+                FmDrumGenre.NEW_JACK_SWING -> SOUL_GROOVE.copy(name = "NEW JACK", swingPercent = 58)
+                FmDrumGenre.UK_GARAGE -> UKG_2STEP_GROOVE
+                FmDrumGenre.DUB_TECHNO -> FOUR_FLOOR_GROOVE
+                FmDrumGenre.AMAPIANO_LOG -> LOG_GROOVE
                 FmDrumGenre.LIQUID_DNB -> DNB_BREAK_GROOVE
                 FmDrumGenre.AMBIENT_BELL, FmDrumGenre.LOFI_TX81Z, FmDrumGenre.FS1R_FORMANT -> BOOM_BAP_GROOVE
                 FmDrumGenre.DANCEHALL_90S -> DANCEHALL_90S_GROOVE
@@ -1067,6 +1105,8 @@ object AsciiGrooveSequencer {
                 else -> TRAP_DRILL_GROOVE
             }
             3 -> when (hybridGenre) {
+                HybridDrumGenre.NEO_SOUL -> SOUL_GROOVE
+                HybridDrumGenre.BIG_BEAT -> BREAKS_GROOVE.copy(name = "BIG BEAT", swingPercent = 56)
                 HybridDrumGenre.UK_GARAGE -> UKG_2STEP_GROOVE
                 HybridDrumGenre.JUNGLE_BREAK -> DNB_BREAK_GROOVE
                 HybridDrumGenre.DUB_TECHNO,

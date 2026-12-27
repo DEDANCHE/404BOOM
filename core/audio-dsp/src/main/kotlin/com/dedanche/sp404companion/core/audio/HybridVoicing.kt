@@ -46,7 +46,11 @@ internal enum class HybridVoicing(
         HybridDecay(56, 24, 24, 20, 104, 64, 158), .54, 6.2, 1.62, 2.65, .18),
     // Calibrated to D:\SAMPLES\LEAK DRILL KITS (9,143 WAVs: kick T30=156ms/53Hz/1509Hz, snare T30=85ms/269Hz/7901Hz, rim T30=102ms/247Hz/6393Hz).
     DRILL(14, HybridDrumGenre.DRILL, 1.18f, -5.5f,
-        HybridDecay(45, 27, 27, 17, 118, 56, 152), .58, 7.4, 1.84, 2.55, .16);
+        HybridDecay(45, 27, 27, 17, 118, 56, 152), .58, 7.4, 1.84, 2.55, .16),
+    SOUL(15, HybridDrumGenre.NEO_SOUL, .81f, -9f,
+        HybridDecay(47, 35, 40, 26, 93, 73, 191), .26, 13.5, 1.45, .97, .035),
+    BIG(16, HybridDrumGenre.BIG_BEAT, 1.04f, -4.5f,
+        HybridDecay(54, 53, 46, 26, 122, 76, 222), .64, 10.4, 1.72, 2.20, .14);
 
     fun shape(p: HybridDrumPatch, slot: Int, tempo: Int, pairSeed: Int): HybridDrumPatch {
         // Independent random stream keeps the other slots stable during a partial reroll.
@@ -100,6 +104,8 @@ internal enum class HybridVoicing(
                 PHONK -> .76f
                 HOODTRAP -> .72f
                 DRILL -> .84f
+                SOUL -> .75f
+                BIG -> 1.08f
             }
             DrumVoice.CLAP -> .86f
             else -> p.noiseDecayRatio
@@ -141,6 +147,8 @@ internal enum class HybridVoicing(
             )
             return when (this) {
                 BOOM -> leather
+                SOUL -> leather.copy(attackMix = .24f, pitchEnvSemis = 2.3f, noiseMode = HybridNoiseMode.PINK, combMix = .16f)
+                BIG -> leather.copy(pitchEnvSemis = 5.8f, attackMix = .53f, noiseMix = .38f, grit = base.grit)
                 GRIME -> leather.copy(attackMix = .49f, grit = base.grit, noiseMix = .31f)
                 DUST -> leather.copy(attackMix = .21f, noiseMode = HybridNoiseMode.PINK, noiseMix = .35f)
                 JAZZ -> leather.copy(attackMix = .19f, pitchEnvSemis = 2.4f, modalQ = 18f, noiseMix = .32f)
@@ -162,6 +170,8 @@ internal enum class HybridVoicing(
         if (slot == 14 && p.voice == DrumVoice.PERC) {
             return when (this) {
                 JAZZ, DUST, BOOM -> base.copy(bodyMode = HybridBodyMode.VA_TRI, attackMix = .22f)
+                SOUL -> base.copy(bodyMode = HybridBodyMode.VA_SINE, fmRatio = 2.01f, fmIndex = 1.4f, attackMix = .27f)
+                BIG -> base.copy(bodyMode = HybridBodyMode.VA_SAW, fmRatio = 3.73f, noiseMix = .40f, grit = .57f)
                 GRIME, JUNGLE -> base.copy(transientMode = HybridTransientMode.HP_CLICK, grit = .58f)
                 DUB, AMA -> base.copy(bodyMode = HybridBodyMode.MODAL_COMB, combMix = .65f)
                 DETROIT, UKG -> base.copy(bodyMode = HybridBodyMode.VA_SINE, fmIndex = 5f)
@@ -173,6 +183,21 @@ internal enum class HybridVoicing(
         }
         val kick = p.voice == DrumVoice.KICK
         val voiced = when (this) {
+            SOUL -> when {
+                kick -> base.copy(bodyMode = HybridBodyMode.VA_SINE, pitchEnvSemis = if (slot == 0) 16f else 21f,
+                    pitchEnvMs = 14f, toneHz = 1380f * vary(.12f), attackMix = if (slot == 0) .28f else .43f, noiseMix = .045f)
+                p.voice == DrumVoice.RIMSHOT -> base.copy(bodyMode = HybridBodyMode.MODAL_COMB, baseHz = 395f * vary(.1f),
+                    toneHz = 3080f, modalQ = 18f, combMix = .24f, attackMix = .43f)
+                p.voice == DrumVoice.CLAP -> base.copy(toneHz = 2950f, attackMix = .27f, noiseMode = HybridNoiseMode.PINK)
+                else -> base.copy(noiseMix = base.noiseMix * .77f)
+            }
+            BIG -> when {
+                kick -> base.copy(bodyMode = if (slot == 0) HybridBodyMode.VA_TRI else HybridBodyMode.VA_SINE,
+                    pitchEnvSemis = 26f, pitchEnvMs = 12f, toneHz = 2850f * vary(.16f), attackMix = .72f, noiseMix = .16f)
+                p.voice == DrumVoice.RIMSHOT -> base.copy(fmRatio = 3.3f, fmIndex = 4.7f, combMix = .42f, attackMix = .74f)
+                p.voice == DrumVoice.CLAP -> base.copy(toneHz = 4480f, noiseMix = .93f, attackMix = .59f)
+                else -> base.copy(grit = maxOf(.40f, base.grit))
+            }
             BOOM -> if (kick) boomKick(base, rng, pairSeed, slot) else base
             GRIME -> when {
                 kick -> base.copy(bodyMode = HybridBodyMode.VA_TRI, pitchEnvSemis = 30f, pitchEnvMs = 10f, grit = maxOf(base.grit, .48f), attackMix = maxOf(base.attackMix, .52f))

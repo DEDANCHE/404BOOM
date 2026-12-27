@@ -37,7 +37,7 @@ New HYB rolls share shell and plate characteristics across related instruments. 
 
 | Group | Tabs |
 | --- | --- |
-| `[ENG1]` | `[VA]` virtual analog drums (including hardware-calibrated `8X8` & `9X9` profiles and SHATTA on both machines), `[FM]` FM percussion, **`[HYB]` 3-layer hybrid drum synth** (VA / Modal-Comb body, FM 2-op / HP click attack, resonant multimode noise SVF & SP-1200-style grit), `[ADD]` additive synthesis, `[808]` tuned sub-bass, `[CHP]` chiptune percussion |
+| `[ENG1]` | `[VA]` virtual analog drums (including hardware-calibrated `8X8` & `9X9` profiles with SHATTA on `8X8`), `[FM]` FM percussion, **`[HYB]` 3-layer hybrid drum synth** (VA / Modal-Comb body, FM 2-op / HP click attack, resonant multimode noise SVF), `[ADD]` additive synthesis, `[808]` tuned sub-bass, `[CHP]` chiptune percussion |
 | `[ENG2]` | `[PRC]` membrane percussion (12 genres, 12/12 calibrated), `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled idiophones (Marimba, Xylophone, Balafon, Celesta, Kalimba, Music Box, Vibraphone — grouped by instrument), `[OLD]` thirteen vintage machines rendered by synthesis (including Roland TR-606 Drumatix) |
 | `[ENG3]` | Dedicated 16-pad instrument banks listed below |
 
@@ -53,11 +53,16 @@ The five banks draw from the cross-engine `ANY` pool. `[CB]` includes synthesize
 
 ### Genre selection
 
-- `[VA]` TR-808/TR-909, `[FM]`, `[ADD]`, and `[PRC]` each use a curated 12-genre active menu (with full 16-pad specialization across `[ADD]` and `[PRC]`) and matching `ANY` pool. `[808]` exposes 16 curated genres (including `ACID_303`, `DETROIT_REESE`, `ELECTRO_808`, `TECHNO_RUMBLE`, `UK_GARAGE`). `[HYB]` exposes 14 calibrated concrete genres (including `HOODTRAP_JERSEY` and `DRILL`) plus `ANY`. `[CHP]` exposes 15 hardware families × 8 curated styles = 120 genres (including `SID 8580 PAL`, `SAA1099`, and `Amiga Paula 8-Bit`).
+- `[VA]`, `[HYB]` and `[FM]` offer 64 genre selections across four groups of 16. The fixed factory and short presets are separate. `ANY` draws from the same genres shown in each engine's menu, with both machines in the VA pool.
+  - `[VA] 8X8` includes UK Drill, Lo-Fi, Neo-Soul and Synthwave.
+  - `[VA] 9X9` includes Reggaeton, Hardgroove, Trance and Breaks.
+  - `[HYB]` includes Neo-Soul and Big Beat.
+  - `[FM]` includes New Jack Swing, UK Garage, Dub Techno and Amapiano. The Amapiano groove plays tuned log drums on pads 9 and 10.
+- `[ADD]` and `[PRC]` each offer 12 curated genres. `[808]` exposes 16 curated genres (including `ACID_303`, `DETROIT_REESE`, `ELECTRO_808`, `TECHNO_RUMBLE`, `UK_GARAGE`). `[CHP]` exposes 15 hardware families × 8 curated styles = 120 genres (including `SID 8580 PAL`, `SAA1099`, and `Amiga Paula 8-Bit`).
 - `[LAT]`, `[AFR]` and `[ASI]` keep their **complete** genre lists with specialized 16-pad labels and voicings across all pads (preserving every acoustic reference match). Their `ANY` pools include every concrete style.
 - Each acoustic genre applies an explicit profile over the renderer inputs—decay, drive, tone/cutoff, resonance, cavity/barrel response, pitch behavior and genre-specific excitation—before a bounded per-roll variation is applied.
 - `[MLT]` remains grouped by instrument, while `[CHP]`, `[OLD]` and `[ENG3]` keep their established catalogs.
-- SHATTA is available where supported across electronic and acoustic engines; Bèlè and Gwo Ka remain available in the applicable `[PRC]`, `[LAT]`, `[AFR]`, `[VA]`, `[FM]`, `[ADD]` and `[808]` kits (and `AMAPIANO_SHATTA` in `[HYB]`).
+- Existing VA kits with the retired `TR808_BELE` and `TR808_GWO_KA` names load as standalone Bèlè and Gwo Ka styles. `TR909_SHATTA` maps to the active `8X8` Shatta style. Regenerating a kit from one of these older names can change its sound.
 
 ## Slicer Studio [SLICER]
 

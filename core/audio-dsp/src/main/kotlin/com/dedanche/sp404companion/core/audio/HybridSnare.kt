@@ -60,6 +60,8 @@ internal fun HybridVoicing.snarePatch(p: HybridDrumPatch, ghost: Boolean, rng: R
         // These two kits already draw the head and ghost around their target pitches.
         HybridVoicing.HOODTRAP -> hit(1f, 5550f, .76f, .78f, .80f, 4.4f, .10f)
         HybridVoicing.DRILL -> hit(1f, 7900f, .64f, .84f, .92f, 5.6f, .14f, 3.2f, 3.65f)
+        HybridVoicing.SOUL -> hit(1f, 3150f, .85f, .41f, .60f, 2.6f, .16f)
+        HybridVoicing.BIG -> hit(1f, 4720f, .85f, .77f, .97f, 5.1f, .34f, 2.9f, 2.36f)
     }
     if (this != HybridVoicing.BOOM) return voiced.validated()
     val touch = Random(snareSeed xor 0x57495245)

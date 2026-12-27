@@ -312,7 +312,7 @@ class RandomPadGeneratorViewModel(
             KitFlavor.TR909_FACTORY + CuratedGenreSets.va909
     val available808Genres: List<Sub808Genre> = listOf(Sub808Genre.ANY) + CuratedGenreSets.sub808
     val availableFmGenres: List<FmDrumGenre> = listOf(FmDrumGenre.ANY) + CuratedGenreSets.fm
-    val availableHybridGenres: List<HybridDrumGenre> = listOf(HybridDrumGenre.ANY) + HybridDrumGenre.entries.filter { it != HybridDrumGenre.ANY }
+    val availableHybridGenres: List<HybridDrumGenre> = listOf(HybridDrumGenre.ANY) + CuratedGenreSets.hybrid
     val availableChipGenres: List<ChipDrumGenre> = ChipDrumGenre.entries.toList()
     val availableAdditiveGenres: List<AdditiveDrumGenre> = listOf(AdditiveDrumGenre.ANY) + CuratedGenreSets.additive
     val availablePercGenres: List<HandPercGenre> = HandPercGenre.entries.toList()

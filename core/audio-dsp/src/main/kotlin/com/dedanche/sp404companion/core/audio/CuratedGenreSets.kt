@@ -2,35 +2,12 @@ package com.dedanche.sp404companion.core.audio
 
 /** The active, synthesis-distinct genre pools exposed by each engine. */
 object CuratedGenreSets {
-    val va808 = listOf(
-        KitFlavor.TR808_AFROBEATS,
-        KitFlavor.TR808_AMAPIANO_LOG,
-        KitFlavor.TR808_BAILE_FUNK,
-        KitFlavor.TR808_BOOM_BAP,
-        KitFlavor.TR808_DANCEHALL_90S,
-        KitFlavor.TR808_DUB_REGGAE,
-        KitFlavor.TR808_ELECTRO_808,
-        KitFlavor.TR808_MIAMI_BASS,
-        KitFlavor.TR808_PHONK_DRIFT,
-        KitFlavor.TR808_TRAP_DRILL,
-        KitFlavor.TR808_WEST_COAST,
-        KitFlavor.TR808_SHATTA
-    )
+    private fun machine(model: VaRhythmModel) =
+        KitFlavor.entries.filter { it.rhythmModel == model && it.baseStyle != null }
 
-    val va909 = listOf(
-        KitFlavor.TR909_ACID_RAVE,
-        KitFlavor.TR909_DETROIT_TECHNO,
-        KitFlavor.TR909_DISCO_BOOGIE,
-        KitFlavor.TR909_DNB_JUNGLE,
-        KitFlavor.TR909_FRENCH_HOUSE,
-        KitFlavor.TR909_HARDCORE_909,
-        KitFlavor.TR909_HOUSE_909,
-        KitFlavor.TR909_INDUSTRIAL_EBM,
-        KitFlavor.TR909_JERSEY_CLUB,
-        KitFlavor.TR909_TECH_HOUSE_GROOVE,
-        KitFlavor.TR909_TECHNO_CLUB,
-        KitFlavor.TR909_UK_GARAGE
-    )
+    val va808 = machine(VaRhythmModel.TR808)
+    val va909 = machine(VaRhythmModel.TR909)
+    val va = va808 + va909
 
     val sub808 = listOf(
         Sub808Genre.ACID_303,
@@ -51,20 +28,8 @@ object CuratedGenreSets {
         Sub808Genre.SHATTA
     )
 
-    val fm = listOf(
-        FmDrumGenre.AMBIENT_BELL,
-        FmDrumGenre.DANCEHALL_90S,
-        FmDrumGenre.DIGITONE_CLUB,
-        FmDrumGenre.DX_80S_ELECTRO,
-        FmDrumGenre.EFM_MINIMAL,
-        FmDrumGenre.FS1R_FORMANT,
-        FmDrumGenre.GABBER_DIST_FM,
-        FmDrumGenre.INDUSTRIAL_CLANG,
-        FmDrumGenre.LIQUID_DNB,
-        FmDrumGenre.LOFI_TX81Z,
-        FmDrumGenre.VOLCA_METALLIC,
-        FmDrumGenre.WEST_COAST_FM
-    )
+    val fm = FmDrumGenre.entries.filterNot { it == FmDrumGenre.ANY }
+    val hybrid = HybridDrumGenre.entries.filterNot { it == HybridDrumGenre.ANY }
 
     val modal = listOf(
         ModalDrumGenre.ACOUSTIC_JAZZ_KIT,

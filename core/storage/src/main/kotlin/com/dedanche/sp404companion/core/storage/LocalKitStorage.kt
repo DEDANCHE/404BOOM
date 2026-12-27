@@ -346,10 +346,9 @@ class LocalKitStorage(private val filesDir: File) {
         if (!stateFile.exists()) return null
         return runCatching {
             val json = JSONObject(stateFile.readText(Charsets.UTF_8))
-            val drumGenre = enumOrDefault(
-                json.optString("selectedDrumGenre").ifEmpty { json.optString("selectedGenre") },
-                KitFlavor.TRAP_DRILL
-            )
+            val drumGenre = KitFlavor.fromSaved(
+                json.optString("selectedDrumGenre").ifEmpty { json.optString("selectedGenre") }
+            ) ?: KitFlavor.TR808_TRAP_DRILL
             val sub808Genre = enumOrDefault(json.optString("selected808Genre"), Sub808Genre.TRAP_DRILL)
             val fmGenre = enumOrDefault(json.optString("selectedFmGenre"), FmDrumGenre.DIGITONE_CLUB)
             val modalGenre = enumOrDefault(json.optString("selectedModalGenre"), ModalDrumGenre.AMAPIANO_LOG)
@@ -397,7 +396,7 @@ class LocalKitStorage(private val filesDir: File) {
             unreadableBanks = emptySet()
             val drumPads = loadEnginePads(json, 0)
             val snapshot = RestoredAppSnapshot(
-                resolvedDrumGenre = runCatching { KitFlavor.valueOf(json.optString("resolvedDrumGenre")) }.getOrNull(),
+                resolvedDrumGenre = KitFlavor.fromSaved(json.optString("resolvedDrumGenre")),
                 resolved808Genre = runCatching { Sub808Genre.valueOf(json.optString("resolved808Genre")) }.getOrNull(),
                 resolvedFmGenre = runCatching { FmDrumGenre.valueOf(json.optString("resolvedFmGenre")) }.getOrNull(),
                 resolvedModalGenre = runCatching { ModalDrumGenre.valueOf(json.optString("resolvedModalGenre")) }.getOrNull(),

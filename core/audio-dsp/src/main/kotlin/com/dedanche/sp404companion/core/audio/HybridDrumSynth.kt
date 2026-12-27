@@ -52,6 +52,8 @@ enum class HybridDrumGenre(val displayName: String, val shortLabel: String, val 
     TRAP_PHONK("Trap / Phonk", "Phonk", "Deep sub body, dry click snaps & gritty cowbell FM"),
     HOODTRAP_JERSEY("Hoodtrap / Jersey", "Hood/Jrs", "Clipped jersey kicks, ultra-dry jerk snares, woody rims & bright hats"),
     DRILL("UK / NY Drill", "Drill", "Focused sub kicks, high-cracked 269 Hz drill snares, counter-rims & razor hats"),
+    NEO_SOUL("Neo-Soul / R&B", "Neo-Soul", "Soft low kicks, damped snares, warm rims and loose hats"),
+    BIG_BEAT("Big Beat", "Big Beat", "Fuzzy break kicks, broad snares and splashing crash accents"),
     ANY("Random Hybrid", "Any", "Randomly pick any [HYB] genre");
 
     val label: String get() = displayName
@@ -71,6 +73,8 @@ enum class HybridDrumGenre(val displayName: String, val shortLabel: String, val 
         TRAP_PHONK -> 136
         HOODTRAP_JERSEY -> 144
         DRILL -> 142
+        NEO_SOUL -> 86
+        BIG_BEAT -> 126
         ANY -> 92
     }
 }
@@ -160,7 +164,7 @@ object HybridDrumSynth {
 
     fun resolveGenre(genre: HybridDrumGenre, random: Random = Random.Default): HybridDrumGenre =
         if (genre != HybridDrumGenre.ANY) genre
-        else HybridDrumGenre.entries.filter { it != HybridDrumGenre.ANY }.random(random)
+        else CuratedGenreSets.hybrid.random(random)
 
 
     fun render(patch: HybridDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
@@ -828,6 +832,8 @@ object HybridDrumSynth {
             else -> 28000f + random.nextFloat() * 14000f
         }
         val kitGrit = when (target) {
+            HybridDrumGenre.NEO_SOUL -> .09f + random.nextFloat() * .11f
+            HybridDrumGenre.BIG_BEAT -> .43f + random.nextFloat() * .15f
             HybridDrumGenre.SP1200_GRIME -> 0.50f + random.nextFloat() * 0.28f
             HybridDrumGenre.INDUSTRIAL_EBM -> 0.65f + random.nextFloat() * 0.30f
             HybridDrumGenre.BOOM_BAP_NY, HybridDrumGenre.DUSTY_LOFI -> 0.28f + random.nextFloat() * 0.22f
@@ -839,6 +845,8 @@ object HybridDrumSynth {
         }
         // Per-voice timing is set by HybridVoicing after the kit is drawn.
         val fmBoost = when (target) {
+            HybridDrumGenre.NEO_SOUL -> .58f
+            HybridDrumGenre.BIG_BEAT -> 1.24f
             HybridDrumGenre.INDUSTRIAL_EBM, HybridDrumGenre.IDM_GLITCH -> 1.75f
             HybridDrumGenre.ELECTRO_DETROIT, HybridDrumGenre.UK_GARAGE -> 1.35f
             HybridDrumGenre.DRILL -> 1.25f
@@ -847,12 +855,15 @@ object HybridDrumSynth {
             else -> 1.0f
         }
         val pocketDelay = when (target) {
+            HybridDrumGenre.NEO_SOUL -> 5.2f
+            HybridDrumGenre.BIG_BEAT -> 1.7f
             HybridDrumGenre.BOOM_BAP_NY, HybridDrumGenre.DUSTY_LOFI, HybridDrumGenre.JAZZ_HOP -> 4.5f
             HybridDrumGenre.SP1200_GRIME, HybridDrumGenre.AMAPIANO_SHATTA -> 3.0f
             HybridDrumGenre.HOODTRAP_JERSEY, HybridDrumGenre.DRILL -> 0.6f
             else -> 0.8f
         }
         val kickBodyMode = when (target) {
+            HybridDrumGenre.BIG_BEAT -> HybridBodyMode.VA_TRI
             HybridDrumGenre.INDUSTRIAL_EBM -> HybridBodyMode.VA_SAW
             HybridDrumGenre.SP1200_GRIME, HybridDrumGenre.ELECTRO_DETROIT, HybridDrumGenre.HOODTRAP_JERSEY -> HybridBodyMode.VA_TRI
             else -> HybridBodyMode.VA_SINE
@@ -864,6 +875,8 @@ object HybridDrumSynth {
         val scaleNotes = scale.generateNotes(root, 8)
         // Keep the tonal percussion in key without consuming the kit's random stream.
         val degrees = when (style) {
+            HybridVoicing.SOUL -> 2 to 6
+            HybridVoicing.BIG -> 3 to 5
             HybridVoicing.DUB, HybridVoicing.AMA -> 4 to 0
             HybridVoicing.JAZZ, HybridVoicing.DUST -> 6 to 3
             HybridVoicing.IDM, HybridVoicing.EBM -> 7 to 1
@@ -962,6 +975,8 @@ object HybridDrumSynth {
                 Triple("HYB KNOCK BD", 0, makePatch(DrumVoice.KICK, 58f + random.nextFloat() * 14f, decay(style.times.kick), 2200f + random.nextFloat() * 1600f, HybridBodyMode.VA_TRI, HybridTransientMode.FM_2OP, kickNoise, HybridFilterMode.BP, 0.88f, 0.58f, 0.12f, pitchEnvSemis = 18f + random.nextFloat() * 10f, fmRatio = 2.13f, fmIndex = 2.6f))
         }
         val snareHz = when (target) {
+            HybridDrumGenre.NEO_SOUL -> 170f + random.nextFloat() * 32f
+            HybridDrumGenre.BIG_BEAT -> 176f + random.nextFloat() * 42f
             HybridDrumGenre.DRILL -> 248f + random.nextFloat() * 40f
             HybridDrumGenre.HOODTRAP_JERSEY -> 195f + random.nextFloat() * 30f
             HybridDrumGenre.TRAP_PHONK -> 200f + random.nextFloat() * 40f

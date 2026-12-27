@@ -41,7 +41,7 @@ class FmDrumPhysicsTest {
         return if (total > 1e-12) sqrt(high / total) else 0.0
     }
 
-    @Test fun allTwelveGenresRenderClickFreeWithZeroLevelSilenceAndCancellation() {
+    @Test fun allSixteenGenresRenderClickFreeWithZeroLevelSilenceAndCancellation() {
         val rng = Random(7070)
         for (genre in FmDrumGenre.entries.filter { it != FmDrumGenre.ANY }) {
             val activePads = setOf(0, 2, 4, 7, 11, 15)

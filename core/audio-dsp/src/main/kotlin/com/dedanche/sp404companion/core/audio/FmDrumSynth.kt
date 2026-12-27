@@ -41,7 +41,11 @@ enum class FmDrumGenre(
     LIQUID_DNB("Liquid DnB FM Breaks", "DnB FM", "Fast tight FM kicks, break ghosts, cabasa shakers & ride cymbals"),
     LOFI_TX81Z("Lo-Fi TX81Z / 12-Bit FM", "TX Lo-Fi", "Dusty 12-bit TX81Z kicks, warm tape ghosts, cabasa & mellow chimes"),
     VOLCA_METALLIC("Volca Drum Resonator", "Volca FM", "Waveguide-like inharmonic rims, agogo perc, grit shakers & china trash"),
-    WEST_COAST_FM("Buchla / West Coast FM", "Buchla FM", "Complex-oscillator wavefolded kicks, LPG woody bongos, metallic strikes & resonant clacks")
+    WEST_COAST_FM("Buchla / West Coast FM", "Buchla FM", "Complex-oscillator wavefolded kicks, LPG woody bongos, metallic strikes & resonant clacks"),
+    NEW_JACK_SWING("New Jack Swing", "New Jack", "Knocking kicks, wide digital claps & swung metallic hats"),
+    UK_GARAGE("UK Garage / 2-Step", "UK Garage", "Short kicks, glass rims & clipped ghost snares"),
+    DUB_TECHNO("Dub Techno", "Dub Techno", "Deep round kicks, muted metal & slowly closing toms"),
+    AMAPIANO_LOG("Amapiano / Log Drum", "Amapiano", "Tuned log drums, soft kicks & bright sand shakers")
 }
 
 data class FmDrumPatch(
@@ -118,8 +122,7 @@ object FmDrumSynth {
 
     fun resolveGenre(genre: FmDrumGenre, random: Random = Random.Default): FmDrumGenre {
         if (genre != FmDrumGenre.ANY) return genre
-        val candidates = CuratedGenreSets.fm
-        return candidates[random.nextInt(candidates.size)]
+        return CuratedGenreSets.fm.random(random)
     }
 
     fun randomPatch(
