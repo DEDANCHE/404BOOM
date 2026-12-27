@@ -45,7 +45,12 @@ object CuratedGenreSets {
         ModalDrumGenre.SHATTA
     )
 
-    val additive = listOf(
+    // Seed-only shares draw by index. Keep this original order independent of the live pool.
+    val legacyMembrane = MembraneDrumGenre.entries.takeWhile { it != MembraneDrumGenre.BATA_CUBANO }
+        .filterNot { it == MembraneDrumGenre.ANY }
+    val legacyAsian = AsianPercGenre.entries.takeWhile { it != AsianPercGenre.ANY }
+
+    val legacyAdditive = listOf(
         AdditiveDrumGenre.KAWAI_K5000,
         AdditiveDrumGenre.SYNTH_ORGAN_BASS,
         AdditiveDrumGenre.CHURCH_CARILLON,
@@ -58,6 +63,13 @@ object CuratedGenreSets {
         AdditiveDrumGenre.DUB_CHORD_PARTIAL,
         AdditiveDrumGenre.COMB_TECHNO,
         AdditiveDrumGenre.HANDPAN_STEEL
+    )
+
+    val additive = legacyAdditive + listOf(
+        AdditiveDrumGenre.KALIMBA_MBIRA,
+        AdditiveDrumGenre.ANGKLUNG_BAMBOO,
+        AdditiveDrumGenre.UDU_CLAY,
+        AdditiveDrumGenre.WATERPHONE
     )
 
 }

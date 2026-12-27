@@ -1,0 +1,103 @@
+package com.dedanche.sp404companion.core.audio
+
+import kotlin.random.Random
+
+/**
+ * Correlated gestures, drawn from the individual patch seed. No extra draws from
+ * the kit RNG, including on partial rolls. All results live in ordinary controls.
+ */
+internal class PadVariation private constructor(
+    val force: Float, val length: Float, val brightness: Float, val texture: Float
+) {
+    companion object {
+        private val gestures = arrayOf(
+            PadVariation(.80f, -.85f, .35f, -.55f),  // tight, hard contact
+            PadVariation(-.65f, -.55f, -.75f, -.40f), // muted
+            PadVariation(.45f, .45f, -.65f, -.70f),  // round, body forward
+            PadVariation(.60f, -.35f, .85f, .55f),   // edge
+            PadVariation(-.55f, .65f, .35f, .70f),   // light, open
+            PadVariation(.15f, -.70f, -.30f, .85f),  // dry, coarse
+            PadVariation(-.25f, .80f, -.20f, -.60f), // resonant
+            PadVariation(.75f, .20f, .60f, -.30f)    // bright, defined
+        )
+
+        fun from(seed: Int, slot: Int): PadVariation {
+            val rng = Random(seed xor (slot * 0x45d9f3b) xor 0x504144)
+            val g = gestures[rng.nextInt(gestures.size)]
+            fun vary(x: Float) = (x + .36f * (rng.nextFloat() - .5f)).coerceIn(-1f, 1f)
+            return PadVariation(vary(g.force), vary(g.length), vary(g.brightness), vary(g.texture))
+        }
+    }
+}
+
+// Vary the strike, never the common oscillator tuning, pitch scale or choke assignment.
+internal fun DrumPatch.varyVaStrike(slot: Int): DrumPatch {
+    val v = PadVariation.from(seed, slot)
+    val metal = voice == DrumVoice.CYMBAL || voice == DrumVoice.OPEN_HAT || voice == DrumVoice.CLOSED_HAT
+    val time = 1f + v.length * when (voice) {
+        DrumVoice.KICK, DrumVoice.TOM -> .095f
+        DrumVoice.SNARE, DrumVoice.CLAP -> .13f
+        DrumVoice.CLOSED_HAT, DrumVoice.SHAKER -> .20f
+        else -> .155f
+    }
+    val noisy = metal || voice == DrumVoice.SHAKER || voice == DrumVoice.CLAP || voice == DrumVoice.SNARE
+    val snappy = if (voice != DrumVoice.SNARE) snareSnappy else {
+        val thin = rhythmModel == VaRhythmModel.TR909 && snareSnappy <= .43f
+        (snareSnappy + .105f * v.texture).coerceIn(if (thin) .15f else .20f, if (thin) .43f else .98f)
+    }
+    return copy(
+        decayMs = decayMs * time,
+        toneHz = toneHz * (1f + v.brightness * if (metal) .095f else .145f),
+        attackMs = attackMs * (1f - .24f * v.force),
+        transientPunch = transientPunch + v.force * if (metal) .065f else .115f,
+        noiseDecayMs = noiseDecayMs * time * (1f + .085f * v.texture),
+        noise = if (noisy) noise * (1f + .095f * v.texture) else noise,
+        snareSnappy = snappy,
+        clapSpreadMs = if (voice == DrumVoice.CLAP) clapSpreadMs * (1f + .18f * v.texture) else clapSpreadMs,
+        pitchDecayMs = when (voice) {
+            DrumVoice.KICK, DrumVoice.TOM, DrumVoice.PERC -> pitchDecayMs * (1f - .15f * v.force)
+            else -> pitchDecayMs
+        },
+        bellDamping = if (voice == DrumVoice.COWBELL || voice == DrumVoice.CYMBAL)
+            bellDamping - .08f * v.length else bellDamping,
+        clickLevel = if (voice == DrumVoice.KICK) clickLevel * (1f + .16f * v.brightness) else clickLevel
+    ).validated()
+}
+
+internal fun HybridDrumPatch.varyHybridStrike(slot: Int, style: HybridVoicing): HybridDrumPatch {
+    val v = PadVariation.from(seed, slot)
+    if (style.drive >= 2.0 || style == HybridVoicing.DUST) {
+        // Vary material without moving the clipped/clocked voices' envelopes or drive.
+        return copy(
+            toneHz = toneHz * (1f + .11f * v.brightness),
+            filterQ = filterQ * (1f + .12f * v.force),
+            fmIndex = fmIndex * (1f + .13f * v.brightness),
+            density = density + .09f * v.length,
+            roughness = roughness + .12f * v.texture
+        ).validated()
+    }
+    val skin = voice == DrumVoice.KICK || voice == DrumVoice.SNARE || voice == DrumVoice.TOM
+    val time = when (voice) {
+        // Keep the dry end of the range for kicks and wires, including Boom Bap.
+        DrumVoice.KICK, DrumVoice.SNARE -> (.13f * v.length).coerceAtMost(.035f)
+        DrumVoice.TOM -> .09f * v.length
+        DrumVoice.CLOSED_HAT, DrumVoice.SHAKER -> .18f * v.length
+        DrumVoice.CYMBAL, DrumVoice.OPEN_HAT -> .12f * v.length
+        else -> .15f * v.length
+    }
+    val wire = voice == DrumVoice.SNARE
+    return copy(
+        decayMs = decayMs * (1f + time),
+        toneHz = toneHz * (1f + .125f * v.brightness),
+        bodyMix = bodyMix * (1f - (if (skin) .075f else .12f) * v.texture),
+        attackMix = attackMix * (1f + .17f * v.force),
+        pitchEnvMs = if (skin) pitchEnvMs * (1f - .14f * v.force) else pitchEnvMs,
+        modalQ = modalQ * (1f + (if (skin) .085f else .16f) * v.length),
+        fmIndex = fmIndex * (1f + .145f * v.brightness),
+        fmDecayMs = fmDecayMs * (1f - .15f * v.force),
+        noiseMix = noiseMix * (1f + (if (wire) .16f else .095f) * v.texture),
+        noiseDecayRatio = noiseDecayRatio * (1f + if (skin) minOf(0f, .12f * v.length) else .08f * v.texture),
+        density = density + .11f * v.texture,
+        roughness = roughness + .105f * v.texture
+    ).validated()
+}

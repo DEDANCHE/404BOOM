@@ -1,7 +1,7 @@
 package com.dedanche.sp404companion.core.audio
 
 /**
- * Deterministic 16-pad blueprint for each of the 12 `[PRC]` membrane drum genres.
+ * Deterministic 16-pad blueprint for each of the 16 `[PRC]` membrane drum genres.
  *
  * Aligns roles with the SP-404 groove layout (kicks/basses on 0..1, snares/slaps on 2..3,
  * mid/high skins/toms/quads on 4..11, rims/rolls/accents on 12..15) and assigns idiomatic
@@ -23,6 +23,106 @@ internal data class MembraneGenreBlueprint(
 )
 
 internal fun membraneGenreBlueprint(genre: MembraneDrumGenre): MembraneGenreBlueprint = when (genre) {
+    MembraneDrumGenre.BATA_CUBANO -> MembraneGenreBlueprint(
+        genre = genre,
+        rollSpacingRange = 26.0..39.0,
+        syahiRange = 0.0..0.0,
+        wireFree = true,
+        slots = listOf(
+            MembraneSlotSpec(MembranePadRole.TAIKO_BOOM, "Iya Enu", 0, 1.55f),
+            MembraneSlotSpec(MembranePadRole.DEEP_TOM, "Iya Open", 2, 1.28f),
+            MembraneSlotSpec(MembranePadRole.HIGH_TABLA, "Iya Cha", 10, .70f),
+            MembraneSlotSpec(MembranePadRole.MID_FRAME, "Itotele Slap", 7, .78f),
+            MembraneSlotSpec(MembranePadRole.DEEP_TOM, "Itotele Enu", 5, 1.06f),
+            MembraneSlotSpec(MembranePadRole.HIGH_TABLA, "Itotele Cha", 12, .74f),
+            MembraneSlotSpec(MembranePadRole.MID_FRAME, "Okonkolo Lo", 8, .93f),
+            MembraneSlotSpec(MembranePadRole.HIGH_TABLA, "Okonkolo Hi", 14, .84f),
+            MembraneSlotSpec(MembranePadRole.MID_FRAME, "Iya Palm", 3, .67f),
+            MembraneSlotSpec(MembranePadRole.HIGH_TABLA, "Itotele Tip", 11, .65f),
+            MembraneSlotSpec(MembranePadRole.MID_FRAME, "Okonkolo Tap", 9, .66f),
+            MembraneSlotSpec(MembranePadRole.RIM_CLICK, "Iya Rim", 13, .74f),
+            MembraneSlotSpec(MembranePadRole.MALLET_ROLL, "Iya Roll", 4, 1.00f),
+            MembraneSlotSpec(MembranePadRole.MALLET_ROLL, "Itotele Roll", 8, .86f),
+            MembraneSlotSpec(MembranePadRole.DEEP_TOM, "Iya Mute", 2, .54f),
+            MembraneSlotSpec(MembranePadRole.RIM_CLICK, "Bata Click", 15, .57f)
+        )
+    )
+
+    MembraneDrumGenre.FORRO_ZABUMBA -> MembraneGenreBlueprint(
+        genre = genre,
+        rollSpacingRange = 24.0..36.0,
+        syahiRange = 0.0..0.0,
+        wireFree = false,
+        slots = listOf(
+            MembraneSlotSpec(MembranePadRole.TAIKO_BOOM, "Zabumba Boom", 0, 1.34f),
+            MembraneSlotSpec(MembranePadRole.DEEP_TOM, "Zabumba Open", 3, 1.10f),
+            MembraneSlotSpec(MembranePadRole.SNARE_MEMBRANE, "Bacalhau", 8, .75f),
+            MembraneSlotSpec(MembranePadRole.RIM_CLICK, "Aro Seco", 12, .67f),
+            MembraneSlotSpec(MembranePadRole.DEEP_TOM, "Zabumba Lo", 2, 1.04f),
+            MembraneSlotSpec(MembranePadRole.DEEP_TOM, "Zabumba Cut", 3, .53f),
+            MembraneSlotSpec(MembranePadRole.MID_FRAME, "Pandeiro Bass", 5, 1.26f),
+            MembraneSlotSpec(MembranePadRole.MID_FRAME, "Pandeiro Palm", 8, .87f),
+            MembraneSlotSpec(MembranePadRole.HIGH_TABLA, "Pandeiro Tip", 12, .72f),
+            MembraneSlotSpec(MembranePadRole.SNARE_MEMBRANE, "Pandeiro Slap", 9, .81f),
+            MembraneSlotSpec(MembranePadRole.HIGH_TABLA, "Pandeiro Nail", 14, .63f),
+            MembraneSlotSpec(MembranePadRole.RIM_CLICK, "Aro Stick", 14, .76f),
+            MembraneSlotSpec(MembranePadRole.MALLET_ROLL, "Pandeiro Roll", 9, .90f),
+            MembraneSlotSpec(MembranePadRole.MALLET_ROLL, "Zabumba Roll", 3, 1.05f),
+            MembraneSlotSpec(MembranePadRole.TAIKO_BOOM, "Zabumba Heel", 1, .71f),
+            MembraneSlotSpec(MembranePadRole.RIM_CLICK, "Aro Cross", 15, .54f)
+        )
+    )
+
+    MembraneDrumGenre.PERSIAN_TOMBAK -> MembraneGenreBlueprint(
+        genre = genre,
+        rollSpacingRange = 18.0..31.0,
+        syahiRange = 0.0..0.0,
+        wireFree = false,
+        slots = listOf(
+            MembraneSlotSpec(MembranePadRole.TAIKO_BOOM, "Tombak Ton", 0, 1.30f),
+            MembraneSlotSpec(MembranePadRole.DEEP_TOM, "Tombak Open", 4, 1.12f),
+            MembraneSlotSpec(MembranePadRole.HIGH_TABLA, "Tombak Bak", 11, .70f),
+            MembraneSlotSpec(MembranePadRole.RIM_CLICK, "Tombak Rim", 12, .55f),
+            MembraneSlotSpec(MembranePadRole.MID_FRAME, "Tombak Tek", 6, .78f),
+            MembraneSlotSpec(MembranePadRole.MID_FRAME, "Tombak Pel", 8, .81f),
+            MembraneSlotSpec(MembranePadRole.MID_FRAME, "Tombak Tap", 9, .68f),
+            MembraneSlotSpec(MembranePadRole.SNARE_MEMBRANE, "Daf Slap", 10, .87f),
+            MembraneSlotSpec(MembranePadRole.DEEP_TOM, "Daf Bass", 3, 1.46f),
+            MembraneSlotSpec(MembranePadRole.SNARE_MEMBRANE, "Daf Rings", 8, 1.63f),
+            MembraneSlotSpec(MembranePadRole.HIGH_TABLA, "Tombak Snap", 14, .68f),
+            MembraneSlotSpec(MembranePadRole.RIM_CLICK, "Daf Frame", 14, .80f),
+            MembraneSlotSpec(MembranePadRole.MALLET_ROLL, "Tombak Riz", 7, .91f),
+            MembraneSlotSpec(MembranePadRole.MALLET_ROLL, "Daf Roll", 9, 1.13f),
+            MembraneSlotSpec(MembranePadRole.MID_FRAME, "Tombak Mute", 5, .58f),
+            MembraneSlotSpec(MembranePadRole.HIGH_TABLA, "Tombak Tip", 15, .61f)
+        )
+    )
+
+    MembraneDrumGenre.GHANA_DRUMS -> MembraneGenreBlueprint(
+        genre = genre,
+        rollSpacingRange = 28.0..44.0,
+        syahiRange = 0.0..0.0,
+        wireFree = true,
+        slots = listOf(
+            MembraneSlotSpec(MembranePadRole.TAIKO_BOOM, "Gome Bass", 0, 1.12f),
+            MembraneSlotSpec(MembranePadRole.TAIKO_BOOM, "Gome Press", 3, .69f),
+            MembraneSlotSpec(MembranePadRole.HIGH_TABLA, "Kagan Stick", 12, .78f),
+            MembraneSlotSpec(MembranePadRole.RIM_CLICK, "Sogo Rim", 13, .64f),
+            MembraneSlotSpec(MembranePadRole.DEEP_TOM, "Sogo Low", 3, 1.11f),
+            MembraneSlotSpec(MembranePadRole.MID_FRAME, "Sogo Open", 6, 1.19f),
+            MembraneSlotSpec(MembranePadRole.MID_FRAME, "Sogo Palm", 7, .77f),
+            MembraneSlotSpec(MembranePadRole.HIGH_TABLA, "Kagan Open", 11, 1.03f),
+            MembraneSlotSpec(MembranePadRole.DEEP_TOM, "Sogo Heel", 4, .64f),
+            MembraneSlotSpec(MembranePadRole.HIGH_TABLA, "Kagan Cut", 14, .66f),
+            MembraneSlotSpec(MembranePadRole.MID_FRAME, "Sogo Slap", 9, .73f),
+            MembraneSlotSpec(MembranePadRole.RIM_CLICK, "Kagan Rim", 15, .71f),
+            MembraneSlotSpec(MembranePadRole.MALLET_ROLL, "Sogo Roll", 7, .98f),
+            MembraneSlotSpec(MembranePadRole.MALLET_ROLL, "Kagan Roll", 11, .79f),
+            MembraneSlotSpec(MembranePadRole.TAIKO_BOOM, "Gome Drop", 1, .90f),
+            MembraneSlotSpec(MembranePadRole.RIM_CLICK, "Wood Cross", 14, .56f)
+        )
+    )
+
     MembraneDrumGenre.TAIKO_CINEMA, MembraneDrumGenre.ANY -> MembraneGenreBlueprint(
         genre = MembraneDrumGenre.TAIKO_CINEMA,
         rollSpacingRange = 36.0..52.0,

@@ -1352,17 +1352,20 @@ object FmKitGenerator {
                 pads[index] = arrangement.applyTo(pads[index])
             }
         }
-        return renderKit(pads, activePadIndices, renderVersion, checked, hatAnchor = requireNotNull(pads[4].fmPatch), ghostIndex = 12)
+        return renderKit(pads, activePadIndices, renderVersion, checked, requested,
+            hatAnchor = requireNotNull(pads[4].fmPatch), ghostIndex = 12)
     }
 
     private fun renderKit(
         pads: List<KitPad>, activePadIndices: Set<Int>, renderVersion: Int, checked: () -> Unit,
-        hatAnchor: FmDrumPatch? = null, ghostIndex: Int = -1
+        genre: FmDrumGenre, hatAnchor: FmDrumPatch, ghostIndex: Int
     ): List<KitPad> {
         val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
             checked()
             val source = requireNotNull(pad.fmPatch)
-            val patch = if (renderVersion == 0) source else source.refinedVoicing(pad.padIndex == ghostIndex, hatAnchor)
+            val patch = if (renderVersion == 0) source else source
+                .refinedVoicing(pad.padIndex == ghostIndex, hatAnchor)
+                .calibrateFm(genre, pad.padIndex)
             val pcm = if (pad.padIndex in activePadIndices) FmDrumSynth.render(patch, checkCancelled = checked) else pad.pcm
             pad.copy(fmPatch = patch, pcm = pcm)
         }

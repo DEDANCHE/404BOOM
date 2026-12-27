@@ -32,7 +32,9 @@ enum class AsianPercGenre(
     BHANGRA_DHOL_PUNJAB("Bhangra Dhol & Tumbi", "Bhangra", "Booming Punjabi dhol dagga bass, sharp tilli cracks & chimta chimes"),
     THAI_PIPHAT("Thai Piphat & Ranat", "Piphat", "Hardwood ranat xylophone bars, khong wong bronze gongs & ching cymbals"),
     SHAKUHACHI_LOFI_ZEN("Lo-Fi Zen & Bamboo", "Lo-Fi Zen", "Dusty 12-bit temple woodblocks, warm singing bowls & meditative taiko"),
-    ANY("Random / Any", "Any", "Randomly pick an Asian percussion style");
+    ANY("Random / Any", "Any", "Randomly pick an Asian percussion style"),
+    KERALA_CHENDA("Kerala Chenda", "Chenda", "Taut stick drums, bending hourglass heads and short bronze accents"),
+    BIANZHONG_COURT("Bianzhong & Court Drums", "Bianzhong", "Tuned bronze bells, barrel drums, clappers and low gong swells");
 
     val label: String get() = displayName
     val tagline: String get() = description
@@ -106,6 +108,8 @@ private data class AsianGenreProfile(
 
 private fun AsianPercGenre.profile(): AsianGenreProfile = when (this) {
     AsianPercGenre.ANY -> AsianGenreProfile()
+    AsianPercGenre.KERALA_CHENDA -> AsianGenreProfile(.93f, .74f, 1.04f, .06f, .08f, 1.08f, 1.03f, .01f)
+    AsianPercGenre.BIANZHONG_COURT -> AsianGenreProfile(1.09f, .48f, .80f, .03f, -.03f, .96f, 1.12f, -.02f)
     AsianPercGenre.TAIKO_MATSURI -> AsianGenreProfile(1.12f, .90f, 1.12f, .10f, .04f, .90f, 1.00f, .08f, DriveCharacter.TUBE_ASYMMETRIC)
     AsianPercGenre.JAVANESE_GAMELAN -> AsianGenreProfile(1.18f, 1.00f, .72f, .02f, -.02f, .90f, 1.12f)
     AsianPercGenre.BALINESE_KECAK -> AsianGenreProfile(.92f, 1.60f, 1.04f, .00f, .14f, 1.08f, 1.16f, .02f)
@@ -122,7 +126,7 @@ private fun AsianPercGenre.profile(): AsianGenreProfile = when (this) {
     AsianPercGenre.SHAKUHACHI_LOFI_ZEN -> AsianGenreProfile(1.20f, .52f, .58f, .18f, -.20f, .62f, .90f, .06f, DriveCharacter.TAPE_WARMTH)
 }
 
-private fun AsianPercPatch.withGenreProfile(genre: AsianPercGenre): AsianPercPatch {
+internal fun AsianPercPatch.withGenreProfile(genre: AsianPercGenre): AsianPercPatch {
     val p = genre.profile()
     return copy(
         decayMs = decayMs * p.decay,
@@ -181,6 +185,7 @@ object AsianPercSynth {
     ): AsianPercPatch {
         val g = resolveGenre(genre, random)
         val subMidi = MusicalScale.subKickMidiNote(24 + Math.floorMod(rootNote, 12))
+        AsianEnsembles.single(g, voiceType, subMidi, scale, random)?.let { return it }
         val seed = random.nextInt(1, 999999)
         val spec = when (voiceType) {
             AsianPercVoice.TAIKO_BARREL -> floatArrayOf(46f, 230f, 440f, 8.5f, 0.65f, 0.56f, 4200f)
@@ -232,7 +237,9 @@ object AsianPercSynth {
             driveCharacter = driveChar,
             vintageMode = vintage,
             seed = seed
-        ).withGenreProfile(g)
+        ).withGenreProfile(g).let { p ->
+            if (SynthesisRenderProfile.current.expressive) p.acousticStrike(0, p.acousticSource("")) else p
+        }
     }
 
     fun generateRandomAsianPercKit(
@@ -247,6 +254,9 @@ object AsianPercSynth {
         checked()
         val g = resolveGenre(genre, random)
         val subMidi = MusicalScale.subKickMidiNote(24 + Math.floorMod(rootNote, 12))
+        AsianEnsembles.prepare(g, subMidi, scale, random, checked)?.let { ensemble ->
+            return renderEnsemble(ensemble, g, subMidi, scale, activePadIndices, checked)
+        }
         val scaleNotes = List(24) { subMidi + (it / scale.intervals.size) * 12 + scale.intervals[it % scale.intervals.size] }
         fun pickScaleMidi(minIdx: Int, maxIdx: Int): Int {
             val lo = minIdx.coerceIn(0, scaleNotes.lastIndex)
@@ -786,11 +796,22 @@ object AsianPercSynth {
             ))
         )
 
+        return renderEnsemble(specs, g, subMidi, scale, activePadIndices, checked)
+    }
+
+    private fun renderEnsemble(
+        specs: List<Triple<String, Int, AsianPercPatch>>, g: AsianPercGenre, subMidi: Int,
+        scale: MusicalScale, activePadIndices: Set<Int>, checked: () -> Unit
+    ): List<KitPad> {
+        val parts = if (SynthesisRenderProfile.current.expressive) g.acousticParts() else null
         val render: (Int, Triple<String, Int, AsianPercPatch>) -> KitPad = { idx, (label, muteGroup, rawPatch) ->
             checked()
-            val patch = AsianPercCalibration.forPad(label, rawPatch, g, subMidi, scale).withGenreProfile(g)
+            val alt = parts?.select(idx, rawPatch.seed)
+            val voiced = (alt?.asian(rawPatch, subMidi, scale)
+                ?: AsianPercCalibration.forPad(label, rawPatch, g, subMidi, scale)).withGenreProfile(g)
+            val patch = if (parts == null) voiced else voiced.acousticStrike(idx, alt?.source ?: voiced.acousticSource(label))
             val pcm = if (idx in activePadIndices) renderPad(patch, checkCancelled = checked) else ShortArray(0)
-            KitPad(padIndex = idx, name = label, pcm = pcm, muteGroup = muteGroup, asianPercPatch = patch)
+            KitPad(padIndex = idx, name = alt?.name ?: label, pcm = pcm, muteGroup = muteGroup, asianPercPatch = patch)
         }
         val activeCount = specs.indices.count { it in activePadIndices }
         val result = if (activeCount >= 4) AudioRenderWorkers.mapIndexed(specs, render) else specs.mapIndexed(render)

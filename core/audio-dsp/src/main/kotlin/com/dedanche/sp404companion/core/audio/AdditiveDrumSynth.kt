@@ -15,7 +15,7 @@ enum class AdditiveSpectralMode(val label: String) {
 }
 
 /**
- * 12 distinct emblematic genres (+ ANY wildcard) for the Spectral Additive Engine.
+ * 16 spectral additive genres plus the ANY wildcard.
  */
 enum class AdditiveDrumGenre(
     val label: String,
@@ -34,7 +34,11 @@ enum class AdditiveDrumGenre(
     KOTO_PLUCK_SPEC("Koto Pluck & Bamboo Spectral", "Koto Spec", "Plucked harmonic strings, formant bamboo clacks & airy brushed snares"),
     DUB_CHORD_PARTIAL("Dub Spectral Perc", "Dub Perc", "Formant-swept additive dub hits, warm rims & deep sub kicks"),
     COMB_TECHNO("Razor / Comb-Phaser Techno", "Comb Tech", "Animated comb-notched club kicks, frequency-shifted snares, phased hats & industrial clangs"),
-    HANDPAN_STEEL("Steel Pan & Handpan", "Handpan", "Tuned 1:2:3 steel plate harmonics, soft mallet ding, hang bass & calypso shimmer")
+    HANDPAN_STEEL("Steel Pan & Handpan", "Handpan", "Tuned 1:2:3 steel plate harmonics, soft mallet ding, hang bass & calypso shimmer"),
+    KALIMBA_MBIRA("Kalimba & Mbira", "Kalimba", "Thumb strikes, plucked steel tines and a warm resonating box"),
+    ANGKLUNG_BAMBOO("Angklung & Bamboo", "Angklung", "Paired bamboo tubes, hollow knocks and short rattling chords"),
+    UDU_CLAY("Udu & Clay Drums", "Udu", "Deep air pulses, palm slaps and dry ceramic rim taps"),
+    WATERPHONE("Waterphone & Metal", "Waterphone", "Struck rods, moving resonances and slowly blooming metal")
 }
 
 data class AdditiveDrumPatch(

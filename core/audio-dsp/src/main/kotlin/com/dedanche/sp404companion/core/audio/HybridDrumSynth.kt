@@ -804,7 +804,7 @@ object HybridDrumSynth {
         random: Random = Random.Default,
         activePadIndices: Set<Int> = emptySet(),
         checkCancelled: () -> Unit = {}
-    ): List<KitPad> = generateAtTempo(genre, rootNote, scale, random, activePadIndices, null, checkCancelled)
+    ): List<KitPad> = generateAtTempo(genre, rootNote, scale, random, activePadIndices, null, checkCancelled = checkCancelled)
 
     fun generateAtTempo(
         genre: HybridDrumGenre,
@@ -813,6 +813,7 @@ object HybridDrumSynth {
         random: Random,
         activePadIndices: Set<Int>,
         tempo: Int?,
+        varyStrikes: Boolean = true,
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
         val target = resolveGenre(genre, random)
@@ -1043,8 +1044,11 @@ object HybridDrumSynth {
                 else -> pad2.third.seed
             }
             val shaped = style.shape(raw, idx, bpm, pairSeed)
-            var patch = if (SynthesisRenderProfile.current.expressive)
-                family.voice(shaped.articulate(style, idx, pairSeed), idx) else shaped
+            var patch = if (SynthesisRenderProfile.current.expressive) {
+                val hit = shaped.articulate(style, idx, pairSeed)
+                // Family voicing keeps the final say on the tempo-dependent Boom Bap limits.
+                family.voice(if (varyStrikes) hit.varyHybridStrike(idx, style) else hit, idx)
+            } else shaped
             val candidate = KitPad(idx, name, ShortArray(0), mg, hybridPatch = patch)
             if (SynthesisRenderProfile.current.expressive && selected.any { candidate.similarHit(it) }) {
                 patch = patch.copy(decayMs = patch.decayMs * .76f, toneHz = patch.toneHz * 1.17f,

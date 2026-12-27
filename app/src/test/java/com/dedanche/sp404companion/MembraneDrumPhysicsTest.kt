@@ -19,9 +19,9 @@ class MembraneDrumPhysicsTest {
     }
 
     @Test
-    fun twelveCuratedGenresHaveDedicatedCalibrationsAndIdiomaticNames() {
+    fun curatedGenresHaveDedicatedCalibrationsAndIdiomaticNames() {
         val genres = MembraneDrumGenre.entries.filter { it != MembraneDrumGenre.ANY }
-        assertEquals(12, genres.size)
+        assertEquals(16, genres.size)
         val genericTokens = listOf("MemTom", "SnrMem", "MemRim")
         for (genre in genres) {
             val kit = MembraneDrumSynth.generateRandomMembraneKit(
@@ -41,7 +41,7 @@ class MembraneDrumPhysicsTest {
     }
 
     @Test
-    fun allTwelveGenresRenderClickFreeAndZeroLevelIsSilent() {
+    fun allGenresRenderClickFreeAndZeroLevelIsSilent() {
         val active = setOf(0, 2, 4, 8, 12, 15)
         for (genre in MembraneDrumGenre.entries.filter { it != MembraneDrumGenre.ANY }) {
             val kit = MembraneDrumSynth.generateRandomMembraneKit(

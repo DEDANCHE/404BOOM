@@ -32,7 +32,39 @@ enum class MembraneReference(
     DOHOL(modes(1.42, 1.80, 2.26, 2.78, 3.45), gains(.44, .26, .19, .12, .08), .10),
     INDUSTRIAL_SHELL(modes(1.31, 1.89, 2.47, 3.63, 5.12), gains(.66, .58, .50, .42, .34), .08),
     ROTO_TOM(modes(1.56, 2.04, 2.46, 2.94, 3.52), gains(.48, .34, .22, .14, .09)),
-    NYABINGHI_FUNDEH(modes(1.36, 1.68, 2.06, 2.54, 3.10), gains(.34, .20, .14, .08, .05), .08)
+    NYABINGHI_FUNDEH(modes(1.36, 1.68, 2.06, 2.54, 3.10), gains(.34, .20, .14, .08, .05), .08),
+    BATA(
+        doubleArrayOf(1.000, 1.534, 2.100, 2.773, 3.730, 4.756, 6.474, 8.268),
+        doubleArrayOf(1.000, 0.519, 0.284, 0.140, 0.103, 0.081, 0.055, 0.041)
+    ),
+    ZABUMBA(
+        doubleArrayOf(1.000, 1.537, 2.058, 2.660, 3.403, 4.630, 5.915, 8.178),
+        doubleArrayOf(1.000, 0.265, 0.340, 0.172, 0.082, 0.050, 0.027, 0.013)
+    ),
+    PANDEIRO(
+        doubleArrayOf(1.000, 1.543, 2.014, 2.655, 3.524, 4.698, 6.205, 8.537),
+        doubleArrayOf(1.000, 0.349, 0.221, 0.235, 0.175, 0.152, 0.143, 0.131)
+    ),
+    TOMBAK(
+        doubleArrayOf(1.000, 1.429, 2.017, 2.599, 3.535, 4.695, 6.378, 7.811),
+        doubleArrayOf(1.000, 0.493, 0.279, 0.232, 0.121, 0.086, 0.060, 0.044)
+    ),
+    DAF(
+        doubleArrayOf(1.000, 1.502, 1.988, 2.683, 3.763, 4.820, 6.329, 8.292),
+        doubleArrayOf(1.000, 0.487, 0.363, 0.289, 0.285, 0.240, 0.276, 0.211)
+    ),
+    SOGO(
+        doubleArrayOf(1.000, 1.221, 2.210, 2.933, 3.666, 4.662, 5.844, 8.615),
+        doubleArrayOf(1.000, 0.471, 0.252, 0.160, 0.160, 0.095, 0.091, 0.049)
+    ),
+    KAGAN(
+        doubleArrayOf(1.000, 1.469, 2.123, 2.561, 3.731, 5.035, 6.120, 7.880),
+        doubleArrayOf(1.000, 0.442, 0.268, 0.095, 0.086, 0.092, 0.056, 0.073)
+    ),
+    GOME(
+        doubleArrayOf(1.000, 1.657, 2.265, 2.853, 3.455, 4.571, 5.781, 8.859),
+        doubleArrayOf(1.000, 0.662, 0.547, 0.769, 0.465, 0.176, 0.118, 0.063)
+    )
 }
 
 private fun modes(a: Double, b: Double, c: Double, d: Double, e: Double) =
@@ -53,12 +85,52 @@ object MembraneCalibration {
         genre: MembraneDrumGenre,
         midi: Int,
         root: Int,
-        scale: MusicalScale
+        scale: MusicalScale,
+        slot: Int = -1
     ): MembraneDrumPatch {
-        val reference = select(genre, patch.role) ?: return patch
+        val reference = select(genre, patch.role, slot) ?: return patch
         val d = patch.decayMs
         fun tuned(low: Float, high: Float) = percussionScaleHz(midi, root, scale, low, high)
         val voiced = when (reference) {
+            MembraneReference.BATA -> patch.copy(
+                fundamentalHz = when (patch.role) {
+                    MembranePadRole.TAIKO_BOOM -> tuned(74f, 115f)
+                    MembranePadRole.DEEP_TOM -> tuned(112f, 178f)
+                    MembranePadRole.HIGH_TABLA -> tuned(264f, 465f)
+                    else -> tuned(155f, 272f)
+                },
+                strikeRadius = if (slot == 3 || slot == 8) .72f else patch.strikeRadius,
+                tensionBloom = patch.tensionBloom * .72f, wireBuzz = 0f)
+            MembraneReference.ZABUMBA -> {
+                val stick = patch.role == MembranePadRole.SNARE_MEMBRANE
+                patch.copy(
+                    fundamentalHz = if (stick) tuned(165f, 262f) else tuned(57f, 121f),
+                    malletHardness = if (stick) .92f else .29f,
+                    strikeRadius = if (stick) .78f else .19f,
+                    shellResonance = if (stick) .32f else .69f, wireBuzz = 0f)
+            }
+            MembraneReference.PANDEIRO -> patch.copy(
+                fundamentalHz = tuned(172f, 385f), shellResonance = .22f,
+                wireBuzz = if (slot == 6) .12f else .32f, wireDecayMs = 29f)
+            MembraneReference.TOMBAK -> patch.copy(
+                fundamentalHz = when (patch.role) {
+                    MembranePadRole.TAIKO_BOOM, MembranePadRole.DEEP_TOM -> tuned(93f, 175f)
+                    MembranePadRole.HIGH_TABLA -> tuned(265f, 462f)
+                    else -> tuned(164f, 313f)
+                },
+                strikeRadius = if (patch.role == MembranePadRole.HIGH_TABLA) .76f else patch.strikeRadius,
+                tensionBloom = patch.tensionBloom * .43f, wireBuzz = 0f)
+            MembraneReference.DAF -> patch.copy(
+                fundamentalHz = if (patch.role == MembranePadRole.DEEP_TOM) tuned(80f, 142f) else tuned(145f, 261f),
+                shellResonance = .32f, wireBuzz = if (slot == 9) .50f else .23f, wireDecayMs = 55f)
+            MembraneReference.GOME -> patch.copy(
+                decayMs = (d * 3.5f).coerceIn(340f, 500f),
+                fundamentalHz = tuned(48f, 91f), tensionBloom = if (slot == 1) .73f else .21f,
+                bloomDirection = if (slot == 1) -1f else 1f, shellResonance = .59f, wireBuzz = 0f)
+            MembraneReference.SOGO -> patch.copy(
+                fundamentalHz = tuned(104f, 228f), malletHardness = if (slot == 6) .30f else .64f, wireBuzz = 0f)
+            MembraneReference.KAGAN -> patch.copy(
+                fundamentalHz = tuned(298f, 538f), malletHardness = .86f, tensionBloom = .12f, wireBuzz = 0f)
             MembraneReference.TAIKO -> patch.copy(
                 decayMs = if (patch.role == MembranePadRole.TAIKO_BOOM) d else d * 1.12f,
                 tensionBloom = patch.tensionBloom * .20f,
@@ -196,7 +268,26 @@ object MembraneCalibration {
     }
 
     // Several kit roles are shared by unrelated drums. Calibrate only the matching presets.
-    private fun select(genre: MembraneDrumGenre, role: MembranePadRole): MembraneReference? = when (genre) {
+    private fun select(genre: MembraneDrumGenre, role: MembranePadRole, slot: Int): MembraneReference? = when (genre) {
+        MembraneDrumGenre.BATA_CUBANO ->
+            if (role == MembranePadRole.RIM_CLICK) MembraneReference.CROSS_STICK else MembraneReference.BATA
+        MembraneDrumGenre.FORRO_ZABUMBA -> when {
+            role == MembranePadRole.RIM_CLICK -> MembraneReference.CROSS_STICK
+            role == MembranePadRole.MALLET_ROLL && slot == 13 -> MembraneReference.ZABUMBA
+            role == MembranePadRole.TAIKO_BOOM || role == MembranePadRole.DEEP_TOM || slot == 2 -> MembraneReference.ZABUMBA
+            else -> MembraneReference.PANDEIRO
+        }
+        MembraneDrumGenre.PERSIAN_TOMBAK -> when {
+            role == MembranePadRole.RIM_CLICK -> MembraneReference.CROSS_STICK
+            role == MembranePadRole.SNARE_MEMBRANE || slot == 8 || slot == 13 -> MembraneReference.DAF
+            else -> MembraneReference.TOMBAK
+        }
+        MembraneDrumGenre.GHANA_DRUMS -> when {
+            role == MembranePadRole.RIM_CLICK -> MembraneReference.CROSS_STICK
+            role == MembranePadRole.TAIKO_BOOM -> MembraneReference.GOME
+            role == MembranePadRole.HIGH_TABLA || slot == 13 -> MembraneReference.KAGAN
+            else -> MembraneReference.SOGO
+        }
         MembraneDrumGenre.TAIKO_CINEMA -> when (role) {
             MembranePadRole.TAIKO_BOOM, MembranePadRole.DEEP_TOM, MembranePadRole.MALLET_ROLL -> MembraneReference.TAIKO
             MembranePadRole.MID_FRAME -> MembraneReference.FLOOR_TOM

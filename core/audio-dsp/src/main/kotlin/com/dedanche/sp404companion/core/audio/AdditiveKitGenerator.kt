@@ -4,7 +4,7 @@ import kotlin.random.Random
 
 /**
  * 16-pad spectral additive drum kit & single-patch generator for `[ADD]` ([AdditiveDrumSynth]).
- * Driven by [AdditiveGenreProfile] so all 12 genres have dedicated acoustic calibration and
+ * Driven by [AdditiveGenreProfile] so all 16 genres have dedicated acoustic calibration and
  * idiomatic names on every single pad (0..15).
  */
 object AdditiveKitGenerator {
@@ -332,7 +332,13 @@ object AdditiveKitGenerator {
             formantSweep = if (prof.tomMode == AdditiveSpectralMode.FORMANT_RESONANT) prof.formantSweepAlt * 0.6f else 0f,
             combRate = if (prof.tomMode == AdditiveSpectralMode.COMB_PHASER) r(prof.combRateRange) * 0.5f else 0f,
             combDepth = if (prof.tomMode == AdditiveSpectralMode.COMB_PHASER) prof.combDepthBase * 0.85f else 0f,
-            pitchSweepSemi = if (targetGenre == AdditiveDrumGenre.HANDPAN_STEEL) r(1.5..4.0) else r(8.0..15.0),
+            pitchSweepSemi = when (targetGenre) {
+                AdditiveDrumGenre.KALIMBA_MBIRA, AdditiveDrumGenre.ANGKLUNG_BAMBOO -> r(.2..1.6)
+                AdditiveDrumGenre.UDU_CLAY -> r(-4.5..-1.0)
+                AdditiveDrumGenre.WATERPHONE -> r(-2.2..1.6)
+                AdditiveDrumGenre.HANDPAN_STEEL -> r(1.5..4.0)
+                else -> r(8.0..15.0)
+            },
             pitchDecayMs = r(24.0..42.0),
             noiseMix = if (targetGenre == AdditiveDrumGenre.HANDPAN_STEEL) r(0.02..0.05) else r(0.04..0.09),
             noiseDecayMs = if (shortNoiseTail) 9f else 18f,
@@ -384,6 +390,8 @@ object AdditiveKitGenerator {
             combDepth = if (mainMode == AdditiveSpectralMode.COMB_PHASER) prof.combDepthBase else r(0.18..0.36),
             spectralShiftHz = if (prof.shiftHz > 0f) prof.shiftHz * 0.7f else 0f,
             pitchSweepSemi = when (targetGenre) {
+                AdditiveDrumGenre.UDU_CLAY -> r(-6.0..-2.0)
+                AdditiveDrumGenre.WATERPHONE -> r(-2.8..-1.0)
                 AdditiveDrumGenre.KOTO_PLUCK_SPEC -> r(4.0..8.0)
                 AdditiveDrumGenre.COMB_TECHNO -> r(6.0..12.0)
                 else -> 0f
@@ -426,6 +434,8 @@ object AdditiveKitGenerator {
             formantDepth = if (prof.bellMode == AdditiveSpectralMode.FORMANT_RESONANT) prof.formantDepthBase else 0f,
             formantSweep = if (prof.bellMode == AdditiveSpectralMode.FORMANT_RESONANT) prof.formantSweepAlt * 0.5f else 0f,
             spectralShiftHz = when (targetGenre) {
+                AdditiveDrumGenre.KALIMBA_MBIRA, AdditiveDrumGenre.ANGKLUNG_BAMBOO,
+                AdditiveDrumGenre.UDU_CLAY -> 0f
                 AdditiveDrumGenre.CRYSTAL_GLASS,
                 AdditiveDrumGenre.SYNTH_ORGAN_BASS,
                 AdditiveDrumGenre.CHURCH_CARILLON,
@@ -526,6 +536,9 @@ object AdditiveKitGenerator {
             combDepth = if (prof.perc2Mode == AdditiveSpectralMode.COMB_PHASER) prof.combDepthBase else r(0.12..0.28),
             spectralShiftHz = if (prof.shiftHz > 0f) prof.shiftHz * 0.7f else 0f,
             pitchSweepSemi = when (targetGenre) {
+                AdditiveDrumGenre.KALIMBA_MBIRA, AdditiveDrumGenre.ANGKLUNG_BAMBOO -> 0f
+                AdditiveDrumGenre.UDU_CLAY -> r(1.0..3.0)
+                AdditiveDrumGenre.WATERPHONE -> r(.5..2.0)
                 AdditiveDrumGenre.CRYSTAL_GLASS, AdditiveDrumGenre.SYNTH_ORGAN_BASS, AdditiveDrumGenre.HANDPAN_STEEL -> 0f
                 AdditiveDrumGenre.COMB_TECHNO -> r(10.0..18.0)
                 else -> r(4.0..10.0)
@@ -596,9 +609,14 @@ object AdditiveKitGenerator {
             )
         }
 
-        val prepared = pads.map { pad ->
+        // Resolve once before dispatch so complete kits, isolated rolls and single patches agree.
+        val material = if (SynthesisRenderProfile.current.expressive) additiveMaterial(targetGenre) else null
+        val prepared = ArrayList<KitPad>(pads.size)
+        for (pad in pads) {
             checked()
-            pad.copy(additivePatch = pad.additivePatch!!.validated())
+            val source = requireNotNull(pad.additivePatch).validated()
+            val calibrated = material?.voice(source, pad.padIndex, prepared) ?: source
+            prepared.add(pad.copy(additivePatch = calibrated))
         }
         return renderBank(prepared, activePadIndices, checked)
     }

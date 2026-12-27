@@ -217,7 +217,8 @@ object AfricanPercSynth {
             vintageMode = vintage,
             seed = seed
         )
-        return AfricanPercCalibration.voice(patch).withGenreProfile(g)
+        val p = AfricanPercCalibration.voice(patch).withGenreProfile(g)
+        return if (SynthesisRenderProfile.current.expressive) p.acousticStrike(0, p.acousticSource("")) else p
     }
 
     fun generateRandomAfricanPercKit(
@@ -229,6 +230,7 @@ object AfricanPercSynth {
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
         val g = resolveGenre(genre, random)
+        val parts = if (SynthesisRenderProfile.current.expressive) g.acousticParts() else null
         if (g in setOf(AfricanPercGenre.SHATTA, AfricanPercGenre.BELE, AfricanPercGenre.GWO_KA)) {
             val rootMult = CaribbeanVoicing.rootMultiplier(rootNote)
             val kitTuneMult = CaribbeanVoicing.semiJitter(rootMult, 0.8, random)
@@ -282,8 +284,12 @@ object AfricanPercSynth {
             }
             return specs.mapIndexed { idx, (name, raw) ->
                 checkCancelled()
-                val patch = raw.withGenreProfile(g)
-                KitPad(padIndex = idx, name = name, pcm = if (idx in activePadIndices) renderPad(patch, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = if (g == AfricanPercGenre.SHATTA && idx < 3) ChokeGroups.BASS else 0, africanPercPatch = patch)
+                val alt = parts?.select(idx, raw.seed)
+                val voiced = (alt?.african(raw, rootNote, scale) ?: raw).withGenreProfile(g)
+                val patch = if (parts == null) voiced else voiced.acousticStrike(idx, alt?.source ?: voiced.acousticSource(name))
+                KitPad(padIndex = idx, name = alt?.name ?: name,
+                    pcm = if (idx in activePadIndices) renderPad(patch, checkCancelled = checkCancelled) else ShortArray(0),
+                    muteGroup = if (g == AfricanPercGenre.SHATTA && idx < 3) ChokeGroups.BASS else 0, africanPercPatch = patch)
             }
         }
         val subMidi = MusicalScale.subKickMidiNote(rootNote)
@@ -803,14 +809,16 @@ object AfricanPercSynth {
         val render: (Int, Triple<String, Int, AfricanPercPatch>) -> KitPad = { idx, (label, muteGroup, rawPatch) ->
             checkCancelled()
             // The Shona kit uses the shaker renderer for hosho, a different gourd instrument.
-            val voiced = if (isShona && rawPatch.voiceType == AfricanPercVoice.SHEKERE_RATTLE) {
+            val alt = parts?.select(idx, rawPatch.seed)
+            val instrument = alt?.african(rawPatch, subMidi, scale) ?: if (isShona && rawPatch.voiceType == AfricanPercVoice.SHEKERE_RATTLE) {
                 rawPatch
             } else {
                 AfricanPercCalibration.voice(rawPatch, djembeCavityHz)
             }
-            val patch = voiced.withGenreProfile(g)
+            val voiced = instrument.withGenreProfile(g)
+            val patch = if (parts == null) voiced else voiced.acousticStrike(idx, alt?.source ?: voiced.acousticSource(label))
             val pcm = if (idx in activePadIndices) renderPad(patch, checkCancelled = checkCancelled) else ShortArray(0)
-            KitPad(padIndex = idx, name = label, pcm = pcm, muteGroup = muteGroup, africanPercPatch = patch)
+            KitPad(padIndex = idx, name = alt?.name ?: label, pcm = pcm, muteGroup = muteGroup, africanPercPatch = patch)
         }
         return if (activePadIndices.size >= 4) AudioRenderWorkers.mapIndexed(specs, render) else specs.mapIndexed(render)
     }

@@ -1067,7 +1067,7 @@ fun RandomPadGeneratorViewModel.rerollSelectedPad() {
             )
             3 -> HybridDrumSynth.generateAtTempo(
                 if (snap.selectedHybridGenre != HybridDrumGenre.ANY) snap.selectedHybridGenre else snap.resolvedHybridGenre,
-                snap.rootNote, snap.selectedScale, rng, activeSet, snap.grooveBpmOverride, checkCancel
+                snap.rootNote, snap.selectedScale, rng, activeSet, snap.grooveBpmOverride, checkCancelled = checkCancel
             )
             4 -> ChipDrumSynth.generateRandomChipKit(
                 if (snap.selectedChipGenre != ChipDrumGenre.ANY) snap.selectedChipGenre else snap.resolvedChipGenre,

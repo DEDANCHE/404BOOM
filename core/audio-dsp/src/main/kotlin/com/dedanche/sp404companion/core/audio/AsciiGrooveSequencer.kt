@@ -1139,7 +1139,10 @@ object AsciiGrooveSequencer {
                 AdditiveDrumGenre.SYNTH_ORGAN_BASS, AdditiveDrumGenre.CHURCH_CARILLON,
                 AdditiveDrumGenre.KAWAI_K5000, AdditiveDrumGenre.COMB_TECHNO,
                 AdditiveDrumGenre.SYNCLAVIER_RESYN -> FOUR_FLOOR_GROOVE
-                AdditiveDrumGenre.GAMELAN_BRONZE, AdditiveDrumGenre.HANDPAN_STEEL -> AFRO_DEMBOW_GROOVE
+                AdditiveDrumGenre.GAMELAN_BRONZE, AdditiveDrumGenre.HANDPAN_STEEL,
+                AdditiveDrumGenre.KALIMBA_MBIRA, AdditiveDrumGenre.UDU_CLAY -> AFRO_DEMBOW_GROOVE
+                AdditiveDrumGenre.ANGKLUNG_BAMBOO -> BOOM_BAP_GROOVE
+                AdditiveDrumGenre.WATERPHONE -> FOUR_FLOOR_GROOVE
                 AdditiveDrumGenre.VOCAL_FORMANT, AdditiveDrumGenre.KOTO_PLUCK_SPEC,
                 AdditiveDrumGenre.WOOD_MALLET_SPEC -> BOOM_BAP_GROOVE
                 else -> TRAP_DRILL_GROOVE
@@ -1153,6 +1156,9 @@ object AsciiGrooveSequencer {
                 else -> AFRO_DEMBOW_GROOVE
             }
             12 -> when (membraneGenre) {
+                MembraneDrumGenre.BATA_CUBANO, MembraneDrumGenre.GHANA_DRUMS -> AFRO_DEMBOW_GROOVE
+                MembraneDrumGenre.FORRO_ZABUMBA -> FOUR_FLOOR_GROOVE
+                MembraneDrumGenre.PERSIAN_TOMBAK -> BOOM_BAP_GROOVE
                 MembraneDrumGenre.INDUSTRIAL_MEM, MembraneDrumGenre.MARCHING_CORPS,
                 MembraneDrumGenre.ROTO_OCTOBAN -> FOUR_FLOOR_GROOVE
                 MembraneDrumGenre.FRAME_BODHRAN, MembraneDrumGenre.TABLA_DOHOL, MembraneDrumGenre.BRAZIL_BATUCADA,
@@ -1170,6 +1176,8 @@ object AsciiGrooveSequencer {
                 else -> AFRO_DEMBOW_GROOVE
             }
             18 -> when (asianPercGenre) {
+                AsianPercGenre.KERALA_CHENDA -> FOUR_FLOOR_GROOVE
+                AsianPercGenre.BIANZHONG_COURT -> BOOM_BAP_GROOVE
                 AsianPercGenre.TAIKO_MATSURI, AsianPercGenre.KOREAN_SAMULNORI, AsianPercGenre.OKINAWA_EISA, AsianPercGenre.BHANGRA_DHOL_PUNJAB -> FOUR_FLOOR_GROOVE
                 AsianPercGenre.JAVANESE_GAMELAN, AsianPercGenre.ZEN_TEMPLE, AsianPercGenre.TIBETAN_SINGING, AsianPercGenre.VIETNAMESE_DAN_DA,
                 AsianPercGenre.THAI_PIPHAT, AsianPercGenre.SHAKUHACHI_LOFI_ZEN -> BOOM_BAP_GROOVE

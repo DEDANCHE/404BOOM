@@ -159,6 +159,10 @@ fun AdditiveDrumGenre.suggestedBpm(): Int = when (this) {
     AdditiveDrumGenre.SYNTH_ORGAN_BASS -> 122
     AdditiveDrumGenre.KOTO_PLUCK_SPEC -> 108
     AdditiveDrumGenre.CHURCH_CARILLON -> 114
+    AdditiveDrumGenre.KALIMBA_MBIRA -> 102
+    AdditiveDrumGenre.ANGKLUNG_BAMBOO -> 116
+    AdditiveDrumGenre.UDU_CLAY -> 96
+    AdditiveDrumGenre.WATERPHONE -> 124
     AdditiveDrumGenre.ANY -> 128
 }
 
@@ -197,6 +201,10 @@ fun MembraneDrumGenre.suggestedBpm(): Int = when (this) {
     MembraneDrumGenre.JAZZ_BRUSH_MEM -> 108
     MembraneDrumGenre.MIDDLE_EAST_DARBUKA -> 116
     MembraneDrumGenre.ANY -> 112
+    MembraneDrumGenre.BATA_CUBANO -> 108
+    MembraneDrumGenre.FORRO_ZABUMBA -> 124
+    MembraneDrumGenre.PERSIAN_TOMBAK -> 96
+    MembraneDrumGenre.GHANA_DRUMS -> 116
 }
 
 fun AfricanPercGenre.suggestedBpm(): Int = when (this) {
@@ -236,6 +244,8 @@ fun AsianPercGenre.suggestedBpm(): Int = when (this) {
     AsianPercGenre.THAI_PIPHAT -> 104
     AsianPercGenre.SHAKUHACHI_LOFI_ZEN -> 80
     AsianPercGenre.ANY -> 118
+    AsianPercGenre.KERALA_CHENDA -> 128
+    AsianPercGenre.BIANZHONG_COURT -> 80
 }
 
 data class KitShapingConfig(
@@ -249,7 +259,8 @@ data class PadRenderRecipe(
     val velocity: Int,
     val tailLimit: TailLimitMode,
     val masterColor: MasterColorMode,
-    val profile: SynthesisRenderProfile = SynthesisRenderProfile.ORIGINAL
+    val profile: SynthesisRenderProfile = SynthesisRenderProfile.ORIGINAL,
+    val referenceBalance: Boolean = false
 )
 
 data class KitTuning(val rootNote: Int, val scale: MusicalScale)
@@ -303,7 +314,8 @@ object KitShaper {
             checkCancelled()
             shapePreviewPad(
                 pads[index],
-                PadRenderRecipe(velocities[index], tailLimit, masterColor, profile),
+                PadRenderRecipe(velocities[index], tailLimit, masterColor, profile,
+                    referenceBalance = profile.expressive),
                 checkCancelled,
                 previewStandardRate = previewStandardRate
             ).also {
@@ -552,6 +564,18 @@ object KitShaper {
             out[index] = value.coerceIn(-1.0, 1.0).toFloat()
         }
         return out
+    }
+
+    // Conservative trims from 200 ms weighted archive medians (docs/fm-old-calibration.md).
+    // Apply after the soft limiter so velocity, drive and bright/dark contrasts stay intact.
+    // FM has its own voice ceilings. OLD and stored audio bypass this chain.
+    private fun referenceGain(pad: KitPad): Double = when {
+        pad.asianPercPatch != null -> .750  // -2.5 dB
+        pad.africanPercPatch != null -> .794 // -2 dB
+        pad.drumPatch != null || pad.sub808Patch != null -> .841 // -1.5 dB
+        pad.additivePatch != null -> .891 // -1 dB
+        pad.percPatch != null || pad.membranePatch != null || pad.malletPatch != null -> .944 // -0.5 dB
+        else -> 1.0
     }
 
     private fun voiceHeadroomDbfs(pad: KitPad): Float {
@@ -829,8 +853,10 @@ object KitShaper {
             polished, recipe?.masterColor ?: cfg.masterColor, sampleRate, checkCancelled, inPlace = true
         )
         val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.hybridPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?: pad.vintageDrumPatch?.level ?: pad.sub808Patch?.level ?: 1f
+        val balanced = recipe?.referenceBalance ?: (pad.pcm.isEmpty() && SynthesisRenderProfile.current.expressive)
+        val trim = if (balanced) referenceGain(pad) else 1.0
         val scaled = KitHeadroom.matchHeadroomFloat(colored, targetRmsDbfs = targetDbfs,
-            postGain = padGain.toDouble().coerceIn(0.0, 1.0), checkCancelled = checkCancelled, inPlace = true)
+            postGain = padGain.toDouble().coerceIn(0.0, 1.0) * trim, checkCancelled = checkCancelled, inPlace = true)
         pad.fmPatch?.takeIf { it.refined }?.let { fm ->
             val ceiling = fm.previewHeadroom.peak
             var peak = ceiling

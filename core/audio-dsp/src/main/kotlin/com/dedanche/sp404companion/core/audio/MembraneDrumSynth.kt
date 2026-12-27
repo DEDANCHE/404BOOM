@@ -23,7 +23,11 @@ enum class MembraneDrumGenre(
     ORCHESTRAL_TOM("Concert Toms & Timpani", "Timpani", "Tuned kettle resonators, pitch-bloom strikes & malleted rolls"),
     TABLA_DOHOL("Tabla, Dohol & Bass Drum", "Dohol", "High-tension center-weighted syahi modes & deep double-head thumps"),
     TAIKO_CINEMA("Taiko & Cinema Booms", "Taiko", "Massive cedar-shell taikos, tensioned booms & rim cracks"),
-    ROTO_OCTOBAN("Roto-Toms & Octobans", "Roto/Octo", "Open-shell tuned concert toms, negative pitch bloom, dry attacks & prog rolls")
+    ROTO_OCTOBAN("Roto-Toms & Octobans", "Roto/Octo", "Open-shell tuned concert toms, negative pitch bloom, dry attacks & prog rolls"),
+    BATA_CUBANO("Cuban Batá", "Batá", "Interlocking Iyá, Itótele and Okónkolo heads, palm mutes and sharp slaps"),
+    FORRO_ZABUMBA("Forró & Zabumba", "Forró", "Deep mallet pulse, short backbeat sticks and bright pandeiro strokes"),
+    PERSIAN_TOMBAK("Persian Tombak & Daf", "Tombak", "Low goblet tones, fingertip snaps, frame buzz and fast rolls"),
+    GHANA_DRUMS("Ghana Drum Ensemble", "Ghana", "Gome bass, open Sogo tones and high Kagan stick patterns")
 }
 
 enum class MembranePadRole {
@@ -97,6 +101,10 @@ private data class MembraneGenreProfile(
 
 private fun MembraneDrumGenre.profile(): MembraneGenreProfile = when (this) {
     MembraneDrumGenre.ANY -> MembraneGenreProfile()
+    MembraneDrumGenre.BATA_CUBANO -> MembraneGenreProfile(.96f, .05f, .06f, 1.08f, 1.04f, .01f, .94f)
+    MembraneDrumGenre.FORRO_ZABUMBA -> MembraneGenreProfile(1.03f, .09f, .02f, .96f, 1.05f, .03f, .86f)
+    MembraneDrumGenre.PERSIAN_TOMBAK -> MembraneGenreProfile(.98f, .04f, -.06f, 1.06f, 1.12f, -.02f, .82f)
+    MembraneDrumGenre.GHANA_DRUMS -> MembraneGenreProfile(.95f, .06f, .09f, 1.02f, 1.04f, .02f, 1.08f)
     MembraneDrumGenre.TAIKO_CINEMA -> MembraneGenreProfile(1.18f, .10f, .10f, .86f, .95f, .05f, 1.12f, DriveCharacter.TUBE_ASYMMETRIC)
     MembraneDrumGenre.FRAME_BODHRAN -> MembraneGenreProfile(.88f, .08f, -.04f, .98f, 1.10f, 0f, .90f)
     MembraneDrumGenre.ORCHESTRAL_TOM -> MembraneGenreProfile(1.28f, .06f, -.10f, .82f, .90f, -.02f)
@@ -170,7 +178,12 @@ object MembraneDrumSynth {
         val musicalRoot = 24 + Math.floorMod(rootNote, 12)
         val scalePool = List(24) { musicalRoot + (it / scale.intervals.size) * 12 + scale.intervals[it % scale.intervals.size] }
         val midi = scalePool[random.nextInt(scalePool.size)]
-        return buildPatch(g, role, midi, random.nextInt(16), musicalRoot, scale, random).validated()
+        val slot = if (g in CuratedGenreSets.legacyMembrane) random.nextInt(16) else {
+            val slots = membraneGenreBlueprint(g).slots
+            slots.indices.filter { slots[it].role == role }.randomOrNull(random) ?: -1
+        }
+        val p = buildPatch(g, role, midi, slot, musicalRoot, scale, random).validated()
+        return if (SynthesisRenderProfile.current.expressive) p.acousticStrike(slot, p.acousticSource("")) else p
     }
 
     fun generateRandomMembraneKit(
@@ -185,6 +198,7 @@ object MembraneDrumSynth {
         checked()
         val g = resolveGenre(genre, random)
         val blueprint = membraneGenreBlueprint(g)
+        val parts = if (SynthesisRenderProfile.current.expressive) g.acousticParts() else null
         val musicalRoot = 24 + Math.floorMod(rootNote, 12)
         val scalePool = List(24) { musicalRoot + (it / scale.intervals.size) * 12 + scale.intervals[it % scale.intervals.size] }
         val pads = blueprint.slots.mapIndexed { idx, slot ->
@@ -192,9 +206,13 @@ object MembraneDrumSynth {
             val jitter = if (idx > 0 && random.nextFloat() < 0.35f) 1 else 0
             val midi = scalePool[(slot.scaleDegree + jitter).coerceIn(0, scalePool.lastIndex)]
             val raw = buildPatch(g, slot.role, midi, idx, musicalRoot, scale, random)
-            val patch = raw.copy(decayMs = raw.decayMs * slot.decayMul).validated()
+            val alt = parts?.select(idx, raw.seed)
+            val instrument = alt?.membrane(raw, musicalRoot, scale)
+                ?: raw.copy(decayMs = raw.decayMs * slot.decayMul).validated()
+            val patch = if (parts == null) instrument else
+                instrument.acousticStrike(idx, alt?.source ?: instrument.acousticSource(slot.label))
             val renderedMidi = (69.0 + 12.0 * log2(patch.fundamentalHz / 440.0)).roundToInt()
-            val name = "${slot.label} ${Sub808Synth.noteName(renderedMidi)}"
+            val name = "${alt?.name ?: slot.label} ${Sub808Synth.noteName(renderedMidi)}"
             KitPad(padIndex = idx, name = name, pcm = ShortArray(0), membranePatch = patch)
         }
         val render: (Int, KitPad) -> KitPad = { _, pad ->
@@ -236,6 +254,14 @@ object MembraneDrumSynth {
 
         val blueprint = membraneGenreBlueprint(genre)
         val (decayMs, bloom, wire, drive) = when (genre) {
+            MembraneDrumGenre.BATA_CUBANO -> listOf(
+                rng.nextDouble(78.0, 130.0).toFloat(), .21f + .18f * rng.nextFloat(), 0f, .13f)
+            MembraneDrumGenre.FORRO_ZABUMBA -> listOf(
+                rng.nextDouble(98.0, 162.0).toFloat(), .17f + .14f * rng.nextFloat(), 0f, .16f)
+            MembraneDrumGenre.PERSIAN_TOMBAK -> listOf(
+                rng.nextDouble(105.0, 175.0).toFloat(), .14f + .20f * rng.nextFloat(), 0f, .09f)
+            MembraneDrumGenre.GHANA_DRUMS -> listOf(
+                rng.nextDouble(90.0, 156.0).toFloat(), .26f + .23f * rng.nextFloat(), 0f, .14f)
             MembraneDrumGenre.TAIKO_CINEMA -> listOf(
                 if (role == MembranePadRole.TAIKO_BOOM) 760f + rng.nextFloat() * 380f else 320f + rng.nextFloat() * 240f,
                 0.45f + rng.nextFloat() * 0.35f,
@@ -384,7 +410,7 @@ object MembraneDrumSynth {
                 else -> if (arche == 1 && role == MembranePadRole.DEEP_TOM) -1f else 1f
             }
         )
-        return MembraneCalibration.apply(patch, genre, midi, root, scale).withGenreProfile(genre)
+        return MembraneCalibration.apply(patch, genre, midi, root, scale, idx).withGenreProfile(genre)
     }
 
     fun renderPad(patch: MembraneDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray =

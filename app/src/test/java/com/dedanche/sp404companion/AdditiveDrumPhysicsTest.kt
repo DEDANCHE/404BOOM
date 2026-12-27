@@ -169,9 +169,10 @@ class AdditiveDrumPhysicsTest {
             assertNotEquals("$g generic tom", "Harm Tom Lo", k[8].name)
             assertNotEquals("$g generic shaker", "Spec Shaker", k[13].name)
         }
-        assertEquals("All 12 ADD genres should have unique clap names", 12, clapNames.size)
-        assertEquals("All 12 ADD genres should have unique tom names", 12, tomLoNames.size)
-        assertEquals("All 12 ADD genres should have unique shaker names", 12, shakerNames.size)
+        assertEquals(16, CuratedGenreSets.additive.size)
+        assertEquals("All ADD genres should have unique clap names", 16, clapNames.size)
+        assertEquals("All ADD genres should have unique tom names", 16, tomLoNames.size)
+        assertEquals("All ADD genres should have unique shaker names", 16, shakerNames.size)
     }
 
     @Test fun bellEigenmodesProduceTrueMinorThirdTierceAndGongBloomDelaysUpperShimmer() {

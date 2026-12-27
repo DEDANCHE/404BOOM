@@ -638,7 +638,9 @@ object HandPercSynth {
             driveCharacter = driveChar,
             vintageMode = vintage,
             seed = seed
-        ).withGenreProfile(g)
+        ).withGenreProfile(g).let { p ->
+            if (SynthesisRenderProfile.current.expressive) p.acousticStrike(0, p.acousticSource("")) else p
+        }
     }
 
     fun generateRandomPercKit(
@@ -665,6 +667,18 @@ object HandPercSynth {
         checked()
         val targetGenre = resolveGenre(genre, random)
         val rootMult = CaribbeanVoicing.rootMultiplier(rootNote)
+        val parts = if (referenceVoicing && SynthesisRenderProfile.current.expressive) targetGenre.acousticParts() else null
+        fun finish(pad: KitPad, voiced: HandPercPatch): KitPad {
+            checked()
+            val alt = parts?.select(pad.padIndex, voiced.seed)
+            // The input already carries the genre drive and resonance.
+            val instrument = alt?.latin(voiced, rootNote, scale) ?: voiced
+            val patch = if (parts == null) instrument else
+                instrument.acousticStrike(pad.padIndex, alt?.source ?: instrument.acousticSource(pad.name))
+            val pcm = if (pad.padIndex in activePadIndices) render(patch, checkCancelled = checked) else pad.pcm
+            return pad.copy(name = alt?.name ?: pad.name, pcm = pcm, percPatch = patch)
+        }
+
         if (targetGenre == HandPercGenre.SHATTA) {
             fun hit(index: Int, name: String, body: HandPercBody, art: HandPercArticulation, hz: Float, decay: Float): KitPad {
                 checked()
@@ -708,8 +722,7 @@ object HandPercSynth {
                 hit(14, "Low Tom", HandPercBody.CONGA, HandPercArticulation.MUFFLED, 110f, 110f),
                 hit(15, "Deep Surdo", HandPercBody.SURDO_TAMBORA, HandPercArticulation.OPEN, 55f, 320f)
             )
-            return pads.map { pad -> checked(); if (pad.padIndex in activePadIndices)
-                pad.copy(pcm = render(pad.percPatch!!, checkCancelled = checked)) else pad }
+            return pads.map { pad -> finish(pad, requireNotNull(pad.percPatch)) }
         }
         if (targetGenre == HandPercGenre.BELE || targetGenre == HandPercGenre.GWO_KA) {
             val kitTuneMult = CaribbeanVoicing.semiJitter(rootMult, 0.8, random)
@@ -745,8 +758,7 @@ object HandPercSynth {
                 ).withGenreProfile(targetGenre)
                 KitPad(idx, v.name, ShortArray(0), percPatch = patch)
             }
-            return pads.map { pad -> checked(); if (pad.padIndex in activePadIndices)
-                pad.copy(pcm = render(pad.percPatch!!, checkCancelled = checked)) else pad }
+            return pads.map { pad -> finish(pad, requireNotNull(pad.percPatch)) }
         }
 
         fun nextSeed(): Int = (random.nextLong() and 0x7FFFFFFFL).toInt().coerceAtLeast(1)
@@ -1143,8 +1155,7 @@ object HandPercSynth {
             checked()
             val original = checkNotNull(pad.percPatch)
             val patch = if (referenceVoicing) LatReferenceVoicing.forPad(pad.name, original, ::fitScaleHz) else original
-            val pcm = if (pad.padIndex in activePadIndices) render(patch, checkCancelled = checked) else pad.pcm
-            if (patch === original && pcm === pad.pcm) pad else pad.copy(pcm = pcm, percPatch = patch)
+            finish(pad, patch)
         }
         val activeCount = pads.count { it.padIndex in activePadIndices }
         val result = if (activeCount >= 4) AudioRenderWorkers.mapIndexed(pads, renderPad) else pads.mapIndexed(renderPad)

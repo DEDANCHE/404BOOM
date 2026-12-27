@@ -21,12 +21,25 @@ enum class FmHeadroom(val targetDbfs: Float, val peak: Float) {
     SNARE(-19.5f, .24f),
     GHOST(-26f, .09f),
     METAL(-22f, .16f),
-    PERCUSSION(-20f, .23f)
+    PERCUSSION(-20f, .23f),
+    // Kick + snare + closed hat + ghost stay below .85 even with aligned peaks.
+    BALANCED_KICK(-16.5f, .33f),
+    BALANCED_SNARE(-17.5f, .255f),
+    BALANCED_HAT(-19.5f, .17f),
+    BALANCED_METAL(-20f, .21f),
+    BALANCED_PERCUSSION(-18.5f, .28f)
 }
 
 val FmDrumPatch.previewHeadroom: FmHeadroom
     get() = when {
         ghost -> FmHeadroom.GHOST
+        referenceBalanced -> when (voice) {
+            DrumVoice.KICK -> FmHeadroom.BALANCED_KICK
+            DrumVoice.SNARE, DrumVoice.CLAP -> FmHeadroom.BALANCED_SNARE
+            DrumVoice.CLOSED_HAT -> FmHeadroom.BALANCED_HAT
+            DrumVoice.OPEN_HAT, DrumVoice.CYMBAL, DrumVoice.SHAKER -> FmHeadroom.BALANCED_METAL
+            else -> FmHeadroom.BALANCED_PERCUSSION
+        }
         voice == DrumVoice.KICK -> FmHeadroom.KICK
         voice == DrumVoice.SNARE || voice == DrumVoice.CLAP -> FmHeadroom.SNARE
         voice == DrumVoice.CLOSED_HAT || voice == DrumVoice.OPEN_HAT ||

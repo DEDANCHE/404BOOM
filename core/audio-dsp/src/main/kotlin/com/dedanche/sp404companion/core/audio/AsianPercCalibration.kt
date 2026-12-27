@@ -68,6 +68,26 @@ enum class AsianReferenceVoice(
     GONG_AGENG(
         AsianPercVoice.GAMELAN_BRONZE, doubleArrayOf(1.0, 0.805, 1.21, 2.12, 2.43, 3.25, 4.19),
         doubleArrayOf(1.0, 0.22, 0.07, 0.08, 0.08, 0.05, 0.04)
+    ),
+    CHENDA(
+        AsianPercVoice.TAIKO_BARREL, doubleArrayOf(1.000, 1.513, 2.191, 2.898, 3.554, 5.157, 6.449),
+        doubleArrayOf(1.000, 0.678, 0.377, 0.271, 0.176, 0.093, 0.052)
+    ),
+    UDAKU(
+        AsianPercVoice.JANGGU_HEAD, doubleArrayOf(1.000, 1.384, 1.996, 2.996, 4.007, 4.637, 6.032),
+        doubleArrayOf(1.000, 0.092, 0.059, 0.097, 0.083, 0.078, 0.101)
+    ),
+    BIANZHONG(
+        AsianPercVoice.GAMELAN_BRONZE, doubleArrayOf(1.000, 1.403, 1.933, 2.799, 3.670, 4.299, 5.739),
+        doubleArrayOf(1.000, 0.450, 0.145, 0.160, 0.030, 0.017, 0.004)
+    ),
+    TANGGU(
+        AsianPercVoice.TAIKO_BARREL, doubleArrayOf(1.000, 1.300, 2.031, 2.537, 3.383, 4.381, 5.963),
+        doubleArrayOf(1.000, 0.105, 0.059, 0.088, 0.031, 0.028, 0.009)
+    ),
+    LUO(
+        AsianPercVoice.OPERA_GONG, doubleArrayOf(1.000, 1.615, 2.025, 2.542, 3.520, 4.853, 6.080),
+        doubleArrayOf(1.000, 0.232, 0.295, 0.157, 0.138, 0.163, 0.082)
     )
 }
 
@@ -85,7 +105,8 @@ object AsianPercCalibration {
         rootNote: Int,
         scale: MusicalScale
     ): AsianPercPatch {
-        val reference = match(label, genre)?.takeIf { it.engineVoice == patch.voiceType } ?: return patch
+        val reference = (patch.referenceVoice ?: match(label, genre))
+            ?.takeIf { it.engineVoice == patch.voiceType } ?: return patch
         val hz = patch.fundamentalHz
         val decay = patch.decayMs
 
@@ -95,6 +116,9 @@ object AsianPercCalibration {
         }
 
         val voiced = when (reference) {
+            // Dedicated ensemble slots already carry these tunings and envelopes.
+            AsianReferenceVoice.CHENDA, AsianReferenceVoice.UDAKU, AsianReferenceVoice.BIANZHONG,
+            AsianReferenceVoice.TANGGU, AsianReferenceVoice.LUO -> patch
             AsianReferenceVoice.TAIKO -> patch.copy(
                 fundamentalHz = if (label == "Nagado Don") fit(69f, 129f) else hz,
                 decayMs = decay * 1.28f,

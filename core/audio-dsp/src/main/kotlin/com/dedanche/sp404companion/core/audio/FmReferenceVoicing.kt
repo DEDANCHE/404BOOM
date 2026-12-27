@@ -1,0 +1,80 @@
+package com.dedanche.sp404companion.core.audio
+
+/** Runs once on new refined patches. A saved patch already contains the full voicing. */
+internal fun FmDrumPatch.calibrateFm(genre: FmDrumGenre, slot: Int): FmDrumPatch {
+    val common = DrumReferences.machineMedian(voice)
+    val style = DrumReferences.fm(genre, voice)
+    val ref = style ?: common
+    val weight = if (style == null) 0f else style.count / (style.count + 3f)
+    val t95 = common.t95Ms + weight * (ref.t95Ms - common.t95Ms)
+    val front = (weight * (ref.first10Percent - common.first10Percent) / 30f).coerceIn(-1f, 1f)
+    val color = (weight * (ref.centroidHz.toFloat() / common.centroidHz - 1f)).coerceIn(-.8f, .8f)
+    val energy = (weight * (ref.weightedDbAtUnitPeak - common.weightedDbAtUnitPeak)).coerceIn(-4f, 4f)
+    val v = PadVariation.from(seed, slot)
+    val strike = .72f * v.force + .28f * front
+    val air = .65f * v.brightness + .35f * color
+    val hat = voice == DrumVoice.CLOSED_HAT || voice == DrumVoice.OPEN_HAT
+    val metal = hat || voice == DrumVoice.CYMBAL || voice == DrumVoice.SHAKER
+    val ring = when (voice) {
+        DrumVoice.TOM -> genre == FmDrumGenre.AMAPIANO_LOG || genre == FmDrumGenre.DUB_TECHNO
+        DrumVoice.CYMBAL -> articulation == VoiceArticulation.RIDE
+        DrumVoice.COWBELL, DrumVoice.PERC -> decayMs > 190f || genre == FmDrumGenre.AMBIENT_BELL
+        DrumVoice.KICK -> genre == FmDrumGenre.GABBER_DIST_FM || genre == FmDrumGenre.DUB_TECHNO
+        else -> false
+    }
+
+    // For an exponential amplitude envelope, 95% of the energy lies within 1.498 tau.
+    // Blend in that direction without replacing the original multi-operator envelope.
+    val relative = when {
+        ghost -> .62f
+        articulation == VoiceArticulation.PEDAL -> 1.23f
+        voice == DrumVoice.TOM && slot == 9 -> .78f
+        voice == DrumVoice.KICK && slot == 1 -> .83f
+        else -> 1f
+    }
+    val tau = (t95 * relative / 1.498f).coerceIn(20f, 1100f)
+    val pull = when {
+        ring -> .14f
+        voice == DrumVoice.KICK || voice == DrumVoice.SNARE -> .41f
+        voice == DrumVoice.CLAP || voice == DrumVoice.TOM -> .34f
+        else -> .29f
+    }
+    val anchor = (tau / decayMs).coerceIn(.24f, 1.65f)
+    val spread = when {
+        ghost -> .08f
+        metal -> .18f
+        voice == DrumVoice.KICK -> .105f
+        else -> .14f
+    }
+    val length = (1f + pull * (anchor - 1f)) * (1f + spread * v.length)
+    val body = decayMs * length
+    val noise = when {
+        noiseDecayMs <= 0f -> 0f // inherited carrier time
+        voice == DrumVoice.SNARE -> minOf(noiseDecayMs * length * (1f + .14f * v.texture),
+            body * if (ghost) .84f else 1.14f)
+        voice == DrumVoice.KICK -> minOf(noiseDecayMs * (1f - .17f * strike), body * .50f)
+        else -> noiseDecayMs * length * (1f + .10f * v.texture)
+    }
+    return copy(
+        referenceBalanced = true,
+        attackMs = attackMs * (1f - .30f * strike),
+        transientPunch = transientPunch + strike * if (ghost) .05f else .14f,
+        transientIndexBoost = transientIndexBoost * (1f + .24f * strike),
+        pitchDecayMs = if (voice == DrumVoice.KICK || voice == DrumVoice.TOM)
+            pitchDecayMs * (1f - .15f * strike) else pitchDecayMs,
+        decayMs = body,
+        noiseDecayMs = noise,
+        noiseMix = noiseMix * (1f + .13f * v.texture),
+        noiseHpHz = noiseHpHz * (1f + .12f * air),
+        toneHz = toneHz * (1f + .16f * air),
+        mod1DecayMs = mod1DecayMs * if (voice == DrumVoice.KICK) minOf(1f, length) else length,
+        mod2DecayMs = mod2DecayMs * (1f - .18f * strike),
+        op4DecayMs = op4DecayMs * (1f + .16f * v.texture),
+        mod1Index = mod1Index * (1f + .13f * air),
+        mod2Index = mod2Index * (1f + .18f * v.texture),
+        snareShellGain = snareShellGain?.times(1f - .15f * v.texture),
+        snareWireGain = snareWireGain?.times(1f + .17f * v.texture),
+        // Only a small density correction. Preserve the relative level of ghost notes.
+        level = if (ghost) level else (level * (1f - .014f * energy)).coerceAtMost(1f)
+    ).validated()
+}

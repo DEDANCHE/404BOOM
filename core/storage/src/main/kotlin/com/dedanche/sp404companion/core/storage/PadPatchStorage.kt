@@ -29,6 +29,7 @@ object PadPatchStorage {
             val render = JSONObject().put("velocity", it.velocity)
                 .put("tail", it.tailLimit.name).put("color", it.masterColor.name)
             if (it.profile != SynthesisRenderProfile.ORIGINAL) render.put("profile", it.profile.name)
+            if (it.referenceBalance) render.put("referenceBalance", true)
             wrapper.put("render", render)
         }
         return wrapper.toString()
@@ -82,7 +83,8 @@ object PadPatchStorage {
         if (velocity !in 1..127) return null
         PadRenderRecipe(velocity, TailLimitMode.valueOf(data.getString("tail")),
             MasterColorMode.valueOf(data.getString("color")),
-            if (data.has("profile")) SynthesisRenderProfile.valueOf(data.getString("profile")) else SynthesisRenderProfile.ORIGINAL)
+            if (data.has("profile")) SynthesisRenderProfile.valueOf(data.getString("profile")) else SynthesisRenderProfile.ORIGINAL,
+            referenceBalance = data.optBoolean("referenceBalance", false))
     }.getOrNull()
 
     private fun <T : Any> decode(data: JSONObject, key: String, type: Class<T>): T? {

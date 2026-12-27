@@ -101,7 +101,8 @@ data class FmDrumPatch(
     val metalSeed: Int = 0,
     val metalBaseHz: Float = 0f,
     val snareShellGain: Float? = null,
-    val snareWireGain: Float? = null
+    val snareWireGain: Float? = null,
+    val referenceBalanced: Boolean = false
 ) {
     val refined: Boolean get() = renderVersion == FmDrumSynth.REFINED_VERSION
 }

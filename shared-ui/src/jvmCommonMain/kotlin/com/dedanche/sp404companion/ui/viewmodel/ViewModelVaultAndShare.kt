@@ -713,7 +713,8 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
                 val resG = HybridDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
                     val rawPads = HybridDrumSynth.generateAtTempo(resG, decoded.rootNote, decoded.scale,
-                        seededRandom, activePadIndices = emptySet(), tempo = decoded.bpm, checkCancelled = checkCancelled)
+                        seededRandom, activePadIndices = emptySet(), tempo = decoded.bpm,
+                        varyStrikes = false, checkCancelled = checkCancelled)
                     val shaped = shapeLegacyPads(rawPads)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }
@@ -739,9 +740,15 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
             }
             5 -> {
                 val g = runCatching { AdditiveDrumGenre.valueOf(decoded.genreName) }.getOrElse { AdditiveDrumGenre.ANY }
-                val resG = AdditiveDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
+                val genreRandom = Random(seedInt xor 0x404B00)
+                val resG = if (exactPads == null && g == AdditiveDrumGenre.ANY) {
+                    CuratedGenreSets.legacyAdditive.random(genreRandom)
+                } else AdditiveDrumSynth.resolveGenre(g, genreRandom)
                 val slots = exactPads ?: run {
-                    val rawPads = AdditiveDrumSynth.generateRandomAdditiveKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
+                    val rawPads = SynthesisRenderProfile.at(SynthesisRenderProfile.ORIGINAL) {
+                        AdditiveDrumSynth.generateRandomAdditiveKit(resG, decoded.rootNote, decoded.scale, seededRandom,
+                            activePadIndices = emptySet(), checkCancelled = checkCancelled)
+                    }
                     val shaped = shapeLegacyPads(rawPads)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }
@@ -755,7 +762,10 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
                 val g = runCatching { HandPercGenre.valueOf(decoded.genreName) }.getOrElse { HandPercGenre.ANY }
                 val resG = HandPercSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
-                    val rawPads = HandPercSynth.generateRandomPercKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
+                    val rawPads = SynthesisRenderProfile.at(SynthesisRenderProfile.ORIGINAL) {
+                        HandPercSynth.generateRandomPercKit(resG, decoded.rootNote, decoded.scale, seededRandom,
+                            activePadIndices = emptySet(), checkCancelled = checkCancelled)
+                    }
                     val shaped = shapeLegacyPads(rawPads)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }
@@ -887,9 +897,15 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
             }
             12 -> {
                 val g = runCatching { MembraneDrumGenre.valueOf(decoded.genreName) }.getOrElse { MembraneDrumGenre.ANY }
-                val resG = MembraneDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
+                val genreRandom = Random(seedInt xor 0x404B00)
+                val resG = if (exactPads == null && g == MembraneDrumGenre.ANY) {
+                    CuratedGenreSets.legacyMembrane.random(genreRandom)
+                } else MembraneDrumSynth.resolveGenre(g, genreRandom)
                 val slots = exactPads ?: run {
-                    val rawPads = MembraneDrumSynth.generateRandomMembraneKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
+                    val rawPads = SynthesisRenderProfile.at(SynthesisRenderProfile.ORIGINAL) {
+                        MembraneDrumSynth.generateRandomMembraneKit(resG, decoded.rootNote, decoded.scale, seededRandom,
+                            activePadIndices = emptySet(), checkCancelled = checkCancelled)
+                    }
                     val shaped = shapeLegacyPads(rawPads)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }
@@ -903,7 +919,10 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
                 val g = runCatching { AfricanPercGenre.valueOf(decoded.genreName) }.getOrElse { AfricanPercGenre.ANY }
                 val resG = AfricanPercSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
-                    val rawPads = AfricanPercSynth.generateRandomAfricanPercKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
+                    val rawPads = SynthesisRenderProfile.at(SynthesisRenderProfile.ORIGINAL) {
+                        AfricanPercSynth.generateRandomAfricanPercKit(resG, decoded.rootNote, decoded.scale, seededRandom,
+                            activePadIndices = emptySet(), checkCancelled = checkCancelled)
+                    }
                     val shaped = shapeLegacyPads(rawPads)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }
@@ -915,9 +934,15 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
             }
             18 -> {
                 val g = runCatching { AsianPercGenre.valueOf(decoded.genreName) }.getOrElse { AsianPercGenre.ANY }
-                val resG = AsianPercSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
+                val genreRandom = Random(seedInt xor 0x404B00)
+                val resG = if (exactPads == null && g == AsianPercGenre.ANY) {
+                    CuratedGenreSets.legacyAsian.random(genreRandom)
+                } else AsianPercSynth.resolveGenre(g, genreRandom)
                 val slots = exactPads ?: run {
-                    val rawPads = AsianPercSynth.generateRandomAsianPercKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
+                    val rawPads = SynthesisRenderProfile.at(SynthesisRenderProfile.ORIGINAL) {
+                        AsianPercSynth.generateRandomAsianPercKit(resG, decoded.rootNote, decoded.scale, seededRandom,
+                            activePadIndices = emptySet(), checkCancelled = checkCancelled)
+                    }
                     val shaped = shapeLegacyPads(rawPads)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }
@@ -959,7 +984,10 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
                 val g = KitFlavor.fromSaved(decoded.genreName) ?: KitFlavor.RANDOM
                 val resG = KitGenerator.resolveFlavor(g, Random(seedInt xor 0x404B00))
                 val slots = exactPads ?: run {
-                    val rawPads = KitGenerator.generateRandomKit(resG, decoded.rootNote, decoded.scale, seededRandom, activePadIndices = emptySet(), checkCancelled = checkCancelled)
+                    val rawPads = SynthesisRenderProfile.at(SynthesisRenderProfile.ORIGINAL) {
+                        KitGenerator.generateRandomKit(resG, decoded.rootNote, decoded.scale, seededRandom,
+                            activePadIndices = emptySet(), checkCancelled = checkCancelled)
+                    }
                     val shaped = shapeLegacyPads(rawPads)
                     shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
                 }

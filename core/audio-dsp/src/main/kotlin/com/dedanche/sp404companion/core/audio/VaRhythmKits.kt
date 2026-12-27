@@ -218,7 +218,7 @@ object VaRhythmKits {
                     pad.patch.percMode == PercMode.CONGA -> sharedCongaScale
                     else -> null
                 }
-                voicePatch(pad.patch, flavor, random, fixedScale)
+                voicePatch(pad.patch, flavor, random, fixedScale, index)
             }
             KitPad(index, pad.name, ShortArray(0), pad.choke, drumPatch = patch)
         }
@@ -258,7 +258,8 @@ object VaRhythmKits {
         center: DrumPatch,
         flavor: KitFlavor,
         random: Random,
-        sharedScaleOverride: Float? = null
+        sharedScaleOverride: Float? = null,
+        slot: Int = 0
     ): DrumPatch {
         val style = flavor.baseStyle?.let { VaPatchGenerator.randomPatch(center.voice, it, random) }
         val reference = VaReference[flavor]
@@ -361,7 +362,7 @@ object VaRhythmKits {
         val decayRatio = (reference?.decayScale(center, decayScale, flavor) ?: decayScale) * random.between(.94, 1.06)
         val toneRatio = toneScale * (reference?.toneScale(center) ?: 1f)
         val punch = if (center.voice == KICK) reference?.kickPunch() ?: 0f else 0f
-        return center.copy(
+        val patch = center.copy(
             rhythmModel = flavor.rhythmModel,
             pitchHz = pitch,
             decayMs = center.decayMs * decayRatio,
@@ -387,6 +388,7 @@ object VaRhythmKits {
             clickLevel = click,
             seed = random.nextInt()
         ).validated()
+        return if (SynthesisRenderProfile.current.expressive) patch.varyVaStrike(slot) else patch
     }
 
     private fun Random.between(min: Double, max: Double): Float = nextDouble(min, max).toFloat()

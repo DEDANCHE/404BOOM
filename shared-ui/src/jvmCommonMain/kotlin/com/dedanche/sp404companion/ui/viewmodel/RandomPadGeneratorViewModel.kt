@@ -318,7 +318,8 @@ class RandomPadGeneratorViewModel(
     val availablePercGenres: List<HandPercGenre> = HandPercGenre.entries.toList()
     val availableMembraneGenres: List<MembraneDrumGenre> = MembraneDrumGenre.entries.toList()
     val availableAfricanPercGenres: List<AfricanPercGenre> = AfricanPercGenre.entries.toList()
-    val availableAsianPercGenres: List<AsianPercGenre> = AsianPercGenre.entries.toList()
+    val availableAsianPercGenres: List<AsianPercGenre> =
+        AsianPercGenre.entries.filterNot { it == AsianPercGenre.ANY } + AsianPercGenre.ANY
     val availableMalletGenres: List<MalletGenre> = MalletGenre.entries.toList()
 
     init {
