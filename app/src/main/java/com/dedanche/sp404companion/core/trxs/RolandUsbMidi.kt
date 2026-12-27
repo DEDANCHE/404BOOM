@@ -43,6 +43,7 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
         private const val MIN_USER_TONE = 624
         private const val MAX_USER_TONE = 1023
         private const val MAX_SAMPLE_ADDR = 0x03FFFFFF
+        private const val OPEN_DEVICE_TIMEOUT_MS = 5_000L
 
         fun rolandChecksum(data: ByteArray): Byte {
             var sum = 0
@@ -164,6 +165,44 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
             return
         }
         requestHardwareKit(info, machine, targetSlot, progressCallback, completionCallback)
+    }
+
+    private fun openDeviceWithTimeout(
+        mm: MidiManager,
+        deviceInfo: MidiDeviceInfo,
+        handler: Handler,
+        onFailure: (String) -> Unit,
+        onOpened: (MidiDevice) -> Unit
+    ) {
+        val settled = AtomicBoolean(false)
+        val timeoutRunnable = Runnable {
+            if (settled.compareAndSet(false, true)) {
+                transferInProgress.set(false)
+                onFailure("Timed out opening USB MIDI device.")
+            }
+        }
+        handler.postDelayed(timeoutRunnable, OPEN_DEVICE_TIMEOUT_MS)
+        try {
+            mm.openDevice(deviceInfo, { midiDevice: MidiDevice? ->
+                handler.removeCallbacks(timeoutRunnable)
+                if (!settled.compareAndSet(false, true)) {
+                    if (midiDevice != null) runCatching { midiDevice.close() }
+                    return@openDevice
+                }
+                if (midiDevice == null) {
+                    transferInProgress.set(false)
+                    handler.post { onFailure("Failed to open USB MIDI device.") }
+                    return@openDevice
+                }
+                onOpened(midiDevice)
+            }, handler)
+        } catch (e: Exception) {
+            handler.removeCallbacks(timeoutRunnable)
+            if (settled.compareAndSet(false, true)) {
+                transferInProgress.set(false)
+                handler.post { onFailure("Failed to open USB MIDI device: ${e.message}") }
+            }
+        }
     }
 
     private val transferInProgress = AtomicBoolean(false)
@@ -383,14 +422,12 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
 
         val handler = Handler(Looper.getMainLooper())
 
-        try {
-        mm.openDevice(deviceInfo, { midiDevice: MidiDevice? ->
-            if (midiDevice == null) {
-                transferInProgress.set(false)
-                handler.post { completionCallback(false, "Failed to open USB MIDI device") }
-                return@openDevice
-            }
-
+        openDeviceWithTimeout(
+            mm,
+            deviceInfo,
+            handler,
+            onFailure = { msg -> completionCallback(false, msg) }
+        ) { midiDevice ->
             try {
                 Thread {
                     var inputPort: MidiInputPort? = null
@@ -595,10 +632,6 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                 runCatching { midiDevice.close() }
                 handler.post { completionCallback(false, "Failed to start USB MIDI transfer thread: ${t.message}") }
             }
-        }, Handler(Looper.getMainLooper()))
-        } catch (e: Exception) {
-            transferInProgress.set(false)
-            handler.post { completionCallback(false, "Failed to open USB MIDI device: ${e.message}") }
         }
     }
 
@@ -618,14 +651,12 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
             return
         }
         val mainHandler = Handler(Looper.getMainLooper())
-        try {
-        mgr.openDevice(deviceInfo, { midiDevice ->
-            if (midiDevice == null) {
-                transferInProgress.set(false)
-                mainHandler.post { completionCallback(false, null, "Failed to open USB MIDI device.") }
-                return@openDevice
-            }
-
+        openDeviceWithTimeout(
+            mgr,
+            deviceInfo,
+            mainHandler,
+            onFailure = { msg -> completionCallback(false, null, msg) }
+        ) { midiDevice ->
             try {
                 Thread {
                     var inputPort: MidiInputPort? = null
@@ -705,10 +736,6 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                 runCatching { midiDevice.close() }
                 mainHandler.post { completionCallback(false, null, "Failed to start USB MIDI transfer thread: ${t.message}") }
             }
-        }, Handler(Looper.getMainLooper()))
-        } catch (e: Exception) {
-            transferInProgress.set(false)
-            mainHandler.post { completionCallback(false, null, "Failed to open USB MIDI device: ${e.message}") }
         }
     }
 

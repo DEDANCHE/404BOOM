@@ -8,6 +8,7 @@ object NativeAudio {
     external fun service(handle: Long): Int
     external fun suspend(handle: Long, pause: Boolean)
     external fun device(handle: Long, deviceId: Int)
+    external fun outputDevices(): Array<String>
     external fun load(handle: Long, pcm: ShortArray, hat: Int, stereo: Boolean, expressive: Boolean = false, strike: Int = 0): Long
     external fun damp(handle: Long, sampleId: Long, ms: Int): Boolean
     external fun loadMallet(

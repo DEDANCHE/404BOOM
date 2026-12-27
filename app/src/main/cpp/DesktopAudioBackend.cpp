@@ -1,10 +1,14 @@
 #include "AudioEngine.h"
+#include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -473,14 +477,35 @@ private:
         AudioQueueDispose(queue, true);
     }
 #elif defined(BOOM_HAVE_ALSA)
+    static std::vector<std::pair<int, std::string>> enumerateAlsaCards() {
+        std::vector<std::pair<int, std::string>> result;
+        int card = -1;
+        while (snd_card_next(&card) >= 0 && card >= 0) {
+            char* name = nullptr;
+            std::string label;
+            if (snd_card_get_name(card, &name) >= 0 && name) {
+                label = name;
+                std::free(name);
+            } else {
+                label = "ALSA Card " + std::to_string(card);
+            }
+            result.emplace_back(card, std::move(label));
+        }
+        return result;
+    }
+
     void runAlsaLoop() {
         constexpr int32_t blockFrames = 512;
         snd_pcm_t* pcm = nullptr;
         const int devId = activeDeviceId.load(std::memory_order_acquire);
         if (devId > 0) {
-            const std::string devName = "plughw:" + std::to_string(devId - 1) + ",0";
-            if (snd_pcm_open(&pcm, devName.c_str(), SND_PCM_STREAM_PLAYBACK, 0) < 0) {
-                pcm = nullptr;
+            const auto cards = enumerateAlsaCards();
+            const size_t idx = static_cast<size_t>(devId - 1);
+            if (idx < cards.size()) {
+                const std::string devName = "plughw:" + std::to_string(cards[idx].first) + ",0";
+                if (snd_pcm_open(&pcm, devName.c_str(), SND_PCM_STREAM_PLAYBACK, 0) < 0) {
+                    pcm = nullptr;
+                }
             }
         }
         if (!pcm && (snd_pcm_open(&pcm, "default", SND_PCM_STREAM_PLAYBACK, 0) < 0 || !pcm)) {
@@ -568,6 +593,72 @@ private:
 
 std::unique_ptr<AudioStreamBackend> createPlatformAudioBackend(Engine& engine) {
     return std::make_unique<DesktopAudioBackend>(engine);
+}
+
+std::vector<std::string> listPlatformOutputDevices() {
+#ifdef _WIN32
+    static const PROPERTYKEY kFriendlyNameKey = {
+        { 0xa45c254e, 0xdf1c, 0x4efd, { 0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0 } },
+        14
+    };
+    std::vector<std::string> devices;
+    const HRESULT comHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    IMMDeviceEnumerator* enumerator = nullptr;
+    IMMDeviceCollection* collection = nullptr;
+    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                   __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator))) && enumerator) {
+        if (SUCCEEDED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &collection)) && collection) {
+            UINT count = 0;
+            if (SUCCEEDED(collection->GetCount(&count))) {
+                devices.reserve(count);
+                for (UINT i = 0; i < count; ++i) {
+                    IMMDevice* device = nullptr;
+                    std::string name;
+                    if (SUCCEEDED(collection->Item(i, &device)) && device) {
+                        IPropertyStore* store = nullptr;
+                        if (SUCCEEDED(device->OpenPropertyStore(STGM_READ, &store)) && store) {
+                            PROPVARIANT var;
+                            PropVariantInit(&var);
+                            if (SUCCEEDED(store->GetValue(kFriendlyNameKey, &var)) && var.vt == VT_LPWSTR && var.pwszVal) {
+                                const int needed = WideCharToMultiByte(CP_UTF8, 0, var.pwszVal, -1, nullptr, 0, nullptr, nullptr);
+                                if (needed > 1) {
+                                    name.resize(static_cast<size_t>(needed - 1));
+                                    WideCharToMultiByte(CP_UTF8, 0, var.pwszVal, -1, name.data(), needed - 1, nullptr, nullptr);
+                                }
+                            }
+                            PropVariantClear(&var);
+                            store->Release();
+                        }
+                        device->Release();
+                    }
+                    if (name.empty()) {
+                        name = "WASAPI Device " + std::to_string(i + 1);
+                    }
+                    devices.push_back(std::move(name));
+                }
+            }
+            collection->Release();
+        }
+        enumerator->Release();
+    }
+    if (SUCCEEDED(comHr)) CoUninitialize();
+    return devices;
+#elif defined(BOOM_HAVE_ALSA)
+    std::vector<std::string> devices;
+    int card = -1;
+    while (snd_card_next(&card) >= 0 && card >= 0) {
+        char* name = nullptr;
+        if (snd_card_get_name(card, &name) >= 0 && name) {
+            devices.emplace_back(name);
+            std::free(name);
+        } else {
+            devices.emplace_back("ALSA Card " + std::to_string(card));
+        }
+    }
+    return devices;
+#else
+    return {};
+#endif
 }
 
 } // namespace boom

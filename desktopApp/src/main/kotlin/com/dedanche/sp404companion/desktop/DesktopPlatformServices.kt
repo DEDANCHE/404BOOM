@@ -5,6 +5,7 @@ import com.dedanche.sp404companion.core.audio.DecodedAudio
 import com.dedanche.sp404companion.core.audio.GrooveTempo
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
+import com.dedanche.sp404companion.core.audio.NativeAudio
 import com.dedanche.sp404companion.core.audio.PcmResampler
 import com.dedanche.sp404companion.core.audio.PreviewAudioRouting
 import com.dedanche.sp404companion.core.audio.WavFileDecoder
@@ -103,14 +104,20 @@ class DesktopAudioPlatformBridge(
         fallbackAudio.setPreferredMixerName(preferredDeviceName)
     }
 
-    override fun listOutputDevices(): List<String> = runCatching {
-        val lineInfo = DataLine.Info(SourceDataLine::class.java, null)
-        AudioSystem.getMixerInfo().mapNotNull { info ->
-            runCatching {
-                if (AudioSystem.getMixer(info).isLineSupported(lineInfo)) info.name else null
-            }.getOrNull()
-        }.distinct()
-    }.getOrDefault(emptyList())
+    override fun listOutputDevices(): List<String> {
+        if (NativeAudio.isAvailable) {
+            val nativeDevices = runCatching { NativeAudio.outputDevices().toList() }.getOrNull()
+            if (!nativeDevices.isNullOrEmpty()) return nativeDevices
+        }
+        return runCatching {
+            val lineInfo = DataLine.Info(SourceDataLine::class.java, null)
+            AudioSystem.getMixerInfo().mapNotNull { info ->
+                runCatching {
+                    if (AudioSystem.getMixer(info).isLineSupported(lineInfo)) info.name else null
+                }.getOrNull()
+            }.distinct()
+        }.getOrDefault(emptyList())
+    }
 
     override fun selectedOutputDeviceName(): String? = preferredDeviceName
 
@@ -359,6 +366,13 @@ class JvmSp404UsbBackend(
         return if (windowsReservedFolderRegex.matches(cleaned)) "_$cleaned" else cleaned
     }
 
+    private fun writeFileSynced(file: File, bytes: ByteArray) {
+        FileOutputStream(file).use { out ->
+            out.write(bytes)
+            out.fd.sync()
+        }
+    }
+
     override suspend fun exportUnzippedToFolder(
         folder: PlatformFolderDestination, folderName: String, bankChar: Char, genreTag: String,
         suggestedBpm: Int, pads: List<KitPad>, formats: Set<WavBitFormat>, engineTag: String,
@@ -380,6 +394,7 @@ class JvmSp404UsbBackend(
         stagingDir.mkdirs()
         val activeFormats = WavBitFormat.normalizeExports(formats).ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
         val multiFmt = activeFormats.size > 1
+        val createdSubDirs = linkedSetOf<File>()
         var seq = reserveSeq(pads.count { it.pcm.isNotEmpty() } * activeFormats.size)
         var written = 0
         try {
@@ -388,20 +403,24 @@ class JvmSp404UsbBackend(
                 if (pad.pcm.isEmpty()) return@forEachIndexed
                 val wavs = Sp404LocalZipBuilder.encodePadWavs(pad, pads, activeFormats, exportStereo, shapingConfig, "$bankChar/$genreTag", idx)
                 for (fmt in activeFormats) {
-                    val outDir = if (multiFmt) File(stagingDir, fmt.folderName).apply { mkdirs() } else stagingDir
+                    val outDir = if (multiFmt) File(stagingDir, fmt.folderName).apply { mkdirs(); createdSubDirs.add(this) } else stagingDir
                     val name = Sp404LocalZipBuilder.formatExportWavName(engineTag, pad, idx, seq++)
-                    File(outDir, name).writeBytes(checkNotNull(wavs[fmt]))
+                    writeFileSynced(File(outDir, name), checkNotNull(wavs[fmt]))
                     written++
                 }
             }
-            File(stagingDir, "README.txt").writeText(
-                Sp404LocalZipBuilder.buildKitReadme(bankChar, genreTag, suggestedBpm, pads, activeFormats, exportStereo)
+            writeFileSynced(
+                File(stagingDir, "README.txt"),
+                Sp404LocalZipBuilder.buildKitReadme(bankChar, genreTag, suggestedBpm, pads, activeFormats, exportStereo).toByteArray(Charsets.UTF_8)
             )
+            for (subDir in createdSubDirs) PcmStorageIo.syncDirectory(subDir)
+            PcmStorageIo.syncDirectory(stagingDir)
             try {
                 Files.move(stagingDir.toPath(), targetDir.toPath(), StandardCopyOption.ATOMIC_MOVE)
             } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
                 Files.move(stagingDir.toPath(), targetDir.toPath())
             }
+            PcmStorageIo.syncDirectory(root)
         } catch (t: Throwable) {
             stagingDir.deleteRecursively()
             throw t

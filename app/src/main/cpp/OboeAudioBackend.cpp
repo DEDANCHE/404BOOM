@@ -180,4 +180,8 @@ std::unique_ptr<AudioStreamBackend> createPlatformAudioBackend(Engine& engine) {
     return std::make_unique<OboeAudioBackend>(engine);
 }
 
+std::vector<std::string> listPlatformOutputDevices() {
+    return {};
+}
+
 } // namespace boom

@@ -393,7 +393,7 @@ private fun DesktopAppRoot(
             viewModel.restoreVault(file?.let(::FileDocumentSource))
         },
         onLaunchAudioImport = {
-            val picker = FileDialog(null as Frame?, "Import Audio Samples", FileDialog.LOAD)
+            val picker = FileDialog(window as Frame?, "Import Audio Samples", FileDialog.LOAD)
             try {
                 picker.isMultipleMode = true
                 picker.isVisible = true

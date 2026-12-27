@@ -95,6 +95,8 @@ object Sid6581Kit {
     private fun program(patch: ChipDrumPatch, velocity: Int): Program {
         val writes = ArrayList<Write>()
         val duration = patch.decayMs.toDouble()
+        val hasArp = patch.arpSemitones.size > 1
+        val arpStepMs = 1000.0 / ((if (patch.tickRateHz > 0f) patch.tickRateHz.coerceIn(15f, 240f).toDouble() else 60.0) / patch.arpTickDiv.coerceIn(1, 4))
         val refined = patch.usesRefinedSid
         val cycleTimed = patch.usesCycleTimedSid
         val isClap = patch.voice == DrumVoice.CLAP && patch.waveform == noise
@@ -204,17 +206,35 @@ object Sid6581Kit {
             for (step in 0..steps) {
                 val fraction = if (steps == 0) 0.0 else step.toDouble() / steps
                 val remaining = 1.0 - fraction
-                val hz = patch.baseHz * 2.0.pow(patch.pitchSweepSemi * remaining * remaining / 12.0)
-                frequency(fraction * sweepMs, 0, Sid6581.frequencyWord(hz))
-                if (ringMod || sync) frequency(fraction * sweepMs, 2, Sid6581.frequencyWord(hz * patch.ringModRatio))
-                if (bellPulse) frequency(fraction * sweepMs, 1, Sid6581.frequencyWord(hz * 1.51))
+                val tMs = fraction * sweepMs
+                val arpSemi = if (hasArp) chipArpOffsetSemis(patch, tMs / 1000.0) else 0.0
+                val hz = patch.baseHz * 2.0.pow((patch.pitchSweepSemi * remaining * remaining + arpSemi) / 12.0)
+                frequency(tMs, 0, Sid6581.frequencyWord(hz))
+                if (ringMod || sync) frequency(tMs, 2, Sid6581.frequencyWord(hz * patch.ringModRatio))
+                if (bellPulse) frequency(tMs, 1, Sid6581.frequencyWord(hz * 1.51))
                 if (duty > 0.0) {
                     val pulseDuty = when {
                         sidestick -> 0.23 - 0.10 * fraction
                         patch.dutyCycleEnd >= 0f -> duty + (patch.dutyCycleEnd - duty) * fraction
                         else -> duty
                     }
-                    pulseWidth(fraction * sweepMs, 0, pulseDuty)
+                    pulseWidth(tMs, 0, pulseDuty)
+                }
+            }
+            if (hasArp) {
+                var tick = 1
+                while (true) {
+                    val tMs = tick * arpStepMs
+                    if (tMs >= duration) break
+                    if (steps == 0 || tMs > sweepMs) {
+                        val rem = if (sweepMs > 0.0) (1.0 - tMs / sweepMs).coerceAtLeast(0.0) else 0.0
+                        val arpSemi = chipArpOffsetSemis(patch, tMs / 1000.0)
+                        val hz = patch.baseHz * 2.0.pow((patch.pitchSweepSemi * rem * rem + arpSemi) / 12.0)
+                        frequency(tMs, 0, Sid6581.frequencyWord(hz))
+                        if (ringMod || sync) frequency(tMs, 2, Sid6581.frequencyWord(hz * patch.ringModRatio))
+                        if (bellPulse) frequency(tMs, 1, Sid6581.frequencyWord(hz * 1.51))
+                    }
+                    tick++
                 }
             }
             if (noiseSnare && noiseEnabled) {

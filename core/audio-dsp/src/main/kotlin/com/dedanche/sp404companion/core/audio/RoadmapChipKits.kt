@@ -241,9 +241,6 @@ object Ay38910Kit {
             }
             var noiseSample = -1.0
             var toneLp = 0.0
-            var previousInput = 0.0
-            var previousOutput = 0.0
-            val dcAlpha = exp(-2.0 * PI * 24.0 / INTERNAL_RATE)
 
             for (i in 0 until internalFrames) {
                 if ((i and 1023) == 0) checked()
@@ -329,10 +326,7 @@ object Ay38910Kit {
                     toneLp += toneAlpha * (rawInput - toneLp)
                     toneLp
                 } else rawInput
-                val output = input - previousInput + dcAlpha * previousOutput
-                previousInput = input
-                previousOutput = output
-                pcm[i] = output.toFloat()
+                pcm[i] = input.toFloat()
             }
             finishStandaloneChipRender(pcm, outputRate, checked)
         }
@@ -477,9 +471,6 @@ object Huc6280Kit {
             }
             var noiseSample = -1.0
             var toneLp = 0.0
-            var previousInput = 0.0
-            var previousOutput = 0.0
-            val dcAlpha = exp(-2.0 * PI * 9.0 / INTERNAL_RATE)
 
             for (i in 0 until internalFrames) {
                 if ((i and 1023) == 0) checked()
@@ -538,10 +529,7 @@ object Huc6280Kit {
                     toneLp += toneAlpha * (rawInput - toneLp)
                     toneLp
                 } else rawInput
-                val output = input - previousInput + dcAlpha * previousOutput
-                previousInput = input
-                previousOutput = output
-                pcm[i] = output.toFloat()
+                pcm[i] = input.toFloat()
             }
             finishStandaloneChipRender(pcm, outputRate, checked)
         }

@@ -276,6 +276,24 @@ class RegisterChipKitsTest {
         }
     }
 
+    @Test fun legacyRegisterChipsRenderArpSemitonesDistinctly() {
+        val arpChips = listOf(
+            ChipDrumGenre.SID_6581_PAL,
+            ChipDrumGenre.NES_NTSC,
+            ChipDrumGenre.GAMEBOY_DMG,
+            ChipDrumGenre.MEGA_DRIVE_PSG
+        )
+        for (genre in arpChips) {
+            val bell = ChipDrumSynth.generateRandomChipKit(genre, 36, scale, Random(404), emptySet())[11]
+            val basePatch = checkNotNull(bell.chipPatch)
+            assertFalse("Expected tonal patch for $genre pad 11", basePatch.waveform.isNoiseOnly)
+            val flatPcm = ChipDrumSynth.render(basePatch.copy(arpSemitones = intArrayOf(0)), 127) {}
+            val arpPcm = ChipDrumSynth.render(basePatch.copy(arpSemitones = intArrayOf(0, 7, 12)), 127) {}
+            assertTrue("Expected non-silent arp PCM for $genre", arpPcm.any { it.toInt() != 0 })
+            assertFalse("Expected arpSemitones to audibly alter PCM on $genre", flatPcm.contentEquals(arpPcm))
+        }
+    }
+
     @Test fun aStyledKitPreservesItsGenreAndExactPadSnapshots() {
         val genre = ChipDrumGenre.SID_BOOM_BAP
         val seed = 0x6581

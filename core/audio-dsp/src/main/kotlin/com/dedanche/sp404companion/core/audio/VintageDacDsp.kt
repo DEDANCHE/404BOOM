@@ -224,10 +224,13 @@ object VintageDacDsp {
         val safeHoldMs = if (holdMs.isFinite()) holdMs.coerceAtLeast(0f) else 0f
         val holdSamples = ((safeHoldMs / 1000f) * sampleRate).toInt().coerceAtMost(pcm.size)
         val tauSamples = ((decayMs / 1000f) * sampleRate).coerceAtLeast(1f)
+        val step = exp(-1.0 / tauSamples.toDouble())
+        var env = 1.0
         for (i in holdSamples until pcm.size) {
             RenderCancellation.checkpoint(i)
-            val env = kotlin.math.exp(-(i - holdSamples).toFloat() / tauSamples)
-            pcm[i] *= env
+            pcm[i] = (pcm[i] * env).toFloat()
+            env *= step
+            if (env < 1e-18) env = 0.0
         }
     }
 

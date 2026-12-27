@@ -419,7 +419,7 @@ object SynthKnobBank {
             if ((p.pokeyProgramVersion != 0 || p.ay38910 || p.huc6280 || p.saa1099 || p.amigaPaula) && list.size <= 5) {
                 list += spec("chp.punch", "PUNCH", -100f, 100f, "%", bipolar = true)
             }
-            if (!noiseOnly && (p.ay38910 || p.huc6280 || p.saa1099 || p.amigaPaula || p.pokeyProgramVersion != 0) && list.size <= 5) {
+            if (!noiseOnly && list.size <= 5) {
                 list += spec("chp.arp", "ARP", 0f, 4f, "arp", isInt = true)
             }
             list += spec("chp.attack", "ATTACK", 0.1f, 30f, "ms", logScale = true)

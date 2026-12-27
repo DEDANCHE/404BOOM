@@ -147,6 +147,8 @@ object NesChipKit {
     fun program(patch: ChipDrumPatch, velocity: Int): NesPadProgram {
         val writes = mutableListOf<NesRegisterWrite>()
         val duration = patch.decayMs.toDouble()
+        val hasArp = patch.arpSemitones.size > 1
+        val arpStepMs = 1000.0 / ((if (patch.tickRateHz > 0f) patch.tickRateHz.coerceIn(15f, 240f).toDouble() else 60.0) / patch.arpTickDiv.coerceIn(1, 4))
         fun at(ms: Double) = (ms * CLOCK / 1000.0).roundToInt()
         fun write(cycle: Int, address: Int, value: Int) {
             writes += NesRegisterWrite(cycle, address, value)
@@ -173,10 +175,7 @@ object NesChipKit {
             val retunes = if (patch.pitchSweepSemi == 0f) 1 else 6
             val stepMs = minOf(duration / 8, patch.pitchDecayMs / 4.0).coerceAtLeast(0.5)
             val previousPulseHigh = IntArray(2) { -1 }
-            for (i in 0 until retunes) {
-                val cycle = at(i * stepMs)
-                val semitones = patch.pitchSweepSemi * (retunes - 1 - i) / maxOf(1, retunes - 1)
-                val hz = patch.baseHz * StrictMath.pow(2.0, semitones / 12.0)
+            fun writeToneAt(cycle: Int, hz: Double) {
                 if (triangle) {
                     val period = (CLOCK / (32.0 * hz)).roundToInt().minus(1).coerceIn(2, 2047)
                     write(cycle, 0x400A, period and 255)
@@ -196,6 +195,25 @@ object NesChipKit {
                             previousPulseHigh[channel] = high
                         }
                     }
+                }
+            }
+            for (i in 0 until retunes) {
+                val tMs = i * stepMs
+                val semitones = patch.pitchSweepSemi * (retunes - 1 - i) / maxOf(1, retunes - 1)
+                val arpSemi = if (hasArp) chipArpOffsetSemis(patch, tMs / 1000.0) else 0.0
+                val hz = patch.baseHz * StrictMath.pow(2.0, (semitones + arpSemi) / 12.0)
+                writeToneAt(at(tMs), hz)
+            }
+            if (hasArp) {
+                var tick = 1
+                while (true) {
+                    val tMs = tick * arpStepMs
+                    if (tMs >= duration) break
+                    if (retunes == 1 || tMs > (retunes - 1) * stepMs) {
+                        val hz = patch.baseHz * StrictMath.pow(2.0, chipArpOffsetSemis(patch, tMs / 1000.0) / 12.0)
+                        writeToneAt(at(tMs), hz)
+                    }
+                    tick++
                 }
             }
         }

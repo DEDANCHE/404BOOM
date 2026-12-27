@@ -108,6 +108,8 @@ object MegaDrivePsgKit {
     private fun program(patch: ChipDrumPatch, velocity: Int): Program {
         val writes = ArrayList<Write>()
         val duration = patch.decayMs.toDouble()
+        val hasArp = patch.arpSemitones.size > 1
+        val arpStepMs = 1000.0 / ((if (patch.tickRateHz > 0f) patch.tickRateHz.coerceIn(15f, 240f).toDouble() else 60.0) / patch.arpTickDiv.coerceIn(1, 4))
         var noisePrime: NoisePrime? = null
         var noiseRetune: NoiseRetune? = null
         fun write(ms: Double, value: Int) {
@@ -146,36 +148,54 @@ object MegaDrivePsgKit {
         val hasNoise = patch.waveform != square
         if (!patch.waveform.isNoiseOnly && toneAttenuation < 15) {
             val sweepTime = minOf(duration * 0.72, patch.pitchDecayMs.toDouble())
-            fun pitch(channel: Int, ratio: Double, span: Double = sweepTime) {
-                val steps = if (patch.pitchSweepSemi == 0f) 1 else (span / 2.0).roundToInt().coerceIn(4, 24)
-                var previousPeriod = -1
-                for (step in 0..steps) {
-                    val fraction = step.toDouble() / steps
-                    val remaining = 1.0 - fraction
-                    val hz = patch.baseHz * ratio * StrictMath.pow(2.0, patch.pitchSweepSemi * remaining * remaining / 12.0)
-                    val period = tonePeriod(hz)
-                    if (period != previousPeriod) {
-                        tone(span * fraction, channel, period)
-                        previousPeriod = period
-                    }
-                }
-            }
-            pitch(0, 1.0)
             val body = when {
                 !hasNoise -> duration
                 patch.voice == DrumVoice.KICK -> duration * 0.88
                 patch.voice == DrumVoice.RIMSHOT -> duration * 0.76
                 else -> duration * 0.40
             }
+            val bongo = patch.voice == DrumVoice.TOM
+            val muted = bongo && patch.articulation == VoiceArticulation.MUTED
+            val toneBody = if (muted) body * 0.62 else body
+            fun pitch(channel: Int, ratio: Double, span: Double = sweepTime, arpEndMs: Double = 0.0) {
+                val steps = if (patch.pitchSweepSemi == 0f) 1 else (span / 2.0).roundToInt().coerceIn(4, 24)
+                var previousPeriod = -1
+                for (step in 0..steps) {
+                    val fraction = step.toDouble() / steps
+                    val remaining = 1.0 - fraction
+                    val tMs = span * fraction
+                    val arpSemi = if (hasArp) chipArpOffsetSemis(patch, tMs / 1000.0) else 0.0
+                    val hz = patch.baseHz * ratio * StrictMath.pow(2.0, (patch.pitchSweepSemi * remaining * remaining + arpSemi) / 12.0)
+                    val period = tonePeriod(hz)
+                    if (period != previousPeriod) {
+                        tone(tMs, channel, period)
+                        previousPeriod = period
+                    }
+                }
+                if (hasArp && arpEndMs > 0.0) {
+                    var tick = 1
+                    while (true) {
+                        val tMs = tick * arpStepMs
+                        if (tMs >= arpEndMs) break
+                        if (patch.pitchSweepSemi == 0f || tMs > span) {
+                            val arpSemi = chipArpOffsetSemis(patch, tMs / 1000.0)
+                            val period = tonePeriod(patch.baseHz * ratio * StrictMath.pow(2.0, arpSemi / 12.0))
+                            if (period != previousPeriod) {
+                                tone(tMs, channel, period)
+                                previousPeriod = period
+                            }
+                        }
+                        tick++
+                    }
+                }
+            }
+            pitch(0, 1.0, arpEndMs = toneBody)
             val curve = when (patch.voice) {
                 DrumVoice.RIMSHOT, DrumVoice.PERC -> 1.55
                 DrumVoice.KICK -> 1.28
                 DrumVoice.TOM -> 0.88
                 else -> 1.0
             }
-            val bongo = patch.voice == DrumVoice.TOM
-            val muted = bongo && patch.articulation == VoiceArticulation.MUTED
-            val toneBody = if (muted) body * 0.62 else body
             envelope(0, 0.0, toneBody, toneAttenuation, curve)
             if (bongo) {
                 val slap = patch.articulation == VoiceArticulation.SLAP
@@ -187,26 +207,26 @@ object MegaDrivePsgKit {
                     slap -> 2
                     else -> 4
                 }
-                pitch(1, if (slap) 2.38 else 1.56, minOf(sweepTime, accent * 0.8))
+                pitch(1, if (slap) 2.38 else 1.56, minOf(sweepTime, accent * 0.8), arpEndMs = accent)
                 envelope(1, 0.0, accent, toneAttenuation + accentAttenuation, curve = 1.6)
             } else if (patch.voice == DrumVoice.COWBELL && !hasNoise) {
                 val overtoneStart = minOf(1.35, duration * 0.06)
-                pitch(1, 1.51)
-                pitch(2, 2.37, minOf(sweepTime, duration * 0.32))
+                pitch(1, 1.51, arpEndMs = duration * 0.72)
+                pitch(2, 2.37, minOf(sweepTime, duration * 0.32), arpEndMs = duration * 0.40)
                 envelope(1, 0.0, duration * 0.72, velocityAttenuation + 3)
                 envelope(2, overtoneStart, duration * 0.40 - overtoneStart, velocityAttenuation + 4, curve = 1.55)
             } else if (patch.voice == DrumVoice.PERC && !hasNoise) {
                 // Multi-channel PSG unison detune thickens square claves & blocks with subtle beating.
                 val detuneStart = minOf(1.2, duration * 0.04)
-                pitch(1, 1.007)
+                pitch(1, 1.007, arpEndMs = duration * 0.85)
                 envelope(1, detuneStart, duration * 0.85 - detuneStart, (toneAttenuation + 4).coerceAtMost(14), curve = 1.45)
             } else if (patch.voice == DrumVoice.RIMSHOT) {
                 // Short metallic 1.49x overtone on ch1 reinforces PSG rimshot snap without muddying noise.
-                pitch(1, 1.49, minOf(sweepTime, duration * 0.35))
+                pitch(1, 1.49, minOf(sweepTime, duration * 0.35), arpEndMs = duration * 0.38)
                 envelope(1, 0.0, duration * 0.38, (toneAttenuation + 4).coerceAtMost(14), curve = 1.65)
             } else if (!hasNoise && patch.voice == DrumVoice.KICK && patch.baseHz < 126f) {
                 // Authentic Sega SN76489 sub-bass technique: Tone 2 clocks 16-shift periodic noise at 8x baseHz (sub-octave).
-                pitch(2, 8.0)
+                pitch(2, 8.0, arpEndMs = duration)
                 write(0.0, 0xE3)
                 envelope(3, 0.0, duration, (toneAttenuation + 2).coerceAtMost(14), curve = 1.22)
             }

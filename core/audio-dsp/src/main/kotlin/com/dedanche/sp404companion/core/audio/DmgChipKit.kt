@@ -132,6 +132,8 @@ object DmgChipKit {
     private fun program(patch: ChipDrumPatch, velocity: Int): List<Write> {
         val writes = ArrayList<Write>()
         val duration = patch.decayMs.toDouble()
+        val hasArp = patch.arpSemitones.size > 1
+        val arpStepMs = 1000.0 / ((if (patch.tickRateHz > 0f) patch.tickRateHz.coerceIn(15f, 240f).toDouble() else 60.0) / patch.arpTickDiv.coerceIn(1, 4))
         fun write(ms: Double, address: Int, value: Int) {
             writes += Write(toCycles(ms), address, value)
         }
@@ -173,19 +175,44 @@ object DmgChipKit {
         val base = patch.baseHz.toDouble()
         val startingHz = base * StrictMath.pow(2.0, patch.pitchSweepSemi / 12.0)
         val sweepTime = minOf(patch.pitchDecayMs.toDouble(), duration * 0.68)
-        fun retune(low: Int, wave: Boolean, ratio: Double, lengthFlag: Int, nativeSweep: KickSweep? = null) {
-            pitch(0.0, low, startingHz * ratio, wave, lengthFlag or 0x80)
-            if (patch.pitchSweepSemi == 0f) return
-            if (nativeSweep != null) {
-                // Keep negate set after using a downward sweep, then land on the tuned note.
-                writes += Write(nativeSweep.stopCycle, 0xFF10, 8)
-                pitch(sweepTime, low, base * ratio, wave, lengthFlag)
+        fun retune(low: Int, wave: Boolean, ratio: Double, lengthFlag: Int, nativeSweep: KickSweep? = null, noteEndMs: Double = duration) {
+            val arp0 = if (hasArp) chipArpOffsetSemis(patch, 0.0) else 0.0
+            val initialHz = if (arp0 == 0.0) startingHz else startingHz * StrictMath.pow(2.0, arp0 / 12.0)
+            pitch(0.0, low, initialHz * ratio, wave, lengthFlag or 0x80)
+            if (!hasArp) {
+                if (patch.pitchSweepSemi == 0f) return
+                if (nativeSweep != null) {
+                    // Keep negate set after using a downward sweep, then land on the tuned note.
+                    writes += Write(nativeSweep.stopCycle, 0xFF10, 8)
+                    pitch(sweepTime, low, base * ratio, wave, lengthFlag)
+                    return
+                }
+                for (step in 1..6) {
+                    val remaining = (6 - step) / 6.0
+                    val hz = base * StrictMath.pow(2.0, patch.pitchSweepSemi * remaining * remaining / 12.0)
+                    pitch(sweepTime * step / 6, low, hz * ratio, wave, lengthFlag)
+                }
                 return
             }
-            for (step in 1..6) {
-                val remaining = (6 - step) / 6.0
-                val hz = base * StrictMath.pow(2.0, patch.pitchSweepSemi * remaining * remaining / 12.0)
-                pitch(sweepTime * step / 6, low, hz * ratio, wave, lengthFlag)
+            if (patch.pitchSweepSemi != 0f) {
+                for (step in 1..6) {
+                    val remaining = (6 - step) / 6.0
+                    val tMs = sweepTime * step / 6
+                    val arpSemi = chipArpOffsetSemis(patch, tMs / 1000.0)
+                    val hz = base * StrictMath.pow(2.0, (patch.pitchSweepSemi * remaining * remaining + arpSemi) / 12.0)
+                    pitch(tMs, low, hz * ratio, wave, lengthFlag)
+                }
+            }
+            var tick = 1
+            while (true) {
+                val tMs = tick * arpStepMs
+                if (tMs >= noteEndMs) break
+                if (patch.pitchSweepSemi == 0f || tMs > sweepTime) {
+                    val arpSemi = chipArpOffsetSemis(patch, tMs / 1000.0)
+                    val hz = base * StrictMath.pow(2.0, arpSemi / 12.0)
+                    pitch(tMs, low, hz * ratio, wave, lengthFlag)
+                }
+                tick++
             }
         }
 
@@ -198,7 +225,7 @@ object DmgChipKit {
             }
             val (lengthValue, lengthFlag) = length(64, duration)
             if (pulseMask and 1 != 0) {
-                val sweep = if (patch.voice == DrumVoice.KICK && patch.pitchSweepSemi > 0f) {
+                val sweep = if (!hasArp && patch.voice == DrumVoice.KICK && patch.pitchSweepSemi > 0f) {
                     kickSweep(periodFor(startingHz, false), periodFor(base, false), toCycles(sweepTime))
                 } else null
                 write(0.0, 0xFF10, sweep?.register ?: 0)
@@ -235,7 +262,7 @@ object DmgChipKit {
             write(0.0, 0xFF1A, 0x80)
             write(0.0, 0xFF1B, lengthValue)
             write(0.0, 0xFF1C, if (hasNoise && !isHybridKick) 0x40 else 0x20)
-            retune(0xFF1D, true, 1.0, lengthFlag)
+            retune(0xFF1D, true, 1.0, lengthFlag, noteEndMs = waveDuration)
             if (!hasNoise || isHybridKick) {
                 val firstStep = if (patch.voice == DrumVoice.KICK) 0.58 else 0.40
                 attenuate(waveDuration * firstStep, 0x40)

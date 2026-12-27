@@ -686,6 +686,7 @@ class LocalKitStorage(private val filesDir: File) {
             list.add(StoredPadSlot(index = idx, kitPad = PadPatchStorage.restore(pad, obj.optString("patch")), isLocked = obj.optBoolean("isLocked", false)))
         }
         for ((k, v) in pendingSaved) savedPads[k] = v
+        list.sortBy { it.index }
         return list
     }
 

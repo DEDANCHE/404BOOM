@@ -506,6 +506,44 @@ int main() {
         CHECK(oldBank.finished && out[7498]==0.f && std::abs(out[7499]-.3f)<1e-6f);
         mixer.reset();CHECK(provisional.refs==0 && layers.refs==0);
     }
+    {
+        Mixer mixer;
+        Sample openHat, pedalHat;
+        openHat.id=77; openHat.hat=1; openHat.pcm.assign(4800,.20f); openHat.refs=1;
+        pedalHat.id=78; pedalHat.hat=3; pedalHat.pcm.assign(4800,0.f);
+        Command play; play.kind=Kind::Play; play.group=4; play.sample=&openHat;
+        CHECK(mixer.enqueue(play));
+        std::array<float,1200> out{};
+        mixer.render(out.data(),100);
+        CHECK(std::abs(out[99]-.20f)<1e-6f);
+        Command damp; damp.kind=Kind::Damp; damp.dampId=77; damp.dampFrames=2400;
+        CHECK(mixer.enqueue(damp));
+        mixer.render(out.data(),1200);
+        const float midAmp=out[1199];
+        CHECK(midAmp>.09f && midAmp<.11f);
+        play.sample=&pedalHat; pedalHat.refs=1;
+        CHECK(mixer.enqueue(play));
+        std::array<float,500> choked{};
+        tracking=true; mixer.render(choked.data(),choked.size()); tracking=false;
+        CHECK(std::abs(choked[0]-midAmp)<.002f && choked[0]<.105f);
+        CHECK(choked[383]>0.f && choked[383]<.002f && choked[384]==0.f && openHat.refs==0);
+
+        mixer.reset();
+        openHat.refs=1;
+        play.sample=&openHat;
+        CHECK(mixer.enqueue(play));
+        mixer.render(out.data(),64);
+        damp.dampFrames=128;
+        CHECK(mixer.enqueue(damp));
+        mixer.render(out.data(),32);
+        damp.dampFrames=2000;
+        CHECK(mixer.enqueue(damp));
+        std::array<float,128> keepShort{};
+        tracking=true; mixer.render(keepShort.data(),keepShort.size()); tracking=false;
+        CHECK(keepShort[95]>0.f && keepShort[96]==0.f && openHat.refs==0);
+        mixer.reset();
+        CHECK(openHat.refs==0 && pedalHat.refs==0);
+    }
     CHECK(allocations==0);
     std::puts("PASS: frame offsets, arbitrary buffers, choke isolation, steal fades, swing, SPSC concurrency, live 808 pitch/gates, MLT and FM layers/headroom, vibraphone pedal, FM hat choke, zero callback allocations");
 }

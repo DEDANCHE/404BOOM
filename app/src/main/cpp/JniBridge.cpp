@@ -25,6 +25,61 @@ extern "C" JNIEXPORT jint JNICALL Java_com_dedanche_sp404companion_core_audio_Na
 extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_suspend(JNIEnv*, jobject, jlong h, jboolean pause) {
     auto* ep = ptr(h); if (!ep) return; auto& e = *ep; std::lock_guard<std::mutex> lock(e.control); e.suspend(pause);
 }
+static jstring utf8ToJString(JNIEnv* env, const std::string& utf8) {
+    std::vector<jchar> utf16;
+    utf16.reserve(utf8.size());
+    size_t i = 0;
+    while (i < utf8.size()) {
+        uint32_t cp = 0;
+        const unsigned char b0 = static_cast<unsigned char>(utf8[i]);
+        if (b0 < 0x80) {
+            cp = b0;
+            i += 1;
+        } else if ((b0 & 0xE0) == 0xC0 && i + 1 < utf8.size()) {
+            const unsigned char b1 = static_cast<unsigned char>(utf8[i + 1]);
+            cp = ((b0 & 0x1Fu) << 6) | (b1 & 0x3Fu);
+            i += 2;
+        } else if ((b0 & 0xF0) == 0xE0 && i + 2 < utf8.size()) {
+            const unsigned char b1 = static_cast<unsigned char>(utf8[i + 1]);
+            const unsigned char b2 = static_cast<unsigned char>(utf8[i + 2]);
+            cp = ((b0 & 0x0Fu) << 12) | ((b1 & 0x3Fu) << 6) | (b2 & 0x3Fu);
+            i += 3;
+        } else if ((b0 & 0xF8) == 0xF0 && i + 3 < utf8.size()) {
+            const unsigned char b1 = static_cast<unsigned char>(utf8[i + 1]);
+            const unsigned char b2 = static_cast<unsigned char>(utf8[i + 2]);
+            const unsigned char b3 = static_cast<unsigned char>(utf8[i + 3]);
+            cp = ((b0 & 0x07u) << 18) | ((b1 & 0x3Fu) << 12) | ((b2 & 0x3Fu) << 6) | (b3 & 0x3Fu);
+            i += 4;
+        } else {
+            cp = 0xFFFDu;
+            i += 1;
+        }
+        if (cp <= 0xFFFFu) {
+            utf16.push_back(static_cast<jchar>(cp));
+        } else {
+            cp -= 0x10000u;
+            utf16.push_back(static_cast<jchar>(0xD800u | (cp >> 10)));
+            utf16.push_back(static_cast<jchar>(0xDC00u | (cp & 0x3FFu)));
+        }
+    }
+    return env->NewString(utf16.data(), static_cast<jsize>(utf16.size()));
+}
+
+extern "C" JNIEXPORT jobjectArray JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_outputDevices(JNIEnv* env, jobject) {
+    jclass stringClass = env->FindClass("java/lang/String");
+    if (!stringClass) return nullptr;
+    const auto devices = boom::listPlatformOutputDevices();
+    jobjectArray out = env->NewObjectArray(static_cast<jsize>(devices.size()), stringClass, nullptr);
+    if (!out) return nullptr;
+    for (size_t i = 0; i < devices.size(); ++i) {
+        jstring label = utf8ToJString(env, devices[i]);
+        if (!label) return nullptr;
+        env->SetObjectArrayElement(out, static_cast<jsize>(i), label);
+        env->DeleteLocalRef(label);
+    }
+    return out;
+}
+
 extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_device(JNIEnv*, jobject, jlong h, jint device) {
     auto* ep = ptr(h); if (!ep) return; auto& e = *ep; std::lock_guard<std::mutex> lock(e.control); e.setDevice(device);
 }

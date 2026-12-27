@@ -10,6 +10,7 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -30,6 +31,7 @@ public:
 };
 
 std::unique_ptr<AudioStreamBackend> createPlatformAudioBackend(Engine& engine);
+std::vector<std::string> listPlatformOutputDevices();
 
 class Engine final {
     std::unique_ptr<AudioStreamBackend> backend;

@@ -73,3 +73,18 @@ jobs:
 
       - name: Run native C++ tests
         run: ctest --test-dir build-native --output-on-failure
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install ALSA development headers
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
+
+      - name: Configure and build Linux Desktop JNI + ALSA library
+        run: |
+          cmake -S app/src/main/cpp -B build-desktop-linux -DCMAKE_BUILD_TYPE=Release -DBOOM_BUILD_DESKTOP_JNI=ON
+          cmake --build build-desktop-linux --target boom_audio
+          nm -D build-desktop-linux/libboom_audio.so | grep -q snd_pcm_open

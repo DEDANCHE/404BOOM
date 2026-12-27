@@ -171,6 +171,10 @@ object NesPadRenderer {
         }
 
         private var lastSweptHz = baseHz
+        private val invClock = 1.0 / Nes2A03.CLOCK_HZ
+        private val ratio2 = if (isBellLike) 1.48 else 1.005
+        private val fmModRatio = if (isBellLike) 3.14 else 2.0
+        private val namcoDetunes = DoubleArray(8) { 1.0 + (it - 3.5) * 0.0045 }
         private var vrc7ModIndex = 3.2
         private val vrc7DecayStep = kotlin.math.exp(-1.0 / (Nes2A03.CLOCK_HZ * 0.032))
         private var vrc7Sample = 0.0
@@ -185,33 +189,49 @@ object NesPadRenderer {
             } else if (lastSweptHz != baseHz) {
                 lastSweptHz = baseHz
             }
-            val sweptHz = lastSweptHz
+            val f1 = lastSweptHz * invClock
             cycleCount++
-            val f1 = sweptHz / Nes2A03.CLOCK_HZ
-            val ratio2 = if (isBellLike) 1.48 else 1.005
-            pulsePhase = (pulsePhase + f1) % 1.0
-            pulse2Phase = (pulse2Phase + f1 * ratio2) % 1.0
-            sawPhase = (sawPhase + f1) % 1.0
-            fmPhase = (fmPhase + f1) % 1.0
-            fmModPhase = (fmModPhase + f1 * (if (isBellLike) 3.14 else 2.0)) % 1.0
-            if (profile == NesExpansionProfile.VRC7 && !isNoiseOnly) {
-                vrc7ModIndex *= vrc7DecayStep
-                if ((cycleCount % 36L) == 0L) {
-                    val mod = maxOf(0.0, SynthAudioCommon.fastSinRad(2.0 * PI * fmModPhase))
-                    vrc7Sample = SynthAudioCommon.fastSinRad(2.0 * PI * fmPhase + vrc7ModIndex * mod) * fmVolume * 0.24
+            when (profile) {
+                NesExpansionProfile.VRC6 -> if (!isNoiseOnly) {
+                    pulsePhase += f1; if (pulsePhase >= 1.0) pulsePhase -= 1.0
+                    pulse2Phase += f1 * ratio2; if (pulse2Phase >= 1.0) pulse2Phase -= 1.0
+                    sawPhase += f1; if (sawPhase >= 1.0) sawPhase -= 1.0
                 }
-            }
-            if (profile == NesExpansionProfile.NAMCO_163) {
-                for (ch in namcoPhases.indices) {
-                    val detune = 1.0 + (ch - 3.5) * 0.0045
-                    namcoPhases[ch] = (namcoPhases[ch] + f1 * detune) % 1.0
+                NesExpansionProfile.VRC7 -> if (!isNoiseOnly) {
+                    fmPhase += f1; if (fmPhase >= 1.0) fmPhase -= 1.0
+                    fmModPhase += f1 * fmModRatio; if (fmModPhase >= 1.0) fmModPhase -= 1.0
+                    vrc7ModIndex *= vrc7DecayStep
+                    if ((cycleCount % 36L) == 0L) {
+                        val mod = maxOf(0.0, SynthAudioCommon.fastSinRad(2.0 * PI * fmModPhase))
+                        vrc7Sample = SynthAudioCommon.fastSinRad(2.0 * PI * fmPhase + vrc7ModIndex * mod) * fmVolume * 0.24
+                    }
                 }
-            }
-            if (++sunsoftNoiseDiv >= 64) {
-                sunsoftNoiseDiv = 0
-                val bit = (sunsoftLfsr xor (sunsoftLfsr shr 3)) and 1
-                sunsoftLfsr = (sunsoftLfsr ushr 1) or (bit shl 16)
-                if (sunsoftLfsr == 0) sunsoftLfsr = 0x1A555
+                NesExpansionProfile.MMC5 -> if (!isNoiseOnly) {
+                    pulsePhase += f1; if (pulsePhase >= 1.0) pulsePhase -= 1.0
+                    pulse2Phase += f1 * ratio2; if (pulse2Phase >= 1.0) pulse2Phase -= 1.0
+                }
+                NesExpansionProfile.NAMCO_163 -> if (!isNoiseOnly) {
+                    for (ch in namcoPhases.indices) {
+                        var p = namcoPhases[ch] + f1 * namcoDetunes[ch]
+                        if (p >= 1.0) p -= 1.0
+                        namcoPhases[ch] = p
+                    }
+                }
+                NesExpansionProfile.SUNSOFT_5B -> {
+                    if (!isNoiseOnly) {
+                        pulsePhase += f1; if (pulsePhase >= 1.0) pulsePhase -= 1.0
+                        if (isBellLike) {
+                            pulse2Phase += f1 * ratio2; if (pulse2Phase >= 1.0) pulse2Phase -= 1.0
+                        }
+                    }
+                    if (++sunsoftNoiseDiv >= 64) {
+                        sunsoftNoiseDiv = 0
+                        val bit = (sunsoftLfsr xor (sunsoftLfsr shr 3)) and 1
+                        sunsoftLfsr = (sunsoftLfsr ushr 1) or (bit shl 16)
+                        if (sunsoftLfsr == 0) sunsoftLfsr = 0x1A555
+                    }
+                }
+                NesExpansionProfile.NONE -> Unit
             }
         }
 
