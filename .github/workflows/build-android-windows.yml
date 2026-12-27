@@ -2,7 +2,7 @@ name: Windows Desktop Portable
 
 on:
   push:
-    branches: [ main, audit/android-desktop-404boom ]
+    branches: [ main ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -35,6 +35,14 @@ jobs:
       - name: Run Desktop JVM tests, build native audio, and create distributable
         shell: pwsh
         run: .\gradlew.bat :desktopApp:test :desktopApp:buildDesktopNativeAudio :desktopApp:createDistributable --no-daemon --stacktrace
+
+      - name: Build and run native C++ core tests (MSVC)
+        shell: pwsh
+        run: |
+          cmake --build desktopApp/build/cmake-desktop --config Release --target audio_core_tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir desktopApp/build/cmake-desktop -C Release --output-on-failure
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package Windows portable ZIP
         shell: pwsh

@@ -238,9 +238,15 @@ fun RandomPadGeneratorViewModel.recallBankSnapshot(isSlotB: Boolean): Boolean {
         val banks = snap.collectorBanks.toMutableList()
         val idx = snap.activeCollectorBankIndex.coerceIn(0, banks.lastIndex.coerceAtLeast(0))
         if (idx !in banks.indices) return false
+        if (banks[idx].any { it.collectorRecovery != null || it.collectorMemoryDeferred }) {
+            _state.update { it.copy(statusMessage = "ERR: PROTECTED OR DEFERRED COLLECTOR PAD") }
+            return false
+        }
         banks[idx] = target
-        val totalBytes = banks.sumOf { b -> b.sumOf { it.kitPad.pcm.size.toLong() * 2L + (it.kitPad.stereoPcm?.size ?: 0).toLong() * 2L } }
-        if (totalBytes > 48L * 1024L * 1024L) {
+        val totalBytes = banks.sumOf { b ->
+            b.sumOf { com.dedanche.sp404companion.core.storage.LocalKitStorage.collectorPadPcmBytes(it.kitPad) }
+        }
+        if (totalBytes > com.dedanche.sp404companion.core.storage.LocalKitStorage.COLLECTOR_PCM_LIMIT_BYTES) {
             _state.update { it.copy(statusMessage = "ERR: COLLECTOR MEMORY LIMIT (48 MiB)") }
             return false
         }
@@ -281,6 +287,7 @@ fun RandomPadGeneratorViewModel.recallBankSnapshot(isSlotB: Boolean): Boolean {
             else -> base
         }
     }
+    if (tab != 20) updateHistoryForTab(tab, restored)
     persistAsync()
     return true
 }
@@ -531,7 +538,8 @@ fun RandomPadGeneratorViewModel.setSelectedPadKnob(
     playPreview: Boolean = true,
     persist: Boolean = true,
     recordUndo: Boolean = true,
-    targetPad: Int? = null
+    targetPad: Int? = null,
+    midiCcUndoKey: String? = null
 ) {
     val snap = _state.value
     if (!isPadGridTab(snap.activeTab)) return
@@ -574,7 +582,12 @@ fun RandomPadGeneratorViewModel.setSelectedPadKnob(
             return@launch
         }
         val applied = withContext(Dispatchers.Main.immediate) {
-            commitSinglePadEdit(tab, collectorBankIdx, padIdx, slot, shaped, msg, recordUndo = recordUndo)
+            commitSinglePadEdit(tab, collectorBankIdx, padIdx, slot, shaped, msg, recordUndo = recordUndo).also { ok ->
+                if (ok && midiCcUndoKey != null) {
+                    lastMidiCcUndoKey = midiCcUndoKey
+                    lastMidiCcUndoAtMs = com.dedanche.sp404companion.ui.screens.PlatformClock.uptimeMillis()
+                }
+            }
         }
         if (applied) {
             if (playPreview) previewPlayer.playPad(shaped)
@@ -604,13 +617,11 @@ fun RandomPadGeneratorViewModel.applyMidiCcToSelectedPadKnob(
     val now = com.dedanche.sp404companion.ui.screens.PlatformClock.uptimeMillis()
     val undoKey = "${snap.activeTab}:${snap.activeCollectorBankIndex}:$index:${mapped.specId}"
     val shouldRecordUndo = lastMidiCcUndoKey != undoKey || (now - lastMidiCcUndoAtMs) > 1200L
-    lastMidiCcUndoKey = undoKey
-    lastMidiCcUndoAtMs = now
     viewModelScope.launch(Dispatchers.Main.immediate) {
         setLiveTriggerStatus("CC$ccNumber -> $knobLabel ($value0To127)")
         if (_state.value.activePads.getOrNull(index) !== slot) return@launch
         setSelectedPadKnob(mapped.specId, mapped.normalized, playPreview = !snap.isGroovePlaying, persist = true,
-            recordUndo = shouldRecordUndo, targetPad = index)
+            recordUndo = shouldRecordUndo, targetPad = index, midiCcUndoKey = undoKey)
     }
     return true
 }

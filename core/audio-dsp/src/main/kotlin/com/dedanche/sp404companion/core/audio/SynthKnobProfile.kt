@@ -379,7 +379,7 @@ object SynthKnobBank {
                 p.waveform == ChipWaveform.PULSE_75
             val extra = when {
                 p.hasRegisterNoiseBlend -> spec("chp.noise", "NOISE", 0f, 100f, "%")
-                p.waveform == ChipWaveform.SID_RING_MOD || p.voice == DrumVoice.RIMSHOT -> spec("chp.ring", "RING", 0.25f, 8f)
+                p.waveform == ChipWaveform.SID_RING_MOD || (p.sid6581 && p.voice == DrumVoice.RIMSHOT) || (p.sid8580 && p.voice == DrumVoice.RIMSHOT && p.waveform == ChipWaveform.PULSE_12_5) -> spec("chp.ring", "RING", 0.25f, 8f)
                 isPulse -> spec("chp.duty", "DUTY", 5f, 95f, "%")
                 else -> spec("chp.pdec", "P.DEC", 2f, 300f, "ms", logScale = true)
             }
@@ -405,22 +405,26 @@ object SynthKnobBank {
                 list += spec("pitch", "PITCH", minHz, maxHz, "Hz", logScale = true)
             }
             list += spec("decay", "DECAY", 20f, 1200f, "ms", logScale = true)
-            list += spec("chp.sweep", "SWEEP", -24f, 42f, "st", bipolar = true)
-            list += spec("chp.pdec", "P.DEC", 2f, 300f, "ms", logScale = true)
+            if (!noiseOnly || (p.megaDrivePsg && p.waveform == ChipWaveform.LFSR_7BIT)) {
+                list += spec("chp.sweep", "SWEEP", -24f, 42f, "st", bipolar = true)
+                list += spec("chp.pdec", "P.DEC", 2f, 300f, "ms", logScale = true)
+            }
             if (hasNoiseOsc && !noiseOnly) {
                 list += spec("chp.lfsr", "LFSR", 300f, 48000f, "Hz", logScale = true)
             }
             if (p.hasRegisterNoiseBlend) {
                 list += spec("chp.noise", "NOISE", 0f, 100f, "%")
             }
-            if (p.amigaPaula && !noiseOnly && list.size <= 5) {
+            if (p.amigaPaula && list.size <= 5) {
                 list += spec("tone", "LED", 800f, 12000f, "Hz", logScale = true)
-            }
-            if ((p.pokeyProgramVersion != 0 || p.ay38910 || p.huc6280 || p.saa1099 || p.amigaPaula) && list.size <= 5) {
-                list += spec("chp.punch", "PUNCH", -100f, 100f, "%", bipolar = true)
+            } else if (noiseOnly && (p.ay38910 || p.huc6280 || p.saa1099) && list.size <= 5) {
+                list += spec("tone", "TONE", 400f, 16000f, "Hz", logScale = true)
             }
             if (!noiseOnly && list.size <= 5) {
                 list += spec("chp.arp", "ARP", 0f, 4f, "arp", isInt = true)
+            }
+            if ((p.pokeyProgramVersion != 0 || p.ay38910 || p.huc6280 || p.saa1099 || p.amigaPaula) && list.size <= 5) {
+                list += spec("chp.punch", "PUNCH", -100f, 100f, "%", bipolar = true)
             }
             list += spec("chp.attack", "ATTACK", 0.1f, 30f, "ms", logScale = true)
             list += spec("chp.level", "LEVEL", 0f, 100f, "%")

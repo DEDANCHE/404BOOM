@@ -328,18 +328,19 @@ object MegaDrivePsgKit {
     private fun ticks(ms: Double): Int = (ms * CLOCK / (1000 * DIVIDER)).roundToInt()
 
     fun render(patch: ChipDrumPatch, velocity: Int, checkCancelled: () -> Unit): ShortArray = OfflineFloatAdmission.run {
+        val p = patch.validated()
         val checked = chipCancellation(checkCancelled)
         val rate = OfflineRenderRate.current
-        if (velocity <= 0 || patch.level <= 0f) return@run FloatRenderCapture.silence(rate / 10)
-        val source = sample(program(patch, velocity), ticks(patch.decayMs + 32.0), checked)
+        if (velocity <= 0 || p.level <= 0f) return@run FloatRenderCapture.silence(rate / 10)
+        val source = sample(program(p, velocity), ticks(p.decayMs + 32.0), checked)
         val master = ExportRateConverter.halfRate(ExportRateConverter.halfRate(source, 1), 1)
         val pcm = if (rate == MASTER_RATE) master else ExportRateConverter.halfRate(master, 1)
-        val attack = (rate * patch.attackMs / 1000).roundToInt().coerceAtLeast(1)
+        val attack = (rate * p.attackMs / 1000).roundToInt().coerceAtLeast(1)
         val release = rate / 200
         var peak = 0.86f
         for (i in pcm.indices) {
             if ((i and 1023) == 0) checked()
-            pcm[i] *= patch.level * minOf(1f, i.toFloat() / attack, (pcm.lastIndex - i).toFloat() / release)
+            pcm[i] *= p.level * minOf(1f, i.toFloat() / attack, (pcm.lastIndex - i).toFloat() / release)
             peak = maxOf(peak, kotlin.math.abs(pcm[i]))
         }
         val headroom = 0.86f / peak

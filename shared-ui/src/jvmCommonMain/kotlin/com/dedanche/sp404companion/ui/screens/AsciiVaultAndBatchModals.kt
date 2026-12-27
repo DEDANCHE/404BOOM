@@ -556,15 +556,16 @@ fun AsciiVaultModal(
                                             .padding(horizontal = 5.dp, vertical = 4.dp)
                                     )
                                 }
+                                val canMorph = !state.isExporting && state.isEngineTab
                                 Text(
                                     text = "[MRPH]",
-                                    color = if (state.isExporting) dim else accent,
+                                    color = if (canMorph) accent else dim,
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier
-                                        .border(1.dp, if (state.isExporting) dim else accent)
-                                        .clickable(enabled = !state.isExporting) {
+                                        .border(1.dp, if (canMorph) accent else dim)
+                                        .clickable(enabled = canMorph) {
                                             viewModel.morphWithVaultKit(kit)
                                             onDismiss()
                                         }

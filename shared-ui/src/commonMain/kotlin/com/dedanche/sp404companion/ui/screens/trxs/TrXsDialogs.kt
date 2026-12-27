@@ -166,6 +166,11 @@ fun TrXsUsbTransferDialog(
         }
     }
 
+    var dialogActive by remember { mutableStateOf(true) }
+    DisposableEffect(Unit) {
+        onDispose { dialogActive = false }
+    }
+
     AlertDialog(
         onDismissRequest = { if (!isTransferring) onDismiss() },
         modifier = Modifier.border(1.5.dp, accent),
@@ -318,10 +323,12 @@ fun TrXsUsbTransferDialog(
                         machine = kit.machine,
                         targetSlot = targetSlot,
                         progressCallback = { p, msg ->
+                            if (!dialogActive) return@requestHardwareKit
                             progress = p
                             statusText = msg
                         },
                         completionCallback = { success, fetchedKit, msg ->
+                            if (!dialogActive) return@requestHardwareKit
                             isTransferring = false
                             statusText = msg
                             if (success && fetchedKit != null) {
@@ -344,10 +351,12 @@ fun TrXsUsbTransferDialog(
                         sourceKit = kit,
                         targetSlot = targetSlot,
                         progressCallback = { p, msg ->
+                            if (!dialogActive) return@uploadKitToHardware
                             progress = p
                             statusText = msg
                         },
                         completionCallback = { _, msg ->
+                            if (!dialogActive) return@uploadKitToHardware
                             isTransferring = false
                             statusText = msg
                         }

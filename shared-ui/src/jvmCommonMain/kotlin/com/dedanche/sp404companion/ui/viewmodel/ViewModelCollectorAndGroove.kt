@@ -164,7 +164,7 @@ fun RandomPadGeneratorViewModel.refreshUsbStatusImpl() {
     _state.update { it.copy(usbConnected = connected) }
     if (connected && (_state.value.midiLiveTarget != UsbMidiLiveTarget.OFF || _state.value.midiClockSyncEnabled)) {
         midiTrigger.ensureConnected()
-    } else if (!connected) {
+    } else if (!connected && !localFileExportOnly) {
         midiTrigger.disconnect()
     }
 }

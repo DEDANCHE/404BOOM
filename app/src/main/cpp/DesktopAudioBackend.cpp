@@ -306,6 +306,11 @@ private:
             }
             if (FAILED(audioClient->Start())) {
                 releaseSession();
+                if (++deviceRetries <= maxDeviceRetries && running.load(std::memory_order_acquire)) {
+                    if (stopEvent) WaitForSingleObject(stopEvent, 250);
+                    else std::this_thread::sleep_for(std::chrono::milliseconds(250));
+                    continue;
+                }
                 if (SUCCEEDED(comHr)) CoUninitialize();
                 runFallbackLoop();
                 return;
@@ -316,11 +321,6 @@ private:
             std::vector<float> convertBuf;
             convertBuf.reserve(static_cast<size_t>(bufFrames) * 2);
             const bool directStereoFloat = (mixIsFloat && mixBits == 32 && mixChannels == 2);
-            if (mixChannels <= 0) {
-                releaseSession();
-                deviceInvalidated = true;
-                continue;
-            }
 
             while (running.load(std::memory_order_acquire)) {
                 if (useEventMode) {
@@ -452,7 +452,7 @@ private:
             runFallbackLoop();
             return;
         }
-        currentBufferFrames.store(blockFrames, std::memory_order_relaxed);
+        currentBufferFrames.store(blockFrames * numBuffers, std::memory_order_relaxed);
         engineModeValue.store(2, std::memory_order_relaxed);
         const UInt32 bufBytes = static_cast<UInt32>(blockFrames * 2 * sizeof(float));
         AudioQueueBufferRef buffers[numBuffers]{};
@@ -524,7 +524,13 @@ private:
             runFallbackLoop();
             return;
         }
-        currentBufferFrames.store(blockFrames, std::memory_order_relaxed);
+        snd_pcm_uframes_t alsaBufSize = static_cast<snd_pcm_uframes_t>(blockFrames);
+        snd_pcm_uframes_t alsaPeriodSize = static_cast<snd_pcm_uframes_t>(blockFrames);
+        if (snd_pcm_get_params(pcm, &alsaBufSize, &alsaPeriodSize) == 0 && alsaBufSize > 0) {
+            currentBufferFrames.store(static_cast<int>(alsaBufSize), std::memory_order_relaxed);
+        } else {
+            currentBufferFrames.store(blockFrames, std::memory_order_relaxed);
+        }
         engineModeValue.store(3, std::memory_order_relaxed);
         std::vector<float> scratch(static_cast<size_t>(blockFrames) * 2, 0.f);
         bool exitUnrecoverable = false;
@@ -549,6 +555,17 @@ private:
                     } else if (snd_pcm_recover(pcm, static_cast<int>(written), 1) < 0) {
                         unrecoverable = true;
                         break;
+                    }
+                } else if (written == 0) {
+                    const int rc = snd_pcm_wait(pcm, 20);
+                    if (rc < 0) {
+                        if (rc == -EPIPE) {
+                            xrunCount.fetch_add(1, std::memory_order_relaxed);
+                            if (snd_pcm_prepare(pcm) < 0) { unrecoverable = true; break; }
+                        } else if (snd_pcm_recover(pcm, rc, 1) < 0) {
+                            unrecoverable = true;
+                            break;
+                        }
                     }
                 } else {
                     offset += static_cast<snd_pcm_uframes_t>(written);

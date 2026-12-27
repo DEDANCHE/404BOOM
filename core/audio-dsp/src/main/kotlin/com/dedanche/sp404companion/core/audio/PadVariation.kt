@@ -77,22 +77,29 @@ internal fun HybridDrumPatch.varyHybridStrike(slot: Int, style: HybridVoicing): 
         ).validated()
     }
     val skin = voice == DrumVoice.KICK || voice == DrumVoice.SNARE || voice == DrumVoice.TOM
+    val metal = voice == DrumVoice.CLOSED_HAT || voice == DrumVoice.OPEN_HAT || voice == DrumVoice.CYMBAL
+    val isBoom = style == HybridVoicing.BOOM
     val time = when (voice) {
         // Keep the dry end of the range for kicks and wires, including Boom Bap.
         DrumVoice.KICK, DrumVoice.SNARE -> (.13f * v.length).coerceAtMost(.035f)
-        DrumVoice.TOM -> .09f * v.length
+        DrumVoice.TOM -> if (isBoom) 0f else .09f * v.length
         DrumVoice.CLOSED_HAT, DrumVoice.SHAKER -> .18f * v.length
         DrumVoice.CYMBAL, DrumVoice.OPEN_HAT -> .12f * v.length
         else -> .15f * v.length
     }
     val wire = voice == DrumVoice.SNARE
+    val variedToneHz = if (metal) {
+        (toneHz * (1f + .055f * v.brightness)).coerceAtMost(10350f)
+    } else {
+        toneHz * (1f + .125f * v.brightness)
+    }
     return copy(
         decayMs = decayMs * (1f + time),
-        toneHz = toneHz * (1f + .125f * v.brightness),
+        toneHz = variedToneHz,
         bodyMix = bodyMix * (1f - (if (skin) .075f else .12f) * v.texture),
         attackMix = attackMix * (1f + .17f * v.force),
         pitchEnvMs = if (skin) pitchEnvMs * (1f - .14f * v.force) else pitchEnvMs,
-        modalQ = modalQ * (1f + (if (skin) .085f else .16f) * v.length),
+        modalQ = if (isBoom) modalQ else modalQ * (1f + (if (skin) .085f else .16f) * v.length),
         fmIndex = fmIndex * (1f + .145f * v.brightness),
         fmDecayMs = fmDecayMs * (1f - .15f * v.force),
         noiseMix = noiseMix * (1f + (if (wire) .16f else .095f) * v.texture),

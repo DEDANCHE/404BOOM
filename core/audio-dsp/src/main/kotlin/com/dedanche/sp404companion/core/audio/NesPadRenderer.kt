@@ -16,7 +16,12 @@ class NesPadProgram(
     val expansionIsNoiseOnly: Boolean = false,
     val expansionPitchSweepSemi: Double = 0.0,
     val expansionPitchDecayMs: Double = 24.0,
-    val expansionVoice: DrumVoice = DrumVoice.KICK
+    val expansionVoice: DrumVoice = DrumVoice.KICK,
+    val arpSemitones: IntArray = intArrayOf(0),
+    val tickRateHz: Float = 60f,
+    val arpTickDiv: Int = 1,
+    val arpMode: Int = 0,
+    val arpSeed: Int = 0
 ) {
     init {
         require(lengthCycles in 1..(Nes2A03.CLOCK_HZ * 4))
@@ -72,7 +77,12 @@ object NesPadRenderer {
             isNoiseOnly = program.expansionIsNoiseOnly,
             pitchSweepSemi = program.expansionPitchSweepSemi,
             pitchDecayMs = program.expansionPitchDecayMs,
-            voice = program.expansionVoice
+            voice = program.expansionVoice,
+            arpSemitones = program.arpSemitones,
+            tickRateHz = program.tickRateHz,
+            arpTickDiv = program.arpTickDiv,
+            arpMode = program.arpMode,
+            arpSeed = program.arpSeed
         )
         for (frame in pcm.indices) {
             if ((frame and 1023) == 0) checked()
@@ -116,7 +126,12 @@ object NesPadRenderer {
         private val isNoiseOnly: Boolean,
         private val pitchSweepSemi: Double = 0.0,
         private val pitchDecayMs: Double = 24.0,
-        private val voice: DrumVoice = DrumVoice.KICK
+        private val voice: DrumVoice = DrumVoice.KICK,
+        private val arpSemitones: IntArray = intArrayOf(0),
+        private val tickRateHz: Float = 60f,
+        private val arpTickDiv: Int = 1,
+        private val arpMode: Int = 0,
+        private val arpSeed: Int = 0
     ) {
         private var pulsePhase = 0.0
         private var pulse2Phase = 0.0
@@ -179,12 +194,30 @@ object NesPadRenderer {
         private val vrc7DecayStep = kotlin.math.exp(-1.0 / (Nes2A03.CLOCK_HZ * 0.032))
         private var vrc7Sample = 0.0
 
+        private val hasArp = arpSemitones.size > 1
+        private val arpStepHz = (if (tickRateHz > 0f) tickRateHz.coerceIn(15f, 240f).toDouble() else 60.0) / arpTickDiv.coerceIn(1, 4)
+
+        private fun arpOffsetSemis(timeSec: Double): Double {
+            if (!hasArp) return 0.0
+            val rawIdx = (timeSec * arpStepHz + 1e-9).toInt()
+            val idx = when (arpMode) {
+                1 -> (arpSemitones.size - 1) - (rawIdx % arpSemitones.size)
+                2 -> Math.floorMod(arpSeed xor (rawIdx * 0x45D9F3B), arpSemitones.size)
+                else -> rawIdx % arpSemitones.size
+            }
+            return arpSemitones[idx].coerceIn(-24, 36).toDouble()
+        }
+
         fun clock() {
             if (profile == NesExpansionProfile.NONE) return
-            if (pitchSweepSemi != 0.0 && cycleCount < pitchDecayCycles) {
+            if ((pitchSweepSemi != 0.0 && cycleCount < pitchDecayCycles) || hasArp) {
                 if ((cycleCount and 31L) == 0L) {
-                    val rem = (1.0 - cycleCount / pitchDecayCycles).coerceAtLeast(0.0)
-                    lastSweptHz = (baseHz * StrictMath.pow(2.0, pitchSweepSemi * rem * rem / 12.0)).coerceIn(24.0, 14000.0)
+                    val sweepSemi = if (pitchSweepSemi != 0.0 && cycleCount < pitchDecayCycles) {
+                        val rem = (1.0 - cycleCount / pitchDecayCycles).coerceAtLeast(0.0)
+                        pitchSweepSemi * rem * rem
+                    } else 0.0
+                    val arpSemi = if (hasArp) arpOffsetSemis(cycleCount * invClock) else 0.0
+                    lastSweptHz = (baseHz * StrictMath.pow(2.0, (sweepSemi + arpSemi) / 12.0)).coerceIn(24.0, 14000.0)
                 }
             } else if (lastSweptHz != baseHz) {
                 lastSweptHz = baseHz

@@ -1028,7 +1028,7 @@ fun AsciiGeneratorScreen(
                         "[+ ${drag.label.take(10)} -> $targetLabel]"
                     } else if (isDesktopPlatform) {
                         val bIdx = state.activeCollectorBankIndex.coerceIn(0, 9)
-                        "[DRAG ${drag.label.take(10)} -> SP404 B${'A' + bIdx}]"
+                        "[DRAG ${drag.label.take(10)} -> SP404 B${bIdx + 1}]"
                     } else {
                         "[DRAG ${drag.label.take(10)} -> 404 / 6S / 8S]"
                     },

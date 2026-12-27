@@ -14,7 +14,7 @@ internal fun chipArpOffsetSemis(p: ChipDrumPatch, timeSec: Double): Double {
     if (steps.size <= 1) return 0.0
     val tickHz = if (p.tickRateHz > 0f) p.tickRateHz.coerceIn(15f, 240f).toDouble() else 60.0
     val stepHz = tickHz / p.arpTickDiv.coerceIn(1, 4)
-    val rawIdx = (timeSec * stepHz).toInt()
+    val rawIdx = (timeSec * stepHz + 1e-9).toInt()
     val idx = when (p.arpMode) {
         1 -> (steps.size - 1) - (rawIdx % steps.size)
         2 -> Math.floorMod(p.seed xor (rawIdx * 0x45D9F3B), steps.size)
@@ -139,8 +139,12 @@ object Sid8580Kit {
                 val rawHz = (baseHz * 2.0.pow((p.pitchSweepSemi * sweep * sweep + arp) / 12.0)).coerceIn(20.0, INTERNAL_RATE * 0.45)
                 val freqWord = (rawHz / sidStepHz).roundToInt().coerceIn(1, 0xFFFF)
                 val hz = freqWord * sidStepHz
+                val prevRingPhase = ringPhase
                 phase = (phase + hz / INTERNAL_RATE) % 1.0
                 ringPhase = (ringPhase + (hz * p.ringModRatio.toDouble()) / INTERNAL_RATE) % 1.0
+                if (p.voice == DrumVoice.RIMSHOT && p.waveform == ChipWaveform.PULSE_12_5 && ringPhase < prevRingPhase) {
+                    phase = 0.0
+                }
 
                 noiseAccum += noiseHz / INTERNAL_RATE
                 while (noiseAccum >= 1.0) {
@@ -170,11 +174,14 @@ object Sid8580Kit {
                     val dutyProgress = (t / (p.decayMs / 1000.0).coerceAtLeast(0.02)).coerceIn(0.0, 1.0)
                     (baseDuty + (p.dutyCycleEnd.toDouble() - baseDuty) * dutyProgress).coerceIn(0.05, 0.95)
                 } else baseDuty
-                // Authentic MOS 8580 clean combined waveforms (AND-like crisp blend for all duties)
-                val combinedPulseSaw = if (phase < duty) {
+                // Authentic MOS 8580 clean combined waveforms (AND-like crisp blend for all duties),
+                // analytically zero-centered so narrow duties do not excite a DC filter thump in ResonantSvf.
+                val pulseSawRaw = if (phase < duty) {
                     val localRamp = 2.0 * (phase / duty) - 1.0
                     localRamp * 0.80 + 0.20
                 } else -0.55
+                val pulseSawMean = duty * 0.20 - (1.0 - duty) * 0.55
+                val combinedPulseSaw = pulseSawRaw - pulseSawMean
                 val combinedTriSaw = tri * 0.65 + saw * 0.35
                 val ring = tri * (if (ringPhase < 0.5) 1.0 else -1.0)
                 val osc = when (p.waveform) {

@@ -24,6 +24,7 @@ object PcmResampler {
         input: ShortArray, channels: Int, sourceFrames: Int, targetFrames: Int, ratio: Double,
         checkCancelled: () -> Unit
     ): ShortArray {
+        require(channels > 0 && sourceFrames > 0 && targetFrames > 0 && ratio.isFinite() && ratio > 0.0 && input.size >= sourceFrames * channels)
         val design = RateConversionKernel(ratio, maxRadius = 256)
         val radius = design.radius
         val phases = 256
@@ -36,7 +37,9 @@ object PcmResampler {
                 design.weight(tap - radius - fractional)
             }
             val sum = weights.sum()
-            for (tap in weights.indices) weights[tap] /= sum
+            if (sum > 1e-12) {
+                for (tap in weights.indices) weights[tap] /= sum
+            }
             kernels[phase] = weights
             return weights
         }

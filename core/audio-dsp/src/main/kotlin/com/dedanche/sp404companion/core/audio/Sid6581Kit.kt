@@ -203,38 +203,50 @@ object Sid6581Kit {
                 if (refined) 0 else 1
             } else 32
             val bellPulse = refined && ringMod && patch.voice == DrumVoice.COWBELL
-            for (step in 0..steps) {
-                val fraction = if (steps == 0) 0.0 else step.toDouble() / steps
-                val remaining = 1.0 - fraction
-                val tMs = fraction * sweepMs
-                val arpSemi = if (hasArp) chipArpOffsetSemis(patch, tMs / 1000.0) else 0.0
-                val hz = patch.baseHz * 2.0.pow((patch.pitchSweepSemi * remaining * remaining + arpSemi) / 12.0)
-                frequency(tMs, 0, Sid6581.frequencyWord(hz))
-                if (ringMod || sync) frequency(tMs, 2, Sid6581.frequencyWord(hz * patch.ringModRatio))
-                if (bellPulse) frequency(tMs, 1, Sid6581.frequencyWord(hz * 1.51))
-                if (duty > 0.0) {
-                    val pulseDuty = when {
-                        sidestick -> 0.23 - 0.10 * fraction
-                        patch.dutyCycleEnd >= 0f -> duty + (patch.dutyCycleEnd - duty) * fraction
-                        else -> duty
+            if (!hasArp) {
+                for (step in 0..steps) {
+                    val fraction = if (steps == 0) 0.0 else step.toDouble() / steps
+                    val remaining = 1.0 - fraction
+                    val tMs = fraction * sweepMs
+                    val hz = patch.baseHz * 2.0.pow(patch.pitchSweepSemi * remaining * remaining / 12.0)
+                    frequency(tMs, 0, Sid6581.frequencyWord(hz))
+                    if (ringMod || sync) frequency(tMs, 2, Sid6581.frequencyWord(hz * patch.ringModRatio))
+                    if (bellPulse) frequency(tMs, 1, Sid6581.frequencyWord(hz * 1.51))
+                    if (duty > 0.0) {
+                        val pulseDuty = when {
+                            sidestick -> 0.23 - 0.10 * fraction
+                            patch.dutyCycleEnd >= 0f -> duty + (patch.dutyCycleEnd - duty) * fraction
+                            else -> duty
+                        }
+                        pulseWidth(tMs, 0, pulseDuty)
                     }
-                    pulseWidth(tMs, 0, pulseDuty)
                 }
-            }
-            if (hasArp) {
+            } else {
+                val times = sortedSetOf<Double>()
+                for (step in 0..steps) times += (if (steps == 0) 0.0 else step.toDouble() / steps) * sweepMs
                 var tick = 1
                 while (true) {
                     val tMs = tick * arpStepMs
                     if (tMs >= duration) break
-                    if (steps == 0 || tMs > sweepMs) {
-                        val rem = if (sweepMs > 0.0) (1.0 - tMs / sweepMs).coerceAtLeast(0.0) else 0.0
-                        val arpSemi = chipArpOffsetSemis(patch, tMs / 1000.0)
-                        val hz = patch.baseHz * 2.0.pow((patch.pitchSweepSemi * rem * rem + arpSemi) / 12.0)
-                        frequency(tMs, 0, Sid6581.frequencyWord(hz))
-                        if (ringMod || sync) frequency(tMs, 2, Sid6581.frequencyWord(hz * patch.ringModRatio))
-                        if (bellPulse) frequency(tMs, 1, Sid6581.frequencyWord(hz * 1.51))
-                    }
+                    times += tMs
                     tick++
+                }
+                for (tMs in times) {
+                    val fraction = if (sweepMs > 0.0) (tMs / sweepMs).coerceIn(0.0, 1.0) else 1.0
+                    val rem = 1.0 - fraction
+                    val arpSemi = chipArpOffsetSemis(patch, tMs / 1000.0)
+                    val hz = patch.baseHz * 2.0.pow((patch.pitchSweepSemi * rem * rem + arpSemi) / 12.0)
+                    frequency(tMs, 0, Sid6581.frequencyWord(hz))
+                    if (ringMod || sync) frequency(tMs, 2, Sid6581.frequencyWord(hz * patch.ringModRatio))
+                    if (bellPulse) frequency(tMs, 1, Sid6581.frequencyWord(hz * 1.51))
+                    if (duty > 0.0 && tMs <= sweepMs) {
+                        val pulseDuty = when {
+                            sidestick -> 0.23 - 0.10 * fraction
+                            patch.dutyCycleEnd >= 0f -> duty + (patch.dutyCycleEnd - duty) * fraction
+                            else -> duty
+                        }
+                        pulseWidth(tMs, 0, pulseDuty)
+                    }
                 }
             }
             if (noiseSnare && noiseEnabled) {
@@ -318,11 +330,12 @@ object Sid6581Kit {
     }
 
     fun render(patch: ChipDrumPatch, velocity: Int, checkCancelled: () -> Unit): ShortArray = OfflineFloatAdmission.run {
+        val p = patch.validated()
         val checked = chipCancellation(checkCancelled)
         checked()
         val rate = OfflineRenderRate.current
-        if (velocity <= 0 || patch.level <= 0f) return@run FloatRenderCapture.silence(rate / 10)
-        val source = sample(patch, program(patch, velocity), checked)
+        if (velocity <= 0 || p.level <= 0f) return@run FloatRenderCapture.silence(rate / 10)
+        val source = sample(p, program(p, velocity), checked)
         val master = ExportRateConverter.halfRate(source, 1)
         val pcm = if (rate == MASTER_RATE) master else ExportRateConverter.halfRate(master, 1)
         val fade = rate / 200
@@ -330,7 +343,7 @@ object Sid6581Kit {
         var peak = 0.86f
         for (i in pcm.indices) {
             if (i and 1023 == 0) checked()
-            pcm[i] *= patch.level * minOf(1f, i.toFloat() / fadeIn, (pcm.lastIndex - i).toFloat() / fade)
+            pcm[i] *= p.level * minOf(1f, i.toFloat() / fadeIn, (pcm.lastIndex - i).toFloat() / fade)
             peak = maxOf(peak, kotlin.math.abs(pcm[i]))
         }
         val headroom = 0.86f / peak

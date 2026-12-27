@@ -419,6 +419,10 @@ fun TrXsManagerScreen(
                             job = scope.launch(Dispatchers.Default) {
                                 try {
                                     block(this)
+                                } catch (ce: kotlinx.coroutines.CancellationException) {
+                                    throw ce
+                                } catch (_: Exception) {
+                                    audioPlayer.stop()
                                 } finally {
                                     withContext(NonCancellable + Dispatchers.Main.immediate) {
                                         if (previewPlayJob === job) {
@@ -563,6 +567,10 @@ fun TrXsManagerScreen(
                             job = scope.launch(Dispatchers.Default) {
                                 try {
                                     block(this)
+                                } catch (ce: kotlinx.coroutines.CancellationException) {
+                                    throw ce
+                                } catch (_: Exception) {
+                                    audioPlayer.stop()
                                 } finally {
                                     withContext(NonCancellable + Dispatchers.Main.immediate) {
                                         if (previewPlayJob === job) {

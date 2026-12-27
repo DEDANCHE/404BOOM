@@ -878,7 +878,7 @@ internal fun SlicerStudio(
                 Label("EXPORT   /   ${s.count} SLICES   /   ${s.bpm} BPM", accent, 15, true)
                 val capped = s.order.take(s.count).mapIndexedNotNull { slot, source ->
                     val frames = s.marks[source + 1] - s.marks[source]
-                    if (frames > 384000 * min(1.0, 2.0.pow(s.mixes[source].pitch / 12.0))) slot + 1 else null
+                    if (frames > (audio?.sampleRate ?: 48000) * 8 * min(1.0, 2.0.pow(s.mixes[source].pitch / 12.0))) slot + 1 else null
                 }
                 if (capped.isNotEmpty()) Text("8 s limit on pads " + capped.joinToString(), color = accent, fontSize = 12.sp)
                 if (s.reversedPads.isNotEmpty()) {
@@ -1299,7 +1299,7 @@ internal fun SlicerStudio(
                     if (s.count > 0) for (edge in 0..1) {
                         val i = s.selected + edge
                         val frame = s.marks[i]
-                        val delta = if (s.fine) 1 else 48
+                        val delta = if (s.fine) 1 else ((audio?.sampleRate ?: 48000) / 1000).coerceAtLeast(1)
                         Step(if (edge == 0) "IN" else "OUT", "$frame fr",
                             s.move(i, frame - delta) != s.marks, s.move(i, frame + delta) != s.marks) {
                             s.edit(s.move(i, frame + it * delta))
@@ -1369,7 +1369,7 @@ internal fun SlicerStudio(
                 else if (notice.isNotBlank()) Label(notice, fg)
                 if (focused) Text(state.statusMessage, color = fg, fontSize = 12.sp)
                 Label("04   SEND    /    FREE BANK", accent, 12, true)
-                if ((0 until s.count).any { i -> s.marks[i + 1] - s.marks[i] > 384000 * min(1.0, 2.0.pow(s.mixes[i].pitch / 12.0)) }) {
+                if ((0 until s.count).any { i -> s.marks[i + 1] - s.marks[i] > (audio?.sampleRate ?: 48000) * 8 * min(1.0, 2.0.pow(s.mixes[i].pitch / 12.0)) }) {
                     Text("Long slices will be capped at 8 s per pad.", color = accent, fontSize = 12.sp)
                 }
                 (error ?: state.sampleChopError)?.let { Text(it, color = accent, fontSize = 12.sp) }

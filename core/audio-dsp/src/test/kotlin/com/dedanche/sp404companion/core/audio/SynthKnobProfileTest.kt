@@ -303,7 +303,7 @@ class SynthKnobProfileTest {
                     dmgApu = true
                 )
             ),
-            expectedExactCount = null
+            expectedExactCount = 4
         )
         assertValidBank(
             "CHP.POKEY.TONE",

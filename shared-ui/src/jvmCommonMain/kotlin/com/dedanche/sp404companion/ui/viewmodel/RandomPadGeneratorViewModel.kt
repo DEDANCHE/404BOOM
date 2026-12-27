@@ -78,7 +78,7 @@ enum class DesktopPopupRequest { EXPORT, OPTIONS }
 class RandomPadGeneratorViewModel(
     private val services: PlatformServices,
     val viewModelScope: CoroutineScope,
-    private val localFileExportOnly: Boolean = false
+    internal val localFileExportOnly: Boolean = false
 ) {
     companion object {
         private const val MAX_HISTORY = 3
@@ -1669,6 +1669,8 @@ class RandomPadGeneratorViewModel(
         blendJob?.cancel()
         padFlashJobs.values.forEach { it.cancel() }
         padFlashJobs.clear()
+        batchQueueJobs.values.forEach { it.cancel() }
+        batchQueueJobs.clear()
         previewPlayer.shutdown()
         trXsAudioPlayer.release()
         midiTrigger.close()

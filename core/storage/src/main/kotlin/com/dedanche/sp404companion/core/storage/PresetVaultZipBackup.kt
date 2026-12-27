@@ -225,6 +225,9 @@ object PresetVaultZipBackup {
                 addedCount++
             }
 
+            if (importedArr.length() > 0 && addedCount == 0) {
+                throw IllegalArgumentException("No complete kits could be restored from backup")
+            }
             PcmStorageIo.syncDirectory(vaultDir)
             writeIndex(existing.values.sortedByDescending { it.createdAtMs }) { unpublished.clear() }
             for (old in originals) {

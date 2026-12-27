@@ -440,8 +440,8 @@ object KitShaper {
         if (stereo != null && stereo.isNotEmpty() && (!hasPatch(pad) || vel == 127)) {
             val rate = DrumSynth.SAMPLE_RATE
             val frames = stereo.size / 2
-            val left = applyVoiceSpectralPolish(applyTailLimit(OfflineFloatAdmission.shorts(frames) { stereo[it * 2] }, tailLimit.maxSeconds, rate), pad, rate)
-            val right = applyVoiceSpectralPolish(applyTailLimit(OfflineFloatAdmission.shorts(frames) { stereo[it * 2 + 1] }, tailLimit.maxSeconds, rate), pad, rate)
+            val left = applyVoiceSpectralPolish(applyTailLimit(OfflineFloatAdmission.shorts(frames) { stereo[it * 2] }, tailLimit.maxSeconds, rate), pad, rate, checkCancelled)
+            val right = applyVoiceSpectralPolish(applyTailLimit(OfflineFloatAdmission.shorts(frames) { stereo[it * 2 + 1] }, tailLimit.maxSeconds, rate), pad, rate, checkCancelled)
             val interleaved = OfflineFloatAdmission.shorts(left.size * 2) { if (it % 2 == 0) left[it / 2] else right[it / 2] }
             val colored = MasterColorProcessor.processInterleaved(interleaved, 2, masterColor, rate, checkCancelled)
             val velocity = vel.coerceIn(1, 127) / 127.0
@@ -542,10 +542,15 @@ object KitShaper {
         writeSample(size - 1, 0.0)
     }
 
-    private fun applyVoiceSpectralPolish(pcm: ShortArray, pad: KitPad, sampleRate: Int): ShortArray {
+    private fun applyVoiceSpectralPolish(
+        pcm: ShortArray,
+        pad: KitPad,
+        sampleRate: Int,
+        checkCancelled: () -> Unit = {}
+    ): ShortArray {
         val (hpHz, airGain) = voicePolishSettings(pad, pcm.size) ?: return pcm
         val out = OfflineFloatAdmission.shorts(pcm.size)
-        polishSamples(pcm.size, sampleRate, hpHz, airGain, {}, { pcm[it].toDouble() / 32767.0 }) { index, value ->
+        polishSamples(pcm.size, sampleRate, hpHz, airGain, checkCancelled, { pcm[it].toDouble() / 32767.0 }) { index, value ->
             out[index] = (value * 32767.0).toInt().coerceIn(-32767, 32767).toShort()
         }
         return out

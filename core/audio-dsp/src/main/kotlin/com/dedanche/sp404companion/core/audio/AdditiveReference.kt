@@ -90,7 +90,7 @@ internal class AdditiveMaterial(
             phaseCoupling = phaseCoupling * (1f + .17f * v.texture),
             oddEvenBalance = oddEvenBalance + (if (metal) .055f else .105f) * v.texture,
             formantCenter = if (formant) formantCenter * (1f + .13f * air) else formantCenter,
-            formantDepth = if (formant) formantDepth * (1f + .12f * v.texture) else formantDepth,
+            formantDepth = if (formant) formantDepth * (1f + .08f * v.texture) else formantDepth,
             combRate = if (comb) combRate * (1f + .26f * v.texture) else combRate,
             // A ghost is a quieter stroke, even with full kit velocity.
             level = if (ghost) level * .68f else level

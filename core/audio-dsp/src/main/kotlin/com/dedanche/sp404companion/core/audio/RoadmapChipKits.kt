@@ -86,13 +86,6 @@ internal fun finishStandaloneChipRender(
             if ((i and 1023) == 0) checkCancelled()
             master[i] *= scale
         }
-    } else if (peak in 0.08f..0.55f) {
-        // Gentle upward RMS/peak balance for quieter log-DAC chips without flattening ghost notes.
-        val boost = minOf(1.45f, 0.80f / peak)
-        for (i in master.indices) {
-            if ((i and 1023) == 0) checkCancelled()
-            master[i] *= boost
-        }
     }
     val output = if (outputRate == STANDALONE_MASTER_RATE) {
         master

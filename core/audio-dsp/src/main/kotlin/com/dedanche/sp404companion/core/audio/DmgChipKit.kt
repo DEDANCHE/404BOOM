@@ -194,25 +194,25 @@ object DmgChipKit {
                 }
                 return
             }
+            val times = sortedSetOf<Double>()
             if (patch.pitchSweepSemi != 0f) {
-                for (step in 1..6) {
-                    val remaining = (6 - step) / 6.0
-                    val tMs = sweepTime * step / 6
-                    val arpSemi = chipArpOffsetSemis(patch, tMs / 1000.0)
-                    val hz = base * StrictMath.pow(2.0, (patch.pitchSweepSemi * remaining * remaining + arpSemi) / 12.0)
-                    pitch(tMs, low, hz * ratio, wave, lengthFlag)
-                }
+                for (step in 1..6) times += sweepTime * step / 6
             }
             var tick = 1
             while (true) {
                 val tMs = tick * arpStepMs
                 if (tMs >= noteEndMs) break
-                if (patch.pitchSweepSemi == 0f || tMs > sweepTime) {
-                    val arpSemi = chipArpOffsetSemis(patch, tMs / 1000.0)
-                    val hz = base * StrictMath.pow(2.0, arpSemi / 12.0)
-                    pitch(tMs, low, hz * ratio, wave, lengthFlag)
-                }
+                times += tMs
                 tick++
+            }
+            for (tMs in times) {
+                val sweepSemi = if (patch.pitchSweepSemi != 0f && sweepTime > 0.0 && tMs < sweepTime) {
+                    val remaining = 1.0 - tMs / sweepTime
+                    patch.pitchSweepSemi * remaining * remaining
+                } else 0.0
+                val arpSemi = chipArpOffsetSemis(patch, tMs / 1000.0)
+                val hz = base * StrictMath.pow(2.0, (sweepSemi + arpSemi) / 12.0)
+                pitch(tMs, low, hz * ratio, wave, lengthFlag)
             }
         }
 
@@ -334,14 +334,15 @@ object DmgChipKit {
     private fun toCycles(ms: Double): Int = (ms * CLOCK / 1000).roundToInt()
 
     fun render(patch: ChipDrumPatch, velocity: Int, checkCancelled: () -> Unit): ShortArray = OfflineFloatAdmission.run {
+        val p = patch.validated()
         val checked = chipCancellation(checkCancelled)
         val rate = OfflineRenderRate.current
-        if (velocity <= 0 || patch.level <= 0f) return@run FloatRenderCapture.silence(rate / 10)
-        val oversampled = sample(program(patch, velocity.coerceAtMost(127)), toCycles(patch.decayMs + 40.0), checked)
+        if (velocity <= 0 || p.level <= 0f) return@run FloatRenderCapture.silence(rate / 10)
+        val oversampled = sample(program(p, velocity.coerceAtMost(127)), toCycles(p.decayMs + 40.0), checked)
         val master = ExportRateConverter.halfRate(oversampled, 1)
         val pcm = if (rate == MASTER_RATE) master else ExportRateConverter.halfRate(master, 1)
-        val gain = patch.level * (0.30f + 0.70f * velocity.coerceAtMost(127) / 127f)
-        val attack = (rate * patch.attackMs / 1000f).roundToInt().coerceAtLeast(1)
+        val gain = p.level * (0.30f + 0.70f * velocity.coerceAtMost(127) / 127f)
+        val attack = (rate * p.attackMs / 1000f).roundToInt().coerceAtLeast(1)
         val release = rate / 200
         var peak = 0.86f
         for (index in pcm.indices) {

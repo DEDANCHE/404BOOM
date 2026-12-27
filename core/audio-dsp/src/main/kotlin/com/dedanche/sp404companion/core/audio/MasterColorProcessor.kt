@@ -187,10 +187,10 @@ object MasterColorProcessor {
                     val wL = catmullRomRead(delayL, writeIdx - modDelay)
                     val wR = catmullRomRead(delayR, writeIdx - modDelay)
                     writeIdx = (writeIdx + 1) and WOW_BUF_MASK
-                    val dcL = SynthAudioCommon.softLimit(wL - dcInL + dcCoeff * dcOutL); dcInL = wL; dcOutL = dcL
-                    val dcR = SynthAudioCommon.softLimit(wR - dcInR + dcCoeff * dcOutR); dcInR = wR; dcOutR = dcR
-                    output[i * 2] = (dcL * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
-                    output[i * 2 + 1] = (dcR * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    val dcL = wL - dcInL + dcCoeff * dcOutL; dcInL = wL; dcOutL = dcL
+                    val dcR = wR - dcInR + dcCoeff * dcOutR; dcInR = wR; dcOutR = dcR
+                    output[i * 2] = (SynthAudioCommon.softLimit(dcL) * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    output[i * 2 + 1] = (SynthAudioCommon.softLimit(dcR) * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                 }
             } else if (mode == MasterColorMode.SP1200_26KHZ) {
                 processSp1200Stereo(frames, fs, checkCancelled, { pcm[it * 2] / 32768.0 }, { pcm[it * 2 + 1] / 32768.0 }) { i, satL, satR ->
@@ -306,10 +306,10 @@ object MasterColorProcessor {
                 val wL = catmullRomRead(delayL, writeIdx - modDelay)
                 val wR = catmullRomRead(delayR, writeIdx - modDelay)
                 writeIdx = (writeIdx + 1) and WOW_BUF_MASK
-                val dcL = SynthAudioCommon.softLimit(wL - dcInL + dcCoeff * dcOutL); dcInL = wL; dcOutL = dcL
-                val dcR = SynthAudioCommon.softLimit(wR - dcInR + dcCoeff * dcOutR); dcInR = wR; dcOutR = dcR
-                outL[i] = finiteFloat(dcL)
-                outR[i] = finiteFloat(dcR)
+                val dcL = wL - dcInL + dcCoeff * dcOutL; dcInL = wL; dcOutL = dcL
+                val dcR = wR - dcInR + dcCoeff * dcOutR; dcInR = wR; dcOutR = dcR
+                outL[i] = finiteFloat(SynthAudioCommon.softLimit(dcL))
+                outR[i] = finiteFloat(SynthAudioCommon.softLimit(dcR))
             }
         } else if (mode == MasterColorMode.SP1200_26KHZ) {
             processSp1200Stereo(frames, fs, checkCancelled,
@@ -440,10 +440,10 @@ object MasterColorProcessor {
                     val wowed = catmullRomRead(delayBuf, writeIdx - modDelay)
                     writeIdx = (writeIdx + 1) and WOW_BUF_MASK
 
-                    val dc = SynthAudioCommon.softLimit(wowed - dcIn + dcCoeff * dcOut)
+                    val dc = wowed - dcIn + dcCoeff * dcOut
                     dcIn = wowed
                     dcOut = dc
-                    writeSample(i, dc)
+                    writeSample(i, SynthAudioCommon.softLimit(dc))
                 }
             }
 
@@ -474,10 +474,10 @@ object MasterColorProcessor {
                     writeIdx = (writeIdx + 1) and WOW_BUF_MASK
 
                     lp += lpAlpha * (fluttered - lp)
-                    val dc = SynthAudioCommon.softLimit(lp - dcIn + dcCoeff * dcOut)
+                    val dc = lp - dcIn + dcCoeff * dcOut
                     dcIn = lp
                     dcOut = dc
-                    writeSample(i, dc)
+                    writeSample(i, SynthAudioCommon.softLimit(dc))
                 }
             }
 

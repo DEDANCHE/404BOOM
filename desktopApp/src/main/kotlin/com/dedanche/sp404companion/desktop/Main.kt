@@ -241,13 +241,14 @@ private fun DesktopAppRoot(
                     if (transferable.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
                         @Suppress("UNCHECKED_CAST")
                         val files = transferable.getTransferData(DataFlavor.javaFileListFlavor) as? List<File>
-                        val firstFile = files?.firstOrNull { it.isFile }
-                        if (firstFile != null) {
-                            when (firstFile.extension.lowercase()) {
-                                "wav", "aif", "aiff", "mp3", "flac", "ogg", "m4a" ->
-                                    viewModel.importAudioFiles(files.orEmpty().filter { it.isFile }.map(::FileDocumentSource))
-                                "zip" ->
-                                    viewModel.restoreVault(FileDocumentSource(firstFile))
+                        val droppedFiles = files.orEmpty().filter { it.isFile }
+                        val audioExts = setOf("wav", "aif", "aiff", "mp3", "flac", "ogg", "m4a")
+                        val audioFiles = droppedFiles.filter { it.extension.lowercase(Locale.ROOT) in audioExts }
+                        if (audioFiles.isNotEmpty()) {
+                            viewModel.importAudioFiles(audioFiles.map(::FileDocumentSource))
+                        } else {
+                            droppedFiles.firstOrNull { it.extension.lowercase(Locale.ROOT) == "zip" }?.let { zipFile ->
+                                viewModel.restoreVault(FileDocumentSource(zipFile))
                             }
                         }
                     }

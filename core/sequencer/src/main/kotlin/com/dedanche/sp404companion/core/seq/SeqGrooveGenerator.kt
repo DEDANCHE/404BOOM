@@ -215,7 +215,7 @@ object SeqGrooveGenerator {
                     SeqGenStyle.BOOM_BAP, SeqGenStyle.DRUM_AND_BASS -> listOf(15, 14, 15, 11)[shape]
                     SeqGenStyle.AFRO_DEMBOW, SeqGenStyle.DANCEHALL, SeqGenStyle.SHATTA -> listOf(15, 11, 15, 13)[shape]
                 }
-                val openAtFill = 6 in steps[step] || (addOpenHat && step == 10)
+                val openAtFill = 6 in steps.getOrElse(step) { emptyList() } || (addOpenHat && step == 10)
                 val fillStep = if (fillRole == SeqGenRole.CLOSED_HAT && hasOpenHat && openAtFill) step - 1 else step
                 val offsets = when {
                     fillRole == SeqGenRole.KICK || fillRole == SeqGenRole.OPEN_HAT -> listOf(90)

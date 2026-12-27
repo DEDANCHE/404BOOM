@@ -787,18 +787,20 @@ fun AsciiExportBankModal(
                 )
             }
 
+            val exportTab = viewModel.resolveExportTab(state)
+            val exportState = if (exportTab == state.activeTab) state else state.copy(activeTab = exportTab)
             val estSummary = remember(
-                state.activePads,
-                state.exportWavFormats,
-                state.exportStereo,
-                state.exportAsZip,
-                state.lastExportBank,
+                exportState.activePads,
+                exportState.exportWavFormats,
+                exportState.exportStereo,
+                exportState.exportAsZip,
+                exportState.lastExportBank,
                 hasWavSelection
             ) {
-                val estBytes = state.estimatedExportBytes()
+                val estBytes = exportState.estimatedExportBytes()
                 val estMb = estBytes / (1024.0 * 1024.0)
-                val padCount = state.activePads.count { !it.isEmptyCollectorSlot() && it.kitPad.pcm.isNotEmpty() }
-                val normFormats = WavBitFormat.normalizeExports(state.exportWavFormats)
+                val padCount = exportState.activePads.count { !it.isEmptyCollectorSlot() && it.kitPad.pcm.isNotEmpty() }
+                val normFormats = WavBitFormat.normalizeExports(exportState.exportWavFormats)
                 val fmtTag = normFormats.joinToString("+") {
                     when (it) {
                         WavBitFormat.PCM_16BIT -> "16b"
@@ -806,9 +808,9 @@ fun AsciiExportBankModal(
                         else -> "32f/96k"
                     }
                 }.ifEmpty { "USB" }
-                val chTag = if (state.exportStereo) "STEREO" else "MONO"
-                val pkgTag = if (!hasWavSelection) "USB" else if (state.exportAsZip) "ZIP" else "DIR"
-                val lastTag = state.lastExportBank?.let { " • LAST:[$it]" } ?: ""
+                val chTag = if (exportState.exportStereo) "STEREO" else "MONO"
+                val pkgTag = if (!hasWavSelection) "USB" else if (exportState.exportAsZip) "ZIP" else "DIR"
+                val lastTag = exportState.lastExportBank?.let { " • LAST:[$it]" } ?: ""
                 if (estBytes == 0L) {
                     val modeTag = if (localSd) "SD .ZIP" else "USB .SMP"
                     "EST: %s • %s • %dP%s".format(Locale.ROOT, modeTag, chTag, padCount, lastTag)
@@ -832,8 +834,6 @@ fun AsciiExportBankModal(
                 fontWeight = FontWeight.Bold
             )
 
-            val exportTab = viewModel.resolveExportTab(state)
-            val exportState = if (exportTab == state.activeTab) state else state.copy(activeTab = exportTab)
             val padCount = exportState.activePads.count { !it.isEmptyCollectorSlot() && it.kitPad.pcm.isNotEmpty() }
             val hasProtectedCollectorPads = exportTab == 20 &&
                 exportState.activePads.any { it.collectorRecovery != null || it.collectorMemoryDeferred }

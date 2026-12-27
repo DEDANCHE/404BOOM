@@ -448,7 +448,7 @@ class LocalKitStorage(private val filesDir: File) {
                 vintageDrumSeedHex = vintageDrumSeedHex,
                 exportTarget = exportTarget,
                 exportAsZip = json.optBoolean("exportAsZip", exportTarget != UsbExportTarget.LOCAL_SD_ZIP),
-                exportStereo = json.optBoolean("exportStereo", false),
+                exportStereo = json.optBoolean("exportStereo", true),
                 exportUsb404Banks = json.optBoolean("exportUsb404Banks", true),
                 lastExportBank = json.optString("lastExportBank", "").firstOrNull()?.takeIf { it in 'A'..'J' },
                 exportWavFormats = json.optJSONArray("exportWavFormats")?.let { formats ->

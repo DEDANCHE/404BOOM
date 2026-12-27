@@ -800,6 +800,9 @@ class PadPreviewPlayer(
                 ids, groups, words, immediate, countInBars, countInVolume, oneShot, afterId)) {
                 "Audio engine could not queue the pattern"
             }
+            requestedGroove = null
+            needsGrooveInstall = false
+            while (grooveEvents.tryReceive().isSuccess) Unit
             schedulePoll(0)
             onQueued(used.size - sounds.size)
         } catch (_: NativeSampleLoadException) {

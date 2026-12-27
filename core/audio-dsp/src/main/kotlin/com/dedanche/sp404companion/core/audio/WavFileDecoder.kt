@@ -326,12 +326,7 @@ object WavFileDecoder {
 
         if (decodedShorts.isEmpty()) return null
 
-
-        val finalPcm = if (sampleRate != targetRate && finalFloat == null) {
-            PcmResampler.resample(decodedShorts, channels, sampleRate, targetRate, checkCancelled)
-        } else {
-            decodedShorts
-        }
+        val finalPcm = decodedShorts
 
         val totalFrames = finalPcm.size / channels
         if (totalFrames <= 0) return null

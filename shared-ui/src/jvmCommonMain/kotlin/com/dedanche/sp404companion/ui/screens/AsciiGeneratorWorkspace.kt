@@ -544,17 +544,18 @@ private fun AndroidPadQuickBar(
                     .padding(horizontal = 5.dp, vertical = 7.dp)
             )
         }
+        val canReroll = canEdit && !state.isPadsTab
         Text(
             text = "REROLL",
-            color = if (canEdit) fg else dim.copy(alpha = 0.45f),
+            color = if (canReroll) fg else dim.copy(alpha = 0.45f),
             fontFamily = FontFamily.Monospace,
             fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
             modifier = Modifier
-                .border(1.dp, if (canEdit) fg else dim.copy(alpha = 0.45f))
-                .clickable(enabled = canEdit, role = Role.Button) { viewModel.rerollPadForActions(idx) }
+                .border(1.dp, if (canReroll) fg else dim.copy(alpha = 0.45f))
+                .clickable(enabled = canReroll, role = Role.Button) { viewModel.rerollPadForActions(idx) }
                 .padding(horizontal = 4.dp, vertical = 5.dp)
         )
         Text(

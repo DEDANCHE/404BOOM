@@ -494,7 +494,6 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                         inputPort.send(dispMsg, 0, dispMsg.size)
                         Thread.sleep(40)
                         val toneIds = mutableListOf<Int>()
-                        var sampleAddr = kit.baseAddress
                         var userIdx = 0
 
                         var totalStreamBytes = 1312
@@ -592,7 +591,6 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
 
                             toneIds.add(toneId)
                             userIdx++
-                            sampleAddr = targetAddr + rec.paddedAudio.size
                         }
 
                         // 2. Build and send 1312-byte KIT body and commit to target slot

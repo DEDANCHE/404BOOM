@@ -68,11 +68,12 @@ object ModalVoiceRenderer {
             val targetA1 = 1.0 / (1.0 + g * (g + damping))
             val targetA2 = g * targetA1
             val targetA3 = g * targetA2
-            // Balanced TPT impulse-invariant scaling: compensates omega_0 gain slope cleanly without over-boosting highs
+            // Balanced TPT impulse-invariant scaling at a fixed 96 kHz reference so 48k/96k/4x keep identical spectral tilt
+            val gRef = tan(PI * safeF.coerceAtMost(96000.0 * 0.45) / 96000.0)
             val targetScale = when (normMode) {
-                ModalNormMode.BOWED -> 3.8 / (sqrt(maxOf(1.0, safeQ * 0.015)) * (1.0 + 4.5 * g))
-                ModalNormMode.NOISE_BURST -> 1.0 / (sqrt(safeQ) * (1.0 + 4.5 * g))
-                ModalNormMode.IMPULSE -> 1.0 / (sqrt(1.0 + safeQ * 0.035) * (0.45 + 6.5 * g))
+                ModalNormMode.BOWED -> 3.8 / (sqrt(maxOf(1.0, safeQ * 0.015)) * (1.0 + 4.5 * gRef))
+                ModalNormMode.NOISE_BURST -> 1.0 / (sqrt(safeQ) * (1.0 + 4.5 * gRef))
+                ModalNormMode.IMPULSE -> 1.0 / (sqrt(1.0 + safeQ * 0.035) * (0.45 + 6.5 * gRef))
             }
             remaining = transitionSamples
             if (transitionSamples > 0) {

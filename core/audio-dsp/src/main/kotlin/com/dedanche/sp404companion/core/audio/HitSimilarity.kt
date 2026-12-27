@@ -37,6 +37,8 @@ internal fun KitPad.similarHit(other: KitPad): Boolean {
             a.sid6581 == b.sid6581 && a.sid8580 == b.sid8580 &&
             a.ay38910 == b.ay38910 && a.huc6280 == b.huc6280 &&
             a.saa1099 == b.saa1099 && a.amigaPaula == b.amigaPaula &&
+            a.pokeyProgramVersion == b.pokeyProgramVersion && a.pokeyXor == b.pokeyXor &&
+            a.nesProgramVersion == b.nesProgramVersion &&
             a.nesExpansionProfile == b.nesExpansionProfile &&
             abs(a.noiseMix - b.noiseMix) < .08f &&
             close(a.baseHz, b.baseHz, a.decayMs, b.decayMs, a.toneHz, b.toneHz)

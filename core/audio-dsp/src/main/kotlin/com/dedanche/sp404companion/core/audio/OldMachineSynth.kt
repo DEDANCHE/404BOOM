@@ -148,39 +148,40 @@ object OldMachineSynth {
 
     private fun codeToAmp(code: Int): Double = if (code >= SILENT_CODE) 0.0 else 10.0.pow(-code / 40.0)
 
-    /** Linear interpolation of per-frame values to every sample (numpy.interp on frame positions). */
-    private fun interpolate(values: DoubleArray, pos: IntArray, length: Int): DoubleArray {
-        val out = DoubleArray(length)
-        for (k in 0 until pos.size - 1) {
-            val a = pos[k]
-            val b = pos[k + 1]
-            val span = (b - a).toDouble()
-            for (n in a until b) out[n] = values[k] + (values[k + 1] - values[k]) * (n - a) / span
-        }
-        out[length - 1] = values.last()
-        return out
-    }
-
     fun noiseSeed(seed: Int, band: Int): Int = seed * 0x9E3779B1.toInt() + band * 0x85EBCA6B.toInt()
 
     /** Renders the model at its native clock, before any converter. */
     fun render(model: OldSynthModel, seed: Int = model.seed, checkCancelled: () -> Unit = {}): DoubleArray {
         val length = model.length
+        if (length <= 0) return DoubleArray(0)
         val clock = model.clock
         val pos = framePositions(length, clock)
         val out = DoubleArray(length)
+        val lastK = pos.size - 1
         for (p in model.partials) {
             checkCancelled()
-            val freq = interpolate(DoubleArray(pos.size) { p.freq[it] / 10.0 }, pos, length)
+            val freqs = DoubleArray(pos.size) { p.freq[it] / 10.0 }
             val amps = DoubleArray(pos.size) { codeToAmp(p.amp[it]) }
-            val theta = DoubleArray(pos.size) { p.phase[it] * (2 * PI / 256) }
-            val re = interpolate(DoubleArray(pos.size) { amps[it] * cos(theta[it]) }, pos, length)
-            val im = interpolate(DoubleArray(pos.size) { amps[it] * sin(theta[it]) }, pos, length)
+            val reFrames = DoubleArray(pos.size) { amps[it] * cos(p.phase[it] * (2 * PI / 256)) }
+            val imFrames = DoubleArray(pos.size) { amps[it] * sin(p.phase[it] * (2 * PI / 256)) }
             var phi = 0.0
-            for (n in 0 until length) {
-                out[n] += re[n] * cos(phi) - im[n] * sin(phi)
-                phi += 2 * PI * freq[n] / clock
+            for (k in 0 until lastK) {
+                val a = pos[k]
+                val b = pos[k + 1]
+                val invSpan = 1.0 / (b - a).toDouble()
+                val f0 = freqs[k]
+                val df = (freqs[k + 1] - f0) * invSpan
+                val r0 = reFrames[k]
+                val dr = (reFrames[k + 1] - r0) * invSpan
+                val i0 = imFrames[k]
+                val di = (imFrames[k + 1] - i0) * invSpan
+                for (n in a until b) {
+                    val t = (n - a).toDouble()
+                    out[n] += (r0 + dr * t) * cos(phi) - (i0 + di * t) * sin(phi)
+                    phi += 2 * PI * (f0 + df * t) / clock
+                }
             }
+            out[length - 1] += reFrames[lastK] * cos(phi) - imFrames[lastK] * sin(phi)
         }
         val norm = bandNorms(clock)
         val band = DoubleArray(length)
@@ -205,9 +206,19 @@ object OldMachineSynth {
                 band[n] = ((s.toLong() and 0xFFFFFFFFL) / 2147483648.0 - 1.0) * SQRT3
             }
             filter(band, sections)
-            val env = interpolate(DoubleArray(pos.size) { codeToAmp(codes[it]) }, pos, length)
+            val envFrames = DoubleArray(pos.size) { codeToAmp(codes[it]) }
             val scale = 1.0 / norm[b]
-            for (n in 0 until length) out[n] += band[n] * scale * env[n]
+            for (k in 0 until lastK) {
+                val a = pos[k]
+                val end = pos[k + 1]
+                val invSpan = 1.0 / (end - a).toDouble()
+                val e0 = envFrames[k]
+                val de = (envFrames[k + 1] - e0) * invSpan
+                for (n in a until end) {
+                    out[n] += band[n] * scale * (e0 + de * (n - a))
+                }
+            }
+            out[length - 1] += band[length - 1] * scale * envFrames[lastK]
         }
         return out
     }

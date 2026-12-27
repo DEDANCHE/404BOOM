@@ -172,7 +172,7 @@ object EngineTweakRegistry {
             EngineTweakKind.CHIP -> pad?.chipPatch?.let {
                 when (index) {
                     0 -> it.noiseMix * 100f; 1 -> it.pitchSweepSemi; 2 -> it.tickRateHz
-                    3 -> it.arpSemitones.firstOrNull()?.toFloat() ?: 0f
+                    3 -> it.arpSemitones.getOrElse(1) { 0 }.toFloat()
                     4 -> if (it.dutyCycleEnd >= 0f) it.dutyCycleEnd * 100f else 50f
                     5 -> it.filterEnvSemi; 6 -> it.bitDepth.toFloat(); 7 -> it.lfsrRateHz; else -> it.level * 100f
                 }

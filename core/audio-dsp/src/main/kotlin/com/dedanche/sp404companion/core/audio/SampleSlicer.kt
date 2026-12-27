@@ -258,8 +258,8 @@ object SampleSlicer {
                     WavFileDecoder.resampleFloat(slice, ch, rate, 48000, checkCancelled, maxOutputFrames = maxPadFrames)
                 } else slice
                 val pitchedFrames = pitched.size / ch
-                val fadeIn = mix?.let { min(it.attack * 48, pitchedFrames / 2) } ?: min(96, pitchedFrames / 8)
-                val fadeOut = mix?.let { min(it.release * 48, pitchedFrames / 2) } ?: min(384, pitchedFrames / 3)
+                val fadeIn = mix?.let { min(it.attack.coerceAtLeast(0) * 48, pitchedFrames / 2) } ?: min(96, pitchedFrames / 8)
+                val fadeOut = mix?.let { min(it.release.coerceAtLeast(0) * 48, pitchedFrames / 2) } ?: min(384, pitchedFrames / 3)
                 for (f in 0 until pitchedFrames) {
                     if (f % 4096 == 0) checkCancelled()
                     val gain = minOf(1f, if (fadeIn == 0) 1f else f.toFloat() / fadeIn,
@@ -277,18 +277,39 @@ object SampleSlicer {
                 checkCancelled()
                 val normalized = if (mix?.normalize == false) colored else KitHeadroom.matchHeadroomFloat(colored, -14f)
                 val level = Math.pow(10.0, (mix?.gain ?: 0) / 20.0).toFloat()
-                val balance = (mix?.pan ?: 0) / 100f
-                for (i in normalized.indices) {
-                    if (i % 4096 == 0) checkCancelled()
-                    val panGain = if (ch == 1) 1f else min(1f, 1f + if (i % 2 == 0) -balance else balance)
-                    normalized[i] = if (normalized[i].isFinite()) (normalized[i] * level * panGain).coerceIn(-1f, 1f) else 0f
+                val balance = ((mix?.pan ?: 0) / 100f).coerceIn(-1f, 1f)
+                val leftGain = min(1f, 1f - balance)
+                val rightGain = min(1f, 1f + balance)
+                val upmixMonoPan = ch == 1 && mix != null && mix.pan != 0
+                val stereoFloat: FloatArray?
+                val mono: FloatArray
+                if (upmixMonoPan) {
+                    val stereo = FloatArray(normalized.size * 2)
+                    mono = FloatArray(normalized.size)
+                    for (i in normalized.indices) {
+                        if (i % 4096 == 0) checkCancelled()
+                        val s = if (normalized[i].isFinite()) (normalized[i] * level).coerceIn(-1f, 1f) else 0f
+                        val l = (s * leftGain).coerceIn(-1f, 1f)
+                        val r = (s * rightGain).coerceIn(-1f, 1f)
+                        stereo[i * 2] = l
+                        stereo[i * 2 + 1] = r
+                        mono[i] = (l + r) * 0.5f
+                    }
+                    stereoFloat = stereo
+                } else {
+                    for (i in normalized.indices) {
+                        if (i % 4096 == 0) checkCancelled()
+                        val panGain = if (ch == 1) 1f else if (i % 2 == 0) leftGain else rightGain
+                        normalized[i] = if (normalized[i].isFinite()) (normalized[i] * level * panGain).coerceIn(-1f, 1f) else 0f
+                    }
+                    stereoFloat = if (ch == 2) normalized else null
+                    mono = if (ch == 2) FloatArray(normalized.size / 2) { (normalized[it * 2] + normalized[it * 2 + 1]) * 0.5f } else normalized
                 }
-                val mono = if (ch == 2) FloatArray(normalized.size / 2) { (normalized[it * 2] + normalized[it * 2 + 1]) * 0.5f } else normalized
                 fun quantize(a: FloatArray) = ShortArray(a.size) { (a[it] * 32768f).roundToInt().coerceIn(-32768, 32767).toShort() }
                 val idx = outIdx++
                 val name = if (boundaries.size == 1) cleanBase else "%s_%02d".format(Locale.ROOT, cleanBase, idx + 1)
-                val pad = KitPad(padIndex = idx, name = name.take(18), pcm = quantize(mono), stereoPcm = if (ch == 2) quantize(normalized) else null, muteGroup = chokeGroup.coerceIn(0, 10)).withFloatAudio(mono)
-                return@mapNotNull if (ch == 2) pad.withStereoFloatAudio(normalized) else pad
+                val pad = KitPad(padIndex = idx, name = name.take(18), pcm = quantize(mono), stereoPcm = stereoFloat?.let(::quantize), muteGroup = chokeGroup.coerceIn(0, 10)).withFloatAudio(mono)
+                return@mapNotNull if (stereoFloat != null) pad.withStereoFloatAudio(stereoFloat) else pad
             }
 
             val slicePcm = ShortArray(sliceFrames * ch)

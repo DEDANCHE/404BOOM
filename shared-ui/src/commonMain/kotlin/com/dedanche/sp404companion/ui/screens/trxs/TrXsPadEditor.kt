@@ -114,7 +114,13 @@ fun TrXsPadEditorSection(
     val pitchInt = pitchSemitones.roundToInt()
     val rawSize = activeSlot.audio?.size ?: 0
     val hasTrim = startTrim > 0f || endTrim < 1f
-    val trimmedEstSize = if (hasTrim) (rawSize * (endTrim - startTrim).coerceIn(0.01f, 1f)).roundToInt() else rawSize
+    val ch = activeSlot.channels.coerceAtLeast(1)
+    val totalFrames = rawSize / ch
+    val trimmedEstSize = if (hasTrim && totalFrames > 0) {
+        val sFrame = (totalFrames * startTrim.coerceIn(0f, 0.99f)).toInt()
+        val eFrame = (totalFrames * endTrim.coerceIn(0.01f, 1f)).toInt()
+        (eFrame - sFrame).coerceAtLeast(1) * ch
+    } else rawSize
     val pitchFits = pitchInt == 0 || TrDspProcessor.pitchFits(rawSize, activeSlot.channels, pitchInt.toFloat())
     val previewPitchFits = pitchInt == 0 || TrDspProcessor.pitchFits(trimmedEstSize, activeSlot.channels, pitchInt.toFloat())
     Column(

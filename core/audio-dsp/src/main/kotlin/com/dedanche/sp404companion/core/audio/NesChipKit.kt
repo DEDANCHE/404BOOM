@@ -106,19 +106,20 @@ object NesChipKit {
     }
 
     fun render(patch: ChipDrumPatch, velocity: Int, checkCancelled: () -> Unit): ShortArray = OfflineFloatAdmission.run {
+        val validated = patch.validated()
         val checked = chipCancellation(checkCancelled)
         val rate = OfflineRenderRate.current
-        if (velocity <= 0 || patch.level <= 0f) return@run FloatRenderCapture.silence(rate / 10)
+        if (velocity <= 0 || validated.level <= 0f) return@run FloatRenderCapture.silence(rate / 10)
         val master = NesPadRenderer.renderMaster(
-            program(patch, velocity),
-            includeLegacy440HzHighPass = patch.nesProgramVersion <= VERSION_2,
+            program(validated, velocity),
+            includeLegacy440HzHighPass = validated.nesProgramVersion <= VERSION_2,
             checkCancelled = checked
         )
         val samples = if (rate == NesPadRenderer.MASTER_RATE) master else ExportRateConverter.halfRate(master, 1)
-        val gain = patch.level * (0.26f + 0.74f * velocity.coerceIn(1, 127) / 127f)
-        val attackFrames = (rate * patch.attackMs / 1000f).roundToInt().coerceAtLeast(1)
+        val gain = validated.level * (0.26f + 0.74f * velocity.coerceIn(1, 127) / 127f)
+        val attackFrames = (rate * validated.attackMs / 1000f).roundToInt().coerceAtLeast(1)
         val fadeFrames = rate / 200
-        val ceiling = if (patch.nesProgramVersion >= CURRENT_VERSION) 0.86f else 0.98f
+        val ceiling = if (validated.nesProgramVersion >= CURRENT_VERSION) 0.86f else 0.98f
         var peak = ceiling
         for (i in samples.indices) {
             if ((i and 1023) == 0) checked()
@@ -197,23 +198,31 @@ object NesChipKit {
                     }
                 }
             }
-            for (i in 0 until retunes) {
-                val tMs = i * stepMs
-                val semitones = patch.pitchSweepSemi * (retunes - 1 - i) / maxOf(1, retunes - 1)
-                val arpSemi = if (hasArp) chipArpOffsetSemis(patch, tMs / 1000.0) else 0.0
-                val hz = patch.baseHz * StrictMath.pow(2.0, (semitones + arpSemi) / 12.0)
-                writeToneAt(at(tMs), hz)
-            }
-            if (hasArp) {
+            if (!hasArp) {
+                for (i in 0 until retunes) {
+                    val tMs = i * stepMs
+                    val semitones = patch.pitchSweepSemi * (retunes - 1 - i) / maxOf(1, retunes - 1)
+                    val hz = patch.baseHz * StrictMath.pow(2.0, semitones / 12.0)
+                    writeToneAt(at(tMs), hz)
+                }
+            } else {
+                val sweepEndMs = (retunes - 1) * stepMs
+                val times = sortedSetOf<Double>()
+                for (i in 0 until retunes) times += i * stepMs
                 var tick = 1
                 while (true) {
                     val tMs = tick * arpStepMs
                     if (tMs >= duration) break
-                    if (retunes == 1 || tMs > (retunes - 1) * stepMs) {
-                        val hz = patch.baseHz * StrictMath.pow(2.0, chipArpOffsetSemis(patch, tMs / 1000.0) / 12.0)
-                        writeToneAt(at(tMs), hz)
-                    }
+                    times += tMs
                     tick++
+                }
+                for (tMs in times) {
+                    val semitones = if (retunes > 1 && sweepEndMs > 0.0 && tMs < sweepEndMs) {
+                        patch.pitchSweepSemi * (1.0 - tMs / sweepEndMs)
+                    } else 0.0
+                    val arpSemi = chipArpOffsetSemis(patch, tMs / 1000.0)
+                    val hz = patch.baseHz * StrictMath.pow(2.0, (semitones + arpSemi) / 12.0)
+                    writeToneAt(at(tMs), hz)
                 }
             }
         }
@@ -279,7 +288,12 @@ object NesChipKit {
             expansionIsNoiseOnly = patch.waveform.isNoiseOnly,
             expansionPitchSweepSemi = patch.pitchSweepSemi.toDouble(),
             expansionPitchDecayMs = patch.pitchDecayMs.toDouble(),
-            expansionVoice = patch.voice
+            expansionVoice = patch.voice,
+            arpSemitones = patch.arpSemitones,
+            tickRateHz = patch.tickRateHz,
+            arpTickDiv = patch.arpTickDiv,
+            arpMode = patch.arpMode,
+            arpSeed = patch.seed
         )
     }
 

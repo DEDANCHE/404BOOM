@@ -27,8 +27,8 @@ object NativeBoomLibrary {
             .joinToString("") { "%02x".format(it) }
 
     private fun loadBundledDesktopLibrary(): Boolean {
-        val osName = System.getProperty("os.name").orEmpty().lowercase()
-        val osArch = System.getProperty("os.arch").orEmpty().lowercase()
+        val osName = System.getProperty("os.name").orEmpty().lowercase(java.util.Locale.ROOT)
+        val osArch = System.getProperty("os.arch").orEmpty().lowercase(java.util.Locale.ROOT)
         val archTag = when {
             osArch.contains("aarch64") || osArch.contains("arm64") -> "arm64"
             else -> "x64"

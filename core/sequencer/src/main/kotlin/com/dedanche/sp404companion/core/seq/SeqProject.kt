@@ -104,8 +104,9 @@ data class SeqPattern(
         fun shifted(event: SeqEvent, shift: Int): SeqEvent {
             val start = startOf(event)
             val tick = event.tick + shift
+            val dur = event.duration.coerceAtMost(lengthTicks - start).coerceAtLeast(1)
             return event.copy(tick = tick, offset = start + shift - doubled.playbackTick(tick, event.shuffleGrid),
-                duration = event.duration.coerceAtMost(lengthTicks - start))
+                duration = dur, gate = event.gate && dur > 1)
         }
         return doubled.copy(events = events.map { shifted(it, 0) } + events.map { shifted(it, lengthTicks) })
     }
@@ -193,9 +194,11 @@ data class SeqPattern(
             val inBar = event.tick % barTicks
             if (bar < bars && inBar < newBarTicks) {
                 val newTick = bar * newBarTicks + inBar
+                val dur = event.duration.coerceAtMost((newLengthTicks - newTick).coerceAtLeast(1))
                 event.copy(
                     tick = newTick,
-                    duration = event.duration.coerceAtMost((newLengthTicks - newTick).coerceAtLeast(1))
+                    duration = dur,
+                    gate = event.gate && dur > 1
                 )
             } else null
         }

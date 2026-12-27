@@ -217,7 +217,7 @@ object AtariPokeyKit {
             var note = 0
             for ((cycle, nextNote) in timeline) {
                 if (nextNote != null) note = nextNote
-                val remaining = (1.0 - cycle.toDouble() / endOfSweep).coerceAtLeast(0.0)
+                val remaining = if (endOfSweep <= 0) 0.0 else (1.0 - cycle.toDouble() / endOfSweep).coerceAtLeast(0.0)
                 val pitch = note + semitones * remaining * remaining
                 val hz = p.baseHz * ratio * 2.0.pow(pitch / 12)
                 val word = if (xorClock) laserDivisor(hz)
@@ -253,14 +253,18 @@ object AtariPokeyKit {
                 else -> duration
             }
             val sweepTime = minOf(body * .82, p.pitchDecayMs.toDouble())
-            val notes = when (p.arpMode) {
-                1 -> p.arpSemitones.reversedArray()
-                2 -> p.arpSemitones.toList().shuffled(Random(p.seed)).toIntArray()
-                else -> p.arpSemitones
+            val hasArp = p.arpSemitones.size > 1
+            val notes: IntArray?
+            val spacing: Double
+            if (hasArp) {
+                val tickHz = if (p.tickRateHz > 0f) p.tickRateHz.coerceIn(15f, 240f).toDouble() else 60.0
+                spacing = 1000.0 / (tickHz / p.arpTickDiv.coerceIn(1, 4))
+                val count = (body / spacing).toInt() + 1
+                notes = IntArray(count) { idx -> chipArpOffsetSemis(p, idx * spacing / 1000.0).roundToInt() }
+            } else {
+                notes = p.arpSemitones
+                spacing = 0.0
             }
-            val spacing = if (notes.size > 1) {
-                minOf(13.0 * p.arpTickDiv, body * .72 / (notes.size - 1))
-            } else 0.0
             sweep(0, 1.0, sweepTime, p.pitchSweepSemi.toDouble(), useXor, notes, spacing, body)
             val bodyCurve = when (p.voice) {
                 DrumVoice.KICK -> 1.16
@@ -446,11 +450,12 @@ object AtariPokeyKit {
     }
 
     fun render(patch: ChipDrumPatch, velocity: Int, checkCancelled: () -> Unit): ShortArray = OfflineFloatAdmission.run {
+        val p = patch.validated()
         val rate = OfflineRenderRate.current
-        if (velocity <= 0 || patch.level <= 0f) return@run FloatRenderCapture.silence(rate / 10)
-        val master = ExportRateConverter.halfRate(sample(patch, velocity, checkCancelled), 1)
+        if (velocity <= 0 || p.level <= 0f) return@run FloatRenderCapture.silence(rate / 10)
+        val master = ExportRateConverter.halfRate(sample(p, velocity, checkCancelled), 1)
         // Shape and level the 96 kHz master before deriving the 48 kHz version.
-        val attack = (OfflineRenderRate.HIGH * patch.attackMs / 1000f).roundToInt().coerceAtLeast(1)
+        val attack = (OfflineRenderRate.HIGH * p.attackMs / 1000f).roundToInt().coerceAtLeast(1)
         val release = OfflineRenderRate.HIGH / 200
         var peak = .86f
         for (i in master.indices) {
@@ -459,7 +464,7 @@ object AtariPokeyKit {
             val tail = ((master.lastIndex - i).toFloat() / release).coerceAtMost(1f)
             // Smooth both endpoints so the gain ramps do not add a sharp edge.
             val ramp = minOf(rise, tail)
-            master[i] *= patch.level * ramp * ramp * (3f - 2f * ramp)
+            master[i] *= p.level * ramp * ramp * (3f - 2f * ramp)
             peak = maxOf(peak, abs(master[i]))
         }
         val pcm = if (rate == OfflineRenderRate.HIGH) master else ExportRateConverter.halfRate(master, 1)

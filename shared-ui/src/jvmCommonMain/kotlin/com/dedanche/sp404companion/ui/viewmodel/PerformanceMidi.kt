@@ -79,47 +79,69 @@ internal class PerformanceMidi(dir: File, private val scope: CoroutineScope) {
         saveJob?.join()
     }
 
-    fun select(index: Int) {
-        val safe = index.coerceIn(profiles.indices)
-        slot.value = safe
-        update(profiles[safe])
+    private fun persistLocked(version: Int, snapshot: Array<PerformanceProfile>, active: Int) {
+        if (version != revision) return
+        val saved = runCatching {
+            val data = Properties()
+            data["slot"] = active.toString()
+            snapshot.forEachIndexed { i, p ->
+                data["$i.curve"] = p.curve.name
+                data["$i.pedal"] = p.pedal.toString()
+                data["$i.pressure"] = p.pressure.toString()
+                p.notes.forEach { (id, pad) -> data["$i.n.$id"] = pad.toString() }
+                p.knobs.forEach { (k, knob) ->
+                    val ccId = k % 2048
+                    data["$i.k.${knob.bank}.$ccId"] = "${knob.pad},${knob.spec}"
+                }
+            }
+            val out = ByteArrayOutputStream()
+            data.store(out, null)
+            file.parentFile?.mkdirs()
+            PcmStorageIo.writeAtomicBytes(file, out.toByteArray())
+            file.parentFile?.let { PcmStorageIo.syncDirectory(it) }
+        }.isSuccess
+        if (!saved) message.value = "Profile save failed"
     }
 
-    fun update(profile: PerformanceProfile) {
+    fun select(index: Int) {
+        val safe = index.coerceIn(profiles.indices)
         learn.value = null
         lastPlate.fill(-1)
         pedal.fill(0)
-        profiles[slot.value] = profile
-        current.value = profile
-        val version = ++revision
-        val snapshot = profiles.copyOf()
-        val active = slot.value
+        slot.value = safe
+        val prevSave = saveJob
         saveJob = scope.launch {
             runCatching { loadJob.join() }
-            mutex.withLock {
-                if (version != revision) return@withLock
-                val saved = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val data = Properties()
-                        data["slot"] = active.toString()
-                        snapshot.forEachIndexed { i, p ->
-                            data["$i.curve"] = p.curve.name
-                            data["$i.pedal"] = p.pedal.toString()
-                            data["$i.pressure"] = p.pressure.toString()
-                            p.notes.forEach { (id, pad) -> data["$i.n.$id"] = pad.toString() }
-                            p.knobs.forEach { (k, knob) ->
-                                val ccId = k % 2048
-                                data["$i.k.${knob.bank}.$ccId"] = "${knob.pad},${knob.spec}"
-                            }
-                        }
-                        val out = ByteArrayOutputStream()
-                        data.store(out, null)
-                        file.parentFile?.mkdirs()
-                        PcmStorageIo.writeAtomicBytes(file, out.toByteArray())
-                        file.parentFile?.let { PcmStorageIo.syncDirectory(it) }
-                    }.isSuccess
-                }
-                if (!saved) message.value = "Profile save failed"
+            runCatching { prevSave?.join() }
+            val (version, snapshot, active) = mutex.withLock {
+                slot.value = safe
+                current.value = profiles[safe]
+                Triple(++revision, profiles.copyOf(), safe)
+            }
+            withContext(Dispatchers.IO) {
+                mutex.withLock { persistLocked(version, snapshot, active) }
+            }
+        }
+    }
+
+    fun update(profile: PerformanceProfile) {
+        val targetSlot = slot.value
+        learn.value = null
+        lastPlate.fill(-1)
+        pedal.fill(0)
+        current.value = profile
+        val prevSave = saveJob
+        saveJob = scope.launch {
+            runCatching { loadJob.join() }
+            runCatching { prevSave?.join() }
+            val (version, snapshot, active) = mutex.withLock {
+                profiles[targetSlot] = profile
+                val activeSlot = slot.value
+                if (activeSlot == targetSlot) current.value = profile
+                Triple(++revision, profiles.copyOf(), activeSlot)
+            }
+            withContext(Dispatchers.IO) {
+                mutex.withLock { persistLocked(version, snapshot, active) }
             }
         }
     }

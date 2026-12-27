@@ -35,20 +35,27 @@ static jstring utf8ToJString(JNIEnv* env, const std::string& utf8) {
         if (b0 < 0x80) {
             cp = b0;
             i += 1;
-        } else if ((b0 & 0xE0) == 0xC0 && i + 1 < utf8.size()) {
+        } else if ((b0 & 0xE0) == 0xC0 && i + 1 < utf8.size() &&
+                   (static_cast<unsigned char>(utf8[i + 1]) & 0xC0) == 0x80) {
             const unsigned char b1 = static_cast<unsigned char>(utf8[i + 1]);
             cp = ((b0 & 0x1Fu) << 6) | (b1 & 0x3Fu);
             i += 2;
-        } else if ((b0 & 0xF0) == 0xE0 && i + 2 < utf8.size()) {
+        } else if ((b0 & 0xF0) == 0xE0 && i + 2 < utf8.size() &&
+                   (static_cast<unsigned char>(utf8[i + 1]) & 0xC0) == 0x80 &&
+                   (static_cast<unsigned char>(utf8[i + 2]) & 0xC0) == 0x80) {
             const unsigned char b1 = static_cast<unsigned char>(utf8[i + 1]);
             const unsigned char b2 = static_cast<unsigned char>(utf8[i + 2]);
             cp = ((b0 & 0x0Fu) << 12) | ((b1 & 0x3Fu) << 6) | (b2 & 0x3Fu);
             i += 3;
-        } else if ((b0 & 0xF8) == 0xF0 && i + 3 < utf8.size()) {
+        } else if ((b0 & 0xF8) == 0xF0 && i + 3 < utf8.size() &&
+                   (static_cast<unsigned char>(utf8[i + 1]) & 0xC0) == 0x80 &&
+                   (static_cast<unsigned char>(utf8[i + 2]) & 0xC0) == 0x80 &&
+                   (static_cast<unsigned char>(utf8[i + 3]) & 0xC0) == 0x80) {
             const unsigned char b1 = static_cast<unsigned char>(utf8[i + 1]);
             const unsigned char b2 = static_cast<unsigned char>(utf8[i + 2]);
             const unsigned char b3 = static_cast<unsigned char>(utf8[i + 3]);
             cp = ((b0 & 0x07u) << 18) | ((b1 & 0x3Fu) << 12) | ((b2 & 0x3Fu) << 6) | (b3 & 0x3Fu);
+            if (cp > 0x10FFFFu) cp = 0xFFFDu;
             i += 4;
         } else {
             cp = 0xFFFDu;
@@ -70,13 +77,20 @@ extern "C" JNIEXPORT jobjectArray JNICALL Java_com_dedanche_sp404companion_core_
     if (!stringClass) return nullptr;
     const auto devices = boom::listPlatformOutputDevices();
     jobjectArray out = env->NewObjectArray(static_cast<jsize>(devices.size()), stringClass, nullptr);
-    if (!out) return nullptr;
+    if (!out) {
+        env->DeleteLocalRef(stringClass);
+        return nullptr;
+    }
     for (size_t i = 0; i < devices.size(); ++i) {
         jstring label = utf8ToJString(env, devices[i]);
-        if (!label) return nullptr;
+        if (!label) {
+            env->DeleteLocalRef(stringClass);
+            return nullptr;
+        }
         env->SetObjectArrayElement(out, static_cast<jsize>(i), label);
         env->DeleteLocalRef(label);
     }
+    env->DeleteLocalRef(stringClass);
     return out;
 }
 
@@ -341,7 +355,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_Na
     auto* engine = ptr(h);
     if (!engine || !gains || env->GetArrayLength(gains) != seqTrackCount * 2) return;
     std::array<jfloat, seqTrackCount * 2> values{};
-    env->GetFloatArrayRegion(gains, 0, values.size(), values.data());
+    env->GetFloatArrayRegion(gains, 0, static_cast<jsize>(values.size()), values.data());
     if (env->ExceptionCheck()) return;
     std::array<uint32_t, seqTrackCount> mix{};
     for (int track = 0; track < seqTrackCount; ++track) {
@@ -403,7 +417,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_N
             }
             if (mixer.seqClockVersion.load() != version) continue;
             if (env->GetArrayLength(trace) != static_cast<jsize>(history.size())) return 0;
-            env->SetLongArrayRegion(trace, 0, history.size(), history.data());
+            env->SetLongArrayRegion(trace, 0, static_cast<jsize>(history.size()), history.data());
             return static_cast<jlong>(position);
         }
         if (mixer.seqClockVersion.load() == version) return static_cast<jlong>(position);
@@ -436,7 +450,7 @@ extern "C" JNIEXPORT jint JNICALL Java_com_dedanche_sp404companion_core_audio_Na
         data[at + 4] = static_cast<jlong>(event.packedVelocities[1]);
         ++count;
     }
-    if (count) env->SetLongArrayRegion(out, 0, count * words, data.data());
+    if (count) env->SetLongArrayRegion(out, 0, static_cast<jsize>(count * words), data.data());
     return static_cast<jint>(count);
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_grooveEventDrops(
@@ -556,7 +570,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dedanche_sp404companion_core_audi
                                      [dst](jint idx, float val) {
                                          const float safe = std::isfinite(val) ? val : 0.0f;
                                          const float clamped = std::clamp(safe, -1.0f, 1.0f);
-                                         dst[idx] = static_cast<jshort>(static_cast<int32_t>(clamped * 32767.0f));
+                                         dst[idx] = static_cast<jshort>(std::lrintf(clamped * 32767.0f));
                                      });
     env->ReleaseShortArrayElements(output, dst, ok ? 0 : JNI_ABORT);
     return ok ? JNI_TRUE : JNI_FALSE;
