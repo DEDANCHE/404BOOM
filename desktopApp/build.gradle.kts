@@ -129,7 +129,6 @@ tasks.register("buildDesktopNativeAudio") {
 }
 
 sourceSets.named("main") {
-    resources.exclude("native/**")
     resources.srcDir(layout.buildDirectory.dir("generated-native-resources"))
 }
 
