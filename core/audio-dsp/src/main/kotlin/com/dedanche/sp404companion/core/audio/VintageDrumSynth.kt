@@ -139,7 +139,7 @@ data class VintageDrumPatch(
             drive = drive.takeIf { it.isFinite() }?.coerceIn(0f, 0.6f) ?: 0f,
             transientPunch = transientPunch.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f,
             resonance = resonance.takeIf { it.isFinite() }?.coerceIn(-0.5f, 0.5f) ?: 0f,
-            level = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f,
+            level = 1f,
             seed = seed,
             characterA = characterA.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f,
             characterB = characterB.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
@@ -594,17 +594,10 @@ object VintageDrumSynth {
     ): FloatArray {
         checkCancelled()
         val validated = patch.validated()
-        if (velocity <= 0 || validated.level <= 0f) {
+        if (velocity <= 0) {
             return FloatArray(OfflineRenderRate.current / 10)
         }
-        val samples = renderSynthBank(validated, velocity, checkCancelled)
-        if (validated.level < 1f) {
-            for (i in samples.indices) {
-                if ((i and 4095) == 0) checkCancelled()
-                samples[i] *= validated.level
-            }
-        }
-        return samples
+        return renderSynthBank(validated, velocity, checkCancelled)
     }
 
     fun render(
