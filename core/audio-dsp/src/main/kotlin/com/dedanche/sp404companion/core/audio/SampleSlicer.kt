@@ -51,8 +51,8 @@ object SampleSlicer {
     private fun cleanName(name: String) =
         name.replace(Regex("[^A-Za-z0-9_-]"), "").take(10).ifEmpty { "SMP" }
 
-    private fun pitchRate(semi: Float) =
-        (48000 * Math.pow(2.0, semi.coerceIn(-48f, 48f) / 12.0)).roundToInt()
+    private fun pitchRate(semi: Float, sampleRate: Int = DrumSynth.SAMPLE_RATE) =
+        (sampleRate * Math.pow(2.0, semi.coerceIn(-48f, 48f) / 12.0)).roundToInt().coerceAtLeast(1)
 
     /**
      * Detects rhythmic/percussive transient frame indices in a 48 kHz mono float buffer.
@@ -282,11 +282,11 @@ object SampleSlicer {
                 val semi = mix?.pitch?.toFloat() ?: pitchSemitones
                 val frames = when {
                     !semi.isFinite() || abs(semi) < .05f -> span
-                    floating -> span * decoded.sampleRate / pitchRate(semi)
+                    floating -> span * decoded.sampleRate / pitchRate(semi, decoded.sampleRate)
                     else -> (span / Math.pow(2.0, semi.coerceIn(-48f, 48f) / 12.0)).roundToLong()
                 }.coerceIn(1L, limit)
                 val channels = if (ch == 2 || (mix?.pan ?: 0) != 0) 3 else 1
-                stretchedFrames(frames.toInt(), mix?.stretch ?: 100).toLong() * channels * (if (floating) 6 else 2)
+                stretchedFrames(frames.toInt(), mix?.stretch ?: 100, maxPadFrames).toLong() * channels * (if (floating) 6 else 2)
             }
             require(bytes <= collectorBudgetBytes) { "PADS LIMIT • SHORTEN SLICES, FREE A BANK OR SAVE ZIP" }
         }
@@ -312,13 +312,14 @@ object SampleSlicer {
                     result
                 }
                 val shifted = if (semitones.isFinite() && abs(semitones) >= 0.05f) {
-                    val rate = pitchRate(semitones)
-                    WavFileDecoder.resampleFloat(slice, ch, rate, 48000, checkCancelled, maxOutputFrames = maxPadFrames)
+                    val rate = pitchRate(semitones, decoded.sampleRate)
+                    WavFileDecoder.resampleFloat(slice, ch, rate, decoded.sampleRate, checkCancelled, maxOutputFrames = maxPadFrames)
                 } else slice
-                val pitched = stretchAudio(shifted, ch, mix?.stretch ?: 100, checkCancelled)
+                val pitched = stretchAudio(shifted, ch, mix?.stretch ?: 100, maxPadFrames, checkCancelled)
                 val pitchedFrames = pitched.size / ch
-                val fadeIn = mix?.let { min(it.attack.coerceAtLeast(0) * 48, pitchedFrames / 2) } ?: min(96, pitchedFrames / 8)
-                val fadeOut = mix?.let { min(it.release.coerceAtLeast(0) * 48, pitchedFrames / 2) } ?: min(384, pitchedFrames / 3)
+                val framesPerMs = (decoded.sampleRate / 1000).coerceAtLeast(1)
+                val fadeIn = mix?.let { min(it.attack.coerceAtLeast(0) * framesPerMs, pitchedFrames / 2) } ?: min(framesPerMs * 2, pitchedFrames / 8)
+                val fadeOut = mix?.let { min(it.release.coerceAtLeast(0) * framesPerMs, pitchedFrames / 2) } ?: min(framesPerMs * 8, pitchedFrames / 3)
                 for (f in 0 until pitchedFrames) {
                     if (f % 4096 == 0) checkCancelled()
                     val gain = minOf(1f, if (fadeIn == 0) 1f else f.toFloat() / fadeIn,
@@ -421,13 +422,13 @@ object SampleSlicer {
         }
     }
 
-    private fun stretchedFrames(n: Int, percent: Int) =
-        ((n.toLong() * percent.coerceIn(50, 200) + 50) / 100).coerceIn(1L, 384000L).toInt()
+    private fun stretchedFrames(n: Int, percent: Int, maxPadFrames: Int = 384000) =
+        ((n.toLong() * percent.coerceIn(50, 200) + 50) / 100).coerceIn(1L, maxPadFrames.toLong()).toInt()
 
     // Waveform-similarity overlap-add. Both channels follow the same analysis position.
-    private fun stretchAudio(src: FloatArray, ch: Int, percent: Int, check: () -> Unit): FloatArray {
+    private fun stretchAudio(src: FloatArray, ch: Int, percent: Int, maxPadFrames: Int, check: () -> Unit): FloatArray {
         val n = src.size / ch
-        val size = stretchedFrames(n, percent)
+        val size = stretchedFrames(n, percent, maxPadFrames)
         if (n == size || n == 0) return src
         val hop = minOf(480, n / 4, size / 3)
         if (hop < 4) return FloatArray(size * ch) { src[it % src.size] }

@@ -33,6 +33,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -277,6 +278,39 @@ fun AsciiGeneratorScreen(
             .focusRequester(rootFocusRequester)
             .focusable()
             .onPreviewKeyEvent { event ->
+                if (slicing && !hasOpenModal && event.type == KeyEventType.KeyDown) {
+                    if ((event.isCtrlPressed || event.isMetaPressed) && event.key == Key.Z) {
+                        if (!studio.analysing && studio.count > 0) {
+                            studio.stopPreview?.invoke()
+                            studio.travel(back = !event.isShiftPressed)
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    if (!event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed) {
+                        if (event.key == Key.Spacebar) {
+                            studio.playToggle?.invoke()
+                            return@onPreviewKeyEvent true
+                        }
+                        val delta = when (event.key) {
+                            Key.DirectionLeft -> -1
+                            Key.DirectionRight -> 1
+                            Key.DirectionUp -> -4
+                            Key.DirectionDown -> 4
+                            else -> 0
+                        }
+                        if (delta != 0 && !studio.analysing && studio.count > 0) {
+                            val currentSlot = studio.order.indexOf(studio.selected)
+                            val targetSlot = currentSlot + delta
+                            if (currentSlot >= 0 && targetSlot in 0 until studio.count) {
+                                studio.selected = studio.order[targetSlot]
+                                studio.cursor = -1
+                                studio.zoomAnchor = null
+                                studio.focusRevision++
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                }
                 val padIdx = padIndexForKey(event.key) ?: return@onPreviewKeyEvent false
                 if (event.type == KeyEventType.KeyUp) {
                     pressedPadKeys.remove(event.key)

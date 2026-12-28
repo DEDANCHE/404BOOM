@@ -47,7 +47,7 @@ internal class SlicerSession(val frames: Int) {
     val regionLength get() = if (marks.isEmpty()) 0 else marks.last() - marks.first()
     fun grid(count: Int) = if (marks.isEmpty()) emptyList() else gridBetween(count, marks.first(), marks.last())
 
-    fun capped(i: Int) = marks[i + 1] - marks[i] > 384000
+    fun capped(i: Int, rate: Int = DrumSynth.SAMPLE_RATE) = i in 0 until count && marks[i + 1] - marks[i] > rate * 8
 
     // Snap pointer edits and detected cuts while keeping equal grids exact.
     fun snapFrame(audio: DecodedAudio?, frame: Int, first: Int, last: Int): Int {
@@ -113,6 +113,7 @@ internal class SlicerSession(val frames: Int) {
         order = order.toMutableList().apply { set(a, order[b]); set(b, order[a]) }
     }
     fun beatGrid(unit: Int, rate: Int) {
+        if (marks.isEmpty()) return
         val step = rate * 240.0 / bpm / unit * (if (triplet) 2.0 / 3 else 1.0)
         val start = marks.first()
         val cuts = (0..16).map { start + (it * step).roundToInt() }.takeWhile { it <= frames }.toMutableList()
@@ -123,6 +124,7 @@ internal class SlicerSession(val frames: Int) {
     var trigger: ((Int) -> Unit)? = null
     var cue: ((Int) -> Unit)? = null
     var stopPreview: (() -> Unit)? = null
+    var playToggle: (() -> Unit)? = null
     var exportBank by mutableStateOf('A')
     var showExport by mutableStateOf(false)
     var reversedPads by mutableStateOf<Set<Int>>(emptySet())
@@ -154,19 +156,26 @@ internal class SlicerSession(val frames: Int) {
         marks = previous.marks
         order = previous.order
         reversedPads = previous.reversedPads
-        selected = previous.selected.coerceIn(0, count - 1)
+        selected = previous.selected.coerceIn(0, (count - 1).coerceAtLeast(0))
         zoomAnchor = null
         focusRevision++
     }
-    fun edit(values: List<Int>, before: List<Int> = marks, directions: Set<Int> = reversedPads) {
-        if ((values == before && directions == reversedPads) ||
+    fun edit(
+        values: List<Int>,
+        before: List<Int> = marks,
+        directions: Set<Int> = reversedPads,
+        nextOrder: List<Int> = order
+    ): Boolean {
+        if ((values == before && directions == reversedPads && nextOrder == order) ||
             values.size !in 2..17 || values.first() < 0 || values.last() > frames ||
-            values.zipWithNext().any { (a, b) -> b - a < 64 }) return
+            values.zipWithNext().any { (a, b) -> b - a < 64 }) return false
         checkpoint(before)
         if (before != values) cursor = -1
         reversedPads = directions
+        order = nextOrder
         marks = values
-        selected = selected.coerceIn(0, count - 1)
+        selected = selected.coerceIn(0, (count - 1).coerceAtLeast(0))
+        return true
     }
     fun replaceGrid(values: List<Int>) {
         // A new grid creates new slices. Undo restores the previous directions as well.
@@ -192,12 +201,12 @@ internal class SlicerSession(val frames: Int) {
             for (i in reversedPads) add(if (i >= at) i + 1 else i)
             if (at - 1 in reversedPads) add(at)
         }
-        edit(marks.toMutableList().apply { add(at, cut) }, directions = next)
-        order = order.take(15).flatMap { when {
+        val nextOrder = order.take(15).flatMap { when {
             it == at - 1 -> listOf(it, at)
             it >= at -> listOf(it + 1)
             else -> listOf(it)
         } }
+        if (!edit(marks.toMutableList().apply { add(at, cut) }, directions = next, nextOrder = nextOrder)) return
         // Keep the side just auditioned with CUE selected after cutting.
         selected = if (at - 1 in next) at - 1 else at
     }
@@ -213,8 +222,8 @@ internal class SlicerSession(val frames: Int) {
             if (selected in reversedPads) add(boundary - 1)
         }
         val removed = if (selected == boundary) boundary - 1 else boundary
-        edit(marks.toMutableList().apply { removeAt(boundary) }, directions = next)
-        order = order.filter { it != removed }.map { if (it > removed) it - 1 else it } + 15
+        val nextOrder = order.filter { it != removed }.map { if (it > removed) it - 1 else it } + 15
+        if (!edit(marks.toMutableList().apply { removeAt(boundary) }, directions = next, nextOrder = nextOrder)) return
         if (point >= 0) locate(point)
     }
     fun move(index: Int, frame: Int, audio: DecodedAudio? = null): List<Int> {
@@ -560,24 +569,26 @@ private data class CueKey(
     val start: Int, val end: Int, val reverse: Boolean
 )
 
+private data class CachedCue(val pcm: ShortArray, val channels: Int)
+
 /** Main-thread cache. Store only playable PCM, never the temporary float buffers. */
 private class CueCache {
-    private val entries = LinkedHashMap<CueKey, ShortArray>(16, .75f, true)
+    private val entries = LinkedHashMap<CueKey, CachedCue>(16, .75f, true)
     private var samples = 0
 
     operator fun get(key: CueKey) = entries[key]
 
-    fun put(key: CueKey, pcm: ShortArray) {
+    fun put(key: CueKey, cue: CachedCue) {
         val budget = 1024 * 1024 // 2 MiB of PCM16
-        if (pcm.size > budget) return
-        samples -= entries.remove(key)?.size ?: 0
-        while (samples + pcm.size > budget) {
+        if (cue.pcm.size > budget) return
+        samples -= entries.remove(key)?.pcm?.size ?: 0
+        while (samples + cue.pcm.size > budget) {
             val oldest = entries.entries.iterator()
-            samples -= oldest.next().value.size
+            samples -= oldest.next().value.pcm.size
             oldest.remove()
         }
-        entries[key] = pcm
-        samples += pcm.size
+        entries[key] = cue
+        samples += cue.pcm.size
     }
 }
 
@@ -614,6 +625,7 @@ internal fun SlicerStudio(
             s.trigger = null
             s.cue = null
             s.stopPreview = null
+            s.playToggle = null
             s.showExport = false
             stop()
         }
@@ -641,16 +653,16 @@ internal fun SlicerStudio(
         error = null
         val bounds = listOf(first, end)
         val key = CueKey(first, end, reverse)
-        fun play(pcm: ShortArray) {
+        fun play(pcm: ShortArray, channels: Int) {
             if (pcm.isEmpty()) {
                 stop()
                 error = "EMPTY PREVIEW"
                 return
             }
-            vm.previewPlayer.playPcm(pcm, channels = audio.channels, muteGroup = 1)
+            vm.previewPlayer.playPcm(pcm, channels = channels, muteGroup = 1)
             indicator?.cancel()
             val passes = if (repeatFour) 4 else 1
-            val frames = pcm.size / audio.channels / passes
+            val frames = pcm.size / channels / passes
             val period = (frames * 1_000_000_000L / audio.sampleRate).coerceAtLeast(1L)
             val covered = min(end - first, frames).coerceAtLeast(1)
             indicator = scope.launch {
@@ -662,9 +674,9 @@ internal fun SlicerStudio(
                     var l = 0f
                     var r = 0f
                     for (n in from until endExclusive) {
-                        val j = n * audio.channels
+                        val j = n * channels
                         l = max(l, abs(pcm[j].toInt()) / 32768f)
-                        r = max(r, abs(pcm[j + audio.channels - 1].toInt()) / 32768f)
+                        r = max(r, abs(pcm[j + channels - 1].toInt()) / 32768f)
                     }
                     meter = max(l, meter.first * .85f) to max(r, meter.second * .85f)
                     if (max(l, r) >= .99996f) clipped = true
@@ -690,34 +702,35 @@ internal fun SlicerStudio(
         }
         val cached = cues[key]
         if (cached != null && !repeatFour) {
-            play(cached)
+            play(cached.pcm, cached.channels)
             return
         }
         audition = scope.launch {
             try {
-                val pcm = cached ?: withContext(Dispatchers.Default) {
+                val cue = cached ?: withContext(Dispatchers.Default) {
                     val ctx = coroutineContext
                     vm.sampleChopLock.withLock {
                         val pad = SampleSlicer.sliceIntoPads(audio, "CUE", markers = bounds,
                             reversedPads = if (reverse) setOf(0) else emptySet(), mixes = listOf(s.mixes[i]),
                             checkCancelled = ctx::ensureActive).single()
-                        pad.stereoPcm ?: pad.pcm
+                        val stereo = pad.stereoPcm
+                        CachedCue(stereo ?: pad.pcm, if (stereo != null) 2 else 1)
                     }
                 }
-                if (cached == null) cues.put(key, pcm)
+                if (cached == null) cues.put(key, cue)
                 // Repeat complete interleaved frames without scheduling separate UI callbacks.
-                val playback = if (!repeatFour) pcm else withContext(Dispatchers.Default) {
-                    val loop = ShortArray(pcm.size * 4)
+                val playback = if (!repeatFour) cue.pcm else withContext(Dispatchers.Default) {
+                    val loop = ShortArray(cue.pcm.size * 4)
                     repeat(4) { pass ->
                         ensureActive()
-                        pcm.copyInto(loop, pass * pcm.size)
+                        cue.pcm.copyInto(loop, pass * cue.pcm.size)
                     }
                     loop
                 }
                 val sameCue = !fromCursor || s.cursor == cursorAtRequest
                 if (s.selected == i && sameCue && s.marks.getOrNull(i) == left && s.marks.getOrNull(i + 1) == right &&
                     (i in s.reversedPads) == reverse && !s.showExport) {
-                    play(playback)
+                    play(playback, cue.channels)
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
@@ -734,6 +747,9 @@ internal fun SlicerStudio(
     }
     SideEffect {
         s.stopPreview = { stop() }
+        s.playToggle = if (s.showExport || !ready) null else ({
+            if (s.playhead >= 0 || audition?.isActive == true) stop() else listen(s.selected)
+        })
         s.cue = if (s.showExport || !ready) null else ({ index -> listen(index) })
         s.trigger = if (s.showExport || !ready) null else ({ slot ->
             if (slot in 0 until s.count) listen(s.order[slot])
@@ -751,16 +767,23 @@ internal fun SlicerStudio(
                 cueJob?.cancel()
                 vm.stopImportedSampleAudition()
             }
+            DisposableEffect(Unit) {
+                onDispose { endCue() }
+            }
             Column(Modifier.fillMaxSize().background(bg).verticalScroll(rememberScrollState()).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Label("EXPORT   /   ${s.count} SLICES   /   ${s.bpm} BPM", accent, 15, true)
+                val cappedRate = audio?.sampleRate ?: DrumSynth.SAMPLE_RATE
                 val capped = s.order.take(s.count).mapIndexedNotNull { slot, source ->
-                    if (s.capped(source)) slot + 1 else null
+                    if (s.capped(source, cappedRate)) slot + 1 else null
                 }
                 if (capped.isNotEmpty()) Text("8 s limit on pads " + capped.joinToString(), color = accent, fontSize = 12.sp)
                 if (s.reversedPads.isNotEmpty()) {
-                    Text("REV  " + s.reversedPads.map { s.order.indexOf(it) }.sorted().joinToString("  ") { (it + 1).toString().padStart(2, '0') },
-                        color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    val revSlots = s.reversedPads.map { s.order.indexOf(it) }.filter { it >= 0 }.sorted()
+                    if (revSlots.isNotEmpty()) {
+                        Text("REV  " + revSlots.joinToString("  ") { (it + 1).toString().padStart(2, '0') },
+                            color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     SliceKey("ZIP / WAV", fg, bg, lit = !usb, modifier = Modifier.weight(1f)) { usb = false }
@@ -791,7 +814,8 @@ internal fun SlicerStudio(
                     SliceKey("−", fg, bg, cueSlot > 0, modifier = Modifier.weight(.6f)) { endCue(); cueSlot-- }
                     SliceKey("CUE  ${cueSlot + 1}", accent, bg, ready, modifier = Modifier.weight(1.6f)) {
                         endCue()
-                        val plan = SampleSlicer.Plan(requireNotNull(audio), "CUE", s.marks, s.mixes,
+                        val currentAudio = audio ?: return@SliceKey
+                        val plan = SampleSlicer.Plan(currentAudio, "CUE", s.marks, s.mixes,
                             s.reversedPads, s.order.take(s.count), MasterColorMode.CLEAN, 1, 0f)
                         val slot = cueSlot
                         val two = stereo
@@ -952,13 +976,24 @@ internal fun SlicerStudio(
                     SliceKey("RGB", fg, bg, ready, s.spectral, Modifier.weight(.8f)) { s.spectral = !s.spectral }
                     if (s.full) SliceKey("EXPORT", accent, bg, ready, modifier = Modifier.weight(1.1f)) { s.showExport = true }
                 }
+                var swapSource by remember(s) { mutableIntStateOf(-1) }
+                var swapTarget by remember(s) { mutableIntStateOf(-1) }
+                LaunchedEffect(s.swapping) {
+                    if (!s.swapping) {
+                        swapSource = -1
+                        swapTarget = -1
+                    }
+                }
                 SlicerPadGrid(Modifier.fillMaxWidth().heightIn(max = gridHeight)) { slot, cell ->
                     val i = s.order[slot]
                     val filled = i < s.count
                     val selected = filled && i == s.selected
+                    val isSwapSource = s.swapping && swapSource == slot
+                    val isSwapTarget = s.swapping && swapSource >= 0 && swapTarget == slot && swapTarget != swapSource
                     val reversed = i in s.reversedPads
                     val stripe = if (palette.isEmpty()) accent else palette[i % palette.size]
                     val tint = when {
+                        isSwapTarget -> accent
                         selected -> if (desktop) fg else accent
                         filled -> fg
                         else -> fg.copy(.34f)
@@ -968,14 +1003,19 @@ internal fun SlicerStudio(
                     val limited = frames > rate * 8
                     val ms = (min(frames, rate * 8) * 1000.0 / rate).roundToInt()
                     val face = if (tr != null) {
-                        if (selected) lerp(tr.panel, stripe, .14f) else tr.panel
-                    } else lerp(bg, if (selected) accent else fg, if (selected) .22f else .08f)
+                        when {
+                            isSwapTarget -> lerp(tr.panel, accent, .28f)
+                            selected -> lerp(tr.panel, stripe, .14f)
+                            else -> tr.panel
+                        }
+                    } else lerp(bg, if (selected || isSwapTarget) accent else fg, if (isSwapTarget) .32f else if (selected) .22f else .08f)
                     Column(cell.clip(shape)
                         .background(Brush.verticalGradient(listOf(face, lerp(face, bg, .35f))))
                         .drawBehind {
                             if (tr != null) drawRect(if (filled) stripe else tr.border, size = Size(size.width, 4.dp.toPx()))
                         }
-                        .border(if (selected) 2.dp else 1.dp, if (selected) tint else tr?.border ?: tint.copy(.34f), shape)
+                        .border(if (isSwapTarget || selected || isSwapSource) 2.dp else 1.dp,
+                            if (isSwapTarget) accent else if (isSwapSource) fg else if (selected) tint else tr?.border ?: tint.copy(.34f), shape)
                         .semantics {
                             this.selected = selected
                             if (reversed) stateDescription = "Reverse playback"
@@ -991,12 +1031,30 @@ internal fun SlicerStudio(
                             if (!ready || !filled) return@pointerInput
                             if (s.swapping) {
                                 var target = slot
-                                detectDragGestures(onDragStart = { target = slot }, onDragEnd = { s.swap(slot, target) }) { change, _ ->
+                                detectDragGestures(
+                                    onDragStart = {
+                                        target = slot
+                                        swapSource = slot
+                                        swapTarget = slot
+                                    },
+                                    onDragEnd = {
+                                        s.swap(slot, target)
+                                        swapSource = -1
+                                        swapTarget = -1
+                                    },
+                                    onDragCancel = {
+                                        swapSource = -1
+                                        swapTarget = -1
+                                    }
+                                ) { change, _ ->
                                     change.consume()
-                                    val stride = size.width + (if (isDesktopPlatform) 6.dp else 5.dp).toPx()
-                                    val col = slot % 4 + floor(change.position.x / stride).toInt()
-                                    val row = slot / 4 + floor(change.position.y / stride).toInt()
+                                    val gapPx = (if (isDesktopPlatform) 6.dp else 5.dp).toPx()
+                                    val strideX = size.width + gapPx
+                                    val strideY = size.height + gapPx
+                                    val col = slot % 4 + floor(change.position.x / strideX).toInt()
+                                    val row = slot / 4 + floor(change.position.y / strideY).toInt()
                                     target = if (col in 0..3 && row in 0..3) row * 4 + col else slot
+                                    swapTarget = target
                                 }
                             } else awaitEachGesture {
                                 val down = awaitFirstDown()
@@ -1098,7 +1156,7 @@ internal fun SlicerStudio(
                             resetNormalized = norm(initial), onSetNormalized = { set(quantize(it)) },
                             formatPreview = { display(quantize(it)) }, stateKey = "slicer-${s.selected}-$title"),
                             fg, tr?.muted ?: fg, accent, Modifier.fillMaxWidth().height(40.dp), ready)
-                    } else if (title.startsWith("FADE") || title == "BPM") {
+                    } else if (title == "BPM") {
                         var dragVal by remember(s.selected, title, current) { mutableStateOf(current.toFloat()) }
                         Label("$title    ${display(((dragVal / step).roundToInt() * step).coerceIn(low, high))}", fg)
                         androidx.compose.material3.Slider(
@@ -1158,7 +1216,8 @@ internal fun SlicerStudio(
                 Spacer(Modifier.height(4.dp))
                 if (focused) Text(state.statusMessage, color = fg, fontSize = 12.sp)
                 Label("02   SEND    /    FREE BANK", accent, 12, true)
-                if ((0 until s.count).any { s.capped(it) }) {
+                val cappedRate = audio?.sampleRate ?: DrumSynth.SAMPLE_RATE
+                if ((0 until s.count).any { s.capped(it, cappedRate) }) {
                     Text("Long slices will be capped at 8 s per pad.", color = accent, fontSize = 12.sp)
                 }
                 (error ?: state.sampleChopError)?.let { Text(it, color = accent, fontSize = 12.sp) }

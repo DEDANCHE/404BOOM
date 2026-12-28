@@ -937,13 +937,13 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                     return@withContext
                 }
                 val chop = if (chopToGroove && markers != null) {
-                    val span = markers.last() - markers.first()
+                    val span = (markers.last() - markers.first()).coerceAtLeast(1)
                     val grid = List(16) { mutableListOf<Int>() }
                     order.forEachIndexed { slot, source ->
                         val step = ((markers[source] - markers.first()) * 16.0 / span).roundToInt().coerceIn(0, 15)
                         grid[step].add(slot)
                     }
-                    val bpm = GrooveTempo.clamp((240.0 * decoded.sampleRate / span).roundToInt())
+                    val bpm = GrooveTempo.clamp(tempo ?: (240.0 * decoded.sampleRate / span).roundToInt())
                     ChopPlayback(java.lang.ref.WeakReference(_state.value.currentCollectorBank),
                         GroovePattern("CHOP 1 BAR", 50, grid), bpm)
                 } else null
