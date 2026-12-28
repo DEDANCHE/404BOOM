@@ -1380,11 +1380,11 @@ internal fun SlicerStudio(
                     SliceKey("EXPORT ZIP / USB", fg, bg, ready && !state.isExporting,
                         modifier = Modifier.fillMaxWidth()) { s.showExport = true }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        SliceKey("IMPORT", fg, bg, !s.analysing && !state.isChoppingSample, Modifier.weight(1f)) {
+                        SliceKey("IMPORT", fg, bg, !s.analysing && !state.isChoppingSample, modifier = Modifier.weight(1f)) {
                             stop()
                             onImport()
                         }
-                        SliceKey("UNLOAD", fg, bg, ready || (audio != null && s.count < 1), Modifier.weight(1f)) {
+                        SliceKey("UNLOAD", fg, bg, ready || (audio != null && s.count < 1), modifier = Modifier.weight(1f)) {
                             vm.dismissSampleChopModal()
                         }
                     }
