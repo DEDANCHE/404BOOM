@@ -130,7 +130,7 @@ class SlicerTest {
         )
         val direct = SampleSlicer.sliceIntoPads(
             source, "plan", markers = bounds, reversedPads = setOf(2),
-            chokeGroup = 5, order = order
+            mixes = List(3) { SliceMix() }, chokeGroup = 5, order = order
         )
         assertEquals(3, plan.count)
         for (slot in 0 until plan.count) {
