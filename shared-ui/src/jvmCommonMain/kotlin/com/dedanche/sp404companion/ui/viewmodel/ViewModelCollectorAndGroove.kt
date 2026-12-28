@@ -23,7 +23,13 @@ import kotlin.math.log2
 import kotlin.math.roundToInt
 
 /** Groove sequencer, hardware USB MIDI/inspector, `[PADS]` collector management, Pad Blender, and sample auto-chop extracted from [RandomPadGeneratorViewModel]. */
+data class ChopPlayback(
+    val bank: java.lang.ref.WeakReference<List<PadSlotUi>>,
+    val pattern: GroovePattern, val bpm: Int
+)
+
 fun RandomPadGeneratorViewModel.resolveActiveGroovePatternImpl(st: GeneratorUiState = _state.value): GroovePattern {
+    st.activeChop?.let { return it.pattern }
     val base = AsciiGrooveSequencer.patternForPreset(st.groovePreset)?.let { preset ->
         val laidOut = AsciiGrooveSequencer.forEngineLayout(preset, st.activeTab)
         if (st.activeTab == VintageDrumSynth.TAB) {
@@ -751,7 +757,10 @@ fun RandomPadGeneratorViewModel.importAudioSampleImpl(source: PlatformDocumentSo
             if (files.isEmpty()) return@runCatchingCancellable audioDecoder.decode(source).getOrThrow()
             require(files.size <= 16) { "SELECT UP TO 16 FILES" }
             val cuts = mutableListOf(0)
-            val chunks = files.map { file ->
+            val chunks = ArrayList<DecodedAudio?>(files.size)
+            var channels = 1
+            var hasFloat = false
+            for (file in files) {
                 ensureActive()
                 val part = audioDecoder.decode(file).getOrThrow()
                 require(part.sampleRate == 48000 && part.channels in 1..2 && part.totalFrames in 64..384000) {
@@ -759,21 +768,27 @@ fun RandomPadGeneratorViewModel.importAudioSampleImpl(source: PlatformDocumentSo
                 }
                 require(part.pcmData.size == part.totalFrames * part.channels) { "INCOMPLETE AUDIO FRAMES" }
                 cuts.add(cuts.last() + part.totalFrames)
-                part.pcmData to part.channels
+                require(part.pcmFloat?.size?.let { it == part.pcmData.size } != false)
+                hasFloat = hasFloat || part.pcmFloat != null
+                channels = maxOf(channels, part.channels)
+                chunks.add(part)
             }
-            val channels = chunks.maxOf { it.second }
-            val pcm = ShortArray(cuts.last() * channels)
-            chunks.forEachIndexed { index, (data, ch) ->
-                ensureActive()
+            val samples = cuts.last() * channels
+            require(samples.toLong() * (if (hasFloat) 6 else 2) <= 72L * 1024 * 1024) { "AUDIO IMPORT LIMIT" }
+            val pcm = ShortArray(samples)
+            val high = if (hasFloat) FloatArray(samples) else null
+            for (index in chunks.indices) {
+                val part = checkNotNull(chunks.set(index, null))
                 val offset = cuts[index] * channels
-                if (ch == channels) data.copyInto(pcm, offset)
-                else for (i in data.indices) {
-                    pcm[offset + 2 * i] = data[i]
-                    pcm[offset + 2 * i + 1] = data[i]
+                for (i in 0 until part.totalFrames * channels) {
+                    if (i % 8192 == 0) ensureActive()
+                    val src = if (part.channels == channels) i else i / 2
+                    pcm[offset + i] = part.pcmData[src]
+                    if (high != null) high[offset + i] = part.pcmFloat?.get(src) ?: (part.pcmData[src] / 32768f)
                 }
             }
             DecodedAudio(pcm, channels, 48000, cuts.last(), cuts.last() / 48L,
-                generateWaveformPeaks(pcm, channels, 4096), sourceCuts = cuts)
+                generateWaveformPeaks(pcm, channels, 4096), pcmFloat = high, sourceCuts = cuts)
         }
         val decoded = result.getOrNull()
         val importContext = coroutineContext
@@ -825,7 +840,8 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
     reversedPads: Set<Int> = emptySet(),
     mixes: List<SliceMix> = emptyList(),
     order: List<Int> = emptyList(),
-    tempo: Int? = null
+    tempo: Int? = null,
+    chopToGroove: Boolean = false
 ) {
     val request = _state.value
     if (sampleChopJob?.isActive == true || request.isExporting) return
@@ -845,6 +861,22 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
     }
     val name = request.importedSampleName.ifBlank { "SMP" }
     val estBpm = tempo?.toFloat() ?: request.importedEstimatedBpm
+    if (export != null && export.requestUsb == null) {
+        val plan = runCatching {
+            SampleSlicer.Plan(decoded, name, requireNotNull(markers), mixes, reversedPads, order, colorMode, chokeGroup, pitchSemitones)
+        }.getOrElse {
+            _state.update { state -> state.copy(statusMessage = "INVALID SLICE GRID") }
+            return
+        }
+        _state.update { it.copy(sampleChopError = null, statusMessage = "SAVE SLICER ZIP • BANK ${export.bank}") }
+        launchKitFilePicker(PendingKitFileExport(
+            request.copy(exportAsZip = true, importedSampleAudio = null,
+                importedEstimatedBpm = estBpm, grooveBpmOverride = null,
+                exportWavFormats = export.zipFormats, exportStereo = export.stereo),
+            export.bank, EngineTab.SLICER_TAB_ID, -1, emptyList(), slicePlan = plan
+        ))
+        return
+    }
     _state.update {
         it.copy(
             isChoppingSample = true,
@@ -867,6 +899,7 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                     chokeGroup = chokeGroup,
                     markers = markers,
                     reversedPads = reversedPads, mixes = mixes, order = order,
+                    collectorBudgetBytes = collectorPcmAvailable(_state.value),
                     checkCancelled = chopContext::ensureActive
                 )
             }
@@ -897,24 +930,23 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                     val p = pads.getOrNull(idx) ?: KitPad(idx, "---", ShortArray(0))
                     PadSlotUi(idx, p.copy(padIndex = idx), isLocked = false)
                 }
-                if (export != null && export.requestUsb == null) {
-                    _state.update { it.copy(isChoppingSample = false, statusMessage = "SAVE SLICER ZIP • BANK ${export.bank}") }
-                    // Snapshot the render without registering a collector bank for cleanup.
-                    launchKitFilePicker(PendingKitFileExport(
-                        request.copy(exportAsZip = true, importedSampleAudio = null,
-                            importedEstimatedBpm = estBpm, grooveBpmOverride = null,
-                            exportWavFormats = export.zipFormats,
-                            exportStereo = export.stereo),
-                        export.bank, EngineTab.SLICER_TAB_ID, -1, slots
-                    ))
-                    return@withContext
-                }
                 val method = if (markers != null) "SLICER" else mode.label
                 if (!placeSlotsIntoCollectorBank(slots, "CHOPPED ${pads.size} PADS ($method) -> [SP404MK2]")) {
                     val errMsg = _state.value.statusMessage
                     _state.update { it.copy(isChoppingSample = false, sampleChopError = errMsg) }
                     return@withContext
                 }
+                val chop = if (chopToGroove && markers != null) {
+                    val span = markers.last() - markers.first()
+                    val grid = List(16) { mutableListOf<Int>() }
+                    order.forEachIndexed { slot, source ->
+                        val step = ((markers[source] - markers.first()) * 16.0 / span).roundToInt().coerceIn(0, 15)
+                        grid[step].add(slot)
+                    }
+                    val bpm = GrooveTempo.clamp((240.0 * decoded.sampleRate / span).roundToInt())
+                    ChopPlayback(java.lang.ref.WeakReference(_state.value.currentCollectorBank),
+                        GroovePattern("CHOP 1 BAR", 50, grid), bpm)
+                } else null
                 _state.update {
                     it.copy(
                         showSampleChopModal = false,
@@ -924,6 +956,9 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                         importedEstimatedBpm = if (markers != null) request.importedEstimatedBpm else null,
                         isChoppingSample = false,
                         sampleChopError = null,
+                        chopPlayback = chop ?: it.chopPlayback,
+                        groovePreset = if (chop != null) GroovePreset.AUTO else it.groovePreset,
+                        statusMessage = if (chop != null) "PADS • CHOP 1 BAR • ${chop.bpm} BPM" else it.statusMessage,
                         grooveBpmOverride = if (applyEstimatedBpm && estBpm != null) GrooveTempo.clamp(estBpm.roundToInt()) else it.grooveBpmOverride
                     )
                 }
@@ -934,7 +969,8 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                     val snapshot = live.copy(exportTarget = UsbExportTarget.DIRECT_BANK,
                         targetProject = request.targetProject, exportStereo = export.stereo)
                     requestPreparedKitUsb(PendingKitFileExport(snapshot, export.bank, EngineTab.COLLECTOR_TAB_ID,
-                        live.activeCollectorBankIndex, live.currentCollectorBank), false, export.requestUsb, expectedDevice)
+                        live.activeCollectorBankIndex, live.currentCollectorBank,
+                        usbTempo = estBpm?.let { GrooveTempo.clamp(it.roundToInt()) }), false, export.requestUsb, expectedDevice)
                 }
             }
         } catch (t: Throwable) {

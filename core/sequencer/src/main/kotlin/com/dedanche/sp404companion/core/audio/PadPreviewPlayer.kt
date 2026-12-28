@@ -857,13 +857,13 @@ class PadPreviewPlayer(
     private var lastAppliedDeviceId = Int.MIN_VALUE
 
     fun refreshOutputDevice() {
-        submit { applyDevice() }
+        submit { applyDevice(force = true) }
     }
 
-    private fun applyDevice() {
+    private fun applyDevice(force: Boolean = false) {
         if (handle == 0L) return
         val id = bridge.preferredOutputDeviceId(routingMode)
-        if (id != lastAppliedDeviceId) {
+        if (force || id != lastAppliedDeviceId) {
             lastAppliedDeviceId = id
             NativeAudio.device(handle, id)
         }

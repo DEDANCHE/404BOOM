@@ -119,14 +119,22 @@ object Sp404LocalZipBuilder {
         pads: List<KitPad>,
         activeFormats: List<WavBitFormat>,
         exportStereo: Boolean
+    ): String = kitReadme(bankChar, genreTag, suggestedBpm, pads.map(::describePad), activeFormats, exportStereo)
+
+    private fun describePad(pad: KitPad): String {
+        if (pad.pcm.isEmpty()) return "[EMPTY]"
+        return pad.name + if (pad.muteGroup > 0) " [MUTE GRP ${pad.muteGroup}]" else ""
+    }
+
+    private fun kitReadme(
+        bankChar: Char, genreTag: String, suggestedBpm: Int, labels: List<String>,
+        activeFormats: List<WavBitFormat>, exportStereo: Boolean
     ): String = buildString {
         appendLine("SP-404MKII COMPANION 16-PAD KIT [BANK $bankChar | $genreTag | $suggestedBpm BPM]")
         appendLine("FORMATS: ${activeFormats.joinToString(", ") { it.label }} | CHANNELS: ${if (exportStereo) "STEREO (2CH)" else "MONO (1CH)"}")
         appendLine("=================================================================")
-        pads.forEachIndexed { idx, pad ->
-            val choke = if (pad.pcm.isNotEmpty() && pad.muteGroup > 0) " [MUTE GRP ${pad.muteGroup}]" else ""
-            val padLabel = if (pad.pcm.isEmpty()) "[EMPTY]" else pad.name
-            appendLine("PAD %02d : %s%s".format(Locale.ROOT, idx + 1, padLabel, choke))
+        labels.forEachIndexed { idx, label ->
+            appendLine("PAD %02d : %s".format(Locale.ROOT, idx + 1, label))
         }
         appendLine()
         if (WavBitFormat.PCM_16BIT in activeFormats) {
@@ -201,6 +209,30 @@ object Sp404LocalZipBuilder {
             masterManifest.appendLine("Copy 16-bit 48kHz BANK_X_* folders to SD card /IMPORT/ and batch-import per bank (SHIFT + PAD 14).")
             zip.putNextEntry(ZipEntry("BATCH_MANIFEST.txt"))
             zip.write(masterManifest.toString().toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+    }
+
+    /** Render and release one slice at a time. Only labels survive until the manifest. */
+    fun exportSlicerZip(
+        output: OutputStream, bank: Char, bpm: Int, stereo: Boolean, firstSequence: Long,
+        plan: com.dedanche.sp404companion.core.audio.SampleSlicer.Plan, checkCancelled: () -> Unit
+    ) {
+        val formats = listOf(WavBitFormat.PCM_16BIT)
+        val labels = MutableList(16) { "[EMPTY]" }
+        ZipOutputStream(output).use { zip ->
+            zip.setLevel(Deflater.BEST_SPEED)
+            repeat(plan.count) { i ->
+                checkCancelled()
+                val pad = plan.render(i, checkCancelled)
+                labels[i] = describePad(pad)
+                val wav = encodePadWavs(pad, listOf(pad), formats, stereo, null, "$bank/SLICER", i)
+                zip.putNextEntry(ZipEntry(formatExportWavName("SLICER", pad, i, firstSequence + i)))
+                zip.write(wav.getValue(WavBitFormat.PCM_16BIT))
+                zip.closeEntry()
+            }
+            zip.putNextEntry(ZipEntry("README.txt"))
+            zip.write(kitReadme(bank, "SLICER", bpm, labels, formats, stereo).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
         }
     }

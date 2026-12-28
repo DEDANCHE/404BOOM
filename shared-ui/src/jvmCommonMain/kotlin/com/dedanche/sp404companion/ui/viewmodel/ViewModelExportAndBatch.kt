@@ -1004,8 +1004,15 @@ fun RandomPadGeneratorViewModel.writeLocalZipImpl(destination: PlatformZipDestin
     viewModelScope.launch(Dispatchers.IO) {
         try {
             val res = runCatchingCancellable {
+                val context = kotlin.coroutines.coroutineContext
                 publishLocalZip(destination) { stream ->
-                    exporter.exportLocalZip(
+                    val plan = request.slicePlan
+                    if (plan != null) {
+                        com.dedanche.sp404companion.core.usb.Sp404LocalZipBuilder.exportSlicerZip(
+                            stream, bank, bpm, current.exportStereo, exporter.reserveSlicerSequence(plan.count),
+                            plan, context::ensureActive
+                        )
+                    } else exporter.exportLocalZip(
                         outputStream = stream,
                         bankChar = bank,
                         genreTag = genreLabel,
@@ -1055,7 +1062,7 @@ fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsbExport, d
         20 -> Triple(current.activeBpm, "PADS_BANK${collectorBankIdx + 1}", "PADS")
         else -> Triple(current.resolvedDrumGenre.suggestedBpm(), "VA_${current.resolvedDrumGenre.shortLabel}", "VA")
     }
-    val bpm = current.grooveBpmOverride ?: baseBpm
+    val bpm = request.kit.usbTempo ?: current.grooveBpmOverride ?: baseBpm
 
     var started = false
     _state.update { st ->

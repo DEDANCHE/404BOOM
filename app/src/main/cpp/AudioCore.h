@@ -352,11 +352,13 @@ class Mixer {
             // Four velocity responses, each with a separate round-robin cursor.
             // The first full-strength hit is neutral. Pitch changes stay below four cents.
             const unsigned layer = gain<40.f/127 ? 0 : gain<72.f/127 ? 1 : gain<104.f/127 ? 2 : 3;
-            const unsigned hit = s->rotation[layer]++ & 3u;
+            const unsigned hit = s->rotation[layer]++ % 5u;
             constexpr float air[4]={-.46f,-.27f,-.12f,0.f};
             constexpr float pressure[4]={-.17f,-.10f,-.04f,0.f};
-            constexpr float edge[4]={0.f,-.072f,.051f,-.028f};
-            constexpr double tune[4]={1.,.9982,1.00165,.9993};
+            constexpr float edge[5]={0.f,-.072f,.051f,-.028f,.024f};
+            constexpr double tune[5]={1.,.9982,1.00165,.9993,1.00085};
+            constexpr float pressureDrift[5]={1.f,.972f,.989f,.955f,.981f};
+            chosen->gain*=pressureDrift[hit];
             chosen->speed*=tune[hit];
             chosen->brightness=air[layer]+edge[hit];
             chosen->accent=pressure[layer]+edge[hit]*.46f;
@@ -385,7 +387,7 @@ class Mixer {
                 chosen->release=.9984f;
                 break;
             case Strike::Plate: {
-                constexpr float zones[4]={0.f,.15f,-.12f,.045f};
+                constexpr float zones[5]={0.f,.15f,-.12f,.045f,-.061f};
                 chosen->pole=hit==1?.25f:.58f;
                 chosen->brightness+=zones[hit];
                 chosen->release=.99935f;

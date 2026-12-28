@@ -134,6 +134,8 @@ interface Sp404UsbBackend {
         exportStereo: Boolean = false
     )
 
+    fun reserveSlicerSequence(count: Int): Long = error("No WAV sequence store")
+
     fun exportLocalZip(
         outputStream: OutputStream,
         bankChar: Char,

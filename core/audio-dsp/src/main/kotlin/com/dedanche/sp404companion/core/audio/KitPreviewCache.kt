@@ -1,5 +1,15 @@
 package com.dedanche.sp404companion.core.audio
 
+private fun availableCacheBudget(cap: Long): Long {
+    val runtime = Runtime.getRuntime()
+    val remaining = runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory()
+    return when {
+        remaining < runtime.maxMemory() / 10 -> 0L
+        remaining < runtime.maxMemory() / 4 -> cap / 3
+        else -> cap
+    }
+}
+
 /** Retains only generated preview PCM. Stored audio and Float32 exports bypass this cache. */
 class KitPreviewCache {
     private val maxBytes = minOf(8L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 32)
@@ -16,13 +26,20 @@ class KitPreviewCache {
 
     fun put(key: KitPad, pad: KitPad, interactive: Boolean = false) {
         val size = (pad.pcm.size.toLong() + (pad.stereoPcm?.size ?: 0)) * Short.SIZE_BYTES
-        if (size == 0L || size > maxBytes) return
+        val budget = availableCacheBudget(maxBytes)
+        if (budget == 0L) {
+            synchronized(this) { entries.clear(); bytes = 0L }
+            return
+        }
+        if (size == 0L || size > budget) return
+        val cacheKey = Key(key, interactive)
+        synchronized(this) { if (entries[cacheKey] != null) return }
         // Callers can edit their own PCM arrays. A retained entry always owns its copies.
         val preview = PreviewPcm(pad.pcm.copyOf(), pad.stereoPcm?.copyOf())
         synchronized(this) {
-            bytes += preview.bytes - (entries.put(Key(key, interactive), preview)?.bytes ?: 0)
+            bytes += preview.bytes - (entries.put(cacheKey, preview)?.bytes ?: 0)
             val oldest = entries.values.iterator()
-            while (bytes > maxBytes || entries.size > 128) {
+            while (bytes > budget || entries.size > 128) {
                 bytes -= oldest.next().bytes
                 oldest.remove()
             }
@@ -51,13 +68,19 @@ class RawSynthCache {
 
     fun put(key: RawSynthKey, samples: FloatArray) {
         val size = samples.size.toLong() * Float.SIZE_BYTES
-        if (size == 0L || size > maxBytes) return
+        val budget = availableCacheBudget(maxBytes)
+        if (budget == 0L) {
+            synchronized(this) { entries.clear(); bytes = 0L }
+            return
+        }
+        if (size == 0L || size > budget) return
+        synchronized(this) { if (entries[key] != null) return }
         val copy = samples.copyOf()
         synchronized(this) {
             val prev = entries.put(key, copy)
             bytes += size - ((prev?.size?.toLong() ?: 0L) * Float.SIZE_BYTES)
             val oldest = entries.values.iterator()
-            while (bytes > maxBytes || entries.size > 64) {
+            while (bytes > budget || entries.size > 64) {
                 bytes -= oldest.next().size.toLong() * Float.SIZE_BYTES
                 oldest.remove()
             }

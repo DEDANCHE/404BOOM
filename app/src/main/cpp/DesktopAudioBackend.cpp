@@ -592,8 +592,18 @@ private:
         std::vector<float> scratch(static_cast<size_t>(blockFrames) * 2, 0.f);
         const auto period = std::chrono::microseconds(static_cast<int64_t>(blockFrames * 1000000.0 / rate));
         auto nextWake = std::chrono::steady_clock::now();
+#ifdef _WIN32
+        const auto retryAt = nextWake + std::chrono::seconds(5);
+#endif
         while (running.load(std::memory_order_acquire)) {
             const auto begin = std::chrono::steady_clock::now();
+#ifdef _WIN32
+            if (begin >= retryAt) {
+                // Service owns close/join/reopen. Never reopen or join from this thread.
+                engine.handleStreamError();
+                return;
+            }
+#endif
             engine.renderFloatBlock(scratch.data(), blockFrames, 2);
             recordRenderedFrames(blockFrames);
             const int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(

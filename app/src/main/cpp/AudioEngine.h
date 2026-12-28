@@ -88,7 +88,7 @@ public:
     }
 
     void setDevice(int value) {
-        if (value != device) {
+        if (value != device || (backend && backend->audioEngineMode() == -1)) {
             device = value;
             restart.store(true, std::memory_order_release);
         }

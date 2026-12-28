@@ -375,6 +375,7 @@ data class GeneratorUiState(
     val groovePreset: GroovePreset = GroovePreset.AUTO,
     val grooveSwingOverride: Int? = null,
     val customGrooveSteps: List<List<Int>>? = null,
+    val chopPlayback: ChopPlayback? = null,
     val selectedPadIndex: Int = 0,
     // Shared Runtime & Options
     val selectedScale: MusicalScale = MusicalScale.NATURAL_MINOR,
@@ -562,8 +563,11 @@ data class GeneratorUiState(
     val isMalletTab: Boolean get() = activeTab == MalletBarSynth.TAB
     val isVintageDrumTab: Boolean get() = activeTab == VintageDrumSynth.TAB
 
+    val activeChop: ChopPlayback? get() = chopPlayback?.takeIf {
+        activeTab == EngineTab.COLLECTOR_TAB_ID && it.bank.get() === currentCollectorBank && groovePreset == GroovePreset.AUTO
+    }
     val activeBpm: Int
-        get() = grooveBpmOverride ?: when (activeTab) {
+        get() = activeChop?.bpm ?: grooveBpmOverride ?: when (activeTab) {
             1 -> resolved808Genre.suggestedBpm()
             2 -> resolvedFmGenre.suggestedBpm()
             3 -> resolvedHybridGenre.suggestedBpm()

@@ -43,6 +43,49 @@ data class GroovePattern(
 )
 
 object AsciiGrooveSequencer {
+    // Automatic auditions follow the physical articulations in each ensemble.
+    private val BATA_CUBANO_GROOVE = GroovePattern("BATA RESPONSE", 54, listOf(
+        listOf(0, 6), emptyList(), listOf(7), listOf(3),
+        listOf(2, 6), listOf(9), listOf(7), listOf(4),
+        listOf(1, 6), emptyList(), listOf(3, 7), listOf(10),
+        listOf(4, 6), listOf(2), listOf(7), listOf(5)
+    ))
+
+    private val GHANA_DRUMS_GROOVE = GroovePattern("GOME AND KAGAN", 55, listOf(
+        listOf(0, 7), emptyList(), listOf(2), listOf(5),
+        listOf(7), listOf(8), listOf(1, 2), emptyList(),
+        listOf(4, 7), listOf(9), listOf(2), listOf(6),
+        listOf(3, 7), emptyList(), listOf(10), listOf(2)
+    ))
+
+    private val FORRO_ZABUMBA_GROOVE = GroovePattern("ZABUMBA STEP", 51, listOf(
+        listOf(0, 8), emptyList(), listOf(7), listOf(1),
+        listOf(2, 9), emptyList(), listOf(8), listOf(11),
+        listOf(0, 8), listOf(5), listOf(7), emptyList(),
+        listOf(2, 9), listOf(8), listOf(3), listOf(10)
+    ))
+
+    private val PERSIAN_TOMBAK_GROOVE = GroovePattern("TON AND BAK", 53, listOf(
+        listOf(0, 9), emptyList(), listOf(6), listOf(2),
+        listOf(4), emptyList(), listOf(1, 8), listOf(5),
+        listOf(9), listOf(3), emptyList(), listOf(4),
+        listOf(0, 7), emptyList(), listOf(12), listOf(15)
+    ))
+
+    private val KERALA_CHENDA_GROOVE = GroovePattern("CHENDA CALL", 50, listOf(
+        listOf(0, 6), listOf(8), listOf(2), emptyList(),
+        listOf(1, 7), listOf(9), listOf(2), listOf(8),
+        listOf(4, 6), listOf(2), listOf(5), listOf(3),
+        listOf(0, 7), listOf(10), listOf(11), listOf(15)
+    ))
+
+    private val BIANZHONG_COURT_GROOVE = GroovePattern("COURT BELLS", 50, listOf(
+        listOf(0, 12), emptyList(), listOf(8), emptyList(),
+        listOf(4), emptyList(), listOf(9), listOf(5),
+        listOf(1, 15), emptyList(), listOf(8), listOf(13),
+        emptyList(), listOf(6), emptyList(), listOf(5)
+    ))
+
     // POKEY grooves address the kit's physical pad slots (zero-based).
     private val pokeyGrooves = mapOf(
         ChipDrumGenre.ATARI_POKEY_NTSC to GroovePattern("POKEY ORIGINAL", 53, listOf(
@@ -1156,9 +1199,10 @@ object AsciiGrooveSequencer {
                 else -> AFRO_DEMBOW_GROOVE
             }
             12 -> when (membraneGenre) {
-                MembraneDrumGenre.BATA_CUBANO, MembraneDrumGenre.GHANA_DRUMS -> AFRO_DEMBOW_GROOVE
-                MembraneDrumGenre.FORRO_ZABUMBA -> FOUR_FLOOR_GROOVE
-                MembraneDrumGenre.PERSIAN_TOMBAK -> BOOM_BAP_GROOVE
+                MembraneDrumGenre.BATA_CUBANO -> return BATA_CUBANO_GROOVE
+                MembraneDrumGenre.GHANA_DRUMS -> return GHANA_DRUMS_GROOVE
+                MembraneDrumGenre.FORRO_ZABUMBA -> return FORRO_ZABUMBA_GROOVE
+                MembraneDrumGenre.PERSIAN_TOMBAK -> return PERSIAN_TOMBAK_GROOVE
                 MembraneDrumGenre.INDUSTRIAL_MEM, MembraneDrumGenre.MARCHING_CORPS,
                 MembraneDrumGenre.ROTO_OCTOBAN -> FOUR_FLOOR_GROOVE
                 MembraneDrumGenre.FRAME_BODHRAN, MembraneDrumGenre.TABLA_DOHOL, MembraneDrumGenre.BRAZIL_BATUCADA,
@@ -1176,8 +1220,8 @@ object AsciiGrooveSequencer {
                 else -> AFRO_DEMBOW_GROOVE
             }
             18 -> when (asianPercGenre) {
-                AsianPercGenre.KERALA_CHENDA -> FOUR_FLOOR_GROOVE
-                AsianPercGenre.BIANZHONG_COURT -> BOOM_BAP_GROOVE
+                AsianPercGenre.KERALA_CHENDA -> return KERALA_CHENDA_GROOVE
+                AsianPercGenre.BIANZHONG_COURT -> return BIANZHONG_COURT_GROOVE
                 AsianPercGenre.TAIKO_MATSURI, AsianPercGenre.KOREAN_SAMULNORI, AsianPercGenre.OKINAWA_EISA, AsianPercGenre.BHANGRA_DHOL_PUNJAB -> FOUR_FLOOR_GROOVE
                 AsianPercGenre.JAVANESE_GAMELAN, AsianPercGenre.ZEN_TEMPLE, AsianPercGenre.TIBETAN_SINGING, AsianPercGenre.VIETNAMESE_DAN_DA,
                 AsianPercGenre.THAI_PIPHAT, AsianPercGenre.SHAKUHACHI_LOFI_ZEN -> BOOM_BAP_GROOVE

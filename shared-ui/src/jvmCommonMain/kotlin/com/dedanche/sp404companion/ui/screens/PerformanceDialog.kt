@@ -17,6 +17,8 @@ import com.dedanche.sp404companion.core.audio.*
 import com.dedanche.sp404companion.core.seq.*
 import com.dedanche.sp404companion.ui.viewmodel.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
@@ -32,9 +34,32 @@ internal fun PerformanceDialog(
         return
     }
     val currentPad by rememberUpdatedState(pad)
+    val editScope = rememberCoroutineScope()
+    var rendering by remember { mutableStateOf(false) }
+    fun contour(recipe: PadRenderRecipe) {
+        if (rendering || state.activePads[index].isLocked || recipe == pad.renderRecipe) return
+        rendering = true
+        editScope.launch {
+            try {
+                val result = withContext(Dispatchers.Default) {
+                    val ctx = coroutineContext
+                    KitShaper.recreatePad(pad.copy(renderRecipe = recipe), ctx::ensureActive)
+                }
+                val live = vm.state.value
+                if (state.activeTab != live.activeTab || live.activePads.getOrNull(index)?.kitPad !== pad ||
+                    live.activePads[index].isLocked || live.isExporting) return@launch
+                val slots = live.activePads.toMutableList()
+                slots[index] = slots[index].copy(kitPad = result)
+                vm.replaceAllTabPads(live.activeTab, slots, "CONTOUR • PAD ${index + 1}")
+                vm.previewPlayer.playPad(result, live.activeTab * 16 + index)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { vm.setStatusMessage("PAD CONTOUR FAILED") }
+            finally { rendering = false }
+        }
+    }
     val midi = vm.performanceMidi
-    val profile by midi.current.collectAsState()
-    val slot by midi.slot.collectAsState()
+    val active by midi.selection.collectAsState()
+    val (slot, profile) = active ?: return
     val pending by midi.learn.collectAsState()
     val message by midi.message.collectAsState()
     val bank = state.activeBankSnapshotKey
@@ -110,15 +135,37 @@ internal fun PerformanceDialog(
                     keys {
                         repeat(4) { i -> keyButton("P${i+1}", i == slot) { midi.select(i) } }
                     }
+                    val recipe = pad.renderRecipe
+                    if (state.isEngineTab && recipe != null && !KitShaper.usesStoredAudio(pad) &&
+                        pad.vintageDrumPatch == null && pad.chipPatch == null && pad.sub808Patch == null &&
+                        pad.drumPatch?.rhythmModel == null) {
+                        val available = !rendering && !state.activePads[index].isLocked && !state.isExporting
+                        label("PAD ${index + 1}  /  CONTOUR  " + if (rendering) "…" else if (!available) "LOCKED" else "dB")
+                        @Composable fun stage(name: String, db: Int, change: (Int) -> PadRenderRecipe) {
+                            keys {
+                                keyButton("−", enabled = available && db > -12) { contour(change(db - 1)) }
+                                keyButton("$name  $db", db != 0, available) { contour(change(0)) }
+                                keyButton("+", enabled = available && db < 6) { contour(change(db + 1)) }
+                            }
+                        }
+                        stage("ATTACK", recipe.attackDb) { recipe.copy(attackDb = it) }
+                        stage("BODY", recipe.bodyDb) { recipe.copy(bodyDb = it) }
+                        stage("TAIL", recipe.tailDb) { recipe.copy(tailDb = it) }
+                        keys {
+                            keyButton("KIT BALANCE", recipe.ensembleBalance, available) {
+                                contour(recipe.copy(ensembleBalance = !recipe.ensembleBalance))
+                            }
+                        }
+                    }
                     label("VELOCITY")
                     keys {
                         StrikeCurve.entries.forEach { curve ->
-                            keyButton(curve.name, profile.curve == curve) { midi.update(profile.copy(curve = curve)) }
+                            keyButton(curve.name, profile.curve == curve) { midi.update(slot) { it.copy(curve = curve) } }
                         }
                     }
                     keys {
-                        keyButton("CC4 HAT", profile.pedal) { midi.update(profile.copy(pedal = !profile.pedal)) }
-                        keyButton("AFTERTOUCH", profile.pressure) { midi.update(profile.copy(pressure = !profile.pressure)) }
+                        keyButton("CC4 HAT", profile.pedal) { midi.update(slot) { it.copy(pedal = !it.pedal) } }
+                        keyButton("AFTERTOUCH", profile.pressure) { midi.update(slot) { it.copy(pressure = !it.pressure) } }
                     }
                     val note = profile.notes.entries.firstOrNull { it.value == index }?.key
                     val target = LearnTarget(bank, index, null)
@@ -132,7 +179,7 @@ internal fun PerformanceDialog(
                             midi.learn.value = if (pending == target) null else target
                         }
                         keyButton(if (note == null) "DEFAULT ${index+36}" else "CLR ${note/128+1} · N${note%128}", enabled = note != null) {
-                            if (note != null) midi.update(profile.copy(notes = profile.notes - note))
+                            if (note != null) midi.update(slot) { it.copy(notes = it.notes - note) }
                         }
                     }
                     val knobs = remember(pad) { SynthKnobBank.knobsForPad(pad) }
@@ -147,7 +194,7 @@ internal fun PerformanceDialog(
                                 midi.learn.value = if (pending == learn) null else learn
                             }
                             keyButton(if (ccId == null) "—" else "CLR ${ccId/128+1} · CC${ccId%128}", enabled = ccId != null) {
-                                if (mapping != null) midi.update(profile.unbindKnob(knob))
+                                if (mapping != null) midi.update(slot) { it.unbindKnob(knob) }
                             }
                         }
                     }

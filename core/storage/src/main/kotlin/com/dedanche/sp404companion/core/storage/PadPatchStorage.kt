@@ -30,6 +30,11 @@ object PadPatchStorage {
                 .put("tail", it.tailLimit.name).put("color", it.masterColor.name)
             if (it.profile != SynthesisRenderProfile.ORIGINAL) render.put("profile", it.profile.name)
             if (it.referenceBalance) render.put("referenceBalance", true)
+            render.put("interactive", it.interactive)
+            if (it.ensembleBalance) render.put("ensemble", true)
+            if (it.attackDb != 0) render.put("attackDb", it.attackDb)
+            if (it.bodyDb != 0) render.put("bodyDb", it.bodyDb)
+            if (it.tailDb != 0) render.put("tailDb", it.tailDb)
             wrapper.put("render", render)
         }
         return wrapper.toString()
@@ -84,7 +89,12 @@ object PadPatchStorage {
         PadRenderRecipe(velocity, TailLimitMode.valueOf(data.getString("tail")),
             MasterColorMode.valueOf(data.getString("color")),
             if (data.has("profile")) SynthesisRenderProfile.valueOf(data.getString("profile")) else SynthesisRenderProfile.ORIGINAL,
-            referenceBalance = data.optBoolean("referenceBalance", false))
+            referenceBalance = data.optBoolean("referenceBalance", false),
+            interactive = data.optBoolean("interactive", false),
+            ensembleBalance = data.optBoolean("ensemble", false),
+            attackDb = data.optInt("attackDb", 0).coerceIn(-12, 6),
+            bodyDb = data.optInt("bodyDb", 0).coerceIn(-12, 6),
+            tailDb = data.optInt("tailDb", 0).coerceIn(-12, 6))
     }.getOrNull()
 
     private fun <T : Any> decode(data: JSONObject, key: String, type: Class<T>): T? {

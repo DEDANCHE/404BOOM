@@ -224,7 +224,7 @@ class FileDocumentSink(private val file: File) : PlatformDocumentSink {
     }
 }
 
-class FileZipDestination(val file: File) : PlatformZipDestination {
+class FileZipDestination(val file: File, val verifyVault: Boolean = false) : PlatformZipDestination {
     override val destinationKey: String get() = file.absolutePath
     override fun openOutputStream(): OutputStream? {
         file.parentFile?.mkdirs()
@@ -265,6 +265,8 @@ class JvmSp404UsbBackend(
     override val unverifiedZipCount: StateFlow<Int> = _unverifiedZipCount.asStateFlow()
     private val seqLock = Any()
 
+    override fun reserveSlicerSequence(count: Int) = reserveSeq(count)
+
     private fun reserveSeq(count: Int): Long {
         if (count <= 0) return 1L
         synchronized(seqLock) {
@@ -282,8 +284,8 @@ class JvmSp404UsbBackend(
 
     override suspend fun <T> publishLocalZip(destination: PlatformZipDestination, render: (OutputStream) -> T): T =
         withContext(Dispatchers.IO) {
-            val target = (destination as? FileZipDestination)?.file?.absoluteFile
-                ?: error("Invalid ZIP destination")
+            val zipDestination = destination as? FileZipDestination ?: error("Invalid ZIP destination")
+            val target = zipDestination.file.absoluteFile
             target.parentFile?.mkdirs()
             val staged = Files.createTempFile(checkNotNull(target.parentFile).toPath(), ".404boom-", ".zip")
             try {
@@ -298,11 +300,31 @@ class JvmSp404UsbBackend(
                         file.fd.sync()
                     }
                 }
+                val vault = zipDestination.verifyVault
+                if (vault) {
+                    java.util.zip.ZipFile(staged.toFile()).use { zip ->
+                        check(zip.getEntry("vault_index.json") != null) { "Missing vault index" }
+                        val buffer = ByteArray(65536)
+                        for (entry in zip.entries().asSequence()) {
+                            ensureActive()
+                            val crc = java.util.zip.CRC32()
+                            zip.getInputStream(entry).use { input ->
+                                while (true) {
+                                    val n = input.read(buffer)
+                                    if (n < 0) break
+                                    crc.update(buffer, 0, n)
+                                }
+                            }
+                            check(crc.value == entry.crc) { "Vault entry verification failed" }
+                        }
+                    }
+                }
                 ensureActive()
                 try {
                     Files.move(staged, target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
                 } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-                    Files.move(staged, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    if (vault) Files.move(staged, target.toPath())
+                    else Files.move(staged, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 }
                 result
             } finally {
@@ -907,7 +929,23 @@ class JvmSp404MidiBackend(
     @Volatile
     private var clockBpm = 120
 
+    // The device lock also protects queued note transitions and port changes.
+    private var transportGeneration = 0L
+    private fun drainLocked() {
+        transportGeneration++
+        noteOffTasks.values.forEach { it.cancel(false) }
+        noteOffTasks.clear()
+        openReceiver?.let { receiver ->
+            if (clockRunning) runCatching { receiver.send(ShortMessage(ShortMessage.STOP), -1L) }
+            for (key in activeNotes) runCatching {
+                receiver.send(ShortMessage(ShortMessage.NOTE_OFF, key ushr 8, key and 127, 0), -1L)
+            }
+        }
+        activeNotes.clear()
+    }
+
     private fun closeDeviceLocked() {
+        drainLocked()
         runCatching { openReceiver?.close() }
         openReceiver = null
         runCatching { openDevice?.close() }
@@ -922,6 +960,7 @@ class JvmSp404MidiBackend(
             openDevice = dev
             val receiver = dev.receiver
             openReceiver = receiver
+            if (clockRunning) receiver.send(ShortMessage(ShortMessage.START), -1L)
             receiver
         }.getOrElse {
             closeDeviceLocked()
@@ -941,6 +980,7 @@ class JvmSp404MidiBackend(
             } ?: ports.firstOrNull()
         }
         synchronized(deviceLock) {
+            if (closed) return
             selectedPort = chosen
             if (chosen == null) {
                 closeDeviceLocked()
@@ -964,20 +1004,10 @@ class JvmSp404MidiBackend(
     private val activeNotes = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
 
     override fun disconnect() {
-        stopMidiClock()
-        noteOffTasks.values.forEach { it.cancel(false) }
-        noteOffTasks.clear()
         synchronized(deviceLock) {
-            val receiver = openReceiver?.takeIf { openDevice?.isOpen == true }
-            if (receiver != null) {
-                for (key in activeNotes) {
-                    val ch = (key ushr 8) and 0x0F
-                    val note = key and 0x7F
-                    runCatching { receiver.send(ShortMessage(ShortMessage.NOTE_OFF, ch, note, 0), -1L) }
-                }
-            }
-            activeNotes.clear()
+            clockTask.getAndSet(null)?.cancel(false)
             closeDeviceLocked()
+            clockRunning = false
             selectedPort = null
         }
     }
@@ -986,6 +1016,7 @@ class JvmSp404MidiBackend(
         if (closed) return
         if (selectedPort == null) ensureConnected()
         synchronized(deviceLock) {
+            if (closed) return
             val port = selectedPort ?: return
             val receiver = openReceiver?.takeIf { openDevice?.isOpen == true }
                 ?: openPortLocked(port)
@@ -1025,13 +1056,16 @@ class JvmSp404MidiBackend(
         sendCc(bankIndex, 7, level0To127)
     }
 
-    private val noteOffLock = Any()
     private val noteOffTasks = java.util.concurrent.ConcurrentHashMap<Int, java.util.concurrent.ScheduledFuture<*>>()
 
     private fun sendNoteWithAutoOff(channel: Int, note: Int, velocity: Int, durationMs: Long = 120L) {
         if (closed) return
         val key = (channel shl 8) or note
-        synchronized(noteOffLock) {
+        synchronized(deviceLock) {
+            if (closed) return
+            if (selectedPort == null) ensureConnected()
+            val port = selectedPort ?: return
+            if (openReceiver == null || openDevice?.isOpen != true) openPortLocked(port) ?: return
             noteOffTasks.remove(key)?.cancel(false)
             if (activeNotes.remove(key)) {
                 sendShortMessage(ShortMessage(ShortMessage.NOTE_OFF, channel, note, 0))
@@ -1041,7 +1075,7 @@ class JvmSp404MidiBackend(
             val futureRef = java.util.concurrent.atomic.AtomicReference<java.util.concurrent.ScheduledFuture<*>?>()
             val future = runCatching {
                 clockExecutor.schedule({
-                    synchronized(noteOffLock) {
+                    synchronized(deviceLock) {
                         val f = futureRef.get()
                         if (f != null && !noteOffTasks.remove(key, f)) return@schedule
                         if (activeNotes.remove(key)) {
@@ -1060,7 +1094,25 @@ class JvmSp404MidiBackend(
     }
 
     override fun triggerPad(padIndex: Int, bankIndex: Int, velocity: Int, presentationNs: Long) {
-        sendNoteWithAutoOff(bankIndex.coerceIn(0, 9), 36 + padIndex.coerceIn(0, 15), velocity.coerceIn(1, 127))
+        val channel = bankIndex.coerceIn(0, 9)
+        val note = 36 + padIndex.coerceIn(0, 15)
+        val strength = velocity.coerceIn(1, 127)
+        synchronized(deviceLock) {
+            if (closed) return
+            if (selectedPort == null) ensureConnected()
+            if (selectedPort == null) return
+            val delayNs = presentationNs - System.nanoTime()
+            if (presentationNs <= 0L || delayNs !in 1L..100_000_000L) {
+                sendNoteWithAutoOff(channel, note, strength)
+            } else {
+                val generation = transportGeneration
+                clockExecutor.schedule({
+                    synchronized(deviceLock) {
+                        if (!closed && generation == transportGeneration) sendNoteWithAutoOff(channel, note, strength)
+                    }
+                }, delayNs, TimeUnit.NANOSECONDS)
+            }
+        }
     }
 
     private fun sendRealtimeStatus(status: Int) {
@@ -1075,7 +1127,9 @@ class JvmSp404MidiBackend(
         val periodNs = (60_000_000_000L / (safeBpm * 24L)).coerceAtLeast(1_000_000L)
         val future = runCatching {
             clockExecutor.scheduleAtFixedRate(
-                { if (clockRunning && !closed) sendRealtimeStatus(ShortMessage.TIMING_CLOCK) },
+                { synchronized(deviceLock) {
+                    if (clockRunning && !closed) sendRealtimeStatus(ShortMessage.TIMING_CLOCK)
+                } },
                 0L,
                 periodNs,
                 TimeUnit.NANOSECONDS
@@ -1084,34 +1138,32 @@ class JvmSp404MidiBackend(
         clockTask.set(future)
     }
 
-    override fun startMidiClock(bpm: Int) {
-        if (closed) return
+    override fun startMidiClock(bpm: Int): Unit = synchronized(deviceLock) {
+        if (closed) return@synchronized
         if (selectedPort == null) ensureConnected()
+        if (!clockRunning) sendRealtimeStatus(ShortMessage.START)
         clockRunning = true
-        sendRealtimeStatus(ShortMessage.START)
         scheduleClockTicks(bpm)
     }
 
-    override fun updateMidiClockBpm(bpm: Int) {
-        if (closed) return
+    override fun updateMidiClockBpm(bpm: Int): Unit = synchronized(deviceLock) {
+        if (closed) return@synchronized
         clockBpm = GrooveTempo.clamp(bpm)
-        if (clockRunning) {
-            scheduleClockTicks(clockBpm)
-        }
+        if (clockRunning) scheduleClockTicks(clockBpm)
     }
 
-    override fun stopMidiClock() {
-        val wasRunning = clockRunning
-        clockRunning = false
+    override fun stopMidiClock(): Unit = synchronized(deviceLock) {
         clockTask.getAndSet(null)?.cancel(false)
-        if (wasRunning && !closed) {
-            sendRealtimeStatus(ShortMessage.STOP)
-        }
+        drainLocked()
+        clockRunning = false
     }
 
     override fun close() {
-        closed = true
-        disconnect()
+        synchronized(deviceLock) {
+            if (closed) return
+            disconnect()
+            closed = true
+        }
         clockExecutor.shutdownNow()
     }
 }
@@ -1120,7 +1172,7 @@ class JvmTrXsMidiBackend : TrXsMidiBackend {
     override fun listMidiDevices(): List<TrXsMidiDevice> = emptyList()
 
     override fun uploadKitToHardware(
-        device: TrXsMidiDevice, sourceKit: KitData, targetSlot: Int,
+        device: TrXsMidiDevice, sourceKit: KitData, targetSlot: Int, restartAfter: String?,
         progressCallback: (Float, String) -> Unit, completionCallback: (Boolean, String) -> Unit
     ) = completionCallback(false, "USE TR-XS SD KIT EXPORT ON DESKTOP")
 

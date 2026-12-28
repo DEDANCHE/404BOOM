@@ -106,15 +106,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private val backupVaultLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("application/zip")
+        ExportZipContract()
     ) { uri ->
-        viewModel.writeVaultBackup(uri?.asDocumentSink(this))
+        viewModel.writeVaultBackup(uri?.asZipDestination(this))
     }
 
     private val activeKitPackLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("application/zip")
+        ExportZipContract()
     ) { uri ->
-        viewModel.writeActiveKitPack(uri?.asDocumentSink(this))
+        viewModel.writeActiveKitPack(uri?.asZipDestination(this))
     }
 
     private val restoreVaultLauncher = registerForActivityResult(

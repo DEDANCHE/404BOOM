@@ -24,7 +24,7 @@ object AudioRenderWorkers {
         TimeUnit.SECONDS,
         ArrayBlockingQueue(workerCount)
     ) { task ->
-        Thread(task, "404BOOM render").apply { isDaemon = true; priority = Thread.NORM_PRIORITY }
+        Thread(task, "404BOOM render").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 }
     }.apply { allowCoreThreadTimeOut(true) }
 
     fun <T, R> mapIndexed(items: List<T>, transform: (Int, T) -> R): List<R> =

@@ -68,7 +68,10 @@ fun RandomPadGeneratorViewModel.startTrXsAutosaveWritersImpl() {
                         val file = trXsAutosaveFile(paths, machine)
                         check(!kit.exceedsKitLimit) { "KIT EXCEEDS 12 MB" }
                         PcmStorageIo.writeAtomicBytes(file, FormatT8kT6k.serializeAutosave(kit))
+                    }.onSuccess {
+                        trXsWriteFailures.remove(machine)
                     }.onFailure { error ->
+                        trXsWriteFailures.add(machine)
                         _state.update { it.copy(statusMessage = "ERR AUTOSAVE ${machine.displayName}: ${error.message ?: "WRITE FAILED"}") }
                     }
                 }

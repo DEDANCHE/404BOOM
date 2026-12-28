@@ -2,7 +2,7 @@ package com.dedanche.sp404companion.ui.viewmodel
 
 import com.dedanche.sp404companion.core.audio.*
 import com.dedanche.sp404companion.core.storage.KitShareCodec
-import com.dedanche.sp404companion.core.storage.PlatformDocumentSink
+import com.dedanche.sp404companion.core.storage.PlatformZipDestination
 import com.dedanche.sp404companion.core.storage.PlatformDocumentSource
 import com.dedanche.sp404companion.core.storage.PresetVaultStorage
 import com.dedanche.sp404companion.core.storage.SavedUserKit
@@ -134,12 +134,11 @@ fun RandomPadGeneratorViewModel.replaceAllTabPads(tab: Int, pads: List<PadSlotUi
     persistAsync()
 }
 
-fun RandomPadGeneratorViewModel.writeVaultBackupImpl(sink: PlatformDocumentSink?) {
+fun RandomPadGeneratorViewModel.writeVaultBackupImpl(sink: PlatformZipDestination?) {
     if (sink == null) return
-    viewModelScope.launch(Dispatchers.IO) {
+    launchVaultWrite {
         val res = runCatchingCancellable {
-            val stream = checkNotNull(sink.openOutputStream()) { "CANNOT OPEN OUTPUT" }
-            stream.use { vaultStorage.exportVaultToZip(it) }
+            publishLocalZip(sink) { vaultStorage.exportVaultToZip(it) }
         }
         _state.update {
             it.copy(
@@ -154,7 +153,7 @@ fun RandomPadGeneratorViewModel.writeVaultBackupImpl(sink: PlatformDocumentSink?
 
 fun RandomPadGeneratorViewModel.restoreVaultImpl(source: PlatformDocumentSource?) {
     if (source == null) return
-    viewModelScope.launch(Dispatchers.IO) {
+    launchVaultWrite {
         vaultCoordinator.importVault(
             openInput = { source.openInputStream() }
         ) { updatedList, res ->
@@ -218,15 +217,17 @@ fun RandomPadGeneratorViewModel.prepareActiveKitPackImpl(): String? {
     return "404BOOM_KIT_PACK.zip"
 }
 
-fun RandomPadGeneratorViewModel.writeActiveKitPackImpl(sink: PlatformDocumentSink?) {
+fun RandomPadGeneratorViewModel.writeActiveKitPackImpl(sink: PlatformZipDestination?) {
     val current = pendingKitPack
     pendingKitPack = null
     if (sink == null) return
-    viewModelScope.launch(Dispatchers.IO) {
+    launchVaultWrite {
         val result = runCatchingCancellable {
-            val stream = checkNotNull(sink.openOutputStream()) { "CANNOT OPEN OUTPUT" }
-            stream.use { out ->
-                checkNotNull(current) { "Kit selection expired. Choose the kit again." }
+            if (current == null) {
+                discardUnusedZip(sink)
+                error("Kit selection expired. Choose the kit again.")
+            }
+            publishLocalZip(sink) { out ->
                 val directory = java.nio.file.Files.createTempDirectory(paths.cacheDir.toPath(), "kit_pack_").toFile()
                 try {
                     val pack = PresetVaultStorage(directory)
@@ -259,7 +260,7 @@ fun RandomPadGeneratorViewModel.canSaveActiveKit(current: GeneratorUiState): Boo
 fun RandomPadGeneratorViewModel.saveActiveKitToVaultImpl(customName: String = "", rawTags: String = "") {
     val current = _state.value
     if (!canSaveActiveKit(current)) return
-    viewModelScope.launch(Dispatchers.IO) {
+    launchVaultWrite {
         vaultCoordinator.saveKit(buildVaultKitSaveRequest(current, customName, rawTags)) { result ->
             _state.update {
                 it.copy(
@@ -350,7 +351,7 @@ fun RandomPadGeneratorViewModel.setVaultFilterImpl(
 }
 
 fun RandomPadGeneratorViewModel.toggleVaultFavoriteImpl(kitId: String) {
-    viewModelScope.launch(Dispatchers.IO) {
+    launchVaultWrite {
         vaultCoordinator.toggleFavorite(kitId) { result ->
             _state.update {
                 val updated = result.updatedKit
@@ -581,7 +582,7 @@ fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
 }
 
 fun RandomPadGeneratorViewModel.deleteKitFromVaultImpl(kitId: String) {
-    viewModelScope.launch(Dispatchers.IO) {
+    launchVaultWrite {
         vaultCoordinator.deleteKit(kitId) { updatedList, result ->
             _state.update {
                 it.copy(savedKits = updatedList, statusMessage = result.fold(
@@ -660,9 +661,16 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
         val exactPads = if (snapshot != null) {
             runCatchingCancellable {
                 runInterruptible {
-                    AudioRenderWorkers.mapIndexed(snapshot) { _, (storedSlot, pcmChecksum) ->
+                    AudioRenderWorkers.mapIndexed(snapshot) { _, (storedSlot, pcmChecksum, legacyRenderMode) ->
                         val slot = storedSlot.toPadSlotUi()
-                        val pad = KitShaper.recreatePad(slot.kitPad, checkCancelled)
+                        val source = slot.kitPad
+                        var pad = KitShaper.recreatePad(source, checkCancelled)
+                        // Early K3 snapshots omitted the interactive flag. Only accept an exact match.
+                        if (legacyRenderMode && pad.pcm.contentHashCode() != pcmChecksum) {
+                            checkCancelled()
+                            val alternate = checkNotNull(source.renderRecipe).copy(interactive = true)
+                            pad = KitShaper.recreatePad(source.copy(renderRecipe = alternate), checkCancelled)
+                        }
                         check(pad.pcm.isNotEmpty() && pad.pcm.contentHashCode() == pcmChecksum)
                         slot.copy(kitPad = pad)
                     }

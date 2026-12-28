@@ -8,6 +8,11 @@
 #include <thread>
 #include <vector>
 #include <chrono>
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#elif defined(__x86_64__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
 
 namespace boom {
 static Engine* ptr(jlong h) { return reinterpret_cast<Engine*>(h); }
@@ -97,6 +102,39 @@ extern "C" JNIEXPORT jobjectArray JNICALL Java_com_dedanche_sp404companion_core_
 extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_device(JNIEnv*, jobject, jlong h, jint device) {
     auto* ep = ptr(h); if (!ep) return; auto& e = *ep; std::lock_guard<std::mutex> lock(e.control); e.setDevice(device);
 }
+// Shared by mono uploads and stereo deinterleaving. Powers of two scale exactly.
+static void unpackPcm(const jshort* in, int count, float* left, float* right = nullptr) {
+    int i = 0;
+    const int stride = right ? 2 : 1;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    auto store = [](float* out, int16x8_t samples) {
+        vst1q_f32(out, vcvtq_n_f32_s32(vmovl_s16(vget_low_s16(samples)), 15));
+        vst1q_f32(out + 4, vcvtq_n_f32_s32(vmovl_s16(vget_high_s16(samples)), 15));
+    };
+    for (; i + 8 * stride <= count; i += 8 * stride) {
+        if (right) {
+            const auto pair = vld2q_s16(in + i);
+            store(left + i / 2, pair.val[0]);
+            store(right + i / 2, pair.val[1]);
+        } else store(left + i, vld1q_s16(in + i));
+    }
+#elif defined(__x86_64__) || defined(_M_X64)
+    const __m128 scale = _mm_set1_ps(1.f / 32768.f);
+    for (; i + 8 <= count; i += 8) {
+        const auto v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(in + i));
+        const auto sign = _mm_srai_epi16(v, 15);
+        const auto a = right ? _mm_srai_epi32(_mm_slli_epi32(v, 16), 16) : _mm_unpacklo_epi16(v, sign);
+        const auto b = right ? _mm_srai_epi32(v, 16) : _mm_unpackhi_epi16(v, sign);
+        _mm_storeu_ps(left + i / stride, _mm_mul_ps(_mm_cvtepi32_ps(a), scale));
+        _mm_storeu_ps(right ? right + i / 2 : left + i + 4, _mm_mul_ps(_mm_cvtepi32_ps(b), scale));
+    }
+#endif
+    for (; i < count; i += stride) {
+        left[i / stride] = in[i] / 32768.f;
+        if (right) right[i / 2] = in[i + 1] / 32768.f;
+    }
+}
+
 static bool copyPcm(JNIEnv* env, jshortArray source, std::vector<float>& target, jsize size) {
     target.resize(static_cast<size_t>(size));
     jshort chunk[4096];
@@ -104,7 +142,7 @@ static bool copyPcm(JNIEnv* env, jshortArray source, std::vector<float>& target,
         const jsize count = std::min<jsize>(4096, size - offset);
         env->GetShortArrayRegion(source, offset, count, chunk);
         if (env->ExceptionCheck()) return false;
-        for (jsize i = 0; i < count; i++) target[static_cast<size_t>(offset + i)] = chunk[i] / 32768.f;
+        unpackPcm(chunk, count, target.data() + offset);
         offset += count;
     }
     return true;
@@ -135,11 +173,7 @@ static jlong loadSample(JNIEnv* env, jlong h, jshortArray pcm, jshortArray attac
                 const jsize count = std::min<jsize>(4096, size - offset);
                 env->GetShortArrayRegion(pcm, offset, count, chunk);
                 if (env->ExceptionCheck()) return 0;
-                for (jsize i = 0; i < count; i += 2) {
-                    const size_t pos = static_cast<size_t>(offset + i) / 2;
-                    sample->pcm[pos] = chunk[i] / 32768.f;
-                    sample->right[pos] = chunk[i + 1] / 32768.f;
-                }
+                unpackPcm(chunk, count, sample->pcm.data() + offset / 2, sample->right.data() + offset / 2);
                 offset += count;
             }
         } else if (!copyPcm(env, pcm, sample->pcm, size)) return 0;

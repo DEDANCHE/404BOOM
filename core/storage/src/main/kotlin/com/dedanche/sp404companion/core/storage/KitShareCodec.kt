@@ -1,6 +1,7 @@
 package com.dedanche.sp404companion.core.storage
 
 import com.dedanche.sp404companion.core.audio.AdditiveDrumGenre
+import com.dedanche.sp404companion.core.audio.AsianPercGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumSynth
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.GrooveTempo
@@ -22,7 +23,7 @@ import java.util.Locale
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
-data class SharedPadSnapshot(val slot: StoredPadSlot, val pcmChecksum: Int)
+data class SharedPadSnapshot(val slot: StoredPadSlot, val pcmChecksum: Int, val legacyRenderMode: Boolean = false)
 
 data class DecodedKitShareCode(
     val engineTag: String,
@@ -157,6 +158,7 @@ object KitShareCodec {
         if (engineTag == "OLD" && VintageDrumSynth.parseGenreOrNull(genreName) == null) return null
         if (engineTag == "ADD" && AdditiveDrumGenre.entries.none { it.name == genreName }) return null
         if ((engineTag == "PRC" || engineTag == "DRM") && MembraneDrumGenre.entries.none { it.name == genreName }) return null
+        if (engineTag == "ASI" && AsianPercGenre.entries.none { it.name == genreName }) return null
         if (engineTag == "CHP" && ChipDrumSynth.parseGenreOrNull(genreName) == null) return null
         if (!exact && engineTag == "CHP") return null
         val rootNote = parseKeyName(parts[3]) ?: 36
@@ -205,11 +207,15 @@ object KitShareCodec {
             val name = entry.getString("name")
             val mute = entry.getInt("mute")
             if (name.isBlank() || name.length > 128 || mute !in 0..16) return null
-            val pad = PadPatchStorage.restoreSnapshot(KitPad(index, name, ShortArray(0), muteGroup = mute), entry.getString("patch"))
+            val patch = entry.getString("patch")
+            val render = JSONObject(patch).optJSONObject("render") ?: return null
+            val legacyRenderMode = !render.has("interactive")
+            if (!legacyRenderMode && render.get("interactive") !is Boolean) return null
+            val pad = PadPatchStorage.restoreSnapshot(KitPad(index, name, ShortArray(0), muteGroup = mute), patch)
                 ?: return null
             if (!acceptsSnapshotPatch(engineTag, pad)) return null
             val slot = StoredPadSlot(index, pad, isLocked = locked)
-            SharedPadSnapshot(slot, entry.getInt("pcmChecksum"))
+            SharedPadSnapshot(slot, entry.getInt("pcmChecksum"), legacyRenderMode)
         }
     }.getOrNull()
 

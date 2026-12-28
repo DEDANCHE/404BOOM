@@ -391,6 +391,8 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
         }
     }
 
+    override fun reserveSlicerSequence(count: Int) = reserveExportSequenceStart(count)
+
     private fun reserveExportSequenceStart(count: Int): Long {
         if (count <= 0) return 1L
         synchronized(exportSeqLock) {

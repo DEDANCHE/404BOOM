@@ -62,7 +62,9 @@ data class PendingKitFileExport(
     val collectorIndex: Int,
     val pads: List<PadSlotUi>,
     val usbExported: Boolean = false,
-    val usbFailure: String? = null
+    val usbFailure: String? = null,
+    val usbTempo: Int? = null,
+    val slicePlan: SampleSlicer.Plan? = null
 ) {
     val usbNote: String get() = usbFailure?.let { " | USB: $it" }.orEmpty()
 }
@@ -151,6 +153,15 @@ class RandomPadGeneratorViewModel(
     var grooveJob: Job? = null
     var tweakJob: Job? = null
     var vaultLoadJob: Job? = null
+    private val vaultWrites = java.util.concurrent.ConcurrentHashMap.newKeySet<Job>()
+    val vaultWritePending: Boolean get() = vaultWrites.isNotEmpty()
+
+    internal fun launchVaultWrite(block: suspend CoroutineScope.() -> Unit) {
+        val job = viewModelScope.launch(Dispatchers.IO, block = block)
+        vaultWrites.add(job)
+        job.invokeOnCompletion { vaultWrites.remove(job) }
+    }
+
     var shareImportJob: Job? = null
     var smpPullJob: Job? = null
     var collectorReloadJob: Job? = null
@@ -173,6 +184,7 @@ class RandomPadGeneratorViewModel(
     val tr8sPersistRequests = Channel<Unit>(Channel.CONFLATED)
     var tr6sWriterJob: Job? = null
     var tr8sWriterJob: Job? = null
+    internal val trXsWriteFailures = java.util.concurrent.ConcurrentHashMap.newKeySet<MachineType>()
     val tr6sUserTouched = java.util.concurrent.atomic.AtomicBoolean(false)
     val tr8sUserTouched = java.util.concurrent.atomic.AtomicBoolean(false)
     var trXsRestoreJob: Job? = null
@@ -1291,11 +1303,11 @@ class RandomPadGeneratorViewModel(
     fun stepNextKit() = stepNextKitImpl()
     fun morphWithVaultKit(kit: SavedUserKit) = morphWithVaultKitImpl(kit)
     fun morphWithPrevHistory() = morphWithPrevHistoryImpl()
-    fun writeVaultBackup(sink: PlatformDocumentSink?) = writeVaultBackupImpl(sink)
+    fun writeVaultBackup(sink: PlatformZipDestination?) = writeVaultBackupImpl(sink)
     fun restoreVault(source: PlatformDocumentSource?) = restoreVaultImpl(source)
     fun buildActiveKitShareCode(current: GeneratorUiState): String = buildActiveKitShareCodeImpl(current)
     fun prepareActiveKitPack(): String? = prepareActiveKitPackImpl()
-    fun writeActiveKitPack(sink: PlatformDocumentSink?) = writeActiveKitPackImpl(sink)
+    fun writeActiveKitPack(sink: PlatformZipDestination?) = writeActiveKitPackImpl(sink)
     fun saveActiveKitToVault(customName: String = "", rawTags: String = "") = saveActiveKitToVaultImpl(customName, rawTags)
     fun setVaultFilter(
         query: String = _state.value.vaultSearchQuery,
@@ -1618,19 +1630,25 @@ class RandomPadGeneratorViewModel(
         _state.update { it.copy(statusMessage = message) }
     }
 
-    suspend fun awaitPendingSaves() {
-        performanceMidi.awaitPendingSave()
+    suspend fun awaitPendingSaves(): Boolean {
+        val midiSaved = performanceMidi.awaitPendingSave()
+        closeSaveChannels()
+        val writers = listOfNotNull(sessionPersistence.writer, tr6sWriterJob, tr8sWriterJob)
+        writers.forEach { it.join() }
+        return midiSaved && writers.none { it.isCancelled } && !sessionSaveFailed.value && trXsWriteFailures.isEmpty()
+    }
+
+    private fun closeSaveChannels() {
         sessionPersistence.close()
-        sessionPersistence.writer.join()
+        markClosingTrXsWritersImpl()
+        tr6sPersistRequests.close()
+        tr8sPersistRequests.close()
     }
 
     fun release() {
         if (!released.compareAndSet(false, true)) return
         runCatching { externalMidiInput?.close() }
-        sessionPersistence.close()
-        markClosingTrXsWritersImpl()
-        tr6sPersistRequests.close()
-        tr8sPersistRequests.close()
+        if (!sessionClosing.isCompleted) closeSaveChannels()
         trXsDspJob?.cancel()
         trXsOpenJob?.cancel()
         trXsSampleLoadJob?.cancel()

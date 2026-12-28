@@ -11,17 +11,21 @@ import kotlinx.coroutines.withContext
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel.Companion.VALID_ENGINE_TABS
 import kotlin.random.Random
 
-internal fun RandomPadGeneratorViewModel.renderParallelism(): Int =
-    if (!_state.value.isGroovePlaying) Int.MAX_VALUE
-    else if (Runtime.getRuntime().availableProcessors() >= 8) 3 else 2
+internal fun RandomPadGeneratorViewModel.renderParallelism(): Int {
+    val cores = Runtime.getRuntime().availableProcessors()
+    return when {
+        _state.value.isGroovePlaying -> (cores / 3).coerceIn(1, 3)
+        Runtime.getRuntime().maxMemory() < 256L * 1024 * 1024 -> 2
+        else -> (cores - 1).coerceIn(1, 8)
+    }
+}
 
 private suspend fun RandomPadGeneratorViewModel.shapeLiveBank(
     pads: List<KitPad>, dynamics: KitDynamicsMode, tailLimit: TailLimitMode,
-    seed: Int, masterColor: MasterColorMode, activePadIndices: Set<Int>,
-    onPadReady: (KitPad) -> Unit
+    seed: Int, masterColor: MasterColorMode, activePadIndices: Set<Int>
 ): List<KitPad> {
     return shapeBank(pads, dynamics, tailLimit, seed, masterColor, activePadIndices,
-        maxParallelism = renderParallelism(), onPadReady = onPadReady)
+        maxParallelism = renderParallelism())
 }
 
 suspend fun shapeBank(
@@ -54,14 +58,15 @@ suspend fun shapeBank(
     }
 }
 
-private fun List<PadSlotUi>.withRolledPad(pad: KitPad, unlocked: Set<Int>): List<PadSlotUi> {
-    val idx = pad.padIndex
-    if (idx !in unlocked || idx !in indices) return this
-    val existing = this[idx]
-    if (existing.isLocked) return this
-    return toMutableList().apply {
-        this[idx] = existing.copy(kitPad = pad)
-    }
+// Worker results stay private until all pads are ready. Keep edits made while rendering.
+private fun RandomPadGeneratorViewModel.bankEditedDuringRoll(
+    before: List<PadSlotUi>, live: List<PadSlotUi>
+): Boolean {
+    if (before === live || (before.size == live.size && before.indices.all {
+            before[it].kitPad === live[it].kitPad && before[it].isLocked == live[it].isLocked
+        })) return false
+    _state.update { it.copy(statusMessage = "ROLL CANCELLED • BANK EDITED") }
+    return true
 }
 
 // Run on Main at publication time. A pad may have been edited since the roll started.
@@ -109,6 +114,7 @@ fun RandomPadGeneratorViewModel.rollDrumKitImpl(initial: Boolean = false) {
     drumRollJob?.cancel()
     val rollGen = nextRollGeneration(0)
     drumRollJob = launchRender launch@{
+        val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepare(current.selectedDrumGenre, KitGenerator::resolveFlavor)
         val seedInt = roll.seedInt
@@ -125,16 +131,14 @@ fun RandomPadGeneratorViewModel.rollDrumKitImpl(initial: Boolean = false) {
         val renderPads = emptySet<Int>()
         val rawGenerated = KitGenerator.generateRandomKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
         val shapedGenerated = shapeLiveBank(
-            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked,
-            onPadReady = { readyPad ->
-                if (isCurrentRollGeneration(0, rollGen)) _state.update { st -> st.copy(drumPads = st.drumPads.withRolledPad(readyPad, unlocked)) }
-            }
+            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
             if (!isCurrentRollGeneration(0, rollGen)) return@withContext
 
             val livePads = _state.value.drumPads
+            if (bankEditedDuringRoll(current.drumPads, livePads)) return@withContext
             val mergedPads = mergeRollAndInvalidateUndo(0, livePads, shapedGenerated, unlocked, initial)
             val (canPrev, canNext) = drumHistory.push(seedHex, resolvedGenre, mergedPads, current.rootNote, current.selectedScale)
             _state.update { st ->
@@ -144,7 +148,7 @@ fun RandomPadGeneratorViewModel.rollDrumKitImpl(initial: Boolean = false) {
                     drumPads = mergedPads,
                     canPrevDrumKit = canPrev,
                     canNextDrumKit = canNext,
-                    statusMessage = if (st.activeTab == 0) "VA: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${mergedPads.count { pad -> pad.isLocked }} LCK]" else st.statusMessage
+                    statusMessage = if (st.activeTab == 0) "VA: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${mergedPads.count { pad -> pad.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else st.statusMessage
                 )
             }
         }
@@ -156,6 +160,7 @@ fun RandomPadGeneratorViewModel.roll808KitImpl(initial: Boolean = false) {
     sub808RollJob?.cancel()
     val rollGen = nextRollGeneration(1)
     sub808RollJob = launchRender launch@{
+        val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepare(current.selected808Genre, Sub808Synth::resolveGenre)
         val seedInt = roll.seedInt
@@ -172,16 +177,14 @@ fun RandomPadGeneratorViewModel.roll808KitImpl(initial: Boolean = false) {
         val renderPads = emptySet<Int>()
         val rawGenerated = Sub808KitGenerator.generateRandom808Kit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
         val shapedGenerated = shapeLiveBank(
-            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked,
-            onPadReady = { readyPad ->
-                if (isCurrentRollGeneration(1, rollGen)) _state.update { st -> st.copy(sub808Pads = st.sub808Pads.withRolledPad(readyPad, unlocked)) }
-            }
+            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
             if (!isCurrentRollGeneration(1, rollGen)) return@withContext
 
             val livePads = _state.value.sub808Pads
+            if (bankEditedDuringRoll(current.sub808Pads, livePads)) return@withContext
             val merged = mergeRollAndInvalidateUndo(1, livePads, shapedGenerated, unlocked, initial)
 
             val (canPrev, canNext) = sub808History.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
@@ -192,7 +195,7 @@ fun RandomPadGeneratorViewModel.roll808KitImpl(initial: Boolean = false) {
                     sub808Pads = merged,
                     canPrev808Kit = canPrev,
                     canNext808Kit = canNext,
-                    statusMessage = if (it.activeTab == 1) "808: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                    statusMessage = if (it.activeTab == 1) "808: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
                 )
             }
         }
@@ -204,6 +207,7 @@ fun RandomPadGeneratorViewModel.rollFmKitImpl(initial: Boolean = false) {
     fmRollJob?.cancel()
     val rollGen = nextRollGeneration(2)
     fmRollJob = launchRender launch@{
+        val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepare(current.selectedFmGenre, FmDrumSynth::resolveGenre)
         val seedInt = roll.seedInt
@@ -220,16 +224,14 @@ fun RandomPadGeneratorViewModel.rollFmKitImpl(initial: Boolean = false) {
         val renderPads = emptySet<Int>()
         val rawGenerated = FmDrumSynth.generateRandomFmKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
         val shapedGenerated = shapeLiveBank(
-            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked,
-            onPadReady = { readyPad ->
-                if (isCurrentRollGeneration(2, rollGen)) _state.update { st -> st.copy(fmPads = st.fmPads.withRolledPad(readyPad, unlocked)) }
-            }
+            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
             if (!isCurrentRollGeneration(2, rollGen)) return@withContext
 
             val livePads = _state.value.fmPads
+            if (bankEditedDuringRoll(current.fmPads, livePads)) return@withContext
             val merged = mergeRollAndInvalidateUndo(2, livePads, shapedGenerated, unlocked, initial)
 
             val (canPrev, canNext) = fmHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
@@ -240,7 +242,7 @@ fun RandomPadGeneratorViewModel.rollFmKitImpl(initial: Boolean = false) {
                     fmPads = merged,
                     canPrevFmKit = canPrev,
                     canNextFmKit = canNext,
-                    statusMessage = if (it.activeTab == 2) "FM: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                    statusMessage = if (it.activeTab == 2) "FM: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
                 )
             }
         }
@@ -252,6 +254,7 @@ fun RandomPadGeneratorViewModel.rollModalKitImpl(initial: Boolean = false) {
     modalRollJob?.cancel()
     val rollGen = nextRollGeneration(3)
     modalRollJob = launchRender launch@{
+        val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepare(current.selectedHybridGenre, HybridDrumSynth::resolveGenre)
         val seedInt = roll.seedInt
@@ -271,13 +274,13 @@ fun RandomPadGeneratorViewModel.rollModalKitImpl(initial: Boolean = false) {
             current.grooveBpmOverride
         ) { ensureActive() }
         val shapedGenerated = shapeLiveBank(
-            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked,
-            onPadReady = { readyPad -> if (isCurrentRollGeneration(3, rollGen)) _state.update { st -> st.copy(modalPads = st.modalPads.withRolledPad(readyPad, unlocked)) } }
+            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
             if (!isCurrentRollGeneration(3, rollGen)) return@withContext
             val livePads = _state.value.modalPads
+            if (bankEditedDuringRoll(current.modalPads, livePads)) return@withContext
             val merged = mergeRollAndInvalidateUndo(3, livePads, shapedGenerated, unlocked, initial)
 
             val (canPrev, canNext) = modalHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
@@ -288,7 +291,7 @@ fun RandomPadGeneratorViewModel.rollModalKitImpl(initial: Boolean = false) {
                     modalPads = merged,
                     canPrevModalKit = canPrev,
                     canNextModalKit = canNext,
-                    statusMessage = if (it.activeTab == 3) "HYB: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                    statusMessage = if (it.activeTab == 3) "HYB: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
                 )
             }
         }
@@ -300,6 +303,7 @@ fun RandomPadGeneratorViewModel.rollChipKitImpl(initial: Boolean = false) {
     chipRollJob?.cancel()
     val rollGen = nextRollGeneration(4)
     chipRollJob = launchRender launch@{
+        val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepare(current.selectedChipGenre, ChipDrumSynth::resolveGenre)
         val seedInt = roll.seedInt
@@ -316,13 +320,13 @@ fun RandomPadGeneratorViewModel.rollChipKitImpl(initial: Boolean = false) {
         val renderPads = emptySet<Int>()
         val rawGenerated = ChipDrumSynth.generateRandomChipKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
         val shapedGenerated = shapeLiveBank(
-            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked,
-            onPadReady = { readyPad -> if (isCurrentRollGeneration(4, rollGen)) _state.update { st -> st.copy(chipPads = st.chipPads.withRolledPad(readyPad, unlocked)) } }
+            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
             if (!isCurrentRollGeneration(4, rollGen)) return@withContext
             val livePads = _state.value.chipPads
+            if (bankEditedDuringRoll(current.chipPads, livePads)) return@withContext
             val merged = mergeRollAndInvalidateUndo(4, livePads, shapedGenerated, unlocked, initial)
 
             val (canPrev, canNext) = chipHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
@@ -333,7 +337,7 @@ fun RandomPadGeneratorViewModel.rollChipKitImpl(initial: Boolean = false) {
                     chipPads = merged,
                     canPrevChipKit = canPrev,
                     canNextChipKit = canNext,
-                    statusMessage = if (it.activeTab == 4) "CHP: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                    statusMessage = if (it.activeTab == 4) "CHP: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
                 )
             }
         }
@@ -345,6 +349,7 @@ fun RandomPadGeneratorViewModel.rollAdditiveKitImpl(initial: Boolean = false) {
     additiveRollJob?.cancel()
     val rollGen = nextRollGeneration(5)
     additiveRollJob = launchRender launch@{
+        val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepare(current.selectedAdditiveGenre, AdditiveDrumSynth::resolveGenre)
         val seedInt = roll.seedInt
@@ -361,13 +366,13 @@ fun RandomPadGeneratorViewModel.rollAdditiveKitImpl(initial: Boolean = false) {
         val renderPads = emptySet<Int>()
         val rawGenerated = AdditiveDrumSynth.generateRandomAdditiveKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
         val shapedGenerated = shapeLiveBank(
-            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked,
-            onPadReady = { readyPad -> if (isCurrentRollGeneration(5, rollGen)) _state.update { st -> st.copy(additivePads = st.additivePads.withRolledPad(readyPad, unlocked)) } }
+            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
             if (!isCurrentRollGeneration(5, rollGen)) return@withContext
             val livePads = _state.value.additivePads
+            if (bankEditedDuringRoll(current.additivePads, livePads)) return@withContext
             val merged = mergeRollAndInvalidateUndo(5, livePads, shapedGenerated, unlocked, initial)
 
             val (canPrev, canNext) = additiveHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
@@ -378,7 +383,7 @@ fun RandomPadGeneratorViewModel.rollAdditiveKitImpl(initial: Boolean = false) {
                     additivePads = merged,
                     canPrevAdditiveKit = canPrev,
                     canNextAdditiveKit = canNext,
-                    statusMessage = if (it.activeTab == 5) "ADD: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                    statusMessage = if (it.activeTab == 5) "ADD: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
                 )
             }
         }
@@ -390,6 +395,7 @@ fun RandomPadGeneratorViewModel.rollPercKitImpl(initial: Boolean = false) {
     percRollJob?.cancel()
     val rollGen = nextRollGeneration(7)
     percRollJob = launchRender launch@{
+        val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepare(current.selectedPercGenre, HandPercSynth::resolveGenre)
         val seedInt = roll.seedInt
@@ -406,13 +412,13 @@ fun RandomPadGeneratorViewModel.rollPercKitImpl(initial: Boolean = false) {
         val renderPads = emptySet<Int>()
         val rawGenerated = HandPercSynth.generateRandomPercKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
         val shapedGenerated = shapeLiveBank(
-            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked,
-            onPadReady = { readyPad -> if (isCurrentRollGeneration(7, rollGen)) _state.update { st -> st.copy(percPads = st.percPads.withRolledPad(readyPad, unlocked)) } }
+            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
             if (!isCurrentRollGeneration(7, rollGen)) return@withContext
             val livePads = _state.value.percPads
+            if (bankEditedDuringRoll(current.percPads, livePads)) return@withContext
             val merged = mergeRollAndInvalidateUndo(7, livePads, shapedGenerated, unlocked, initial)
 
             val (canPrev, canNext) = percHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
@@ -423,7 +429,7 @@ fun RandomPadGeneratorViewModel.rollPercKitImpl(initial: Boolean = false) {
                     percPads = merged,
                     canPrevPercKit = canPrev,
                     canNextPercKit = canNext,
-                    statusMessage = if (it.activeTab == 7) "LAT: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                    statusMessage = if (it.activeTab == 7) "LAT: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
                 )
             }
         }
@@ -435,6 +441,7 @@ fun RandomPadGeneratorViewModel.rollBassDrumKit(initial: Boolean = false) {
     bassDrumRollJob?.cancel()
     val rollGen = nextRollGeneration(DrumHitBank.BASS_DRUM.tab)
     bassDrumRollJob = launchRender launch@{
+        val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepareSeed()
         val seed = roll.seedInt
@@ -447,13 +454,13 @@ fun RandomPadGeneratorViewModel.rollBassDrumKit(initial: Boolean = false) {
         if (unlocked.isEmpty()) return@launch
         val raw = DrumHitBank.BASS_DRUM.generate(current.rootNote, current.selectedScale, roll.random) { ensureActive() }
         val shaped = shapeLiveBank(
-            raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked,
-            onPadReady = { readyPad -> if (isCurrentRollGeneration(DrumHitBank.BASS_DRUM.tab, rollGen)) _state.update { st -> st.copy(bassDrumPads = st.bassDrumPads.withRolledPad(readyPad, unlocked)) } }
+            raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
             if (!isCurrentRollGeneration(DrumHitBank.BASS_DRUM.tab, rollGen)) return@withContext
             val livePads = _state.value.bassDrumPads
+            if (bankEditedDuringRoll(current.bassDrumPads, livePads)) return@withContext
             val merged = mergeRollAndInvalidateUndo(DrumHitBank.BASS_DRUM.tab, livePads, shaped, unlocked, initial)
             if (merged.indices.all { merged[it] === livePads.getOrNull(it) }) return@withContext
             val (prev, next) = bassDrumHistory.push(seedHex, Unit, merged, current.rootNote, current.selectedScale)
@@ -464,7 +471,7 @@ fun RandomPadGeneratorViewModel.rollBassDrumKit(initial: Boolean = false) {
                     bassDrumPads = merged,
                     canPrevBassDrumKit = prev,
                     canNextBassDrumKit = next,
-                    statusMessage = if (it.isBassDrumTab) "BD: #$seedHex [${merged.count { pad -> pad.isLocked }} LCK]" else it.statusMessage
+                    statusMessage = if (it.isBassDrumTab) "BD: #$seedHex [${merged.count { pad -> pad.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
                 )
             }
         }
@@ -476,6 +483,7 @@ fun RandomPadGeneratorViewModel.rollSnareDrumKit(initial: Boolean = false) {
     snareDrumRollJob?.cancel()
     val rollGen = nextRollGeneration(DrumHitBank.SNARE_DRUM.tab)
     snareDrumRollJob = launchRender launch@{
+        val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepareSeed()
         val seed = roll.seedInt
@@ -488,13 +496,13 @@ fun RandomPadGeneratorViewModel.rollSnareDrumKit(initial: Boolean = false) {
         if (unlocked.isEmpty()) return@launch
         val raw = DrumHitBank.SNARE_DRUM.generate(current.rootNote, current.selectedScale, roll.random) { ensureActive() }
         val shaped = shapeLiveBank(
-            raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked,
-            onPadReady = { readyPad -> if (isCurrentRollGeneration(DrumHitBank.SNARE_DRUM.tab, rollGen)) _state.update { st -> st.copy(snareDrumPads = st.snareDrumPads.withRolledPad(readyPad, unlocked)) } }
+            raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
             if (!isCurrentRollGeneration(DrumHitBank.SNARE_DRUM.tab, rollGen)) return@withContext
             val livePads = _state.value.snareDrumPads
+            if (bankEditedDuringRoll(current.snareDrumPads, livePads)) return@withContext
             val merged = mergeRollAndInvalidateUndo(DrumHitBank.SNARE_DRUM.tab, livePads, shaped, unlocked, initial)
             if (merged.indices.all { merged[it] === livePads.getOrNull(it) }) return@withContext
             val (prev, next) = snareDrumHistory.push(seedHex, Unit, merged, current.rootNote, current.selectedScale)
@@ -505,7 +513,7 @@ fun RandomPadGeneratorViewModel.rollSnareDrumKit(initial: Boolean = false) {
                     snareDrumPads = merged,
                     canPrevSnareDrumKit = prev,
                     canNextSnareDrumKit = next,
-                    statusMessage = if (it.isSnareDrumTab) "SN: #$seedHex [${merged.count { pad -> pad.isLocked }} LCK]" else it.statusMessage
+                    statusMessage = if (it.isSnareDrumTab) "SN: #$seedHex [${merged.count { pad -> pad.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
                 )
             }
         }
@@ -517,6 +525,7 @@ fun RandomPadGeneratorViewModel.rollCowbellAgogoKit(initial: Boolean = false) {
     cowbellAgogoRollJob?.cancel()
     val rollGen = nextRollGeneration(DrumHitBank.COWBELL.tab)
     cowbellAgogoRollJob = launchRender launch@{
+        val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepareSeed()
         val seed = roll.seedInt
@@ -529,13 +538,13 @@ fun RandomPadGeneratorViewModel.rollCowbellAgogoKit(initial: Boolean = false) {
         if (unlocked.isEmpty()) return@launch
         val raw = DrumHitBank.COWBELL.generate(current.rootNote, current.selectedScale, roll.random) { ensureActive() }
         val shaped = shapeLiveBank(
-            raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked,
-            onPadReady = { readyPad -> if (isCurrentRollGeneration(DrumHitBank.COWBELL.tab, rollGen)) _state.update { st -> st.copy(cowbellAgogoPads = st.cowbellAgogoPads.withRolledPad(readyPad, unlocked)) } }
+            raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
             if (!isCurrentRollGeneration(DrumHitBank.COWBELL.tab, rollGen)) return@withContext
             val livePads = _state.value.cowbellAgogoPads
+            if (bankEditedDuringRoll(current.cowbellAgogoPads, livePads)) return@withContext
             val merged = mergeRollAndInvalidateUndo(DrumHitBank.COWBELL.tab, livePads, shaped, unlocked, initial)
             if (merged.indices.all { merged[it] === livePads.getOrNull(it) }) return@withContext
             val (prev, next) = cowbellAgogoHistory.push(seedHex, Unit, merged, current.rootNote, current.selectedScale)
@@ -546,7 +555,7 @@ fun RandomPadGeneratorViewModel.rollCowbellAgogoKit(initial: Boolean = false) {
                     cowbellAgogoPads = merged,
                     canPrevCowbellAgogoKit = prev,
                     canNextCowbellAgogoKit = next,
-                    statusMessage = if (it.isCowbellAgogoTab) "CB: #$seedHex [${merged.count { pad -> pad.isLocked }} LCK]" else it.statusMessage
+                    statusMessage = if (it.isCowbellAgogoTab) "CB: #$seedHex [${merged.count { pad -> pad.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
                 )
             }
         }
@@ -558,6 +567,7 @@ fun RandomPadGeneratorViewModel.rollHiHatKit(initial: Boolean = false) {
     hiHatRollJob?.cancel()
     val rollGen = nextRollGeneration(DrumHitBank.HI_HAT.tab)
     hiHatRollJob = launchRender launch@{
+        val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepareSeed()
         val seed = roll.seedInt
@@ -570,13 +580,13 @@ fun RandomPadGeneratorViewModel.rollHiHatKit(initial: Boolean = false) {
         if (unlocked.isEmpty()) return@launch
         val raw = DrumHitBank.HI_HAT.generate(current.rootNote, current.selectedScale, roll.random) { ensureActive() }
         val shaped = shapeLiveBank(
-            raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked,
-            onPadReady = { readyPad -> if (isCurrentRollGeneration(DrumHitBank.HI_HAT.tab, rollGen)) _state.update { st -> st.copy(hiHatPads = st.hiHatPads.withRolledPad(readyPad, unlocked)) } }
+            raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
             if (!isCurrentRollGeneration(DrumHitBank.HI_HAT.tab, rollGen)) return@withContext
             val livePads = _state.value.hiHatPads
+            if (bankEditedDuringRoll(current.hiHatPads, livePads)) return@withContext
             val merged = mergeRollAndInvalidateUndo(DrumHitBank.HI_HAT.tab, livePads, shaped, unlocked, initial)
             if (merged.indices.all { merged[it] === livePads.getOrNull(it) }) return@withContext
             val (prev, next) = hiHatHistory.push(seedHex, Unit, merged, current.rootNote, current.selectedScale)
@@ -587,7 +597,7 @@ fun RandomPadGeneratorViewModel.rollHiHatKit(initial: Boolean = false) {
                     hiHatPads = merged,
                     canPrevHiHatKit = prev,
                     canNextHiHatKit = next,
-                    statusMessage = if (it.isHiHatTab) "HH: #$seedHex [${merged.count { pad -> pad.isLocked }} LCK]" else it.statusMessage
+                    statusMessage = if (it.isHiHatTab) "HH: #$seedHex [${merged.count { pad -> pad.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
                 )
             }
         }
@@ -599,6 +609,7 @@ fun RandomPadGeneratorViewModel.rollHandclapKit(initial: Boolean = false) {
     handclapRollJob?.cancel()
     val rollGen = nextRollGeneration(DrumHitBank.HANDCLAP.tab)
     handclapRollJob = launchRender launch@{
+        val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepareSeed()
         val seed = roll.seedInt
@@ -611,13 +622,13 @@ fun RandomPadGeneratorViewModel.rollHandclapKit(initial: Boolean = false) {
         if (unlocked.isEmpty()) return@launch
         val raw = DrumHitBank.HANDCLAP.generate(current.rootNote, current.selectedScale, roll.random) { ensureActive() }
         val shaped = shapeLiveBank(
-            raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked,
-            onPadReady = { readyPad -> if (isCurrentRollGeneration(DrumHitBank.HANDCLAP.tab, rollGen)) _state.update { st -> st.copy(handclapPads = st.handclapPads.withRolledPad(readyPad, unlocked)) } }
+            raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
             if (!isCurrentRollGeneration(DrumHitBank.HANDCLAP.tab, rollGen)) return@withContext
             val livePads = _state.value.handclapPads
+            if (bankEditedDuringRoll(current.handclapPads, livePads)) return@withContext
             val merged = mergeRollAndInvalidateUndo(DrumHitBank.HANDCLAP.tab, livePads, shaped, unlocked, initial)
             if (merged.indices.all { merged[it] === livePads.getOrNull(it) }) return@withContext
             val (prev, next) = handclapHistory.push(seedHex, Unit, merged, current.rootNote, current.selectedScale)
@@ -628,7 +639,7 @@ fun RandomPadGeneratorViewModel.rollHandclapKit(initial: Boolean = false) {
                     handclapPads = merged,
                     canPrevHandclapKit = prev,
                     canNextHandclapKit = next,
-                    statusMessage = if (it.isHandclapTab) "HC: #$seedHex [${merged.count { pad -> pad.isLocked }} LCK]" else it.statusMessage
+                    statusMessage = if (it.isHandclapTab) "HC: #$seedHex [${merged.count { pad -> pad.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
                 )
             }
         }
@@ -640,6 +651,7 @@ fun RandomPadGeneratorViewModel.rollMembraneKitImpl(initial: Boolean = false) {
     membraneRollJob?.cancel()
     val rollGen = nextRollGeneration(12)
     membraneRollJob = launchRender launch@{
+        val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepare(current.selectedMembraneGenre, MembraneDrumSynth::resolveGenre)
         val seedInt = roll.seedInt
@@ -655,13 +667,13 @@ fun RandomPadGeneratorViewModel.rollMembraneKitImpl(initial: Boolean = false) {
         val resolvedGenre = roll.resolvedGenre
         val rawGenerated = MembraneDrumSynth.generateRandomMembraneKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
         val shapedGenerated = shapeLiveBank(
-            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked,
-            onPadReady = { readyPad -> if (isCurrentRollGeneration(12, rollGen)) _state.update { st -> st.copy(membranePads = st.membranePads.withRolledPad(readyPad, unlocked)) } }
+            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
             if (!isCurrentRollGeneration(12, rollGen)) return@withContext
             val livePads = _state.value.membranePads
+            if (bankEditedDuringRoll(current.membranePads, livePads)) return@withContext
             val merged = mergeRollAndInvalidateUndo(12, livePads, shapedGenerated, unlocked, initial)
 
             val (canPrev, canNext) = membraneHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
@@ -672,7 +684,7 @@ fun RandomPadGeneratorViewModel.rollMembraneKitImpl(initial: Boolean = false) {
                     membranePads = merged,
                     canPrevMembraneKit = canPrev,
                     canNextMembraneKit = canNext,
-                    statusMessage = if (it.activeTab == 12) "PRC: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                    statusMessage = if (it.activeTab == 12) "PRC: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
                 )
             }
         }
@@ -684,6 +696,7 @@ fun RandomPadGeneratorViewModel.rollAfricanPercKitImpl(initial: Boolean = false)
     africanPercRollJob?.cancel()
     val rollGen = nextRollGeneration(17)
     africanPercRollJob = launchRender launch@{
+        val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepare(current.selectedAfricanPercGenre, AfricanPercSynth::resolveGenre)
         val seedInt = roll.seedInt
@@ -699,13 +712,13 @@ fun RandomPadGeneratorViewModel.rollAfricanPercKitImpl(initial: Boolean = false)
         val resolvedGenre = roll.resolvedGenre
         val rawGenerated = AfricanPercSynth.generateRandomAfricanPercKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
         val shapedGenerated = shapeLiveBank(
-            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked,
-            onPadReady = { readyPad -> if (isCurrentRollGeneration(17, rollGen)) _state.update { st -> st.copy(africanPercPads = st.africanPercPads.withRolledPad(readyPad, unlocked)) } }
+            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
             if (!isCurrentRollGeneration(17, rollGen)) return@withContext
             val livePads = _state.value.africanPercPads
+            if (bankEditedDuringRoll(current.africanPercPads, livePads)) return@withContext
             val merged = mergeRollAndInvalidateUndo(17, livePads, shapedGenerated, unlocked, initial)
 
             val (canPrev, canNext) = africanPercHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
@@ -716,7 +729,7 @@ fun RandomPadGeneratorViewModel.rollAfricanPercKitImpl(initial: Boolean = false)
                     africanPercPads = merged,
                     canPrevAfricanPercKit = canPrev,
                     canNextAfricanPercKit = canNext,
-                    statusMessage = if (it.activeTab == 17) "AFR: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                    statusMessage = if (it.activeTab == 17) "AFR: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
                 )
             }
         }
@@ -728,6 +741,7 @@ fun RandomPadGeneratorViewModel.rollAsianPercKitImpl(initial: Boolean = false) {
     asianPercRollJob?.cancel()
     val rollGen = nextRollGeneration(18)
     asianPercRollJob = launchRender launch@{
+        val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepare(current.selectedAsianPercGenre, AsianPercSynth::resolveGenre)
         val seedInt = roll.seedInt
@@ -743,13 +757,13 @@ fun RandomPadGeneratorViewModel.rollAsianPercKitImpl(initial: Boolean = false) {
         val resolvedGenre = roll.resolvedGenre
         val rawGenerated = AsianPercSynth.generateRandomAsianPercKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
         val shapedGenerated = shapeLiveBank(
-            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked,
-            onPadReady = { readyPad -> if (isCurrentRollGeneration(18, rollGen)) _state.update { st -> st.copy(asianPercPads = st.asianPercPads.withRolledPad(readyPad, unlocked)) } }
+            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
             if (!isCurrentRollGeneration(18, rollGen)) return@withContext
             val livePads = _state.value.asianPercPads
+            if (bankEditedDuringRoll(current.asianPercPads, livePads)) return@withContext
             val merged = mergeRollAndInvalidateUndo(18, livePads, shapedGenerated, unlocked, initial)
 
             val (canPrev, canNext) = asianPercHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
@@ -760,7 +774,7 @@ fun RandomPadGeneratorViewModel.rollAsianPercKitImpl(initial: Boolean = false) {
                     asianPercPads = merged,
                     canPrevAsianPercKit = canPrev,
                     canNextAsianPercKit = canNext,
-                    statusMessage = if (it.activeTab == 18) "ASI: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                    statusMessage = if (it.activeTab == 18) "ASI: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
                 )
             }
         }
@@ -772,6 +786,7 @@ fun RandomPadGeneratorViewModel.rollMalletKitImpl(initial: Boolean = false) {
     malletRollJob?.cancel()
     val rollGen = nextRollGeneration(MalletBarSynth.TAB)
     malletRollJob = launchRender launch@{
+        val startedNs = System.nanoTime()
         val current = _state.value
         val unlocked = if (initial || current.malletPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
@@ -794,13 +809,13 @@ fun RandomPadGeneratorViewModel.rollMalletKitImpl(initial: Boolean = false) {
         val resolvedGenre = roll.resolvedGenre
         val rawGenerated = MalletBarSynth.generateRandomMalletKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, emptySet()) { ensureActive() }
         val shapedGenerated = shapeLiveBank(
-            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked,
-            onPadReady = { readyPad -> if (isCurrentRollGeneration(MalletBarSynth.TAB, rollGen)) _state.update { st -> st.copy(malletPads = st.malletPads.withRolledPad(readyPad, unlocked)) } }
+            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
             if (!isCurrentRollGeneration(MalletBarSynth.TAB, rollGen)) return@withContext
             val livePads = _state.value.malletPads
+            if (bankEditedDuringRoll(current.malletPads, livePads)) return@withContext
             val merged = mergeRollAndInvalidateUndo(MalletBarSynth.TAB, livePads, shapedGenerated, unlocked, initial)
             val (canPrev, canNext) = malletHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
             _state.update {
@@ -810,7 +825,7 @@ fun RandomPadGeneratorViewModel.rollMalletKitImpl(initial: Boolean = false) {
                     malletPads = merged,
                     canPrevMalletKit = canPrev,
                     canNextMalletKit = canNext,
-                    statusMessage = if (it.activeTab == MalletBarSynth.TAB) "MLT: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                    statusMessage = if (it.activeTab == MalletBarSynth.TAB) "MLT: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
                 )
             }
         }
@@ -822,6 +837,7 @@ fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean = false)
     vintageDrumRollJob?.cancel()
     val rollGen = nextRollGeneration(VintageDrumSynth.TAB)
     vintageDrumRollJob = launchRender launch@{
+        val startedNs = System.nanoTime()
         val current = _state.value
         val selected = current.selectedVintageDrumGenre
         val roll = GenerationCoordinator.prepare(selected, VintageDrumSynth::resolveGenre)
@@ -850,13 +866,13 @@ fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean = false)
         val seededRandom = roll.random
         val (_, rawGenerated) = VintageDrumSynth.generateRandomKit(resolvedGenre, seededRandom, activePadIndices = emptySet()) { ensureActive() }
         val shapedGenerated = shapeLiveBank(
-            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked,
-            onPadReady = { readyPad -> if (isCurrentRollGeneration(VintageDrumSynth.TAB, rollGen)) _state.update { st -> st.copy(vintageDrumPads = st.vintageDrumPads.withRolledPad(readyPad, unlocked)) } }
+            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
             if (!isCurrentRollGeneration(VintageDrumSynth.TAB, rollGen)) return@withContext
             val livePads = _state.value.vintageDrumPads
+            if (bankEditedDuringRoll(current.vintageDrumPads, livePads)) return@withContext
             val merged = mergeRollAndInvalidateUndo(VintageDrumSynth.TAB, livePads, shapedGenerated, unlocked, replaceKit)
             val (canPrev, canNext) = vintageDrumHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
             _state.update {
@@ -869,7 +885,7 @@ fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean = false)
                     vintageDrumPads = merged,
                     canPrevVintageDrumKit = canPrev,
                     canNextVintageDrumKit = canNext,
-                    statusMessage = if (it.activeTab == VintageDrumSynth.TAB) "OLD: ${resolvedGenre.shortLabel.uppercase()} #$seedHex [${merged.count { p -> p.isLocked }} LCK]" else it.statusMessage
+                    statusMessage = if (it.activeTab == VintageDrumSynth.TAB) "OLD: ${resolvedGenre.shortLabel.uppercase()} #$seedHex [${merged.count { p -> p.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
                 )
             }
         }

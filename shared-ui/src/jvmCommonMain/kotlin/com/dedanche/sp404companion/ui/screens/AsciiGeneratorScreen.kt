@@ -230,7 +230,7 @@ fun AsciiGeneratorScreen(
     }
 
     PlatformBackHandler(enabled = slicing && studio.full && !studio.showExport) {
-        if (!studio.saving && !studio.analysing) studio.full = false
+        if (!studio.analysing) studio.full = false
     }
     PlatformBackHandler(enabled = !isDesktopPlatform && !state.isEngineTab && !(slicing && studio.full) &&
         !(showOptionsPopup || showGenrePicker || showScalePicker || showBankPicker || showVaultModal ||
@@ -279,7 +279,7 @@ fun AsciiGeneratorScreen(
             .onPreviewKeyEvent { event ->
                 val padIdx = padIndexForKey(event.key) ?: return@onPreviewKeyEvent false
                 if (event.type == KeyEventType.KeyUp) {
-                    if (pressedPadKeys.remove(event.key) && slicing) studio.releasePad?.invoke(padIdx)
+                    pressedPadKeys.remove(event.key)
                     return@onPreviewKeyEvent false
                 }
                 if (event.type != KeyEventType.KeyDown ||
@@ -488,12 +488,12 @@ fun AsciiGeneratorScreen(
                     ) {
                         if (slicing) {
                             AsciiTabButton("[IMPORT]", false, fg, bg) {
-                                if (!state.isChoppingSample && !studio.saving && !studio.analysing) {
+                                if (!state.isChoppingSample && !studio.analysing) {
                                     studio.stopPreview?.invoke()
                                     onLaunchAudioImport()
                                 }
                             }
-                            val canExport = studio.count > 0 && !studio.analysing && !studio.saving && !state.isChoppingSample && !state.isExporting
+                            val canExport = studio.count > 0 && !studio.analysing && !state.isChoppingSample && !state.isExporting
                             AsciiTabButton("[EXPORT]", studio.showExport, if (canExport) accent else dim, bg) {
                                 if (canExport) studio.showExport = true
                             }

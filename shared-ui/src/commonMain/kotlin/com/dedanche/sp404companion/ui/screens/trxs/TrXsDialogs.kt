@@ -158,6 +158,16 @@ fun TrXsUsbTransferDialog(
     var fetchArmed by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var statusText by remember { mutableStateOf("SELECT HW SLOT (1-128) & CONNECT USB-OTG MIDI.") }
+    val previousUpload = remember(usbMidi, kit.machine, targetSlot, isTransferring) {
+        if (isTransferring) null else usbMidi.interruptedUpload(kit.machine, targetSlot)
+    }
+    var restartArmed by remember(previousUpload, selectedDeviceIdx, targetSlot, devices) { mutableStateOf(false) }
+    LaunchedEffect(restartArmed) {
+        if (restartArmed) {
+            kotlinx.coroutines.delay(10000)
+            restartArmed = false
+        }
+    }
 
     LaunchedEffect(fetchArmed) {
         if (fetchArmed) {
@@ -284,7 +294,15 @@ fun TrXsUsbTransferDialog(
                         fontSize = 9.sp
                     )
                 }
-
+                if (previousUpload != null) {
+                    Text(
+                        text = "INTERRUPTED · $previousUpload\n? = unconfirmed. Check tones on hardware. " +
+                            "Restart writes all samples again and may duplicate tones. Nothing is deleted.",
+                        color = palette.danger,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp
+                    )
+                }
                 Text(
                     text = statusText,
                     color = fg,
@@ -310,6 +328,7 @@ fun TrXsUsbTransferDialog(
                     filled = fetchArmed,
                     enabled = devices.isNotEmpty() && !isTransferring
                 ) {
+                    restartArmed = false
                     if (kit.userSampleCount > 0 && !fetchArmed) {
                         fetchArmed = true
                         statusText = "TAP [FETCH?] AGAIN TO OVERWRITE CURRENT ${kit.userSampleCount} PAD(S)."
@@ -338,18 +357,26 @@ fun TrXsUsbTransferDialog(
                     )
                 }
                 TrAsciiPillButton(
-                    label = "[UPLOAD]",
-                    fg = fg,
+                    label = if (restartArmed) "[RESTART?]" else "[UPLOAD]",
+                    fg = if (restartArmed) palette.danger else fg,
                     bg = bg,
                     filled = true,
                     enabled = devices.isNotEmpty() && !isTransferring && kit.userSampleCount > 0 && !kit.exceedsKitLimit
                 ) {
+                    fetchArmed = false
+                    if (previousUpload != null && !restartArmed) {
+                        restartArmed = true
+                        statusText = "VERIFY HARDWARE FIRST. TAP [RESTART?] TO REWRITE ALL TONES."
+                        return@TrAsciiPillButton
+                    }
+                    restartArmed = false
                     val safeIdx = selectedDeviceIdx.coerceIn(0, devices.lastIndex)
                     isTransferring = true
                     usbMidi.uploadKitToHardware(
                         device = devices[safeIdx],
                         sourceKit = kit,
                         targetSlot = targetSlot,
+                        restartAfter = previousUpload,
                         progressCallback = { p, msg ->
                             if (!dialogActive) return@uploadKitToHardware
                             progress = p

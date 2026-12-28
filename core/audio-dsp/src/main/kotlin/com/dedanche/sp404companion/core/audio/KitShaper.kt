@@ -260,7 +260,10 @@ data class PadRenderRecipe(
     val tailLimit: TailLimitMode,
     val masterColor: MasterColorMode,
     val profile: SynthesisRenderProfile = SynthesisRenderProfile.ORIGINAL,
-    val referenceBalance: Boolean = false
+    val referenceBalance: Boolean = false,
+    val interactive: Boolean = false,
+    val attackDb: Int = 0, val bodyDb: Int = 0, val tailDb: Int = 0,
+    val ensembleBalance: Boolean = false
 )
 
 data class KitTuning(val rootNote: Int, val scale: MusicalScale)
@@ -315,7 +318,11 @@ object KitShaper {
             shapePreviewPad(
                 pads[index],
                 PadRenderRecipe(velocities[index], tailLimit, masterColor, profile,
-                    referenceBalance = profile.expressive),
+                    referenceBalance = profile.expressive, interactive = previewStandardRate,
+                    attackDb = pads[index].renderRecipe?.attackDb ?: 0,
+                    bodyDb = pads[index].renderRecipe?.bodyDb ?: 0,
+                    tailDb = pads[index].renderRecipe?.tailDb ?: 0,
+                    ensembleBalance = pads[index].renderRecipe?.ensembleBalance ?: profile.expressive),
                 checkCancelled,
                 previewStandardRate = previewStandardRate
             ).also {
@@ -330,7 +337,7 @@ object KitShaper {
         val recipe = checkNotNull(pad.renderRecipe)
         check(hasPatch(pad))
         checkCancelled()
-        return shapePad(pad.copy(pcm = OfflineFloatAdmission.shorts(0), stereoPcm = null, preserveRenderedAudio = false), recipe, checkCancelled)
+        return shapePad(pad.copy(pcm = OfflineFloatAdmission.shorts(0), stereoPcm = null, preserveRenderedAudio = false), recipe, checkCancelled, previewStandardRate = recipe.interactive)
     }
 
     private fun shapePreviewPad(
@@ -798,6 +805,39 @@ object KitShaper {
         }
     }
 
+    // Blend in linear gain to avoid discontinuities at the three envelope boundaries.
+    private fun contour(pcm: FloatArray, pad: KitPad, r: PadRenderRecipe, rate: Int, check: () -> Unit) {
+        if (pad.vintageDrumPatch != null || pad.chipPatch != null || pad.sub808Patch != null ||
+            pad.drumPatch?.rhythmModel != null) return
+        val voice = pad.voice
+        val drum = r.ensembleBalance && (voice == DrumVoice.KICK || voice == DrumVoice.TOM || voice == DrumVoice.SNARE)
+        val metal = if (!r.ensembleBalance) 0f else when (voice) {
+            DrumVoice.CLOSED_HAT -> .12f
+            DrumVoice.OPEN_HAT -> .16f
+            DrumVoice.CYMBAL -> .20f
+            else -> 0f
+        }
+        if (!drum && metal == 0f && r.attackDb == 0 && r.bodyDb == 0 && r.tailDb == 0) return
+        fun gain(db: Int) = Math.pow(10.0, db.coerceIn(-12, 6) / 20.0).toFloat()
+        val attack = gain(r.attackDb) * if (drum) 1.035f else 1f
+        val body = gain(r.bodyDb)
+        val tail = gain(r.tailDb) * if (drum) .89f else 1f
+        val toBody = 1f / (rate * .014f)
+        val toTail = 1f / (rate * .085f)
+        val start = rate * .045f
+        val pole = (1.0 - Math.exp(-2.0 * Math.PI * 8500 / rate)).toFloat()
+        var low = 0f
+        for (i in pcm.indices) {
+            if (i % 4096 == 0) check()
+            val a = (1f - i * toBody).coerceAtLeast(0f)
+            val t = ((i - start) * toTail).coerceIn(0f, 1f)
+            val x = pcm[i]
+            low += pole * (x - low)
+            pcm[i] = (x + (low - x) * metal * (1f - a)) *
+                (body + a * (attack - body) + t * (tail - body))
+        }
+    }
+
     private fun renderPadFloat(
         pad: KitPad,
         padsInKit: List<KitPad>,
@@ -850,6 +890,7 @@ object KitShaper {
 
         val trimmed = applyTailLimitFloat(rawFloat, (recipe?.tailLimit ?: cfg.tailLimit).maxSeconds, sampleRate)
         val polished = applyVoiceSpectralPolishFloat(trimmed, pad, sampleRate, checkCancelled, inPlace = true)
+        if (recipe != null) contour(polished, pad, recipe, sampleRate, checkCancelled)
         val voiceBaseDbfs = voiceHeadroomDbfs(pad)
         val dynamic = vel.coerceIn(1, 127) / 127.0
         val velOffsetDb = (20.0 * kotlin.math.log10(0.28 + 0.72 * Math.pow(dynamic, 1.3))).toFloat()

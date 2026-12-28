@@ -4,6 +4,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -101,8 +107,17 @@ fun main() = application {
         RandomPadGeneratorViewModel(services, scope, localFileExportOnly = true).also { vmRef = it }
     }
 
+    var closing by remember { mutableStateOf(false) }
+    val quickWavs = remember { QuickWavQueue() }
     Window(
-        onCloseRequest = {
+        onCloseRequest = close@{
+            if (closing) return@close
+            if (viewModel.state.value.isExporting || viewModel.state.value.isChoppingSample || viewModel.vaultWritePending) {
+                viewModel.setStatusMessage("WAIT FOR THE CURRENT SAVE, EXPORT OR RENDER TO FINISH")
+                return@close
+            }
+            closing = true
+            viewModel.setPreviewForeground(false)
             val position = windowState.position
             val positionMap = when {
                 windowState.placement == WindowPlacement.Floating &&
@@ -118,17 +133,30 @@ fun main() = application {
                 "width_dp" to windowState.size.width.value.roundToInt(),
                 "height_dp" to windowState.size.height.value.roundToInt()
             ) else emptyMap()
-            windowPrefs.commit(
-                mapOf("maximized" to (windowState.placement == WindowPlacement.Maximized)) + sizeMap + positionMap
-            )
-            kotlinx.coroutines.runBlocking {
-                kotlinx.coroutines.withTimeoutOrNull(2000L) { viewModel.awaitPendingSaves() }
+            val maximized = windowState.placement == WindowPlacement.Maximized
+            scope.launch {
+                val windowSaved = withContext(Dispatchers.IO) {
+                    runCatching { windowPrefs.commit(mapOf("maximized" to maximized) + sizeMap + positionMap) }
+                        .getOrDefault(false)
+                }
+                quickWavs.last?.join()
+                val saved = viewModel.awaitPendingSaves()
+                if (!saved || !windowSaved || quickWavs.failed) {
+                    JOptionPane.showMessageDialog(null,
+                        listOfNotNull(
+                            if (!saved) "Session, TR kit or MIDI profile save failed." else null,
+                            if (!windowSaved) "Window settings could not be saved." else null,
+                            if (quickWavs.failed) "A quick WAV export failed." else null
+                        ).joinToString("\n"),
+                        "404BOOM • Closing", JOptionPane.WARNING_MESSAGE)
+                }
+                viewModel.release()
+                exitApplication()
             }
-            viewModel.release()
-            exitApplication()
         },
         state = windowState,
-        title = "404BOOM — SP-404MK2 Companion (Desktop)",
+        enabled = !closing,
+        title = if (closing) "404BOOM — Saving…" else "404BOOM — SP-404MK2 Companion (Desktop)",
         onPreviewKeyEvent = { event ->
             if (event.key == Key.Tab && event.isCtrlPressed && !event.isAltPressed &&
                 !DesktopBackDispatcher.hasOpenHandlers) {
@@ -187,7 +215,7 @@ fun main() = application {
                         true
                     }
                     event.key == Key.S && hasCmd -> {
-                        exportSelectedPadQuickWav(viewModel)
+                        if (!closing) exportSelectedPadQuickWav(viewModel, quickWavs)
                         true
                     }
                     !hasAnyMod && (
@@ -356,7 +384,7 @@ private fun DesktopAppRoot(
                 if (asZip) {
                     val defaultName = viewModel.preparedLocalZipFilename() ?: error("No ZIP filename prepared")
                     val file = pickSaveFile("Export SP-404 Kit ZIP", defaultName)
-                    viewModel.writeLocalZip(file?.let(::FileZipDestination))
+                    viewModel.writeLocalZip(file?.let { FileZipDestination(it) })
                 } else {
                     val dir = pickFolder("Select SP-404 Kit Export Folder")
                     viewModel.writeUnzippedKitToFolder(dir?.let(::FileFolderDestination))
@@ -374,7 +402,7 @@ private fun DesktopAppRoot(
         onLaunchBatchZipExport = {
             val defaultName = viewModel.prepareBatchZipFilename()
             val file = pickSaveFile("Export Batch SP-404 ZIP", defaultName)
-            viewModel.writeBatchZip(file?.let(::FileZipDestination))
+            viewModel.writeBatchZip(file?.let { FileZipDestination(it) })
         },
         onLaunchBatchUnzippedExport = {
             viewModel.prepareBatchFolderExport()
@@ -383,11 +411,11 @@ private fun DesktopAppRoot(
         },
         onLaunchVaultBackup = {
             val file = pickSaveFile("Backup Vault ZIP", "404BOOM_VAULT_BACKUP.zip")
-            viewModel.writeVaultBackup(file?.let(::FileDocumentSink))
+            viewModel.writeVaultBackup(file?.let { FileZipDestination(it, verifyVault = true) })
         },
         onLaunchActiveKitPack = {
             val file = viewModel.prepareActiveKitPack()?.let { pickSaveFile("Export Active Kit Pack", it) }
-            viewModel.writeActiveKitPack(file?.let(::FileDocumentSink))
+            viewModel.writeActiveKitPack(file?.let { FileZipDestination(it, verifyVault = true) })
         },
         onLaunchVaultRestore = {
             val file = pickOpenFile("Restore Vault ZIP")
@@ -417,7 +445,12 @@ private fun DesktopAppRoot(
     )
 }
 
-private fun exportSelectedPadQuickWav(viewModel: RandomPadGeneratorViewModel) {
+private class QuickWavQueue {
+    var last: kotlinx.coroutines.Job? = null
+    @Volatile var failed = false
+}
+
+private fun exportSelectedPadQuickWav(viewModel: RandomPadGeneratorViewModel, queue: QuickWavQueue) {
     val state = viewModel.state.value
     val padIdx = state.selectedPadIndex.coerceIn(0, 15)
     val slot = state.activePads.getOrNull(padIdx) ?: return
@@ -433,16 +466,12 @@ private fun exportSelectedPadQuickWav(viewModel: RandomPadGeneratorViewModel) {
         .ifBlank { "PAD_%02d".format(Locale.ROOT, padIdx + 1) }
     val desktopDir = File(System.getProperty("user.home"), "Desktop")
     val outDir = File(if (desktopDir.isDirectory) desktopDir else File(System.getProperty("user.home")), "404BOOM_Exports")
-    Thread {
+    val previous = queue.last
+    queue.last = viewModel.viewModelScope.launch(Dispatchers.IO) {
+        previous?.join()
         try {
             outDir.mkdirs()
             val baseName = "%02d_%s".format(Locale.ROOT, padIdx + 1, safeName)
-            var outFile = File(outDir, "$baseName.wav")
-            var suffix = 2
-            while (outFile.exists()) {
-                outFile = File(outDir, "${baseName}_$suffix.wav")
-                suffix++
-            }
             val dataSize = samples.size * 2
             val sampleRate = 48000
             val buf = ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN)
@@ -461,22 +490,11 @@ private fun exportSelectedPadQuickWav(viewModel: RandomPadGeneratorViewModel) {
             buf.putInt(dataSize)
             for (s in samples) buf.putShort(s)
             val tmpFile = File.createTempFile("404boom_wav_", ".tmp", outDir)
-            try {
+            val outFile = try {
                 tmpFile.writeBytes(buf.array())
-                try {
-                    java.nio.file.Files.move(
-                        tmpFile.toPath(), outFile.toPath(),
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING
-                    )
-                } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-                    java.nio.file.Files.move(
-                        tmpFile.toPath(), outFile.toPath(),
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING
-                    )
-                }
+                publishQuickWav(tmpFile, outDir, baseName)
             } finally {
-                if (tmpFile.exists()) tmpFile.delete()
+                tmpFile.delete()
             }
             viewModel.setStatusMessage("EXPORTED WAV: ${outFile.name}")
             val isWindows = System.getProperty("os.name").orEmpty().lowercase(Locale.ROOT).contains("win")
@@ -484,7 +502,21 @@ private fun exportSelectedPadQuickWav(viewModel: RandomPadGeneratorViewModel) {
                 runCatching { ProcessBuilder("explorer.exe", "/select,", outFile.absolutePath).start() }
             }
         } catch (e: Exception) {
+            queue.failed = true
             viewModel.setStatusMessage("WAV EXPORT FAILED: ${e.message ?: "IO ERROR"}")
         }
-    }.apply { isDaemon = true; name = "QuickWavExport"; start() }
+    }
+}
+
+private fun publishQuickWav(tmp: File, directory: File, base: String): File {
+    var suffix = 1
+    while (true) {
+        val target = File(directory, if (suffix == 1) "$base.wav" else "${base}_$suffix.wav")
+        try {
+            java.nio.file.Files.move(tmp.toPath(), target.toPath())
+            return target
+        } catch (_: java.nio.file.FileAlreadyExistsException) {
+            suffix++
+        }
+    }
 }

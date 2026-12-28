@@ -137,10 +137,18 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
         return list
     }
 
+    // The device exposes free slots, but no verified PCM readback for individual tones.
+    // Never infer that a tone from an interrupted upload is safe to reuse.
+    private val transfers by lazy { context.getSharedPreferences("trxs_uploads", Context.MODE_PRIVATE) }
+
+    override fun interruptedUpload(machine: MachineType, targetSlot: Int): String? =
+        transfers.getString("${machine.name}/$targetSlot", null)
+
     override fun uploadKitToHardware(
         device: TrXsMidiDevice,
         sourceKit: KitData,
         targetSlot: Int,
+        restartAfter: String?,
         progressCallback: (Float, String) -> Unit,
         completionCallback: (Boolean, String) -> Unit
     ) {
@@ -149,7 +157,7 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
             completionCallback(false, "Invalid MIDI device handle")
             return
         }
-        uploadKitToHardware(info, sourceKit, targetSlot, progressCallback, completionCallback)
+        uploadKitToHardware(info, sourceKit, targetSlot, restartAfter, progressCallback, completionCallback)
     }
 
     override fun requestHardwareKit(
@@ -395,6 +403,7 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
         deviceInfo: MidiDeviceInfo,
         sourceKit: KitData,
         targetSlot: Int, // 1 to 128
+        restartAfter: String?,
         progressCallback: (Float, String) -> Unit,
         completionCallback: (Boolean, String) -> Unit
     ) {
@@ -433,6 +442,19 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                     var inputPort: MidiInputPort? = null
                 var outputPort: MidiOutputPort? = null
                 var receiver: SysExReceiver? = null
+                val journalKey = "${kit.machine.name}/$targetSlot"
+                var journal = "${kit.machine.displayName} #$targetSlot · ${kit.name}"
+                var archived = false
+                fun saveProgress(detail: String) {
+                    val edit = transfers.edit()
+                    if (!archived && restartAfter != null) {
+                        edit.putString("previous/$journalKey", restartAfter)
+                    }
+                    check(edit.putString(journalKey, "$journal · $detail").commit()) {
+                        "Cannot record flash progress. Check storage before retrying."
+                    }
+                    archived = true
+                }
                 try {
                     val portInfo = deviceInfo.ports.firstOrNull { it.type == MidiDeviceInfo.PortInfo.TYPE_INPUT }
                     val portNumber = portInfo?.portNumber ?: 0
@@ -459,7 +481,9 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                     if ((playing.firstOrNull()?.toInt() ?: 0) != 0) {
                         throw IllegalStateException("Stop playback on the ${kit.machine.displayName} before transferring data.")
                     }
-
+                    check(interruptedUpload(kit.machine, targetSlot) == restartAfter) {
+                        "Transfer log changed. Review the slot before restarting."
+                    }
                     // Pre-flight check total free memory and user sample slots before writing any pads to flash
                     val totalUser = kit.slots.take(kit.padCount).count { it.isUserSample }
                     if (totalUser > 0) {
@@ -556,7 +580,8 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                             }
                             val targetAddr = topFree.toInt()
                             val freeToneReply = askCommand(inputPort, receiver, modelId, CMD_FREE_TONE)
-                            val toneId = dec7(freeToneReply.copyOfRange(0, minOf(2, freeToneReply.size)))
+                            check(freeToneReply.size >= 2) { "Incomplete free tone reply" }
+                            val toneId = dec7(freeToneReply.copyOfRange(0, 2))
                             if (toneId !in MIN_USER_TONE..MAX_USER_TONE) {
                                 throw IllegalStateException("No free user sample slots available on ${kit.machine.displayName}.")
                             }
@@ -584,11 +609,14 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                             sendDataStream(inputPort, receiver, modelId, CMD_SEND_TONE, intArrayOf(toneId, 1), rec.toneEntry, onChunkSent)
                             sendDataStream(inputPort, receiver, modelId, CMD_SEND_PCM_TONE, intArrayOf(toneId, 1), rec.pcmtEntry, onChunkSent)
 
+                            saveProgress("$pid=$toneId ?")
                             val toneWriteAck = askCommand(inputPort, receiver, modelId, CMD_WRITE_TONE, enc7(toneId, 2))
-                            if ((toneWriteAck.firstOrNull()?.toInt() ?: 0) != 0) {
+                            if (toneWriteAck.firstOrNull()?.toInt() != 0) {
                                 throw IllegalStateException("The ${kit.machine.displayName} rejected sample write for '${slot.name.ifEmpty { pid }}'.")
                             }
 
+                            journal += " $pid=$toneId"
+                            saveProgress("tones confirmed")
                             toneIds.add(toneId)
                             userIdx++
                         }
@@ -598,9 +626,13 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                         val kitBodyBytes = FormatT8kT6k.buildKitBody(kit, toneIds)
                         sendDataStream(inputPort, receiver, modelId, CMD_SEND_KIT, intArrayOf(slotIdx, 1), kitBodyBytes, onChunkSent)
 
+                        saveProgress("kit write unconfirmed")
                         val kitWriteAck = askCommand(inputPort, receiver, modelId, CMD_WRITE_KIT, enc7(slotIdx, 2))
-                        if ((kitWriteAck.firstOrNull()?.toInt() ?: 0) != 0) {
+                        if (kitWriteAck.firstOrNull()?.toInt() != 0) {
                             throw IllegalStateException("The ${kit.machine.displayName} rejected kit write to Slot $targetSlot.")
+                        }
+                        check(transfers.edit().remove(journalKey).commit()) {
+                            "Kit written. Could not clear local log. Verify hardware before retrying."
                         }
                     } finally {
                         // Unlock panel
