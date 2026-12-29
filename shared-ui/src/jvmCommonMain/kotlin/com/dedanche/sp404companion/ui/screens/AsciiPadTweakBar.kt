@@ -416,13 +416,17 @@ fun AsciiPadTweakBar(
         }
         Column(verticalArrangement = Arrangement.spacedBy(if (isDesktopPlatform) 5.dp else 4.dp)) {
             for (parameter in displayedParameters) {
+                val mlt = activePad?.malletPatch
+                val rowEnabled = canTweak &&
+                    !((":mlt.motor:" in parameter.stateKey) && mlt?.articulation == MalletArticulation.DEAD_STROKE) &&
+                    !((":mlt.mdep:" in parameter.stateKey) && (mlt?.motorHz ?: 0f) <= 0f)
                 TweakSliderRow(
                     parameter = parameter,
                     fg = fg,
                     dim = dim,
                     accent = accent,
                     modifier = Modifier.fillMaxWidth().height(if (isDesktopPlatform) 32.dp else 34.dp),
-                    enabled = canTweak
+                    enabled = rowEnabled
                 )
             }
         }
@@ -520,9 +524,11 @@ fun AsciiPadTweakBar(
                 if (malletPatch != null) {
                     PadTimbreControl("[INST: ${malletPatch.instrument.label.uppercase()}]",
                         if (canTweak) accent else disabledColor, if (canTweak) accent else disabledColor, canTweak, onCycleMalletInstrument)
-                    PadTimbreControl("[MAT: ${malletPatch.material.label}]", fg, dim, canTweak, onCycleMalletMaterial)
+                    PadTimbreControl("[MAT: ${malletPatch.material.label}]",
+                        if (canTweak) fg else disabledColor, if (canTweak) dim else disabledColor, canTweak, onCycleMalletMaterial)
                     PadTimbreControl("[DAMP]", fg, dim, true, onDampMallet)
-                    PadTimbreControl("[POS ${(malletPatch.strikePosition * 100f).roundToInt()}%]", fg, dim, canTweak, onCycleMalletStrike)
+                    PadTimbreControl("[POS ${(malletPatch.strikePosition * 100f).roundToInt()}%]",
+                        if (canTweak) fg else disabledColor, if (canTweak) dim else disabledColor, canTweak, onCycleMalletStrike)
                     if (malletPatch.instrument == MalletInstrument.VIBRAPHONE) {
                         val suspended = malletPatch.articulation == MalletArticulation.DEAD_STROKE
                         val speed = when {
@@ -531,13 +537,16 @@ fun AsciiPadTweakBar(
                             else -> "%.1f Hz".format(Locale.ROOT, malletPatch.motorHz)
                         }
                         val depth = if (malletPatch.motorHz > 0f) "${(malletPatch.motorDepth * 100f).roundToInt()}%" else "OFF"
-                        PadTimbreControl("[MOTOR $speed]", if (suspended) disabledColor else fg, dim,
+                        PadTimbreControl("[MOTOR $speed]",
+                            if (!canTweak || suspended) disabledColor else fg, if (!canTweak || suspended) disabledColor else dim,
                             canTweak && !suspended, { onCycleMalletMotor(false) })
-                        PadTimbreControl("[DEPTH $depth]", if (malletPatch.motorHz > 0f) fg else disabledColor, dim,
+                        PadTimbreControl("[DEPTH $depth]",
+                            if (!canTweak || malletPatch.motorHz <= 0f) disabledColor else fg, if (!canTweak || malletPatch.motorHz <= 0f) disabledColor else dim,
                             canTweak && malletPatch.motorHz > 0f, { onCycleMalletMotor(true) })
                         val detune = malletPatch.resonatorDetune
                         val cents = (1200 * kotlin.math.log2(detune)).roundToInt()
-                        PadTimbreControl("[TUBE ${"%+d".format(Locale.ROOT, cents)}c]", fg, dim, canTweak, onCycleMalletTubeTuning)
+                        PadTimbreControl("[TUBE ${"%+d".format(Locale.ROOT, cents)}c]",
+                            if (canTweak) fg else disabledColor, if (canTweak) dim else disabledColor, canTweak, onCycleMalletTubeTuning)
                         val pedal = if (malletPedalOpen) "OPEN" else "DAMP"
                         PadTimbreControl("[PEDAL $pedal]", accent, accent, true, onToggleMalletPedal)
                     }

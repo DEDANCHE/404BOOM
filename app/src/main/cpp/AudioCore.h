@@ -520,9 +520,17 @@ class Mixer {
         }
         if(!sample.right.empty()) stereoDelta+=(right-x)*gain;
         else if(sample.mallet && sample.stageWidth>0.f) {
+            const auto sampleAt=[&](size_t p) -> float {
+                if(p<sample.attackFrames) {
+                    float a=sample.attacks[v.attackOffset+p];
+                    if(v.layerMix>0.f) a+=(sample.attacks[v.upperAttack+p]-a)*v.layerMix;
+                    return a;
+                }
+                return sample.pcm[p];
+            };
             // 48 kHz equivalent of SynthAudioCommon's 4/8 ms early reflections.
-            const float early=pos>=192 ? sample.pcm[pos-192]*.072f : 0.f;
-            const float late=pos>=384 ? sample.pcm[pos-384]*.046f : 0.f;
+            const float early=pos>=192 ? sampleAt(pos-192)*.072f : 0.f;
+            const float late=pos>=384 ? sampleAt(pos-384)*.046f : 0.f;
             const float image=.29f*sample.stagePosition*x+(early-late)*v.damperGain*v.handLimit;
             v.stageLow+=.020726f*(image-v.stageLow);
             const float fade=std::min(1.f,static_cast<float>(sample.pcm.size()-1-pos)/192.f);
@@ -799,14 +807,17 @@ public:
             const size_t stemStride=static_cast<size_t>(count)*2;
             mixActive(voices,activeVoices,x,mallets,malletSide,fm,stereoDelta,seqLeft,seqRight,frameStems,stemIndex,stemStride);
             mixActive(tails,activeTails,x,mallets,malletSide,fm,stereoDelta,seqLeft,seqRight,frameStems,stemIndex,stemStride);
-            // Reserve space for other engines before the main bus. Attacks use a smooth knee.
-            const float malletAbs=std::abs(mallets);
-            const float wantedMallet=malletAbs>0.46f?0.46f/malletAbs:1.f;
+            // Reserve space for other engines before the main bus. Link Mid/Side so stereo image stays intact.
+            const float malletPeak=std::max(std::abs(mallets-malletSide),std::abs(mallets+malletSide));
+            const float wantedMallet=malletPeak>0.46f?0.46f/malletPeak:1.f;
             malletBusGain+=(wantedMallet-malletBusGain)*(wantedMallet<malletBusGain?0.08f:0.0008f);
             mallets*=malletBusGain;
-            const float postMalletAbs=std::abs(mallets);
-            if(postMalletAbs>0.46f) {
-                mallets=std::copysign(0.46f+0.13f*std::tanh((postMalletAbs-0.46f)/0.13f),mallets);
+            malletSide*=malletBusGain;
+            const float postMalletPeak=std::max(std::abs(mallets-malletSide),std::abs(mallets+malletSide));
+            if(postMalletPeak>0.46f) {
+                const float knee=(0.46f+0.13f*std::tanh((postMalletPeak-0.46f)/0.13f))/postMalletPeak;
+                mallets*=knee;
+                malletSide*=knee;
             }
             const float fmAbs=std::abs(fm);
             const float wantedFm=fmAbs>.60f?.60f/fmAbs:1.f;
@@ -815,7 +826,6 @@ public:
             const float postFm=std::abs(fm);
             if(postFm>.60f)fm=std::copysign(.60f+.08f*std::tanh((postFm-.60f)/.08f),fm);
             x+=mallets+fm;
-            malletSide*=malletBusGain;
             float right=x+stereoDelta+seqRight+malletSide;
             x-=malletSide;
             x+=seqLeft;

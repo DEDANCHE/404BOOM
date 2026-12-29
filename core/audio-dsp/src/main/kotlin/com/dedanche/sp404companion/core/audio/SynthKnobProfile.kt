@@ -1225,8 +1225,18 @@ object SynthKnobBank {
             return pad.copy(asianPercPatch = q, pcm = ShortArray(0), preserveRenderedAudio = false)
         }
         pad.malletPatch?.let { p ->
+            if (specId == "mlt.motor" && p.articulation == MalletArticulation.DEAD_STROKE) return pad
+            if (specId == "mlt.mdep" && p.motorHz <= 0f) return pad
+            if (specId == "mlt.buzz" && !p.buzzControlAvailable) return pad
             val q = when (specId) {
-                "pitch" -> p.copy(fundamentalHz = value)
+                "pitch" -> {
+                    val ratio = if (p.fundamentalHz > 0f) value / p.fundamentalHz else 1f
+                    p.copy(
+                        fundamentalHz = value,
+                        lowerBarHz = p.lowerBarHz * ratio,
+                        upperBarHz = p.upperBarHz * ratio
+                    )
+                }
                 "decay" -> p.copy(decayMs = value / p.decayFactor)
                 "tone" -> p.copy(toneHz = value)
                 "mlt.motor" -> p.copy(
@@ -1245,7 +1255,7 @@ object SynthKnobBank {
                 else -> p
             }.validated()
             val name = if (specId == "pitch") p.retunedName(pad.name, q.fundamentalHz) else pad.name
-            return pad.copy(name = name, malletPatch = q, pcm = ShortArray(0), preserveRenderedAudio = false)
+            return pad.copy(name = name, malletPatch = q, pcm = ShortArray(0), stereoPcm = null, preserveRenderedAudio = false)
         }
         pad.vintageDrumPatch?.let { p ->
             val isBits = Sp12SynthBank.contains(p.presetId) || Tr626SynthBank.contains(p.presetId)

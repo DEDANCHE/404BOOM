@@ -93,6 +93,7 @@ class PadPreviewPlayer(
     private data class CachedSample(val id: Long, val bytes: Long, val hasPreparedAttacks: Boolean)
     private var cacheBytes = 0L
     private val cache = LinkedHashMap<PcmCacheKey, CachedSample>(16, .75f, true)
+    private val retiredProvisionalIds = HashMap<PcmCacheKey, Long>()
     private val preparationSlots = Semaphore(1)
     private class AttackPreparation(val pad: KitPad, val background: Boolean) {
         val claimed = AtomicBoolean(false)
@@ -373,7 +374,7 @@ class PadPreviewPlayer(
         while (cache.isNotEmpty() && (cacheBytes + neededBytes > maxCacheBytes || (cached == null && cache.size >= maxEntries))) {
             val oldest = cache.entries.firstOrNull { it.key != key && it.key !in reserved }
                 ?: throw NativeSampleLoadException()
-            NativeAudio.retire(handle, oldest.value.id); cacheBytes -= oldest.value.bytes; cache.remove(oldest.key)
+            NativeAudio.retire(handle, oldest.value.id); cacheBytes -= oldest.value.bytes; cache.remove(oldest.key); retiredProvisionalIds.remove(oldest.key)
         }
         // The provisional PCM already contains the offline motor. Only enable the damper.
         fun loadPlain(): Long {
@@ -401,6 +402,9 @@ class PadPreviewPlayer(
         }
         if (id == 0L) throw NativeSampleLoadException()
         if (cached != null) {
+            if (!cached.hasPreparedAttacks && loadedWithAttacks) {
+                retiredProvisionalIds[key] = cached.id
+            }
             NativeAudio.retire(handle, cached.id)
             cacheBytes -= cached.bytes
         }
@@ -488,9 +492,11 @@ class PadPreviewPlayer(
         for ((queuedKey, queuedPad) in deferred) prepareSample(queuedKey, queuedPad, delayMs = 150L)
     }
 
-    fun toggleMalletPedal() {
+    fun toggleMalletPedal() = setMalletPedal(!performance.malletPedalOpen)
+
+    fun setMalletPedal(open: Boolean) {
         submit {
-            val open = !performance.malletPedalOpen
+            if (performance.malletPedalOpen == open) return@submit
             val applied = NativeAudio.malletPedal(handle, open)
             accepted(applied)
             if (applied) {
@@ -525,7 +531,9 @@ class PadPreviewPlayer(
     }
 
     fun dampPad(pad: KitPad, ms: Int) = submit {
-        cache[sampleKey(pad)]?.let { accepted(NativeAudio.damp(handle, it.id, ms)) }
+        val key = sampleKey(pad)
+        cache[key]?.let { accepted(NativeAudio.damp(handle, it.id, ms)) }
+        retiredProvisionalIds[key]?.let { oldId -> accepted(NativeAudio.damp(handle, oldId, ms)) }
     }
 
     fun playPad(pad: KitPad, token: Int = pad.padIndex, velocity: Int = 127) {
@@ -832,6 +840,7 @@ class PadPreviewPlayer(
         } else {
             streamingPreview?.cancel()
             streamingPreview = null
+            retiredProvisionalIds.clear()
             if (handle != 0L) accepted(NativeAudio.command(handle, 0))
         }
     }

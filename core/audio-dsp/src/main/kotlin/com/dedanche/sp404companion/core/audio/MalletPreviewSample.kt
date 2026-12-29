@@ -44,36 +44,52 @@ class MalletPreviewSample private constructor(
                 // Keep the stored/exported strike for offline use. Live playback applies the running motor.
                 KitShaper.recreatePad(pad.copy(malletPatch = dry), checkCancelled).pcm
             } else pad.pcm
-            val frames = minOf(pad.pcm.size / 2, pcm.size / 2, strikeFrames)
+            val maxFrames = if (p.articulation == MalletArticulation.FLAM) 1152 else strikeFrames
+            val frames = minOf(pad.pcm.size / 2, pcm.size / 2, maxFrames)
             if (frames < 32) return null
             val reference = rms(frames) { pcm[it] / 32768.0 }
             fun renderAttack(strike: MalletBarPatch, velocity: Int): FloatArray = SynthesisRenderProfile.at(recipe.profile) {
-                val master = MalletBarSynth.renderPreviewAttack(strike, velocity, frames + PREVIEW_ATTACK_LOOKAHEAD, checkCancelled)
-                // Shape both the RMS reference and every strike before color and downsampling.
-                KitShaper.contour(master, pad, recipe, OfflineRenderRate.HIGH, checkCancelled)
-                val colored = MasterColorProcessor.processFloat(master, recipe.masterColor, OfflineRenderRate.HIGH, checkCancelled)
-                ExportRateConverter.halfRate(colored, 1, checkCancelled)
+                if (recipe.profile == SynthesisRenderProfile.ORIGINAL) {
+                    val master = MalletBarSynth.withDirectRate {
+                        MalletBarSynth.renderPreviewAttack(strike, velocity, frames, checkCancelled)
+                    }
+                    KitShaper.contour(master, pad, recipe, DrumSynth.SAMPLE_RATE, checkCancelled)
+                    MasterColorProcessor.processFloat(master, recipe.masterColor, DrumSynth.SAMPLE_RATE, checkCancelled)
+                } else {
+                    val master = MalletBarSynth.renderPreviewAttack(strike, velocity, frames + PREVIEW_ATTACK_LOOKAHEAD, checkCancelled)
+                    // Shape both the RMS reference and every strike before color and downsampling.
+                    KitShaper.contour(master, pad, recipe, OfflineRenderRate.HIGH, checkCancelled)
+                    val colored = MasterColorProcessor.processFloat(master, recipe.masterColor, OfflineRenderRate.HIGH, checkCancelled)
+                    ExportRateConverter.halfRate(colored, 1, checkCancelled)
+                }
             }
             val base = renderAttack(dry, 120)
             val baseRms = rms(minOf(frames, base.size)) { base[it].toDouble() }.coerceAtLeast(1.0 / 32768)
-            val referenceGain = (reference / baseRms).coerceIn(0.12, 4.0)
+            val referenceGain = (reference / baseRms).coerceIn(0.12, 8.0)
             val attacks = ShortArray(frames * variants)
+            val keepStrikeTiming = p.articulation == MalletArticulation.ROLL || p.articulation == MalletArticulation.FLAM
             for ((layer, velocity) in velocities.withIndex()) {
                 // Undo the renderer's gain curve before native velocity scaling.
-                val gain = (referenceGain * liveVelocityGain(120) / liveVelocityGain(velocity)).coerceIn(.12, 4.0)
+                val gain = (referenceGain * liveVelocityGain(120) / liveVelocityGain(velocity)).coerceIn(.12, 8.0)
                 for (alternate in 0 until rotations) {
                     // Keep the seed aligned across velocity layers for coherent interpolation.
+                    // Preserve exact seed for ROLL/FLAM so secondary strike timing matches sample.pcm.
                     val strike = dry.copy(
                         malletHardness = dry.malletHardness + hardness[alternate],
                         strikePosition = dry.strikePosition + positions[alternate],
-                        seed = dry.seed xor (alternate * 0x1742D5),
+                        seed = if (keepStrikeTiming) dry.seed else dry.seed xor (alternate * 0x1742D5),
                         bodySeed = dry.cabinetSeed
                     )
                     checkCancelled()
                     val colored = renderAttack(strike, velocity)
                     val offset = (layer * rotations + alternate) * frames
                     for (i in 0 until minOf(frames, colored.size)) {
-                        attacks[offset + i] = (colored[i] * gain * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
+                        val raw = colored[i] * gain
+                        val a = kotlin.math.abs(raw)
+                        val limited = if (a <= 0.95) raw else {
+                            kotlin.math.sign(raw) * (0.95 + 0.05 * kotlin.math.tanh((a - 0.95) / 0.05))
+                        }
+                        attacks[offset + i] = (limited * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                     }
                 }
             }

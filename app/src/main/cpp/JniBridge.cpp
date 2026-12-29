@@ -159,6 +159,7 @@ static jlong loadSample(JNIEnv* env, jlong h, jshortArray pcm, jshortArray attac
         env->GetArrayLength(attacks) != frames * variants)) return 0;
     if (!std::isfinite(tubeHz) || !std::isfinite(motorHz) || !std::isfinite(motorDepth)) return 0;
     if (!std::isfinite(tubeQ) || tubeQ < 0.f || (tubeHz > 0.f && (tubeQ < 1.f || tubeQ > 12.f))) return 0;
+    if (!std::isfinite(stagePosition) || !std::isfinite(stageWidth)) return 0;
     const jsize attackSize = attacks ? frames * variants : 0;
     try {
         std::lock_guard<std::mutex> lock(e.control);

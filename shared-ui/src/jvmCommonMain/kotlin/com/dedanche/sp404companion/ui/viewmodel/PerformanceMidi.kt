@@ -177,6 +177,8 @@ fun RandomPadGeneratorViewModel.receivePerformance(status: Int, key: Int, value:
                         val hit = st.audition?.resolve(slot.kitPad) ?: slot.kitPad
                         previewPlayer.dampPad(hit, ms)
                     }
+                } else if (key == 64 && p.pedal && st.isMalletTab) {
+                    previewPlayer.setMalletPedal(value >= 64)
                 } else {
                     val knob = p.knobFor(bank, id)
                     applyMidiCcToSelectedPadKnob(key, value, targetPad = knob?.pad, spec = knob?.spec)

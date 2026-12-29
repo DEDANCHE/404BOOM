@@ -34,12 +34,12 @@ internal fun renderMalletPhrase(
     }
     val start = IntArray(times.size) { times[it] * rate / 1000 }
     val limit = MalletBarSynth.frameBudget(rate, Int.MAX_VALUE)
-    val strikes = arrayOfNulls<FloatArray>(if (tremolo) 2 else times.size)
+    val strikes = arrayOfNulls<FloatArray>(if (tremolo) 3 else times.size)
     var length = 0
     for (i in start.indices) {
         if (start[i] >= limit) break
         checked()
-        val key = i % strikes.size
+        val key = if (tremolo) (if (i == start.lastIndex) 2 else i % 2) else i
         val samples = strikes[key] ?: run {
             val ratio = if (gliss && i > 0) 2f.pow(p.glissSteps[i - 1] / 12f) else 1f
             val grace = !gliss && !tremolo && i == 0
@@ -59,7 +59,8 @@ internal fun renderMalletPhrase(
     val mix = OfflineFloatAdmission.floats(length)
     for (i in start.indices) {
         if (start[i] >= length) break
-        val samples = checkNotNull(strikes[i % strikes.size])
+        val key = if (tremolo) (if (i == start.lastIndex) 2 else i % 2) else i
+        val samples = checkNotNull(strikes[key])
         val gain = when {
             tremolo -> (.76f - .035f * abs(i - 6)) * if (i % 2 == 0) 1f else .91f
             gliss -> .62f + .04f * i

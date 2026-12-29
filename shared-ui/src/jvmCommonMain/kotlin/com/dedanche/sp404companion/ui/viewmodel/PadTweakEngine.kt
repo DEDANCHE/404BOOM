@@ -205,14 +205,14 @@ object PadTweakEngine {
                     1 -> p.copy(strikePosition = (p.strikePosition + amount * 0.08f).coerceIn(0.08f, 0.50f))
                     2 -> p.copy(resonatorMix = (p.resonatorMix + amount * 0.12f).coerceIn(0f, 1f))
                     3 -> p.copy(resonatorQ = (p.resonatorQ + amount * 0.8f).coerceIn(1.5f, 12f))
-                    4 -> p.copy(buzzAmount = (p.buzzAmount + amount * 0.12f).coerceIn(0f, 1f))
+                    4 -> if (p.buzzControlAvailable) p.copy(buzzAmount = (p.buzzAmount + amount * 0.12f).coerceIn(0f, 1f)) else p
                     5 -> p.copy(woodDamping = (p.woodDamping + amount * 0.12f).coerceIn(0.08f, 0.95f))
                     6 -> p.copy(resonance = (p.resonance + amount * 0.15f).coerceIn(0.5f, 6f))
                     7 -> p.copy(resonatorDetune = (p.resonatorDetune + amount * 0.012f).coerceIn(0.94f, 1.06f))
                     8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0f, 1f))
                     else -> p
                 }
-                kp.copy(malletPatch = q.validated(), pcm = ShortArray(0))
+                kp.copy(malletPatch = q.validated(), pcm = ShortArray(0), stereoPcm = null)
             }
             kp.vintageDrumPatch != null -> {
                 val p = kp.vintageDrumPatch ?: return kp
@@ -582,6 +582,8 @@ object PadTweakEngine {
                     val toneTilt = if (toneMult != 1f && toneMult > 0f) kotlin.math.ln(toneMult.toDouble()).toFloat() else 0f
                     val p = orig.copy(
                         fundamentalHz = orig.fundamentalHz * pitchRatio,
+                        lowerBarHz = orig.lowerBarHz * pitchRatio,
+                        upperBarHz = orig.upperBarHz * pitchRatio,
                         decayMs = orig.decayMs * decayMult,
                         toneHz = orig.toneHz * toneMult,
                         woodDamping = orig.woodDamping - toneTilt * 0.16f,
@@ -591,7 +593,7 @@ object PadTweakEngine {
                         resonatorQ = orig.resonatorQ + resDelta * 1.4f
                     ).validated()
                     val newName = if (pitchDeltaSemis != 0f) orig.retunedName(kp.name, p.fundamentalHz) else kp.name
-                    kp.copy(name = newName, malletPatch = p, pcm = ShortArray(0))
+                    kp.copy(name = newName, malletPatch = p, pcm = ShortArray(0), stereoPcm = null)
                 }
                 else -> {
                     tweakPadChannels(kp) { pcm -> tweakRawPcm(pcm, pitchRatio, decayMult, toneMult, driveDelta, checkCancel, resDelta) }
@@ -1043,15 +1045,19 @@ object PadTweakEngine {
                         resonatorQ = orig.resonatorQ * drift(0.88, 1.14),
                         resonatorDetune = orig.resonatorDetune + delta(0.012),
                         vibMotorHz = orig.vibMotorHz?.let { if (it == 0f) it else (it + delta(0.9)).coerceAtLeast(1f) },
+                        vibMotorDepth = if (orig.instrument == MalletInstrument.VIBRAPHONE && (orig.vibMotorHz ?: 0f) > 0f) {
+                            (orig.motorSettingDepth + delta(0.14)).coerceIn(0f, 0.85f)
+                        } else orig.vibMotorDepth,
                         woodDamping = orig.woodDamping + delta(0.08),
                         buzzAmount = nextBuzz,
                         buzzThreshold = if (hasBuzz) orig.buzzThreshold + delta(0.025) else orig.buzzThreshold,
                         toneHz = orig.toneHz * drift(0.86, 1.16),
                         drive = orig.drive + delta(0.08),
                         driveCharacter = nextDriveChar,
-                        seed = newSeed
+                        seed = newSeed,
+                        bodySeed = orig.cabinetSeed
                     ).validated()
-                    kp.copy(malletPatch = p, pcm = ShortArray(0))
+                    kp.copy(malletPatch = p, pcm = ShortArray(0), stereoPcm = null)
                 }
                 else -> {
                     val pitch = drift(0.95, 1.05)

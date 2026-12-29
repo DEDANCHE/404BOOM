@@ -455,9 +455,11 @@ private fun exportSelectedPadQuickWav(viewModel: RandomPadGeneratorViewModel, qu
     val padIdx = state.selectedPadIndex.coerceIn(0, 15)
     val slot = state.activePads.getOrNull(padIdx) ?: return
     val pad = slot.kitPad
-    val wantStereo = state.exportStereo && pad.stereoPcm?.isNotEmpty() == true
-    val samples = (if (wantStereo) pad.stereoPcm!! else pad.pcm).copyOf()
-    if (samples.isEmpty()) return
+    val wantStereo = state.exportStereo && (pad.stereoPcm?.isNotEmpty() == true || pad.malletPatch != null)
+    val baseSamples = if (wantStereo && pad.malletPatch == null) pad.stereoPcm!!.copyOf()
+        else if (!wantStereo) pad.pcm.copyOf()
+        else null
+    if (!wantStereo && baseSamples!!.isEmpty()) return
     val channels = if (wantStereo) 2 else 1
     val safeName = pad.name
         .uppercase(Locale.ROOT)
@@ -470,6 +472,17 @@ private fun exportSelectedPadQuickWav(viewModel: RandomPadGeneratorViewModel, qu
     queue.last = viewModel.viewModelScope.launch(Dispatchers.IO) {
         previous?.join()
         try {
+            val samples = baseSamples ?: run {
+                val (stereoFloat, ch) = com.dedanche.sp404companion.core.audio.KitShaper.resolvePadFloatForExport(
+                    pad, exportStereo = true, checkCancelled = {}
+                )
+                if (ch != 2 || stereoFloat.isEmpty()) return@launch
+                ShortArray(stereoFloat.size) { i ->
+                    val s = if (stereoFloat[i].isFinite()) stereoFloat[i].coerceIn(-1f, 1f) else 0f
+                    (s * 32767f).roundToInt().toShort()
+                }
+            }
+            if (samples.isEmpty()) return@launch
             outDir.mkdirs()
             val baseName = "%02d_%s".format(Locale.ROOT, padIdx + 1, safeName)
             val dataSize = samples.size * 2

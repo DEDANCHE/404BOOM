@@ -233,7 +233,7 @@ data class MalletBarPatch(
         resonatorQ = resonatorQ.bounded(4.3f, 1.5f, 12f),
         resonatorDetune = resonatorDetune.bounded(1f, 0.94f, 1.06f),
         hasMembrane = instrument == MalletInstrument.MARIMBA && buzzControlAvailable,
-        buzzAmount = buzzAmount.bounded(0f, 0f, 1f),
+        buzzAmount = if (buzzControlAvailable) buzzAmount.bounded(0f, 0f, 1f) else 0f,
         buzzThreshold = buzzThreshold.bounded(0.14f, 0.04f, 0.45f),
         woodDamping = woodDamping.bounded(0.30f, 0.08f, 0.95f),
         toneHz = toneHz.bounded(8400f, 900f, 18000f),

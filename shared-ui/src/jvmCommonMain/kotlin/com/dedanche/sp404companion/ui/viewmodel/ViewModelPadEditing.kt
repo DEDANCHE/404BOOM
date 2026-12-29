@@ -475,6 +475,12 @@ fun RandomPadGeneratorViewModel.applyMidiCcToSelectedPadKnob(
         else if (SynthKnobBank.knobsForPad(slot.kitPad).any { it.id == spec })
             KnobMidiCcMapper.KnobCcUpdate(spec, value0To127.coerceIn(0, 127) / 127f)
         else return false
+    val mlt = slot.kitPad.malletPatch
+    if (mlt != null) {
+        if (mapped.specId == "mlt.motor" && mlt.articulation == MalletArticulation.DEAD_STROKE) return false
+        if (mapped.specId == "mlt.mdep" && mlt.motorHz <= 0f) return false
+        if (mapped.specId == "mlt.buzz" && !mlt.buzzControlAvailable) return false
+    }
     val knobLabel = SynthKnobBank.knobsForPad(slot.kitPad).firstOrNull { it.id == mapped.specId }?.label ?: mapped.specId.uppercase(Locale.ROOT)
     val now = com.dedanche.sp404companion.ui.screens.PlatformClock.uptimeMillis()
     val undoKey = "${snap.activeTab}:${snap.activeCollectorBankIndex}:$index:${mapped.specId}"
@@ -556,7 +562,7 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadMalletStrike() = transformSelect
         strikePosition = strike,
         vibMotorHz = p.motorSettingHz.takeIf { p.instrument == MalletInstrument.VIBRAPHONE },
     ).validated()
-    kp.copy(malletPatch = patch, pcm = ShortArray(0)) to "MLT POSITION ${(strike * 100).toInt()}%"
+    kp.copy(malletPatch = patch, pcm = ShortArray(0), stereoPcm = null) to "MLT POSITION ${(strike * 100).toInt()}%"
 }
 
 fun RandomPadGeneratorViewModel.cycleSelectedPadMalletMotor(depth: Boolean) = transformSelectedPadPatch { kp ->
@@ -566,7 +572,7 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadMalletMotor(depth: Boolean) = tr
         vibMotorHz = if (depth) p.motorSettingHz else nextTimbreValue(p.motorSettingHz, 0f, 2.4f, 4.2f, 6.2f),
         vibMotorDepth = if (depth) nextTimbreValue(p.motorSettingDepth, 0.25f, 0.45f, 0.70f) else p.vibMotorDepth
     ).validated()
-    kp.copy(malletPatch = patch, pcm = ShortArray(0)) to "MLT MOTOR"
+    kp.copy(malletPatch = patch, pcm = ShortArray(0), stereoPcm = null) to "MLT MOTOR"
 }
 
 fun RandomPadGeneratorViewModel.cycleSelectedPadMalletTubeTuning() = transformSelectedPadPatch { kp ->
@@ -577,7 +583,7 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadMalletTubeTuning() = transformSe
         resonatorDetune = detune,
         vibMotorHz = p.motorSettingHz
     ).validated()
-    kp.copy(malletPatch = patch, pcm = ShortArray(0)) to "MLT TUBE TUNING"
+    kp.copy(malletPatch = patch, pcm = ShortArray(0), stereoPcm = null) to "MLT TUBE TUNING"
 }
 
 private fun RandomPadGeneratorViewModel.nextTimbreValue(current: Float, vararg values: Float): Float =
@@ -586,7 +592,7 @@ private fun RandomPadGeneratorViewModel.nextTimbreValue(current: Float, vararg v
 fun RandomPadGeneratorViewModel.cycleSelectedPadMalletMaterial() = transformSelectedPadPatch { kp ->
     val p = kp.malletPatch ?: return@transformSelectedPadPatch null
     val next = p.material.next()
-    kp.copy(malletPatch = p.copy(material = next), pcm = ShortArray(0)) to "MLT MATERIAL ${next.label}"
+    kp.copy(malletPatch = p.copy(material = next), pcm = ShortArray(0), stereoPcm = null) to "MLT MATERIAL ${next.label}"
 }
 
 /** Cycles [MalletInstrument] on the selected `[MLT]` pad. */
@@ -676,7 +682,7 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadMalletInstrument() = transformSe
         hasMembrane = false
     ).validated()
     val updatedName = kp.name.replace(Regex("^(MRB|XYL|BLF|CEL|KAL|MUB|VIB)\\b", RegexOption.IGNORE_CASE), next.shortLabel)
-    kp.copy(name = updatedName, malletPatch = nextPatch, pcm = ShortArray(0)) to "MLT -> ${next.label.uppercase()}"
+    kp.copy(name = updatedName, malletPatch = nextPatch, pcm = ShortArray(0), stereoPcm = null) to "MLT -> ${next.label.uppercase()}"
 }
 
 /** Cycles Balafon mirliton buzz depth on the selected `[MLT]` pad. */
@@ -692,7 +698,7 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadMalletBuzz() = transformSelected
         else -> p.buzzThreshold
     }
     val nextPatch = p.copy(buzzAmount = next, buzzThreshold = nextThreshold).validated()
-    kp.copy(malletPatch = nextPatch, pcm = ShortArray(0)) to "MLT BUZZ -> ${(next * 100f).roundToInt()}%"
+    kp.copy(malletPatch = nextPatch, pcm = ShortArray(0), stereoPcm = null) to "MLT BUZZ -> ${(next * 100f).roundToInt()}%"
 }
 
 /** Cycles strike articulation on the selected `[MLT]` pad. */

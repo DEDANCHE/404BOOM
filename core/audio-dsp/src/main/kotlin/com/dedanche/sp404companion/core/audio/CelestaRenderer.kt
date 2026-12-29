@@ -77,7 +77,8 @@ object CelestaRenderer {
             } * regOvertoneTame
             val fc = f * estContactSec
             val feltRolloff = if (i == 0) 1.0 else exp(-0.20 * fc * fc).coerceIn(0.05, 1.0)
-            val gain = baseWeight * feltRolloff * (shape(i, p.strikePosition.toDouble()) * sign0 / 2.0)
+            val spatial = if (i == 0) 1.0 else shape(i, p.strikePosition.toDouble()) * sign0 / 2.0
+            val gain = baseWeight * feltRolloff * spatial
             // Acoustic celesta overtones decay 4-8x faster than fundamental due to felt dampers & box coupling.
             val modeT60 = if (i == 0) t60.coerceAtLeast(0.022) else (t60 / (1.0 + i.toDouble().pow(1.65) * (1.25 + p.woodDamping * 2.2))).coerceAtLeast(0.004)
             out.add(ModalIdiophoneCore.Mode(f, modeT60, gain * ((20500 - f) / 2500).coerceIn(0.0, 1.0)))
@@ -139,7 +140,7 @@ object CelestaRenderer {
         val sr = rate * 2
         val vel = velocity.coerceIn(1, 127) / 127.0
         val velGain = 0.28 + 0.72 * vel.pow(1.25)
-        val hard = p.malletHardness * (.35 + .65 * vel)
+        val hard = (p.malletHardness * (.35 + .65 * vel)).coerceIn(0.05, 1.0)
         val registerNorm = (ln(p.fundamentalHz / 261.625) / ln(2.0)).coerceIn(0.0, 2.0)
         val t60 = (p.decayMs / 1000.0 * if (p.articulation == MalletArticulation.DEAD_STROKE) .24 else 1.0).coerceAtLeast(0.022)
         val modes = barModes(p, hard)
