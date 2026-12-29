@@ -313,6 +313,155 @@ fun TrXsManagerScreen(
             )
         }
 
+        @Composable
+        fun kitPadsSection(landscape: Boolean, mod: Modifier = Modifier) {
+            TrXsKitPadsSection(
+                kit = kit,
+                kitName = kitName,
+                isLandscape = landscape,
+                onKitNameDraft = {
+                    val trimmed = it.take(16)
+                    kitName = trimmed
+                    kitNameDraft.draft = trimmed
+                },
+                onKitNameCommit = { commitKitNameIfDirty(clearFocus = false) },
+                clampedIndex = clampedIndex,
+                fg = fg,
+                bg = bg,
+                dim = dim,
+                accent = accent,
+                palette = palette,
+                hapticsEnabled = hapticsEnabled,
+                audioPlayer = audioPlayer,
+                onCancelPreview = {
+                    previewPlayJob?.cancel()
+                    previewPlayJob = null
+                    isRenderingPreview = false
+                },
+                onSelectPad = { idx ->
+                    onSelectPad(idx)
+                    startTrim = 0f
+                    endTrim = 1f
+                    pitchSemitones = 0f
+                },
+                onSwapPads = ::swapPadsWithUndo,
+                onCopyPad = ::copyPadWithUndo,
+                onResetPadToRomWithUndo = { idx ->
+                    val committedName = commitKitNameIfDirty()
+                    val slot = kit.slots.getOrNull(idx) ?: return@TrXsKitPadsSection
+                    pushUndoEntry(TrKitUndoEntry(mapOf(idx to captureSlotSnapshot(slot)), "RESET ${slot.padId}"))
+                    val updated = kit.shallowCopyWithUpdatedSlot(slotIndex = idx) { s ->
+                        s.audio = null
+                        s.channels = 1
+                        s.sampleRate = 44100
+                        s.romToneId = KitData.DEFAULT_ROM_TONE_IDS[s.padId] ?: 27
+                        s.name = KitData.DEFAULT_ROM_NAMES[s.padId] ?: "ROM TONE"
+                    }
+                    updated.name = committedName
+                    onKitUpdated(updated, "RESET ${slot.padId} -> 909 ROM", false)
+                },
+                onKitUpdated = { k, msg, reset ->
+                    val committedName = commitKitNameIfDirty()
+                    if (!reset) k.name = committedName
+                    onKitUpdated(k, msg, reset)
+                },
+                onConvertMachine = {
+                    commitKitNameIfDirty(clearFocus = true)
+                    confirmConversion = true
+                },
+                clearArmed = clearArmed,
+                onClearClick = {
+                    if (clearArmed) {
+                        clearArmed = false
+                        onClearKit()
+                    } else {
+                        clearArmed = true
+                    }
+                },
+                modifier = mod
+            )
+        }
+
+        @Composable
+        fun padEditorSection(mod: Modifier = Modifier) {
+            TrXsPadEditorSection(
+                kit = kit,
+                activeSlot = activeSlot,
+                startTrim = startTrim,
+                endTrim = endTrim,
+                onTrimChange = { s, e ->
+                    startTrim = s
+                    endTrim = e
+                },
+                pitchSemitones = pitchSemitones,
+                onPitchSemitonesChange = { pitchSemitones = it },
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                onUndo = { applyUndoOrRedo(isUndo = true) },
+                onRedo = { applyUndoOrRedo(isUndo = false) },
+                onPushUndo = ::pushUndoEntry,
+                fg = fg,
+                bg = bg,
+                dim = dim,
+                accent = accent,
+                palette = palette,
+                hapticsEnabled = hapticsEnabled,
+                audioPlayer = audioPlayer,
+                isRenderingPreview = isRenderingPreview,
+                onCancelPreview = {
+                    previewPlayJob?.cancel()
+                    previewPlayJob = null
+                    isRenderingPreview = false
+                    audioPlayer.stop()
+                },
+                onLaunchPreview = { block ->
+                    previewPlayJob?.cancel()
+                    isRenderingPreview = true
+                    lateinit var job: Job
+                    job = scope.launch(Dispatchers.Default) {
+                        try {
+                            block(this)
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {
+                            audioPlayer.stop()
+                        } finally {
+                            withContext(NonCancellable + Dispatchers.Main.immediate) {
+                                if (previewPlayJob === job) {
+                                    isRenderingPreview = false
+                                    previewPlayJob = null
+                                }
+                            }
+                        }
+                    }
+                    previewPlayJob = job
+                },
+                onPickAudioSample = {
+                    commitKitNameIfDirty(clearFocus = true)
+                    onPickAudioSample()
+                },
+                onPickSampleFolder = {
+                    commitKitNameIfDirty(clearFocus = true)
+                    onPickSampleFolder()
+                },
+                onUpdatePadParams = onUpdatePadParams,
+                onKitUpdated = { k, msg, reset ->
+                    val committedName = commitKitNameIfDirty()
+                    if (!reset) k.name = committedName
+                    onKitUpdated(k, msg, reset)
+                },
+                onRunDspAsync = { busy, transform, onCommit ->
+                    commitKitNameIfDirty()
+                    onRunDspAsync(busy, transform, onCommit)
+                },
+                onOpenSwapDialog = {
+                    commitKitNameIfDirty(clearFocus = true)
+                    showSwapDialog = true
+                },
+                modifier = mod
+            )
+        }
+
         // === BODY: RESPONSIVE LANDSCAPE / PORTRAIT ===
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (isLandscape) {
@@ -320,148 +469,15 @@ fun TrXsManagerScreen(
                     modifier = Modifier.fillMaxSize(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TrXsKitPadsSection(
-                        kit = kit,
-                        kitName = kitName,
-                        isLandscape = true,
-                        onKitNameDraft = {
-                            val trimmed = it.take(16)
-                            kitName = trimmed
-                            kitNameDraft.draft = trimmed
-                        },
-                        onKitNameCommit = { commitKitNameIfDirty(clearFocus = false) },
-                        clampedIndex = clampedIndex,
-                        fg = fg,
-                        bg = bg,
-                        dim = dim,
-                        accent = accent,
-                        palette = palette,
-                        hapticsEnabled = hapticsEnabled,
-                        audioPlayer = audioPlayer,
-                        onCancelPreview = {
-                            previewPlayJob?.cancel()
-                            previewPlayJob = null
-                            isRenderingPreview = false
-                        },
-                        onSelectPad = { idx ->
-                            onSelectPad(idx)
-                            startTrim = 0f
-                            endTrim = 1f
-                            pitchSemitones = 0f
-                        },
-                        onSwapPads = ::swapPadsWithUndo,
-                        onCopyPad = ::copyPadWithUndo,
-                        onResetPadToRomWithUndo = { idx ->
-                            val committedName = commitKitNameIfDirty()
-                            val slot = kit.slots.getOrNull(idx) ?: return@TrXsKitPadsSection
-                            pushUndoEntry(TrKitUndoEntry(mapOf(idx to captureSlotSnapshot(slot)), "RESET ${slot.padId}"))
-                            val updated = kit.shallowCopyWithUpdatedSlot(slotIndex = idx) { s ->
-                                s.audio = null
-                                s.channels = 1
-                                s.sampleRate = 44100
-                                s.romToneId = KitData.DEFAULT_ROM_TONE_IDS[s.padId] ?: 27
-                                s.name = KitData.DEFAULT_ROM_NAMES[s.padId] ?: "ROM TONE"
-                            }
-                            updated.name = committedName
-                            onKitUpdated(updated, "RESET ${slot.padId} -> 909 ROM", false)
-                        },
-                        onKitUpdated = { k, msg, reset ->
-                            val committedName = commitKitNameIfDirty()
-                            if (!reset) k.name = committedName
-                            onKitUpdated(k, msg, reset)
-                        },
-                        onConvertMachine = {
-                            commitKitNameIfDirty(clearFocus = true)
-                            confirmConversion = true
-                        },
-                        clearArmed = clearArmed,
-                        onClearClick = {
-                            if (clearArmed) {
-                                clearArmed = false
-                                onClearKit()
-                            } else {
-                                clearArmed = true
-                            }
-                        },
-                        modifier = Modifier
+                    kitPadsSection(
+                        landscape = true,
+                        mod = Modifier
                             .weight(0.95f)
                             .fillMaxHeight()
                             .verticalScroll(rememberScrollState())
                     )
-                    TrXsPadEditorSection(
-                        kit = kit,
-                        activeSlot = activeSlot,
-                        startTrim = startTrim,
-                        endTrim = endTrim,
-                        onTrimChange = { s, e ->
-                            startTrim = s
-                            endTrim = e
-                        },
-                        pitchSemitones = pitchSemitones,
-                        onPitchSemitonesChange = { pitchSemitones = it },
-                        canUndo = undoStack.isNotEmpty(),
-                        canRedo = redoStack.isNotEmpty(),
-                        onUndo = { applyUndoOrRedo(isUndo = true) },
-                        onRedo = { applyUndoOrRedo(isUndo = false) },
-                        onPushUndo = ::pushUndoEntry,
-                        fg = fg,
-                        bg = bg,
-                        dim = dim,
-                        accent = accent,
-                        palette = palette,
-                        hapticsEnabled = hapticsEnabled,
-                        audioPlayer = audioPlayer,
-                        isRenderingPreview = isRenderingPreview,
-                        onCancelPreview = {
-                            previewPlayJob?.cancel()
-                            previewPlayJob = null
-                            isRenderingPreview = false
-                            audioPlayer.stop()
-                        },
-                        onLaunchPreview = { block ->
-                            previewPlayJob?.cancel()
-                            isRenderingPreview = true
-                            lateinit var job: Job
-                            job = scope.launch(Dispatchers.Default) {
-                                try {
-                                    block(this)
-                                } catch (ce: kotlinx.coroutines.CancellationException) {
-                                    throw ce
-                                } catch (_: Exception) {
-                                    audioPlayer.stop()
-                                } finally {
-                                    withContext(NonCancellable + Dispatchers.Main.immediate) {
-                                        if (previewPlayJob === job) {
-                                            isRenderingPreview = false
-                                            previewPlayJob = null
-                                        }
-                                    }
-                                }
-                            }
-                            previewPlayJob = job
-                        },
-                        onPickAudioSample = {
-                            commitKitNameIfDirty(clearFocus = true)
-                            onPickAudioSample()
-                        },
-                        onPickSampleFolder = {
-                            commitKitNameIfDirty(clearFocus = true)
-                            onPickSampleFolder()
-                        },
-                        onUpdatePadParams = onUpdatePadParams,
-                        onKitUpdated = { k, msg, reset ->
-                            commitKitNameIfDirty()
-                            onKitUpdated(k, msg, reset)
-                        },
-                        onRunDspAsync = { busy, transform, onCommit ->
-                            commitKitNameIfDirty()
-                            onRunDspAsync(busy, transform, onCommit)
-                        },
-                        onOpenSwapDialog = {
-                            commitKitNameIfDirty(clearFocus = true)
-                            showSwapDialog = true
-                        },
-                        modifier = Modifier
+                    padEditorSection(
+                        mod = Modifier
                             .weight(1.05f)
                             .fillMaxHeight()
                             .verticalScroll(rememberScrollState())
@@ -474,144 +490,8 @@ fun TrXsManagerScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TrXsKitPadsSection(
-                        kit = kit,
-                        kitName = kitName,
-                        isLandscape = false,
-                        onKitNameDraft = {
-                            val trimmed = it.take(16)
-                            kitName = trimmed
-                            kitNameDraft.draft = trimmed
-                        },
-                        onKitNameCommit = { commitKitNameIfDirty(clearFocus = false) },
-                        clampedIndex = clampedIndex,
-                        fg = fg,
-                        bg = bg,
-                        dim = dim,
-                        accent = accent,
-                        palette = palette,
-                        hapticsEnabled = hapticsEnabled,
-                        audioPlayer = audioPlayer,
-                        onCancelPreview = {
-                            previewPlayJob?.cancel()
-                            previewPlayJob = null
-                            isRenderingPreview = false
-                        },
-                        onSelectPad = { idx ->
-                            onSelectPad(idx)
-                            startTrim = 0f
-                            endTrim = 1f
-                            pitchSemitones = 0f
-                        },
-                        onSwapPads = ::swapPadsWithUndo,
-                        onCopyPad = ::copyPadWithUndo,
-                        onResetPadToRomWithUndo = { idx ->
-                            val committedName = commitKitNameIfDirty()
-                            val slot = kit.slots.getOrNull(idx) ?: return@TrXsKitPadsSection
-                            pushUndoEntry(TrKitUndoEntry(mapOf(idx to captureSlotSnapshot(slot)), "RESET ${slot.padId}"))
-                            val updated = kit.shallowCopyWithUpdatedSlot(slotIndex = idx) { s ->
-                                s.audio = null
-                                s.channels = 1
-                                s.sampleRate = 44100
-                                s.romToneId = KitData.DEFAULT_ROM_TONE_IDS[s.padId] ?: 27
-                                s.name = KitData.DEFAULT_ROM_NAMES[s.padId] ?: "ROM TONE"
-                            }
-                            updated.name = committedName
-                            onKitUpdated(updated, "RESET ${slot.padId} -> 909 ROM", false)
-                        },
-                        onKitUpdated = { k, msg, reset ->
-                            val committedName = commitKitNameIfDirty()
-                            if (!reset) k.name = committedName
-                            onKitUpdated(k, msg, reset)
-                        },
-                        onConvertMachine = {
-                            commitKitNameIfDirty(clearFocus = true)
-                            confirmConversion = true
-                        },
-                        clearArmed = clearArmed,
-                        onClearClick = {
-                            if (clearArmed) {
-                                clearArmed = false
-                                onClearKit()
-                            } else {
-                                clearArmed = true
-                            }
-                        }
-                    )
-                    TrXsPadEditorSection(
-                        kit = kit,
-                        activeSlot = activeSlot,
-                        startTrim = startTrim,
-                        endTrim = endTrim,
-                        onTrimChange = { s, e ->
-                            startTrim = s
-                            endTrim = e
-                        },
-                        pitchSemitones = pitchSemitones,
-                        onPitchSemitonesChange = { pitchSemitones = it },
-                        canUndo = undoStack.isNotEmpty(),
-                        canRedo = redoStack.isNotEmpty(),
-                        onUndo = { applyUndoOrRedo(isUndo = true) },
-                        onRedo = { applyUndoOrRedo(isUndo = false) },
-                        onPushUndo = ::pushUndoEntry,
-                        fg = fg,
-                        bg = bg,
-                        dim = dim,
-                        accent = accent,
-                        palette = palette,
-                        hapticsEnabled = hapticsEnabled,
-                        audioPlayer = audioPlayer,
-                        isRenderingPreview = isRenderingPreview,
-                        onCancelPreview = {
-                            previewPlayJob?.cancel()
-                            previewPlayJob = null
-                            isRenderingPreview = false
-                            audioPlayer.stop()
-                        },
-                        onLaunchPreview = { block ->
-                            previewPlayJob?.cancel()
-                            isRenderingPreview = true
-                            lateinit var job: Job
-                            job = scope.launch(Dispatchers.Default) {
-                                try {
-                                    block(this)
-                                } catch (ce: kotlinx.coroutines.CancellationException) {
-                                    throw ce
-                                } catch (_: Exception) {
-                                    audioPlayer.stop()
-                                } finally {
-                                    withContext(NonCancellable + Dispatchers.Main.immediate) {
-                                        if (previewPlayJob === job) {
-                                            isRenderingPreview = false
-                                            previewPlayJob = null
-                                        }
-                                    }
-                                }
-                            }
-                            previewPlayJob = job
-                        },
-                        onPickAudioSample = {
-                            commitKitNameIfDirty(clearFocus = true)
-                            onPickAudioSample()
-                        },
-                        onPickSampleFolder = {
-                            commitKitNameIfDirty(clearFocus = true)
-                            onPickSampleFolder()
-                        },
-                        onUpdatePadParams = onUpdatePadParams,
-                        onKitUpdated = { k, msg, reset ->
-                            commitKitNameIfDirty()
-                            onKitUpdated(k, msg, reset)
-                        },
-                        onRunDspAsync = { busy, transform, onCommit ->
-                            commitKitNameIfDirty()
-                            onRunDspAsync(busy, transform, onCommit)
-                        },
-                        onOpenSwapDialog = {
-                            commitKitNameIfDirty(clearFocus = true)
-                            showSwapDialog = true
-                        }
-                    )
+                    kitPadsSection(landscape = false)
+                    padEditorSection()
                     Spacer(modifier = Modifier.height(10.dp))
                 }
             }
