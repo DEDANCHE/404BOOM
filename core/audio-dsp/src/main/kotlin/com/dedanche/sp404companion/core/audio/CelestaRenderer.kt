@@ -149,8 +149,8 @@ object CelestaRenderer {
         val mechanical = ModalIdiophoneCore(sr, mechanicalModes(p))
         // Acoustic resonator-aperture bloom (~2..5 ms) preserves felt action at t=0 while swelling plate sustain naturally.
         val bloomSamples = (((0.0052 - 0.0014 * registerNorm) * (1.15 - 0.42 * hard)).coerceIn(0.0018, 0.0062) * sr).coerceAtLeast(1.0)
-        // Authentic piano-felt hammer contact duration (~0.45..2.0 ms) scales inversely with register & strike velocity.
-        val duration = ((0.00045 + 0.00145 * (1.0 - hard)) * (1.0 - 0.16 * registerNorm)).coerceIn(0.00030, 0.0024)
+        // Authentic piano-felt hammer contact duration scales inversely with register (smaller/firmer high-register felts).
+        val duration = ((0.00045 + 0.00145 * (1.0 - hard)) * (1.0 - 0.42 * registerNorm)).coerceIn(0.00016, 0.0024)
         val force = malletHertzianContact(duration, sr, vel)
         val contact = force.size
         val pulses = p.contacts(force, hard, if (p.articulation == MalletArticulation.ROLL) 4 else 1)
@@ -171,8 +171,8 @@ object CelestaRenderer {
             outputHeadroom = 0.74
             limitOutputPeak = true
         }
-        // Bounded register voicing, stronger for soft strikes; no peak normalization.
-        val registerGain = 10.0.pow(registerNorm * (0.6 + 1.4 * (1.0 - vel)) / 20.0)
+        // Bounded register voicing, stronger for soft strikes and high-register celesta bars; no peak normalization.
+        val registerGain = 10.0.pow(registerNorm * (2.2 + 1.4 * (1.0 - vel)) / 20.0)
         val tone = ResonantSvf(p.toneHz.toDouble(), p.resonance.toDouble(), sr)
         glide.trigger(if (roll) 0.56 else 1.0)
         var used = frames
