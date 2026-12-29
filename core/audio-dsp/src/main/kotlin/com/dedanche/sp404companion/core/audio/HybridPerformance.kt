@@ -23,6 +23,9 @@ private val HybridVoicing.feel: Feel get() = when (this) {
     HybridVoicing.DRILL -> Feel(.52f, .42f, 0, 2, 1)
     HybridVoicing.SOUL -> Feel(.38f, .23f, 0, 0, 1)
     HybridVoicing.BIG -> Feel(.81f, .78f, 3, 1, 2)
+    HybridVoicing.BAILE -> Feel(.74f, .66f, 1, 2, 1)
+    HybridVoicing.SHATTA -> Feel(.68f, .52f, 0, 2, 1)
+    HybridVoicing.RAGE -> Feel(.76f, .86f, 2, 1, 2)
 }
 
 internal fun HybridDrumPatch.articulate(style: HybridVoicing, slot: Int, pairSeed: Int): HybridDrumPatch {

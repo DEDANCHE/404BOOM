@@ -1188,6 +1188,9 @@ object FmKitGenerator {
             FmDrumGenre.FS1R_FORMANT -> "FM Breath Ghost"
             FmDrumGenre.WEST_COAST_FM -> "FM LPG Ghost"
             FmDrumGenre.EFM_MINIMAL -> "FM Micro Ghost"
+            FmDrumGenre.IDM_GLITCH -> "FM Glitch Ghost"
+            FmDrumGenre.HYPERPOP -> "FM Hyper Ghost"
+            FmDrumGenre.FOOTWORK_JUKE -> "FM Juke Ghost"
             FmDrumGenre.ANY -> error("A wildcard must resolve before generating pads")
         }
 
@@ -1241,6 +1244,9 @@ object FmKitGenerator {
             FmDrumGenre.FS1R_FORMANT -> "FM Air Shaker"
             FmDrumGenre.WEST_COAST_FM -> "FM Wave Shaker"
             FmDrumGenre.EFM_MINIMAL -> "FM Crisp Shaker"
+            FmDrumGenre.IDM_GLITCH -> "FM Glitch Shk"
+            FmDrumGenre.HYPERPOP -> "FM Hyper Shk"
+            FmDrumGenre.FOOTWORK_JUKE -> "FM Juke Shk"
             FmDrumGenre.ANY -> error("A wildcard must resolve before generating pads")
         }
 
@@ -1336,6 +1342,9 @@ object FmKitGenerator {
             FmDrumGenre.FS1R_FORMANT -> "FM Formant Talk"
             FmDrumGenre.WEST_COAST_FM -> "FM Buchla Zap"
             FmDrumGenre.EFM_MINIMAL -> "FM EFM Perc"
+            FmDrumGenre.IDM_GLITCH -> "FM Glitch Click"
+            FmDrumGenre.HYPERPOP -> "FM Hyper Zap"
+            FmDrumGenre.FOOTWORK_JUKE -> "FM Juke Tom"
             FmDrumGenre.ANY -> error("A wildcard must resolve before generating pads")
         }
 
@@ -1413,6 +1422,9 @@ object FmKitGenerator {
             FmDrumGenre.FS1R_FORMANT -> "FM Shimmer Ride"
             FmDrumGenre.WEST_COAST_FM -> "FM Bronze Wash"
             FmDrumGenre.EFM_MINIMAL -> "FM Thin Ride"
+            FmDrumGenre.IDM_GLITCH -> "FM Shard Ride"
+            FmDrumGenre.HYPERPOP -> "FM Hyper Crash"
+            FmDrumGenre.FOOTWORK_JUKE -> "FM Juke Crash"
             FmDrumGenre.ANY -> error("A wildcard must resolve before generating pads")
         }
 

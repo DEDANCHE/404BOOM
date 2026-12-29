@@ -62,6 +62,9 @@ internal fun HybridVoicing.snarePatch(p: HybridDrumPatch, ghost: Boolean, rng: R
         HybridVoicing.DRILL -> hit(1f, 7240f, .71f, .71f, .88f, 5.1f, .13f, 2.9f, 3.65f)
         HybridVoicing.SOUL -> hit(1.09f, 3370f, .86f, .37f, .64f, 2.5f, .16f)
         HybridVoicing.BIG -> hit(1.03f, 4190f, .90f, .67f, .89f, 4.7f, .30f, 2.6f, 2.36f)
+        HybridVoicing.BAILE -> hit(1.05f, 4950f, .76f, .68f, .84f, 4.4f, .14f)
+        HybridVoicing.SHATTA -> hit(1.08f, 5400f, .72f, .70f, .80f, 4.2f, .12f)
+        HybridVoicing.RAGE -> hit(1.12f, 6400f, .68f, .76f, .92f, 5.6f, .24f, 3.2f, 3.88f)
     }
     if (this != HybridVoicing.BOOM) return voiced.validated()
     val touch = Random(snareSeed xor 0x57495245)

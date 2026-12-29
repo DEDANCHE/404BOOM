@@ -243,7 +243,7 @@ internal enum class HybridVoicing(
                 else -> base.copy(noiseMix = base.noiseMix * .95f)
             }
             RAGE -> when {
-                kick -> base.copy(bodyMode = HybridBodyMode.VA_TRI, transientMode = HybridTransientMode.SUB_FOLD,
+                kick -> base.copy(bodyMode = HybridBodyMode.VA_TRI, transientMode = HybridTransientMode.HP_CLICK,
                     pitchEnvSemis = 31f, pitchEnvMs = 12f, toneHz = 3200f * vary(.12f), attackMix = .72f, grit = maxOf(base.grit, .64f), noiseMix = .12f)
                 p.voice == DrumVoice.RIMSHOT -> base.copy(transientMode = HybridTransientMode.FM_2OP, fmRatio = 3.84f, fmIndex = 5.2f, attackMix = .72f)
                 p.voice == DrumVoice.CLAP -> base.copy(toneHz = 4400f, attackMix = .56f, grit = maxOf(base.grit, .54f))
