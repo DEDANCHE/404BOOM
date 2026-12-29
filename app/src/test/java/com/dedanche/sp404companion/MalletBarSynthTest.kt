@@ -235,6 +235,7 @@ class MalletBarSynthTest {
                 MalletInstrument.KALIMBA -> kalimba
                 MalletInstrument.MUSIC_BOX -> musicBox
                 MalletInstrument.VIBRAPHONE -> vibraphone
+                MalletInstrument.HANDPAN -> HandpanRenderer.patch(MalletGenre.HNP_KURD, 293.66f, seed = 7, registerDecay = 1f)
             }.validated()
             val low = FloatRenderCapture.direct { MalletBarSynth.render(patch) }
             val high = OfflineRenderRate.at(96000) { FloatRenderCapture.direct { MalletBarSynth.render(patch) } }

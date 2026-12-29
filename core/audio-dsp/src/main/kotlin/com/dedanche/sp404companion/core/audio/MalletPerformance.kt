@@ -1,7 +1,10 @@
 package com.dedanche.sp404companion.core.audio
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.pow
+import kotlin.math.sin
 import kotlin.random.Random
 
 /** Physical differences are fixed at kit creation, independent of playback order. */
@@ -48,6 +51,7 @@ internal fun MalletBarPatch.withNeighbors(modes: List<ModalIdiophoneCore.Mode>):
         MalletInstrument.KALIMBA -> .034
         MalletInstrument.MUSIC_BOX -> .026
         MalletInstrument.VIBRAPHONE -> .038
+        MalletInstrument.HANDPAN -> .042
     }
     return buildList(modes.size + 6) {
         addAll(modes)
@@ -61,6 +65,7 @@ internal fun MalletBarPatch.withNeighbors(modes: List<ModalIdiophoneCore.Mode>):
             MalletInstrument.CELESTA -> 285.0
             MalletInstrument.KALIMBA -> 410.0
             MalletInstrument.MUSIC_BOX -> 675.0
+            MalletInstrument.HANDPAN -> 115.0
         }
         // A slightly stretched partial dies before the main resonance, creating
         // a short tension transient without changing the tuned sustain.
@@ -131,6 +136,7 @@ internal fun MalletBarPatch.contacts(base: DoubleArray, hard: Double, count: Int
         MalletInstrument.KALIMBA -> .42 - .95 * hard // thumb through nail
         MalletInstrument.MUSIC_BOX -> -.12 - .38 * hard // pin release
         MalletInstrument.VIBRAPHONE -> .57 - .84 * hard // wool through cord
+        MalletInstrument.HANDPAN -> .54 - .78 * hard // fingerpad through dome slap
     }
     val worn = vintageMode == VintageMode.VINTAGE_12BIT ||
         (instrument == MalletInstrument.MUSIC_BOX && resolvedMusicBoxProfile == MusicBoxProfile.ANTIQUE)
@@ -144,10 +150,17 @@ internal fun MalletBarPatch.contacts(base: DoubleArray, hard: Double, count: Int
         val ripple = 2.0 * kotlin.math.PI * rng.nextDouble(1.7, 3.2)
         val pulse = if (strike == count - 1) base else DoubleArray(base.size)
         var integral = 0.0
+        val softCushion = hard < 0.42 && (
+            instrument == MalletInstrument.MARIMBA ||
+                instrument == MalletInstrument.VIBRAPHONE ||
+                instrument == MalletInstrument.HANDPAN ||
+                instrument == MalletInstrument.CELESTA
+            )
         for (k in base.indices) {
             val x = (k + .5) * 2.0 / base.size - 1.0
             val friction = drag * (1.0 - x * x) * kotlin.math.sin(ripple * x)
-            val weight = (1.0 + shape * (3.0 * x * x - .5) + skew * x + friction).coerceAtLeast(.12)
+            val rebound = if (softCushion) (0.42 - hard) * 0.22 * (1.0 - x) else 0.0
+            val weight = (1.0 + shape * (3.0 * x * x - .5) + skew * x + friction + rebound).coerceAtLeast(.12)
             pulse[k] = base[k] * weight
             integral += pulse[k]
         }
@@ -207,5 +220,43 @@ internal fun MalletBarPatch.humanize(strengths: DoubleArray, brightness: DoubleA
         val hand = if (i % 2 == 0) lead else -lead
         strengths[i] *= 1.0 + hand + rng.nextDouble(-.055, .055)
         brightness[i] *= 1.0 + hand * .65 + rng.nextDouble(-.035, .035)
+    }
+}
+
+/**
+ * Short amplitude-dependent tension pitch glide on hard strikes.
+ * Starts at f0 * 2^(cents/1200) and decays exponentially back to f0.
+ */
+internal class ImpactPitchGlide(
+    sampleRate: Int,
+    private val fundamentalHz: Double,
+    private val cents: Double,
+    tauSec: Double,
+    private val baseGain: Double
+) {
+    private val dt = 1.0 / sampleRate
+    private val pitchDecay = exp(-dt / tauSec.coerceAtLeast(0.004))
+    private val ampDecay = exp(-dt / (tauSec * 1.15).coerceAtLeast(0.005))
+    private val maxRatioDelta = 2.0.pow(cents / 1200.0) - 1.0
+    private var ratioEnv = 0.0
+    private var ampEnv = 0.0
+    private var phase = 0.0
+
+    fun trigger(scale: Double = 1.0) {
+        if (abs(cents) < 0.1 || baseGain <= 1e-4) return
+        ratioEnv = 1.0
+        ampEnv = (baseGain * scale).coerceIn(0.0, 0.35)
+        phase = 0.0
+    }
+
+    fun step(): Double {
+        if (ampEnv < 1e-5) return 0.0
+        val hz = fundamentalHz * (1.0 + maxRatioDelta * ratioEnv)
+        phase += 2.0 * PI * hz * dt
+        if (phase >= 2.0 * PI) phase -= 2.0 * PI
+        val out = sin(phase) * ampEnv
+        ratioEnv *= pitchDecay
+        ampEnv *= ampDecay
+        return out
     }
 }

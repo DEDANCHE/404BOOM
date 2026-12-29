@@ -52,12 +52,18 @@ fun KitPad.telemetrySummary(): String {
             FmAlgorithm.DUAL_CARRIER_1_2 -> "DUAL"
             FmAlgorithm.Y_BRANCH_3_TO_12 -> "YBR"
             FmAlgorithm.RING_MOD_12_3 -> "RNG"
+            FmAlgorithm.DUAL_STACK_43_21 -> "STK"
+            FmAlgorithm.PARALLEL_4_CARRIER -> "ADD"
+            FmAlgorithm.CROSS_FB_METAL -> "XFB"
         }
         val wfTag = when (if (fmPatch.refined) fmPatch.operatorShape(1).waveform else fmPatch.operatorWaveform) {
             FmOperatorWaveform.SINE -> "SIN"
             FmOperatorWaveform.HALF_SINE -> "HLF"
             FmOperatorWaveform.ABS_SINE -> "ABS"
             FmOperatorWaveform.FEEDBACK_SAW -> "SAW"
+            FmOperatorWaveform.QUARTER_SINE -> "QTR"
+            FmOperatorWaveform.DOUBLE_SINE -> "DBL"
+            FmOperatorWaveform.FOLDED_SINE -> "FLD"
         }
         "%s/%s | %dHZ | %dMS | %.1fK".format(
             Locale.ROOT,

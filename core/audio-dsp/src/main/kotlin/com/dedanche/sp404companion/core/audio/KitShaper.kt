@@ -55,6 +55,10 @@ fun KitFlavor.suggestedBpm(): Int = when (this) {
     KitFlavor.RANDOM -> 115
     KitFlavor.TR808_CLASSIC, KitFlavor.TR808_FACTORY, KitFlavor.TR808_SHORT -> 124
     KitFlavor.TR909_CLASSIC, KitFlavor.TR909_FACTORY -> 126
+    KitFlavor.SDSV_CLASSIC -> 118
+    KitFlavor.SDSV_ELECTRO -> 126
+    KitFlavor.SDSV_SYNTHWAVE -> 108
+    KitFlavor.SDSV_INDUSTRIAL -> 132
     else -> checkNotNull(baseStyle).suggestedBpm()
 }
 
@@ -630,7 +634,8 @@ object KitShaper {
             }
         }
         pad.malletPatch?.let {
-            return if (!it.refined) -15.0f else if (it.instrument == MalletInstrument.VIBRAPHONE) -20.0f else -18.0f
+            val base = if (!it.refined) -15.0f else if (it.instrument == MalletInstrument.VIBRAPHONE) -20.0f else -18.0f
+            return base + it.articulation.headroomOffsetDb
         }
         if (pad.percPatch != null) {
             return if (pad.percPatch.body == HandPercBody.SHAKER_GUIRO) -18.5f else -14.5f

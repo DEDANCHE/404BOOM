@@ -23,7 +23,9 @@ enum class MalletMaterial(
     TEMPERED(MalletInstrument.MUSIC_BOX, "TEMPERED", 0f, 1f, 0f, 1f, .85f),
     OLD_COMB(MalletInstrument.MUSIC_BOX, "OLD COMB", -.05f, .87f, .075f, 1.12f, 1.55f),
     ALUMINUM(MalletInstrument.VIBRAPHONE, "ALUMINUM", 0f, 1f, 0f, 1f, .72f),
-    OLD_ALLOY(MalletInstrument.VIBRAPHONE, "OLD ALLOY", -.055f, .93f, .055f, 1.12f, 1.28f);
+    OLD_ALLOY(MalletInstrument.VIBRAPHONE, "OLD ALLOY", -.055f, .93f, .055f, 1.12f, 1.28f),
+    NITRIDED(MalletInstrument.HANDPAN, "NITRIDED", 0f, 1f, 0f, 1f, .85f),
+    STAINLESS(MalletInstrument.HANDPAN, "STAINLESS", .04f, 1.18f, -.06f, 1.06f, .62f);
 
     fun next(): MalletMaterial {
         for (i in 1..entries.size) {
@@ -48,6 +50,7 @@ enum class MalletMaterial(
             MalletGenre.KAL_MBIRA -> WORN_TINE
             MalletGenre.MUB_ANTIQUE, MalletGenre.MUB_BROKEN -> OLD_COMB
             MalletGenre.VIB_JAZZ -> OLD_ALLOY
+            MalletGenre.HNP_CELTIC, MalletGenre.HNP_AMBIENT -> STAINLESS
             else -> standard(instrument)
         }
     }

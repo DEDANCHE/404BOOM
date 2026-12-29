@@ -222,6 +222,9 @@ class SynthKnobProfileTest {
     fun allStandardEnginesAndVoicesExposeValidUniqueKnobs() {
         for (v in DrumVoice.entries) {
             assertValidBank("VA.$v", padWith(drumPatch = DrumPatch.default(v)))
+            val sdsPad = padWith(drumPatch = DrumPatch.default(v).copy(rhythmModel = VaRhythmModel.SDSV, bridgeMix = 0f))
+            assertValidBank("SDSV.$v", sdsPad)
+            assertFalse("SDSV.$v has no dead bridge knob", SynthKnobBank.knobsForPad(sdsPad).any { it.id == "va.bridge" })
             assertValidBank("FM.$v", padWith(fmPatch = FmDrumPatch(voice = v, carrierHz = 120f, decayMs = 200f)))
             assertValidBank("MDL.$v", padWith(modalPatch = ModalDrumPatch(voice = v, fundamentalHz = 120f, decayMs = 200f)))
             assertValidBank("HYB.$v", padWith(hybridPatch = HybridDrumPatch(voice = v, baseHz = 120f, decayMs = 200f, toneHz = 4000f)))

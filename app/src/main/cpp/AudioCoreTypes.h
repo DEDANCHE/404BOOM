@@ -120,6 +120,7 @@ struct Sample {
     bool vibraphone=false;
     bool mallet=false;
     float stagePosition=0.f, stageWidth=0.f;
+    float stageApCoeff=0.f;
     bool fm=false;
     bool expressive=false;
     Strike strike=Strike::Generic;

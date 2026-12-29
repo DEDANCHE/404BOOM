@@ -105,6 +105,8 @@ fun AsciiPadTweakBar(
     onDampMallet: () -> Unit = {},
     onCycleMalletBuzz: () -> Unit = {},
     onCycleMalletArticulation: () -> Unit = {},
+    onCycleMalletStage: () -> Unit = {},
+    onCycleMalletGliss: () -> Unit = {},
     onCycleMalletStrike: () -> Unit = {},
     onCycleMalletMotor: (Boolean) -> Unit = {},
     onCycleMalletTubeTuning: () -> Unit = {},
@@ -562,6 +564,16 @@ fun AsciiPadTweakBar(
                         if (!canTweak) disabledColor else if (artActive) accent else fg,
                         if (!canTweak) disabledColor else if (artActive) accent else dim,
                         canTweak, onCycleMalletArticulation)
+                    PadTimbreControl("[STAGE ${malletPatch.stageLabel()}]",
+                        if (canTweak) fg else disabledColor,
+                        if (canTweak) dim else disabledColor,
+                        canTweak, onCycleMalletStage)
+                    if (malletPatch.articulation == MalletArticulation.GLISS) {
+                        PadTimbreControl("[GLISS: ${malletPatch.glissPresetLabel()}]",
+                            if (canTweak) accent else disabledColor,
+                            if (canTweak) accent else disabledColor,
+                            canTweak, onCycleMalletGliss)
+                    }
                 }
             }
         }

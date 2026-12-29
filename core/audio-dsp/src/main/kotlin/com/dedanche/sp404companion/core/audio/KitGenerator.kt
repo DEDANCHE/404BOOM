@@ -241,7 +241,11 @@ enum class KitFlavor(
     TR909_BREAKS(VaRhythmModel.TR909, { BREAKS }),
     TR808_FACTORY("Réglage usine", "8X8 USINE", rhythmModel = VaRhythmModel.TR808),
     TR909_FACTORY("Réglage usine", "9X9 USINE", rhythmModel = VaRhythmModel.TR909),
-    TR808_SHORT("Réglage court", "8X8 COURT", rhythmModel = VaRhythmModel.TR808);
+    TR808_SHORT("Réglage court", "8X8 COURT", rhythmModel = VaRhythmModel.TR808),
+    SDSV_CLASSIC("Simmons SDS-V Classic", "SDS-V", rhythmModel = VaRhythmModel.SDSV),
+    SDSV_ELECTRO("Simmons SDS-V Electro", "SDS ELEC", rhythmModel = VaRhythmModel.SDSV),
+    SDSV_SYNTHWAVE("Simmons SDS-V 80s Wave", "SDS WAVE", rhythmModel = VaRhythmModel.SDSV),
+    SDSV_INDUSTRIAL("Simmons SDS-V Industrial", "SDS IND", rhythmModel = VaRhythmModel.SDSV);
 
     private constructor(model: VaRhythmModel, style: () -> KitFlavor) :
         this("", "", rhythmModel = model, style = style)

@@ -185,6 +185,12 @@ static jlong loadSample(JNIEnv* env, jlong h, jshortArray pcm, jshortArray attac
         sample->mallet = mallet;
         sample->stagePosition = std::clamp(stagePosition, -1.f, 1.f);
         sample->stageWidth = std::clamp(stageWidth, 0.f, 1.f);
+        if (mallet) {
+            const float fallbackHz = 380.f + sample->stageWidth * 720.f;
+            const float dipoleHz = std::clamp(tubeHz > 0.f ? tubeHz * 2.2f : fallbackHz, 380.f, 3600.f);
+            const float t = std::tan(static_cast<float>(pi) * dipoleHz / static_cast<float>(rate));
+            sample->stageApCoeff = (t - 1.f) / (t + 1.f);
+        }
         sample->fm = fm;
         sample->expressive = expressive;
         sample->strike = static_cast<Strike>(std::clamp(strike, 0, 5));

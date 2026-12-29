@@ -72,6 +72,7 @@ object SynthKnobBank {
     }
 
     private fun vaKnobs(p: DrumPatch): List<SynthKnobSpec> {
+        if (p.rhythmModel == VaRhythmModel.SDSV) return sdsVKnobs(p)
         val maxDecay = when (p.voice) {
             DrumVoice.KICK, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL -> 2200f
             DrumVoice.CLAP, DrumVoice.TOM -> 1200f
@@ -154,6 +155,73 @@ object SynthKnobBank {
                 spec("va.res", "RES", 0.5f, 8f, "Q"),
                 spec("va.drive", "DRIVE", 0f, 100f, "%"),
                 spec("va.noise", "NOISE", 0f, 100f, "%")
+            )
+        }
+        return head + tail
+    }
+
+    private fun sdsVKnobs(p: DrumPatch): List<SynthKnobSpec> {
+        val maxDecay = when (p.voice) {
+            DrumVoice.KICK, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL -> 2200f
+            DrumVoice.CLAP, DrumVoice.TOM -> 1200f
+            else -> 600f
+        }
+        val minTone = if (p.voice in setOf(DrumVoice.KICK, DrumVoice.TOM, DrumVoice.PERC)) 180f else 800f
+        val pRange = p.pitchRange
+        val head = listOf(
+            spec("pitch", "PITCH", pRange.start, pRange.endInclusive, "Hz", logScale = true),
+            spec("decay", "DECAY", p.minimumDecayMs, maxDecay, "ms", logScale = true),
+            spec("tone", "TONE", minTone, 18000f, "Hz", logScale = true)
+        )
+        val tail = when (p.voice) {
+            DrumVoice.KICK, DrumVoice.TOM -> listOf(
+                spec("va.sweep", "BEND", 0f, 100f, "%"),
+                spec("va.click", "CLICK", 0f, 100f, "%"),
+                spec("va.noise", "NOISE", 0f, 100f, "%"),
+                spec("va.res", "RES", 0.5f, 8f, "Q"),
+                spec("va.fenv", "F.ENV", -36f, 48f, "st", bipolar = true)
+            )
+            DrumVoice.SNARE -> listOf(
+                spec("va.noise", "NOISE", 0f, 100f, "%"),
+                spec("va.ndec", "N.DEC", 5f, 600f, "ms", logScale = true),
+                spec("va.click", "CLICK", 0f, 100f, "%"),
+                spec("va.res", "RES", 0.5f, 8f, "Q"),
+                spec("va.sweep", "BEND", 0f, 100f, "%")
+            )
+            DrumVoice.RIMSHOT, DrumVoice.PERC -> listOf(
+                spec("va.sweep", "BEND", 0f, 100f, "%"),
+                spec("va.click", "CLICK", 0f, 100f, "%"),
+                spec("va.res", "RES", 0.5f, 8f, "Q"),
+                spec("va.fenv", "F.ENV", -36f, 48f, "st", bipolar = true),
+                spec("va.drive", "DRIVE", 0f, 100f, "%")
+            )
+            DrumVoice.CLAP -> listOf(
+                spec("va.spread", "SPREAD", 4f, 28f, "ms"),
+                spec("va.noise", "NOISE", 0f, 100f, "%"),
+                spec("va.res", "RES", 0.5f, 8f, "Q"),
+                spec("va.fenv", "F.ENV", -36f, 48f, "st", bipolar = true),
+                spec("va.drive", "DRIVE", 0f, 100f, "%")
+            )
+            DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL -> listOf(
+                spec("va.noise", "NOISE", 0f, 100f, "%"),
+                spec("va.ndec", "N.DEC", 5f, 600f, "ms", logScale = true),
+                spec("va.res", "RES", 0.5f, 8f, "Q"),
+                spec("va.fenv", "F.ENV", -36f, 48f, "st", bipolar = true),
+                spec("va.drive", "DRIVE", 0f, 100f, "%")
+            )
+            DrumVoice.COWBELL -> listOf(
+                spec("va.bell", "BELL", 1f, 3f),
+                spec("va.damp", "DAMP", 0f, 100f, "%"),
+                spec("va.res", "RES", 0.5f, 8f, "Q"),
+                spec("va.fenv", "F.ENV", -36f, 48f, "st", bipolar = true),
+                spec("va.drive", "DRIVE", 0f, 100f, "%")
+            )
+            DrumVoice.SHAKER -> listOf(
+                spec("va.attack", "ATTACK", 0.1f, 30f, "ms", logScale = true),
+                spec("va.noise", "NOISE", 0f, 100f, "%"),
+                spec("va.ndec", "N.DEC", 5f, 600f, "ms", logScale = true),
+                spec("va.res", "RES", 0.5f, 8f, "Q"),
+                spec("va.drive", "DRIVE", 0f, 100f, "%")
             )
         }
         return head + tail
@@ -687,6 +755,9 @@ object SynthKnobBank {
                 "va.punch" -> p.transientPunch * 100f
                 "va.bell" -> p.bellRatio
                 "va.damp" -> p.bellDamping * 100f
+                "va.click" -> p.clickLevel * 100f
+                "va.fenv" -> p.filterEnvSemi
+                "va.ndec" -> if (p.noiseDecayMs > 0f) p.noiseDecayMs else p.decayMs
                 else -> 0f
             }
         }
@@ -1001,6 +1072,12 @@ object SynthKnobBank {
                 "va.punch" -> p.copy(transientPunch = value / 100f)
                 "va.bell" -> p.copy(bellRatio = value)
                 "va.damp" -> p.copy(bellDamping = value / 100f)
+                "va.click" -> p.copy(
+                    clickLevel = value / 100f,
+                    clickType = if (value > 0f && p.clickType == Sub808Click.NONE) Sub808Click.ANALOG_TICK else p.clickType
+                )
+                "va.fenv" -> p.copy(filterEnvSemi = value)
+                "va.ndec" -> p.copy(noiseDecayMs = value)
                 else -> p
             }.validated()
             return pad.copy(drumPatch = q, pcm = ShortArray(0), preserveRenderedAudio = false)

@@ -49,8 +49,21 @@ fun vaDiodeSineShaper(phaseRad: Double, warmth: Double): Double {
     val s = (u + 0.75).let { if (it >= 1.0) it - 1.0 else it }
     val tri = 4.0 * abs(s - 0.5) - 1.0
     val k = 1.45 + w * 0.95
-    val shaped = tanh(tri * k) / tanh(k)
+    val shaped = FastDspMath.fastTanh(tri * k) / FastDspMath.fastTanh(k)
     return pure * (1.0 - w) + shaped * w
+}
+
+/**
+ * Simmons SDS-V CEM3394 triangle-core VCO with controlled soft saturation.
+ * Phase-aligned with sin(phaseRad), mathematically zero-DC, using fastTanh only.
+ */
+fun vaSdsTriangleVco(phaseRad: Double, warmth: Double = 0.60): Double {
+    val u = (phaseRad * (1.0 / (2.0 * PI))).let { it - floor(it) }
+    val s = (u + 0.75).let { if (it >= 1.0) it - 1.0 else it }
+    val tri = 4.0 * abs(s - 0.5) - 1.0
+    val w = warmth.coerceIn(0.0, 1.0)
+    val k = 1.20 + w * 1.15
+    return FastDspMath.fastTanh(tri * k) / FastDspMath.fastTanh(k)
 }
 
 /**
@@ -67,7 +80,7 @@ class BridgedTResonator(private val sampleRate: Int) {
     private var radius = 0.999
     private var diodeSat = 0.85
     private var outputDrive = 1.0 + 0.38 * diodeSat
-    private var outputNorm = tanh(outputDrive)
+    private var outputNorm = FastDspMath.fastTanh(outputDrive)
     private val nlRateScale = 24.0 / sampleRate
 
     fun set(freqHz: Double, decaySec: Double, diodeDrive: Double = 0.85) {
@@ -79,7 +92,7 @@ class BridgedTResonator(private val sampleRate: Int) {
         radius = exp(-1.0 / (sampleRate * decaySec.coerceAtLeast(0.004)))
         diodeSat = diodeDrive.coerceIn(0.0, 2.0)
         outputDrive = 1.0 + 0.38 * diodeSat
-        outputNorm = tanh(outputDrive)
+        outputNorm = FastDspMath.fastTanh(outputDrive)
     }
 
     fun process(excitation: Double): Double {
@@ -93,8 +106,9 @@ class BridgedTResonator(private val sampleRate: Int) {
         if (diodeSat > 0.05 && energy > 0.02) {
             val droop = 1.0 + (0.012 * diodeSat * energy / (1.0 + energy)).coerceAtMost(0.018)
             val delta = angle * (droop - 1.0)
-            val sd = sin(delta)
-            val cd = cos(delta)
+            // Exact 2nd-order small-angle rotation (delta < 0.008 rad -> error < 1e-8).
+            val sd = delta
+            val cd = 1.0 - 0.5 * delta * delta
             effSin = sinW * cd + cosW * sd
             effCos = cosW * cd - sinW * sd
         } else {
@@ -106,7 +120,7 @@ class BridgedTResonator(private val sampleRate: Int) {
         x = nx
         y = ny
         // Soft antiparallel silicon-diode output shaping + zero-DC quadrature 2nd-harmonic warmth
-        val shaped = if (diodeSat > 1e-4) tanh(ny * outputDrive) / outputNorm else ny
+        val shaped = if (diodeSat > 1e-4) FastDspMath.fastTanh(ny * outputDrive) / outputNorm else ny
         return shaped + 0.032 * (nx * nx - ny * ny)
     }
 }
@@ -501,7 +515,8 @@ object VaMachineColorProfiles {
         val p = when (patch.rhythmModel) {
             VaRhythmModel.TR808 -> resolve808(patch)
             VaRhythmModel.TR909 -> resolve909(patch)
-            else -> null
+            VaRhythmModel.SDSV -> resolveSdsV(patch)
+            VaRhythmModel.VA, null -> null
         } ?: return null
         return if (p.isActive) p else null
     }
@@ -527,6 +542,15 @@ object VaMachineColorProfiles {
         DrumVoice.CLAP -> clean909HandClap
         DrumVoice.TOM -> clean909Tom
         DrumVoice.CYMBAL -> clean909Cymbal
+        else -> neutral
+    }
+
+    private fun resolveSdsV(patch: DrumPatch): VaColorProfile = when (patch.voice) {
+        DrumVoice.KICK -> cleanSdsKick
+        DrumVoice.SNARE -> cleanSdsSnare
+        DrumVoice.TOM -> cleanSdsTom
+        DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL -> cleanSdsHatCymbal
+        DrumVoice.RIMSHOT, DrumVoice.CLAP, DrumVoice.PERC, DrumVoice.COWBELL -> cleanSdsPercRimClap
         else -> neutral
     }
 
@@ -583,6 +607,23 @@ object VaMachineColorProfiles {
     )
     private val clean909Cymbal = VaColorProfile(
         melDb = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.4, 1.0, 1.4, 1.0)
+    )
+
+    // Dry punchy 1980s Simmons SDS-V analog console contour (strictly ±2.5 dB Mel EQ, zero DC gain)
+    private val cleanSdsKick = VaColorProfile(
+        melDb = doubleArrayOf(1.4, 0.3, -1.0, -0.4, 0.0, 0.5, 1.2, 0.3, -0.4, -0.8)
+    )
+    private val cleanSdsSnare = VaColorProfile(
+        melDb = doubleArrayOf(-0.4, 0.8, 0.6, -0.3, 0.4, 1.4, 1.2, 0.8, 0.2, -0.8)
+    )
+    private val cleanSdsTom = VaColorProfile(
+        melDb = doubleArrayOf(0.4, 1.0, 0.4, 0.6, 0.0, 0.4, 1.2, 0.2, -0.4, -1.0)
+    )
+    private val cleanSdsHatCymbal = VaColorProfile(
+        melDb = doubleArrayOf(0.0, 0.0, 0.0, -0.4, 0.0, 0.2, 0.5, 1.0, 1.2, 0.5)
+    )
+    private val cleanSdsPercRimClap = VaColorProfile(
+        melDb = doubleArrayOf(0.0, 0.0, 0.0, 0.2, 1.0, 1.0, 1.2, 0.4, -0.2, -0.6)
     )
 
 

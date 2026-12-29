@@ -28,7 +28,10 @@ class MalletPreviewSample private constructor(
         private val positions = floatArrayOf(.012f, -.024f, .029f, -.008f)
 
         fun patch(pad: KitPad): MalletBarPatch? =
-            pad.malletPatch?.takeIf { it.refined && pad.renderRecipe != null && pad.stereoPcm == null }
+            pad.malletPatch?.takeIf {
+                it.refined && it.articulation != MalletArticulation.BOWED &&
+                    pad.renderRecipe != null && pad.stereoPcm == null
+            }
 
         fun extraFrames(size: Int, patch: MalletBarPatch?): Int =
             if (patch == null) 0 else (size / 2).coerceAtMost(strikeFrames) * variants

@@ -107,6 +107,10 @@ object MusicBoxRenderer {
             val sympRatio = if (isBroken) 1.0038 else 1.0011
             val sympGain = (if (isBroken) 0.26 else 0.13) * haloAmt
             out.add(ModalIdiophoneCore.Mode(p.fundamentalHz * sympRatio, (t60 * 0.82).coerceAtLeast(0.05), sympGain))
+            // Weak comb-bedplate fifth sympathetic ring excited through the brass base.
+            if (p.fundamentalHz * 1.5 < 18000f) {
+                out.add(ModalIdiophoneCore.Mode(p.fundamentalHz * 1.5, (t60 * 0.45).coerceAtLeast(0.03), 0.032 * haloAmt))
+            }
         }
         return out
     }
@@ -190,6 +194,18 @@ object MusicBoxRenderer {
         val bank = ModalIdiophoneCore(sr, p.withNeighbors(combModes(p, hard)))
         val box = ModalIdiophoneCore(sr, boxModes(p))
         val mech = ModalIdiophoneCore(sr, pinModes(p))
+        val glide = ImpactPitchGlide(sr, p.fundamentalHz.toDouble(), 5.0 * hard * vel * vel, 0.018, 0.11 * hard * vel)
+        // Subtle winding-spring / escapement clockwork whir during the first 110 ms.
+        val whirLevel = when (p.resolvedMusicBoxProfile) {
+            MusicBoxProfile.BROKEN -> 0.036
+            MusicBoxProfile.ANTIQUE -> 0.022
+            MusicBoxProfile.TOY -> 0.014
+            MusicBoxProfile.STANDARD -> 0.008
+        }
+        val whirBpf = ResonantSvf(1950.0 + (p.seed and 63) * 18.0, 2.8, sr)
+        val whirRng = kotlin.random.Random(p.seed xor 0x1A2B3C4D)
+        val whirEnd = (sr * 0.110).toInt()
+        val whirStep = (sr * 0.018).toInt().coerceAtLeast(1)
 
         val pinDur = ((0.00007 + 0.00028 * (1.0 - hard)) * (1.0 - 0.12 * regNorm) * (1.0 + 0.30 * (1.0 - vel))).coerceIn(0.00006, 0.00050)
         val bloomSamples = (((0.0024 - 0.0004 * regNorm).coerceIn(0.0014, 0.0026)) * sr).coerceAtLeast(1.0)
@@ -221,6 +237,7 @@ object MusicBoxRenderer {
         val registerGain = 10.0.pow(regNorm * (0.3 + 0.9 * (1.0 - vel)) / 20.0)
         val tone = ResonantSvf(p.toneHz.toDouble(), p.resonance.toDouble(), sr)
 
+        glide.trigger(if (roll) 0.55 else 1.0)
         var used = frames
         var strikeIdx = 0
         for (i in 0 until frames * 2) {
@@ -228,6 +245,7 @@ object MusicBoxRenderer {
             if (i and 1023 == 0) checked()
             if (roll && strikeIdx < 3 && i >= rollStarts[strikeIdx + 1]) {
                 strikeIdx++
+                glide.trigger(0.65 + 0.10 * strikeIdx)
             }
             val k = i - rollStarts[strikeIdx]
             val excitation = if (k in 0 until contact) pulses[strikeIdx][k] else 0.0
@@ -237,7 +255,9 @@ object MusicBoxRenderer {
             val combOut = bank.step(excitation) * combBloom
             val boxOut = box.step(excitation)
             val mechOut = mech.step(actionPulse) * (if (dead) 1.30 else 1.0)
-            val raw = combOut + boxOut + mechOut
+            val whirDrive = if (i < whirEnd && (i % whirStep) < 3) whirRng.nextDouble(-1.0, 1.0) * (1.0 - i.toDouble() / whirEnd) else 0.0
+            val whirOut = whirBpf.processBandPass(whirDrive) * whirLevel
+            val raw = combOut + boxOut + mechOut + whirOut + glide.step()
 
             val frame = i / 2
             if (post.step(i, tone.process(raw), tail.fade(frame) * p.level * velGain * registerGain)) {

@@ -224,19 +224,29 @@ object SynthAudioCommon {
         }
 
         pad.malletPatch?.let { bar ->
-            // Mid/side pair shared with AudioCore. Summing to mono recovers the dry bar.
+            // Mid/side pair shared with AudioCore. Includes bar-width dipole decorrelation.
+            // Summing to mono (L + R = 2*x) recovers the dry bar with zero phase cancellation.
             val out = OfflineFloatAdmission.floats(mono.size * 2)
             val a = sampleRate / 250
             val b = sampleRate / 125
             val pole = 1f - kotlin.math.exp(-1005.31f / sampleRate)
+            val dipoleHz = (bar.fundamentalHz * 2.2f).coerceIn(380f, 3600f)
+            val t = kotlin.math.tan(PI * dipoleHz / sampleRate).toFloat()
+            val apCoeff = (t - 1f) / (t + 1f)
+            var apX1 = 0f
+            var apY1 = 0f
             var low = 0f
             val width = bar.stageWidth
             for (i in mono.indices) {
                 if ((i and 1023) == 0) checkCancelled()
                 val x = mono[i].coerceIn(-1f, 1f)
+                val apOut = apCoeff * x + apX1 - apCoeff * apY1
+                apX1 = x
+                apY1 = apOut
+                val dipole = (apOut - x) * 0.14f
                 val early = if (i >= a) mono[i - a] * .072f else 0f
                 val late = if (i >= b) mono[i - b] * .046f else 0f
-                val image = .29f * bar.stagePosition * x + early - late
+                val image = .29f * bar.stagePosition * x + dipole + early - late
                 low += pole * (image - low)
                 val fade = minOf(1f, (mono.lastIndex - i).toFloat() / a.coerceAtLeast(1))
                 val room = 1f - kotlin.math.abs(x)
@@ -275,14 +285,26 @@ object SynthAudioCommon {
             else -> panTable[pad.padIndex and 15] * if (worldPercussion) 0.25 else 1.0
         }
         val clap = pad.hybridPatch?.takeIf { it.voice == DrumVoice.CLAP && SynthesisRenderProfile.current.expressive }
+        val fmWide = pad.fmPatch?.let { fm ->
+            fm.chordSemitones.size >= 2 ||
+                fm.algorithm == FmAlgorithm.DUAL_CARRIER_1_2 ||
+                fm.algorithm == FmAlgorithm.DUAL_STACK_43_21 ||
+                fm.algorithm == FmAlgorithm.PARALLEL_4_CARRIER ||
+                fm.algorithm == FmAlgorithm.Y_BRANCH_3_TO_12
+        } == true
+        val fmMetal = pad.fmPatch?.voice in setOf(DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL)
         val width = when {
             isLowAnchor -> 0.0
             clap != null -> .17 + .105 * clap.stroke + .09 * clap.roughness
+            fmMetal -> 0.44
+            fmWide -> 0.42
             else -> if (worldPercussion) 0.12 else 0.32
         }
         val roomMix = when {
             isLowAnchor -> 0.0
             worldPercussion -> 0.04
+            fmWide -> 0.11
+            fmMetal -> 0.10
             pad.padIndex >= 4 -> 0.08
             else -> 0.03
         }

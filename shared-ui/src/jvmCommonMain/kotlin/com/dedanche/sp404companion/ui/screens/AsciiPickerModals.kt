@@ -565,7 +565,12 @@ fun AsciiGenrePickerModal(
                                 }
                             }
                             items(vaPresets.keys.toList(), key = { it.name }) { machine ->
-                                val title = if (machine == VaRhythmModel.TR808) "TR-808" else "TR-909"
+                                val title = when (machine) {
+                                    VaRhythmModel.TR808 -> "TR-808"
+                                    VaRhythmModel.TR909 -> "TR-909"
+                                    VaRhythmModel.SDSV -> "Simmons SDS-V"
+                                    else -> "VA"
+                                }
                                 GenrePickerRow(
                                     label = "${machine.label} · $title", selected = state.selectedDrumGenre.rhythmModel == machine,
                                     opensSubmenu = true, fg = fg, bg = bg, dim = dim

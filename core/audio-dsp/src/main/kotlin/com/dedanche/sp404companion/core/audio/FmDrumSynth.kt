@@ -7,14 +7,20 @@ enum class FmAlgorithm(val label: String) {
     PARALLEL_23_1("(2+3)->1 Dual"),     // Dual-ratio modulator strike for woodblocks, cowbells, mallets
     DUAL_CARRIER_1_2("3->2 + 1 Body"),  // Clean fundamental body on Op1 + FM harmonic burst on Op2
     Y_BRANCH_3_TO_12("3 -> (1 + 2)"),   // Shared Op3 modulator driving Op1 sub body + Op2 metallic top
-    RING_MOD_12_3("PM Body + 1*2 Ring") // Legacy ID: Op1 body plus an Op1*Op2 ring layer, colored by Op3.
+    RING_MOD_12_3("PM Body + 1*2 Ring"), // Legacy ID: Op1 body plus an Op1*Op2 ring layer, colored by Op3.
+    DUAL_STACK_43_21("4->3 + 2->1 Dual Stack"), // Two independent FM pairs (Amapiano log drums, layered kicks/stabs)
+    PARALLEL_4_CARRIER("1+2+3+4 Additive"),     // Four parallel carriers for organs, bells, and clean FM chords
+    CROSS_FB_METAL("3<->2 Cross-FB")            // Cross-coupled Op2/Op3 feedback for abrasive metal & snares
 }
 
 enum class FmOperatorWaveform(val label: String) {
     SINE("Sine"),
     HALF_SINE("Half-Sine (TX)"),
     ABS_SINE("Abs-Sine (TX)"),
-    FEEDBACK_SAW("Saw Stack (TX)")
+    FEEDBACK_SAW("Saw Stack (TX)"),
+    QUARTER_SINE("Quarter-Sine (TX)"),
+    DOUBLE_SINE("Double-Sine (TX)"),
+    FOLDED_SINE("Folded Sine (WC)")
 }
 
 /** The level at the end of the operator decay, relative to its attack peak. */
@@ -102,7 +108,10 @@ data class FmDrumPatch(
     val metalBaseHz: Float = 0f,
     val snareShellGain: Float? = null,
     val snareWireGain: Float? = null,
-    val referenceBalanced: Boolean = false
+    val referenceBalanced: Boolean = false,
+    val modPitchSweepSemi: Float = 0f,  // -36..+48 semitones independent modulator ratio-glide
+    val formantMix: Float = 0f,          // 0..1 parallel dual-formant vowel bank (FS1R)
+    val vactrolLpg: Float = 0f           // 0..1 Buchla / West Coast vactrol low-pass gate
 ) {
     val refined: Boolean get() = renderVersion == FmDrumSynth.REFINED_VERSION
 }

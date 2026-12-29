@@ -138,16 +138,22 @@ object MalletBarSynth {
     private fun renderMaster(p: MalletBarPatch, velocity: Int, checked: () -> Unit): ShortArray =
         when (p.articulation) {
             MalletArticulation.FLAM, MalletArticulation.GLISS, MalletArticulation.TREMOLO ->
-                renderMalletPhrase(p, offlineRate, checked) { hit -> renderHit(hit, velocity, checked) }
-            else -> renderHit(p, velocity, checked)
+                renderMalletPhrase(p, offlineRate, checked) { hit, motorPhaseOffset ->
+                    renderHit(hit, velocity, checked, motorPhaseOffset)
+                }
+            MalletArticulation.BOWED -> renderBowedMallet(p, velocity, offlineRate, checked)
+            else -> renderHit(p, velocity, checked, 0.0)
         }
 
-    private fun renderHit(p: MalletBarPatch, velocity: Int, checked: () -> Unit): ShortArray =
+    private fun renderHit(
+        p: MalletBarPatch, velocity: Int, checked: () -> Unit, motorPhaseOffset: Double = 0.0
+    ): ShortArray =
         when (p.instrument) {
             MalletInstrument.CELESTA -> CelestaRenderer.render(p, velocity, offlineRate, checked)
             MalletInstrument.KALIMBA -> KalimbaRenderer.render(p, velocity, offlineRate, checked)
             MalletInstrument.MUSIC_BOX -> MusicBoxRenderer.render(p, velocity, offlineRate, checked)
-            MalletInstrument.VIBRAPHONE -> VibraphoneRenderer.render(p, velocity, offlineRate, checked)
+            MalletInstrument.VIBRAPHONE -> VibraphoneRenderer.render(p, velocity, offlineRate, checked, motorPhaseOffset)
+            MalletInstrument.HANDPAN -> HandpanRenderer.render(p, velocity, offlineRate, checked)
             else -> MalletBarSession(p, velocity, checked).execute()
         }
 
@@ -170,6 +176,8 @@ object MalletBarSynth {
             MalletGenre.KAL_CLASSIC, MalletGenre.KAL_WARM, MalletGenre.KAL_BRIGHT, MalletGenre.KAL_MBIRA -> 55 // G3.. thumb piano
             MalletGenre.MUB_CLASSIC, MalletGenre.MUB_ANTIQUE, MalletGenre.MUB_CRYSTAL, MalletGenre.MUB_DARK, MalletGenre.MUB_BROKEN -> 67 // G4.. music box cylinder
             MalletGenre.VIB_CONCERT, MalletGenre.VIB_JAZZ, MalletGenre.VIB_SOUL, MalletGenre.VIB_MOTOR_OFF, MalletGenre.VIB_DARK -> 53 // F3.. concert vibraphone
+            MalletGenre.HNP_DEEP -> 45                                                       // A2.. deep bass handpan
+            MalletGenre.HNP_KURD, MalletGenre.HNP_CELTIC, MalletGenre.HNP_MUTED, MalletGenre.HNP_AMBIENT -> 48 // C3.. handpan
             MalletGenre.BASS_MARIMBA -> 36                                                   // C2..
             MalletGenre.GHANAIAN_GYIL -> 41                                                  // F2.. deep bass gyil
             MalletGenre.CHOPI_TIMBILA -> 45                                                  // A2.. Mozambican timbila
@@ -187,6 +195,7 @@ object MalletBarSynth {
             MalletGenre.KAL_CLASSIC, MalletGenre.KAL_WARM, MalletGenre.KAL_BRIGHT, MalletGenre.KAL_DEEP, MalletGenre.KAL_MBIRA -> 88
             MalletGenre.MUB_CLASSIC, MalletGenre.MUB_ANTIQUE, MalletGenre.MUB_CRYSTAL, MalletGenre.MUB_DARK, MalletGenre.MUB_BROKEN -> 96
             MalletGenre.VIB_CONCERT, MalletGenre.VIB_JAZZ, MalletGenre.VIB_SOUL, MalletGenre.VIB_MOTOR_OFF, MalletGenre.VIB_DARK -> 89
+            MalletGenre.HNP_KURD, MalletGenre.HNP_CELTIC, MalletGenre.HNP_DEEP, MalletGenre.HNP_MUTED, MalletGenre.HNP_AMBIENT -> 84
             MalletGenre.ORCHESTRAL_XYLOPHONE, MalletGenre.ORCHESTRAL_XYLO_ROLLS,
             MalletGenre.VINTAGE_XYLO, MalletGenre.JAZZ_RAGTIME_XYLO,
             MalletGenre.DEAD_STROKE_XYLO -> 96 // C7
@@ -199,6 +208,7 @@ object MalletBarSynth {
             MalletGenre.KAL_CLASSIC, MalletGenre.KAL_WARM, MalletGenre.KAL_BRIGHT, MalletGenre.KAL_DEEP, MalletGenre.KAL_MBIRA -> 43
             MalletGenre.MUB_CLASSIC, MalletGenre.MUB_ANTIQUE, MalletGenre.MUB_CRYSTAL, MalletGenre.MUB_DARK, MalletGenre.MUB_BROKEN -> 55
             MalletGenre.VIB_CONCERT, MalletGenre.VIB_JAZZ, MalletGenre.VIB_SOUL, MalletGenre.VIB_MOTOR_OFF, MalletGenre.VIB_DARK -> 45
+            MalletGenre.HNP_KURD, MalletGenre.HNP_CELTIC, MalletGenre.HNP_DEEP, MalletGenre.HNP_MUTED, MalletGenre.HNP_AMBIENT -> 41
             MalletGenre.BASS_MARIMBA -> 36
             MalletGenre.GHANAIAN_GYIL, MalletGenre.CHOPI_TIMBILA -> 38
             MalletGenre.ORCHESTRAL_XYLOPHONE, MalletGenre.ORCHESTRAL_XYLO_ROLLS,
@@ -271,6 +281,16 @@ object MalletBarSynth {
                     articulation = articulation
                 )
                 MalletInstrument.VIBRAPHONE -> VibraphoneRenderer.patch(
+                    style = targetGenre,
+                    hz = hz,
+                    seed = random.nextInt(1, Int.MAX_VALUE),
+                    registerDecay = registerDecay,
+                    regNorm = regNorm,
+                    hardnessOffset = kitHardnessOffset,
+                    decayScale = kitDecayScale,
+                    articulation = articulation
+                )
+                MalletInstrument.HANDPAN -> HandpanRenderer.patch(
                     style = targetGenre,
                     hz = hz,
                     seed = random.nextInt(1, Int.MAX_VALUE),
@@ -488,7 +508,7 @@ object MalletBarSynth {
             MalletInstrument.XYLOPHONE -> (p.malletHardness * (0.44 + 0.56 * dynamic)).coerceIn(0.05, 1.0)
             MalletInstrument.MARIMBA -> (p.malletHardness * (0.42 + 0.58 * dynamic)).coerceIn(0.05, 1.0)
             MalletInstrument.BALAFON -> (p.malletHardness * (0.48 + 0.52 * dynamic)).coerceIn(0.05, 1.0)
-            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE -> error("Uses dedicated renderer")
+            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE, MalletInstrument.HANDPAN -> error("Uses dedicated renderer")
         }
 
         private val isDead = p.articulation == MalletArticulation.DEAD_STROKE
@@ -498,7 +518,7 @@ object MalletBarSynth {
         private val pitchNorm = ((kotlin.math.ln(p.fundamentalHz.toDouble() / 65.41) / kotlin.math.ln(16.0))).coerceIn(0.0, 1.0)
         // Instrument- and register-aware 4-strike human L/R alternating roll cadence (faster on Xylophone, broader on Bass Marimba)
         private val rollStepSec = when (p.instrument) {
-            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE -> error("Uses dedicated renderer")
+            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE, MalletInstrument.HANDPAN -> error("Uses dedicated renderer")
             MalletInstrument.XYLOPHONE -> 0.039
             MalletInstrument.BALAFON -> 0.047
             MalletInstrument.MARIMBA -> 0.060 - 0.012 * pitchNorm
@@ -523,7 +543,7 @@ object MalletBarSynth {
             u * u * (3.0 - 2.0 * u)
         } else 0.0
         private val baseRatios = when (p.instrument) {
-            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE -> error("Uses dedicated renderer")
+            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE, MalletInstrument.HANDPAN -> error("Uses dedicated renderer")
             MalletInstrument.MARIMBA -> if (mrbSopBlend > 1e-4) {
                 doubleArrayOf(
                     1.000,
@@ -547,7 +567,7 @@ object MalletBarSynth {
             MalletInstrument.BALAFON -> BALAFON_RATIOS
         }
         private val baseWeights = when (p.instrument) {
-            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE -> error("Uses dedicated renderer")
+            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE, MalletInstrument.HANDPAN -> error("Uses dedicated renderer")
             MalletInstrument.MARIMBA -> MARIMBA_WEIGHTS
             MalletInstrument.XYLOPHONE -> XYLOPHONE_WEIGHTS
             MalletInstrument.BALAFON -> BALAFON_WEIGHTS
@@ -561,7 +581,7 @@ object MalletBarSynth {
         private val useSympathetic = !isXylo && !isDead
         private val sympInc = (p.fundamentalHz * (1.0 + if (p.instrument == MalletInstrument.BALAFON) 0.0016 else 0.0009)) / renderRate
         private val sympMix = when (p.instrument) {
-            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE -> error("Uses dedicated renderer")
+            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE, MalletInstrument.HANDPAN -> error("Uses dedicated renderer")
             MalletInstrument.MARIMBA -> 0.12 - 0.07 * pitchNorm
             MalletInstrument.BALAFON -> 0.14 - 0.05 * pitchNorm
             MalletInstrument.XYLOPHONE -> 0.0
@@ -570,7 +590,7 @@ object MalletBarSynth {
         // Fast-decaying off-center torsional wood mode (~2.2-2.6x low/mid -> ~1.7x soprano on VCSL xylophone)
         private val offCenter = ((0.50 - p.strikePosition.toDouble()) / 0.42).coerceIn(0.0, 1.0)
         private val torsionRatio = when (p.instrument) {
-            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE -> error("Uses dedicated renderer")
+            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE, MalletInstrument.HANDPAN -> error("Uses dedicated renderer")
             MalletInstrument.MARIMBA -> 2.42 + rng.nextSignedDouble() * 0.05
             MalletInstrument.XYLOPHONE -> (2.36 * (1.0 - xyloSopBlend) + 1.72 * xyloSopBlend) + rng.nextSignedDouble() * 0.04
             MalletInstrument.BALAFON -> 2.34 + rng.nextSignedDouble() * 0.08
@@ -586,7 +606,7 @@ object MalletBarSynth {
         // Physical Hertzian mallet-bar contact duration T_c (scales shorter on small high bars, longer on massive bass bars)
         private val barMassScale = (1.18 - 0.34 * pitchNorm)
         private val contactDurSec = when (p.instrument) {
-            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE -> error("Uses dedicated renderer")
+            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE, MalletInstrument.HANDPAN -> error("Uses dedicated renderer")
             MalletInstrument.XYLOPHONE -> (0.0048 * barMassScale * exp(-3.15 * effHardness)).coerceIn(0.00016, 0.0052)
             MalletInstrument.MARIMBA -> (0.0048 * barMassScale * exp(-3.10 * effHardness)).coerceIn(0.00038, 0.0055)
             MalletInstrument.BALAFON -> (0.0042 * barMassScale * exp(-2.65 * effHardness)).coerceIn(0.00032, 0.0048)
@@ -597,13 +617,11 @@ object MalletBarSynth {
         // Keeps fixed-Hz filtered white-noise RMS invariant across 48 kHz (renderRate=96k) and 96 kHz (renderRate=192k)
         private val noiseRateScale = kotlin.math.sqrt(renderRate / 96000.0)
         private val strikeSource = ExcitationNoise.forRender(p.seed.toLong() xor 0x424152L, renderRate)
-        private val flutterSource = ExcitationNoise.forRender(p.seed.toLong() xor 0x464C54L, renderRate)
-        private val buzzSource = ExcitationNoise.forRender(p.seed.toLong() xor 0x42555AL, renderRate)
         private fun strikeWhite() = strikeSource?.next() ?: (rng.nextSignedDouble() * noiseRateScale)
 
         // Dual-formant zero-DC wooden impact exciter: woody body "thock" + crisp mallet-head clack
         private val thockHz = when (p.instrument) {
-            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE -> error("Uses dedicated renderer")
+            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE, MalletInstrument.HANDPAN -> error("Uses dedicated renderer")
             MalletInstrument.MARIMBA -> (340.0 + p.fundamentalHz * 0.75 + effHardness * 520.0).coerceIn(300.0, 1650.0)
             MalletInstrument.XYLOPHONE -> (1650.0 + p.fundamentalHz * 0.95 + effHardness * 1550.0).coerceIn(1300.0, 4800.0)
             MalletInstrument.BALAFON -> (720.0 + p.fundamentalHz * 0.85 + effHardness * 740.0).coerceIn(580.0, 2600.0)
@@ -633,13 +651,13 @@ object MalletBarSynth {
         // - Xylophone: short tube 3rd harmonic reinforcement
         // - Balafon: earthy hollow calabash shell formant (~520-1150 Hz)
         private val secondaryResHz = when (p.instrument) {
-            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE -> error("Uses dedicated renderer")
+            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE, MalletInstrument.HANDPAN -> error("Uses dedicated renderer")
             MalletInstrument.BALAFON -> (540.0 + p.fundamentalHz * 0.45).coerceIn(480.0, 1150.0)
             MalletInstrument.MARIMBA -> (resonatorHz * 2.96).coerceIn(180.0, 6200.0)
             MalletInstrument.XYLOPHONE -> (resonatorHz * 2.98).coerceIn(320.0, 9500.0)
         }
         private val secondaryResQ = when (p.instrument) {
-            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE -> error("Uses dedicated renderer")
+            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE, MalletInstrument.HANDPAN -> error("Uses dedicated renderer")
             MalletInstrument.BALAFON -> 2.1
             MalletInstrument.MARIMBA -> (p.resonatorQ * 0.45).coerceIn(1.6, 3.8)
             MalletInstrument.XYLOPHONE -> 1.9
@@ -648,7 +666,7 @@ object MalletBarSynth {
             ResonantSvf(secondaryResHz, secondaryResQ, renderRate)
         } else null
         private val secondaryResGain = when (p.instrument) {
-            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE -> error("Uses dedicated renderer")
+            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE, MalletInstrument.HANDPAN -> error("Uses dedicated renderer")
             MalletInstrument.BALAFON -> 0.34
             MalletInstrument.MARIMBA -> 0.16
             MalletInstrument.XYLOPHONE -> 0.28
@@ -656,27 +674,35 @@ object MalletBarSynth {
         // Gentle resonator build-up on mid/high bars (low-f0 SVF already has natural Q/(pi*f0) acoustic bloom)
         private var resBloomEnv = if (isXylo) 0.45 else (0.82 - 0.28 * pitchNorm)
         private val resBloomAlpha = 1.0 - exp(-dt / when (p.instrument) {
-            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE -> error("Uses dedicated renderer")
+            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE, MalletInstrument.HANDPAN -> error("Uses dedicated renderer")
             MalletInstrument.MARIMBA -> 0.0075
             MalletInstrument.BALAFON -> 0.0055
             MalletInstrument.XYLOPHONE -> 0.0065
         })
 
-        // Authentic Balafon mirliton buzz membrane: pitch-locked calabash reed/kazoo comb (2f0..6f0) + subtle silk flutter
-        private val useBuzz = p.buzzAmount > 0.005f
-        private val buzzBodyBpf = if (useBuzz) ResonantSvf((780.0 + p.fundamentalHz * 1.45).coerceIn(680.0, 2250.0), 1.95, renderRate) else null
-        private val buzzAirBpf = if (useBuzz) ResonantSvf((1950.0 + p.fundamentalHz * 1.65).coerceIn(1650.0, 3800.0), 1.40, renderRate) else null
-        private var buzzEnvTrack = 0.0
-        private val buzzAtkAlpha = 1.0 - exp(-dt / 0.0020)
-        private val buzzRelAlpha = 1.0 - exp(-dt / 0.020)
-        private var buzzNoiseLp = 0.0
-        private val buzzNoiseAlpha = 1.0 - exp(-TWO_PI * 3200.0 / renderRate)
-        private var buzzFlutter = 0.0
-        private val buzzFlutterAlpha = 1.0 - exp(-TWO_PI * 34.0 / renderRate)
+        // Authentic Balafon mirliton buzz membrane: unilateral spring-damper rattle with HF sizzle decay
+        private val mirlitonBuzz = MirlitonMembraneBuzz(
+            renderRate, p.fundamentalHz.toDouble(), p.buzzAmount.toDouble(), p.buzzThreshold.toDouble(), p.seed, isMbira = false
+        )
+        private val pitchGlide = ImpactPitchGlide(
+            renderRate,
+            p.fundamentalHz * deadPitchFactor,
+            cents = when (p.instrument) {
+                MalletInstrument.BALAFON -> 5.0
+                MalletInstrument.MARIMBA -> 4.5 * (1.0 - 0.5 * pitchNorm)
+                else -> 3.0
+            } * effHardness * dynamic * dynamic,
+            tauSec = when (p.instrument) {
+                MalletInstrument.MARIMBA -> 0.028
+                MalletInstrument.BALAFON -> 0.022
+                else -> 0.016
+            },
+            baseGain = 0.12 * effHardness * dynamic
+        )
 
         // Subtle 3-tap acoustic wood-frame early reflection halo (tailored per instrument body & bar register)
         private val frameScale = when (p.instrument) {
-            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE -> error("Uses dedicated renderer")
+            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE, MalletInstrument.HANDPAN -> error("Uses dedicated renderer")
             MalletInstrument.BALAFON -> 0.84
             MalletInstrument.XYLOPHONE -> 0.90
             MalletInstrument.MARIMBA -> 1.06
@@ -692,13 +718,13 @@ object MalletBarSynth {
         private var roomApIdx = 0
         private var roomLp = 0.0
         private val roomLpAlpha = 1.0 - exp(-TWO_PI * (when (p.instrument) {
-            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE -> error("Uses dedicated renderer")
+            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE, MalletInstrument.HANDPAN -> error("Uses dedicated renderer")
             MalletInstrument.MARIMBA -> 4200.0
             MalletInstrument.BALAFON -> 3600.0
             MalletInstrument.XYLOPHONE -> 5600.0
         }) / renderRate)
         private val roomMix = if (isDead) 0.032 else when (p.instrument) {
-            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE -> error("Uses dedicated renderer")
+            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE, MalletInstrument.HANDPAN -> error("Uses dedicated renderer")
             MalletInstrument.MARIMBA -> 0.115
             MalletInstrument.BALAFON -> 0.10
             MalletInstrument.XYLOPHONE -> 0.078
@@ -706,7 +732,7 @@ object MalletBarSynth {
 
         // Subtle warm wood-body saturation amount (gives organic rosewood/gourd cohesion on loud hits)
         private val woodWarmth = when (p.instrument) {
-            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE -> error("Uses dedicated renderer")
+            MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE, MalletInstrument.HANDPAN -> error("Uses dedicated renderer")
             MalletInstrument.MARIMBA -> 0.22 + 0.18 * (1.0 - pitchNorm)
             MalletInstrument.BALAFON -> 0.28 + 0.16 * effHardness
             MalletInstrument.XYLOPHONE -> 0.14 + 0.16 * effHardness
@@ -734,7 +760,7 @@ object MalletBarSynth {
 
         init {
             val detuneSpread = when (p.instrument) {
-                MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE -> error("Uses dedicated renderer")
+                MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE, MalletInstrument.HANDPAN -> error("Uses dedicated renderer")
                 MalletInstrument.BALAFON -> 0.032
                 MalletInstrument.XYLOPHONE -> 0.0028
                 MalletInstrument.MARIMBA -> 0.0016
@@ -756,7 +782,7 @@ object MalletBarSynth {
                 weightSqSum += w * w
                 // Viscoelastic wood internal friction: marimba damps 4x/10x warmly; balafon rings upper wood slats crisply
                 val dampExp = when (p.instrument) {
-                    MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE -> error("Uses dedicated renderer")
+                    MalletInstrument.CELESTA, MalletInstrument.KALIMBA, MalletInstrument.MUSIC_BOX, MalletInstrument.VIBRAPHONE, MalletInstrument.HANDPAN -> error("Uses dedicated renderer")
                     MalletInstrument.XYLOPHONE -> 1.32
                     MalletInstrument.BALAFON -> 1.14
                     MalletInstrument.MARIMBA -> 1.48
@@ -772,7 +798,7 @@ object MalletBarSynth {
         }
 
 
-        private val pulses = p.contacts(malletContactForce(contactDurSec, renderRate), effHardness, if (isRoll) 4 else 1)
+        private val pulses = p.contacts(malletHertzianContact(contactDurSec, renderRate, dynamic), effHardness, if (isRoll) 4 else 1)
         private var pulse = pulses[0]
         private var pulseIndex = 0
         private val coupled = if (effResMix > 0.001) CoupledMalletModes(
@@ -813,6 +839,7 @@ object MalletBarSynth {
                 rollStrikeScale = accents[0]
                 rollHandBright = colors[0]
             }
+            pitchGlide.trigger(rollStrikeScale)
         }
 
         private fun checkRollStrike(tick: Int) {
@@ -827,6 +854,7 @@ object MalletBarSynth {
             pulseIndex = 0
             rollStrikeScale = accents!![index]
             rollHandBright = colors!![index]
+            pitchGlide.trigger(rollStrikeScale)
             clickEnv = (clickEnv * .3 + rollStrikeScale * .92 * rollHandBright).coerceAtMost(1.25)
             impactAgeSec = 0.0
             prevHertz = 0.0
@@ -878,48 +906,10 @@ object MalletBarSynth {
             return tubeSum * resBloomEnv * effResMix * radiation * 0.72
         }
 
-        private fun softRect(x: Double): Double {
-            val eps = 0.002
-            return (0.5 * (x + kotlin.math.sqrt(x * x + eps * eps)) - 0.5 * eps).coerceAtLeast(0.0)
-        }
-
         private fun stepMirlitonBuzz(fundOut: Double, resonatorOut: Double): Double {
-            if (!useBuzz) return 0.0
-            // Real mirliton membrane is driven by acoustic air pressure inside the calabash gourd + bar fundamental
             val velScale = 0.55 + 0.45 * dynamic
             val pressure = (resonatorOut * 0.90 + fundOut * 0.88) * velScale
-            val absP = abs(pressure)
-            val alpha = if (absP > buzzEnvTrack) buzzAtkAlpha else buzzRelAlpha
-            buzzEnvTrack += alpha * (absP - buzzEnvTrack)
-            val normTrack = buzzEnvTrack * 2.4
-            val thresh = p.buzzThreshold * 0.52
-            val rawGate = ((normTrack - thresh) / (thresh * 1.15 + 0.055)).coerceIn(0.0, 1.0)
-            val gatedRattle = if (rawGate <= 1e-4) {
-                0.0
-            } else {
-                // Slow organic membrane flutter modulates unilateral wax-rim stopper contact (pitch-locked kazoo buzz)
-                val flutter = flutterSource?.next() ?: (rng.nextSignedDouble() * noiseRateScale)
-                val buzz = buzzSource?.next() ?: (rng.nextSignedDouble() * noiseRateScale)
-                buzzFlutter += buzzFlutterAlpha * (flutter - buzzFlutter)
-                buzzNoiseLp += buzzNoiseAlpha * (buzz - buzzNoiseLp)
-                // Smooth near-threshold membrane chatter: normalized LP flutter crossfades organically as gourd pressure drops
-                val edgeBlend = ((0.45 - rawGate) / 0.45).coerceIn(0.0, 1.0)
-                val normFlutter = (buzzFlutter * 18.0).coerceIn(-1.0, 1.0)
-                val edgeChatter = (1.0 - edgeBlend * (0.18 - 0.16 * normFlutter)).coerceIn(0.55, 1.08)
-                val gate = rawGate.pow(1.55) * edgeChatter
-                val rimGap = 0.018 + normFlutter * 0.010
-                val posSnap = softRect(pressure - rimGap)
-                val negSnap = softRect(-pressure - rimGap * 2.4)
-                // Asymmetric unilateral reed snap generates pitch-synchronous 2f0..6f0 harmonics with minimal hiss
-                val contactWave = posSnap - 0.32 * negSnap + 0.55 * (posSnap * posSnap * 5.0)
-                val driveGain = 9.5 + p.buzzAmount * 16.0
-                val buzzHarm = FastDspMath.fastTanh(contactWave * driveGain)
-                (buzzHarm * (0.94 + 0.12 * normFlutter) + buzzNoiseLp * absP * 0.14) * gate
-            }
-            // Always step BPFs so gourd cavity rings out naturally without retaining stale state across ROLL strokes
-            val body = buzzBodyBpf!!.processBandPass(gatedRattle)
-            val air = buzzAirBpf!!.processBandPass(gatedRattle)
-            return (body * 0.82 + air * 0.18) * p.buzzAmount * 1.85
+            return mirlitonBuzz.step(pressure)
         }
 
         private fun applyWoodRoom(dry: Double): Double {
@@ -962,7 +952,7 @@ object MalletBarSynth {
                 val mirliton = stepMirlitonBuzz(fundOut, resonator)
                 val t = i * dt
                 val contactOnset = if (t < contactClickGuardSec) 0.5 * (1.0 - cos(PI * (t / contactClickGuardSec))) else 1.0
-                val raw = modesOut + resonator + mirliton + contact * contactOnset
+                val raw = modesOut + resonator + mirliton + contact * contactOnset + pitchGlide.step()
                 // Subtle warm wood-body saturation (gain-compensated fast tanh) for rosewood/gourd cohesion
                 val warm = raw * (1.0 - woodWarmth * 0.35) + FastDspMath.fastTanh(raw * (1.0 + woodWarmth * 0.85)) * (woodWarmth * 0.35)
                 val dry = blockDc(warm)

@@ -11,6 +11,7 @@ class Mixer {
         size_t pos=0, attackOffset=0;
         size_t upperAttack=0;
         float stageLow=0.f;
+        float stageApX1=0.f, stageApY1=0.f;
         float layerMix=0.f, feltLow=0.f, feltHigh=1.f, handLimit=1.f;
         bool handMute=false;
         int group=0, fade=0, fadeSpan=fadeLength;
@@ -223,8 +224,14 @@ class Mixer {
             chosen->rightGain=seqGains[track].right;
         }
         if(s->attackFrames>0 && s->fm) {
-            const unsigned layer=gain<0.50f?0:gain<0.78f?1:2;
-            chosen->attackOffset=(layer*2+(s->nextStrike[layer]++ & 1u))*s->attackFrames;
+            // Continuous velocity interpolation across FM velocity knots 46, 82, 120.
+            const float level=std::clamp((gain*127.f-46.f)/36.f,0.f,2.f);
+            const unsigned lo=static_cast<unsigned>(level);
+            const unsigned hi=std::min(lo+1u,2u);
+            const unsigned hit=s->nextStrike[lo]++ & 1u;
+            chosen->attackOffset=(lo*2+hit)*s->attackFrames;
+            chosen->upperAttack=(hi*2+hit)*s->attackFrames;
+            chosen->layerMix=level-lo;
         } else if(s->attackFrames>0) {
             // Same physical strike in both layers. MIDI knots 15, 43, 71, 99, 127.
             const float level=std::clamp((gain*127.f-15.f)/28.f,0.f,4.f);
@@ -236,6 +243,7 @@ class Mixer {
             chosen->layerMix=level-lo;
         }
         chosen->damped=s->vibraphone && !pedalOpen;
+        chosen->stageApX1=chosen->stageApY1=0.f;
         if(s->motorDepth>0.f) {
             chosen->tubeFilter=s->tubeFilter;
             const double phase=2.0*pi*wrap(static_cast<double>(frame)*s->motorHz/rate);
@@ -483,7 +491,8 @@ class Mixer {
         if(sample.motorDepth>0.f) {
             const double paddle=0.5*(1.0-v.motorX);
             const float tubeBand=v.tubeFilter.band(x);
-            x+=static_cast<float>((1.0-sample.motorDepth*paddle)-1.0)*tubeBand;
+            // Aligned with offline VibraphoneRenderer (~3-5.5 dB instead of -16.5 dB notch).
+            x+=static_cast<float>(-0.42*sample.motorDepth*paddle)*tubeBand;
             const double nextX=v.motorX*sample.motorCos-v.motorY*sample.motorSin;
             v.motorY=v.motorX*sample.motorSin+v.motorY*sample.motorCos;
             v.motorX=nextX;
@@ -528,10 +537,15 @@ class Mixer {
                 }
                 return sample.pcm[p];
             };
-            // 48 kHz equivalent of SynthAudioCommon's 4/8 ms early reflections.
+            // 48 kHz equivalent of SynthAudioCommon's bar-width dipole + 4/8 ms early reflections.
+            const float apCoeff=sample.stageApCoeff!=0.f?sample.stageApCoeff:-0.88f;
+            const float apOut=apCoeff*x+v.stageApX1-apCoeff*v.stageApY1;
+            v.stageApX1=x;
+            v.stageApY1=apOut;
+            const float dipole=(apOut-x)*.14f;
             const float early=pos>=192 ? sampleAt(pos-192)*.072f : 0.f;
             const float late=pos>=384 ? sampleAt(pos-384)*.046f : 0.f;
-            const float image=.29f*sample.stagePosition*x+(early-late)*v.damperGain*v.handLimit;
+            const float image=.29f*sample.stagePosition*x+dipole+(early-late)*v.damperGain*v.handLimit;
             v.stageLow+=.020726f*(image-v.stageLow);
             const float fade=std::min(1.f,static_cast<float>(sample.pcm.size()-1-pos)/192.f);
             const float room=std::max(0.f,1.f-std::abs(x));

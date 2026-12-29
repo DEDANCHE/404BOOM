@@ -27,10 +27,19 @@ enum class MalletInstrument(val shortLabel: String, val label: String) {
     CELESTA("CEL", "Celesta"),
     KALIMBA("KAL", "Kalimba"),
     MUSIC_BOX("MUB", "Music Box"),
-    VIBRAPHONE("VIB", "Vibraphone")
+    VIBRAPHONE("VIB", "Vibraphone"),
+    HANDPAN("HNP", "Handpan")
 }
 
 enum class MusicBoxProfile { STANDARD, ANTIQUE, BROKEN, TOY }
+
+enum class MalletGlissPreset(val shortLabel: String, val steps: List<Int>) {
+    ASC("ASC", listOf(2, 4, 5, 7)),
+    DESC("DESC", listOf(-2, -4, -5, -7)),
+    PENT("PENT", listOf(2, 5, 7, 12)),
+    CHORD("CHRD", listOf(3, 7, 10, 12)),
+    OCT("OCT", listOf(5, 7, 12, 19))
+}
 
 enum class MalletArticulation(val shortLabel: String, val label: String) {
     SINGLE("1HIT", "Single Hit"),
@@ -41,13 +50,26 @@ enum class MalletArticulation(val shortLabel: String, val label: String) {
     FLAM("FLAM", "Flam"),
     GLISS("GLISS", "Glissando"),
     TREMOLO("TREMOLO", "Tremolo"),
-    MUTE("MUTE", "Partial Mute");
+    MUTE("MUTE", "Partial Mute"),
+    BOWED("BOW", "Bowed Sustain");
 
     val suffix: String get() = when (this) {
         SINGLE -> ""
         DEAD_STROKE -> " D"
         ROLL -> " R"
+        BOWED -> " BW"
         else -> " " + shortLabel.take(2)
+    }
+
+    /** Preserves dynamic contrast through KitHeadroom RMS normalization. */
+    val headroomOffsetDb: Float get() = when (this) {
+        SINGLE, ROLL, GLISS, TREMOLO -> 0f
+        DEAD_STROKE -> -1.2f
+        SOFT -> -2.8f
+        HARD -> 1.6f
+        FLAM -> 0.4f
+        MUTE -> -1.6f
+        BOWED -> -1.0f
     }
 }
 
@@ -91,7 +113,12 @@ enum class MalletGenre(
     VIB_JAZZ("Jazz Ballad Vibraphone", "VIB Jazz", "Lush 1950s Milt Jackson slow-motor vibraphone with warm wool mallets"),
     VIB_SOUL("Neo-Soul Vibraphone", "VIB Soul", "Tape-warmed fast-motor vibraphone for R&B, lo-fi & house chords"),
     VIB_MOTOR_OFF("Motor-Off Vibraphone", "VIB Pure", "Motorless aluminum bar sustain for modern jazz & ambient voicings"),
-    VIB_DARK("Dark Wool Vibraphone", "VIB Dark", "Ultra-soft wool mallets, dark filtered aluminum & slow dreamy paddles")
+    VIB_DARK("Dark Wool Vibraphone", "VIB Dark", "Ultra-soft wool mallets, dark filtered aluminum & slow dreamy paddles"),
+    HNP_KURD("Handpan Kurd", "HNP Kurd", "Warm nitrided steel dome with harmonic 1:2:3 fields & Gu cavity"),
+    HNP_CELTIC("Handpan Celtic", "HNP Celt", "Bright stainless handpan with lush octave & fifth shimmer"),
+    HNP_DEEP("Handpan Deep", "HNP Deep", "Low-register bass handpan with resonant Helmholtz Gu bloom"),
+    HNP_MUTED("Handpan Muted", "HNP Mute", "Dry palm-muted handpan percussive tone-field plucks"),
+    HNP_AMBIENT("Handpan Ambient", "HNP Amb", "Long crystalline stainless sustain for atmospheric pads & beds")
 }
 
 val MalletGenre.instrument: MalletInstrument?
@@ -113,6 +140,8 @@ val MalletGenre.instrument: MalletInstrument?
         MalletGenre.MUB_DARK, MalletGenre.MUB_BROKEN -> MalletInstrument.MUSIC_BOX
         MalletGenre.VIB_CONCERT, MalletGenre.VIB_JAZZ, MalletGenre.VIB_SOUL,
         MalletGenre.VIB_MOTOR_OFF, MalletGenre.VIB_DARK -> MalletInstrument.VIBRAPHONE
+        MalletGenre.HNP_KURD, MalletGenre.HNP_CELTIC, MalletGenre.HNP_DEEP,
+        MalletGenre.HNP_MUTED, MalletGenre.HNP_AMBIENT -> MalletInstrument.HANDPAN
     }
 
 fun MalletGenre.suggestedBpm(): Int = when (this) {
@@ -141,6 +170,9 @@ fun MalletGenre.suggestedBpm(): Int = when (this) {
     MalletGenre.MUB_CLASSIC, MalletGenre.MUB_CRYSTAL, MalletGenre.MUB_BROKEN -> 98
     MalletGenre.VIB_JAZZ, MalletGenre.VIB_DARK -> 82
     MalletGenre.VIB_SOUL, MalletGenre.VIB_CONCERT, MalletGenre.VIB_MOTOR_OFF -> 96
+    MalletGenre.HNP_DEEP, MalletGenre.HNP_AMBIENT -> 88
+    MalletGenre.HNP_KURD, MalletGenre.HNP_CELTIC -> 96
+    MalletGenre.HNP_MUTED -> 104
     MalletGenre.ANY -> 112
 }
 
@@ -204,6 +236,18 @@ data class MalletBarPatch(
 
     val resolvedMusicBoxProfile: MusicBoxProfile
         get() = musicBoxProfile ?: MusicBoxProfile.STANDARD
+
+    fun stageLabel(): String {
+        val pct = (stagePosition * 100f).roundToInt()
+        return when {
+            pct <= -5 -> "L${-pct}"
+            pct >= 5 -> "R$pct"
+            else -> "CTR"
+        }
+    }
+
+    fun glissPresetLabel(): String =
+        MalletGlissPreset.entries.firstOrNull { it.steps == glissSteps }?.shortLabel ?: "CUST"
 
     fun rerollStrike(random: Random): MalletBarPatch {
         fun offset(radius: Float) = (2f * random.nextFloat() - 1f) * radius

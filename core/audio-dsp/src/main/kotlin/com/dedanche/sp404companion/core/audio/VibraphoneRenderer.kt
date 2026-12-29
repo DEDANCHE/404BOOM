@@ -145,7 +145,13 @@ object VibraphoneRenderer {
         }
     }
 
-    fun render(p: MalletBarPatch, velocity: Int, rate: Int, checked: () -> Unit): ShortArray {
+    fun render(
+        p: MalletBarPatch,
+        velocity: Int,
+        rate: Int,
+        checked: () -> Unit,
+        motorPhaseOffset: Double = 0.0
+    ): ShortArray {
         val sr = rate * 2
         val vel = velocity.coerceIn(1, 127) / 127.0
         val velGain = 0.28 + 0.72 * vel.pow(1.22)
@@ -168,7 +174,7 @@ object VibraphoneRenderer {
 
         val motorInc = p.motorHz.toDouble() / sr
         val motorDepth = p.motorDepth.toDouble()
-        var motorPhase = ((p.cabinetSeed and 63) / 63.0 - 0.5) * 0.14
+        var motorPhase = (((p.cabinetSeed and 63) / 63.0 - 0.5) * 0.14 + motorPhaseOffset) % 1.0
         if (motorPhase < 0.0) motorPhase += 1.0
         val motorStepRad = 2.0 * PI * motorInc
         val motorCos = cos(motorStepRad)
@@ -177,10 +183,11 @@ object VibraphoneRenderer {
         var motorY = sin(2.0 * PI * motorPhase)
 
         val bloomSamples = (((0.014 - 0.0045 * regNorm).coerceIn(0.0028, 0.014)) * sr).coerceAtLeast(1.0)
-        val duration = ((0.00016 + 0.00062 * (1.0 - hard)) * (1.0 - 0.15 * regNorm) * (1.0 + 0.45 * (1.0 - vel))).coerceIn(0.00014, 0.0012)
-        val force = contactForce(duration, sr)
+        val duration = ((0.00016 + 0.00062 * (1.0 - hard)) * (1.0 - 0.15 * regNorm)).coerceIn(0.00014, 0.0012)
+        val force = malletHertzianContact(duration, sr, vel)
         val contact = force.size
         val pulses = p.contacts(force, hard, if (p.articulation == MalletArticulation.ROLL) 4 else 1)
+        val glide = ImpactPitchGlide(sr, barMode.hz, 2.5 * hard * vel * vel, 0.030, 0.09 * hard * vel)
 
         val roll = p.articulation == MalletArticulation.ROLL
         val rollStepSec = (0.058 - 0.005 * regNorm).coerceIn(0.044, 0.062)
@@ -201,6 +208,7 @@ object VibraphoneRenderer {
         val registerGain = 10.0.pow(regNorm * (0.45 + 1.15 * (1.0 - vel)) / 20.0)
         val tone = ResonantSvf(p.toneHz.toDouble(), p.resonance.toDouble(), sr)
 
+        glide.trigger(if (roll) 0.50 else 1.0)
         var used = frames
         var strikeIdx = 0
         for (i in 0 until frames * 2) {
@@ -208,6 +216,7 @@ object VibraphoneRenderer {
             if (i and 1023 == 0) checked()
             if (roll && strikeIdx < 3 && i >= rollStarts[strikeIdx + 1]) {
                 strikeIdx++
+                glide.trigger(0.60 + 0.12 * strikeIdx)
             }
             val k = i - rollStarts[strikeIdx]
             val excitation = if (k in 0 until contact) pulses[strikeIdx][k] else 0.0
@@ -219,7 +228,7 @@ object VibraphoneRenderer {
             val tubeOut = (tube.step(excitation) + (coupled?.tube ?: 0.0) * tubeMode.gain * 2.5) * barBloom
             val mechOut = mech.step(actionPulse) * (if (dead) 1.30 else 1.0)
 
-            val raw = if (motorDepth > 0.0) {
+            val raw = (if (motorDepth > 0.0) {
                 val nextX = motorX * motorCos - motorY * motorSin
                 motorY = motorX * motorSin + motorY * motorCos
                 motorX = nextX
@@ -230,7 +239,7 @@ object VibraphoneRenderer {
                 barOut * barMod + tubeOut * tubeMod + mechOut
             } else {
                 barOut + tubeOut + mechOut
-            }
+            }) + glide.step()
 
             val frame = i / 2
             if (post.step(i, tone.process(raw), tail.fade(frame) * p.level * velGain * registerGain)) {

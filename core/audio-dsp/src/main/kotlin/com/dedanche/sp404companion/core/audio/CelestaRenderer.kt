@@ -150,10 +150,11 @@ object CelestaRenderer {
         // Acoustic resonator-aperture bloom (~2..5 ms) preserves felt action at t=0 while swelling plate sustain naturally.
         val bloomSamples = (((0.0052 - 0.0014 * registerNorm) * (1.15 - 0.42 * hard)).coerceIn(0.0018, 0.0062) * sr).coerceAtLeast(1.0)
         // Authentic piano-felt hammer contact duration (~0.45..2.0 ms) scales inversely with register & strike velocity.
-        val duration = ((0.00045 + 0.00145 * (1.0 - hard)) * (1.0 - 0.16 * registerNorm) * (1.0 + 0.45 * (1.0 - vel))).coerceIn(0.00030, 0.0024)
-        val force = contactForce(duration, sr)
+        val duration = ((0.00045 + 0.00145 * (1.0 - hard)) * (1.0 - 0.16 * registerNorm)).coerceIn(0.00030, 0.0024)
+        val force = malletHertzianContact(duration, sr, vel)
         val contact = force.size
         val pulses = p.contacts(force, hard, if (p.articulation == MalletArticulation.ROLL) 4 else 1)
+        val glide = ImpactPitchGlide(sr, modes.first().hz, 2.5 * hard * vel * vel, 0.022, 0.08 * hard * vel)
         val roll = p.articulation == MalletArticulation.ROLL
         // Humanized L/R crescendo roll (attenuates modal stacking while building organically across 4 strikes).
         val rollStepSec = (0.056 - 0.005 * registerNorm).coerceIn(0.044, 0.060)
@@ -173,6 +174,7 @@ object CelestaRenderer {
         // Bounded register voicing, stronger for soft strikes; no peak normalization.
         val registerGain = 10.0.pow(registerNorm * (0.6 + 1.4 * (1.0 - vel)) / 20.0)
         val tone = ResonantSvf(p.toneHz.toDouble(), p.resonance.toDouble(), sr)
+        glide.trigger(if (roll) 0.56 else 1.0)
         var used = frames
         var strikeIdx = 0
         for (i in 0 until frames * 2) {
@@ -180,12 +182,13 @@ object CelestaRenderer {
             if (i and 1023 == 0) checked()
             if (roll && strikeIdx < 3 && i >= rollStarts[strikeIdx + 1]) {
                 strikeIdx++
+                glide.trigger(0.66 + 0.11 * strikeIdx)
             }
             val k = i - rollStarts[strikeIdx]
             val excitation = if (k in 0 until contact) pulses[strikeIdx][k] else 0.0
             val actionPulse = release.action(noisePulses[strikeIdx], k)
             val plateBloom = if (i < bloomSamples) 0.5 * (1.0 - cos(PI * (i / bloomSamples))) else 1.0
-            val raw = (bank.step(excitation) + body.step(excitation)) * plateBloom + mechanical.step(actionPulse)
+            val raw = (bank.step(excitation) + body.step(excitation)) * plateBloom + mechanical.step(actionPulse) + glide.step()
             val frame = i / 2
             if (post.step(i, tone.process(raw), tail.fade(frame) * p.level * velGain * registerGain)) {
                 if (out.isNotEmpty()) out[frame] = (post.outputSample * 32767).roundToInt().coerceIn(-32767, 32767).toShort()

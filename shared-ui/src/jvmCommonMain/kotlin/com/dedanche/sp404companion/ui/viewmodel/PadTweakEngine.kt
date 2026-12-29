@@ -31,7 +31,7 @@ object PadTweakEngine {
                     8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0f, 1f))
                     else -> p
                 }
-                kp.copy(drumPatch = q.validated(), pcm = ShortArray(0))
+                kp.copy(drumPatch = q.validated(), pcm = ShortArray(0), stereoPcm = null)
             }
             kp.sub808Patch != null -> {
                 val p = kp.sub808Patch ?: return kp
@@ -63,7 +63,7 @@ object PadTweakEngine {
                     8 -> p.copy(filterDecayMs = (p.filterDecayMs + amount * 40f).coerceIn(5f, 800f))
                     else -> p
                 }
-                kp.copy(fmPatch = q.validated(), pcm = ShortArray(0))
+                kp.copy(fmPatch = q.validated(), pcm = ShortArray(0), stereoPcm = null)
             }
             kp.hybridPatch != null -> {
                 val p = kp.hybridPatch ?: return kp
@@ -280,7 +280,7 @@ object PadTweakEngine {
                         sweep = drumPatch.sweep + punchDelta * 0.35f,
                         resonance = drumPatch.resonance + resDelta
                     ).validated()
-                    kp.copy(drumPatch = p, pcm = ShortArray(0))
+                    kp.copy(drumPatch = p, pcm = ShortArray(0), stereoPcm = null)
                 }
                 sub808Patch != null -> {
                     val semiInt = pitchDeltaSemis.roundToInt()
@@ -355,7 +355,7 @@ object PadTweakEngine {
                         val updatedMidi = (69.0 + 12.0 * kotlin.math.log2(p.carrierHz / 440.0)).roundToInt()
                         "FMKick " + Sub808Synth.noteName(updatedMidi)
                     } else kp.name
-                    kp.copy(name = updatedName, fmPatch = p, pcm = ShortArray(0))
+                    kp.copy(name = updatedName, fmPatch = p, pcm = ShortArray(0), stereoPcm = null)
                 }
                 kp.hybridPatch != null -> {
                     val h = kp.hybridPatch ?: return kp
@@ -653,7 +653,7 @@ object PadTweakEngine {
                         articulation = nextArt,
                         seed = newSeed
                     ).validated()
-                    kp.copy(drumPatch = p, pcm = ShortArray(0))
+                    kp.copy(drumPatch = p, pcm = ShortArray(0), stereoPcm = null)
                 }
                 sub808Patch != null -> {
                     val p = sub808Patch.copy(
@@ -719,10 +719,15 @@ object PadTweakEngine {
                         driveCharacter = orig.driveCharacter,
                         opDetuneCents = (orig.opDetuneCents + rng.nextDouble(-3.0, 5.0).toFloat()).coerceIn(0f, 35f),
                         transientIndexBoost = (orig.transientIndexBoost + delta(0.18)).coerceIn(0f, 1f),
+                        modPitchSweepSemi = if (orig.modPitchSweepSemi != 0f) {
+                            (orig.modPitchSweepSemi + rng.nextDouble(-4.0, 4.0).toFloat()).coerceIn(-36f, 48f)
+                        } else 0f,
+                        formantMix = if (orig.formantMix > 0f) (orig.formantMix + delta(0.12)).coerceIn(0f, 1f) else 0f,
+                        vactrolLpg = if (orig.vactrolLpg > 0f) (orig.vactrolLpg + delta(0.14)).coerceIn(0f, 1f) else 0f,
                         articulation = nextArt,
                         seed = newSeed
                     ).validated()
-                    kp.copy(fmPatch = p, pcm = ShortArray(0))
+                    kp.copy(fmPatch = p, pcm = ShortArray(0), stereoPcm = null)
                 }
                 kp.hybridPatch != null -> {
                     val h = kp.hybridPatch ?: return kp

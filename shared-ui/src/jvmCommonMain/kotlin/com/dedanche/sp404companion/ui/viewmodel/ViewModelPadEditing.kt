@@ -545,6 +545,9 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadFm(parameter: FmPadParameter, op
         }
         FmPadParameter.SHELL -> p.copy(snareShellGain = nextTimbreValue(p.snareShellGain ?: .66f, 0f, .30f, .55f, .82f, 1.1f, 1.4f))
         FmPadParameter.WIRES -> p.copy(snareWireGain = nextTimbreValue(p.snareWireGain ?: 1f, 0f, .35f, .65f, .9f, 1.12f, 1.4f))
+        FmPadParameter.FORMANT -> p.copy(formantMix = nextTimbreValue(p.formantMix, 0f, .35f, .60f))
+        FmPadParameter.LPG -> p.copy(vactrolLpg = nextTimbreValue(p.vactrolLpg, 0f, .45f, .75f))
+        FmPadParameter.MOD_GLIDE -> p.copy(modPitchSweepSemi = nextTimbreValue(p.modPitchSweepSemi, 0f, 12f, -12f, 24f))
     }.validated()
     kp.copy(fmPatch = next, pcm = ShortArray(0)) to "FM ${parameter.name}"
 }
@@ -656,6 +659,19 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadMalletInstrument() = transformSe
             toneHz = 9600f + pitchNorm * 1800f,
             drive = 0.05f
         )
+        MalletInstrument.HANDPAN -> p.copy(
+            instrument = next,
+            decayMs = 1950f * regDecay,
+            malletHardness = 0.30f + pitchNorm * 0.06f,
+            strikePosition = 0.34f - pitchNorm * 0.05f,
+            resonatorMix = (0.62f - pitchNorm * 0.08f).coerceAtLeast(0.14f),
+            resonatorQ = (5.6f - pitchNorm * 0.6f).coerceAtLeast(2.0f),
+            buzzAmount = 0f,
+            buzzThreshold = 0.16f,
+            woodDamping = 0.22f,
+            toneHz = 7800f + pitchNorm * 1600f,
+            drive = 0.05f
+        )
         MalletInstrument.MARIMBA -> p.copy(
             instrument = next, malletHardness = 0.36f + pitchNorm * 0.14f, strikePosition = 0.40f - pitchNorm * 0.09f,
             resonatorMix = 0.44f - pitchNorm * 0.12f, resonatorQ = 4.5f - pitchNorm * 0.9f,
@@ -681,7 +697,7 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadMalletInstrument() = transformSe
         material = MalletMaterial.standard(next),
         hasMembrane = false
     ).validated()
-    val updatedName = kp.name.replace(Regex("^(MRB|XYL|BLF|CEL|KAL|MUB|VIB)\\b", RegexOption.IGNORE_CASE), next.shortLabel)
+    val updatedName = kp.name.replace(Regex("^(MRB|XYL|BLF|CEL|KAL|MUB|VIB|HNP)\\b", RegexOption.IGNORE_CASE), next.shortLabel)
     kp.copy(name = updatedName, malletPatch = nextPatch, pcm = ShortArray(0), stereoPcm = null) to "MLT -> ${next.label.uppercase()}"
 }
 
@@ -711,6 +727,26 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadMalletArticulation() = transform
     val suffix = next.suffix
     kp.copy(name = baseName + suffix, malletPatch = nextPatch, pcm = ShortArray(0),
         stereoPcm = null, preserveRenderedAudio = false) to "MLT ART -> ${next.label.uppercase()}"
+}
+
+/** Cycles stereo stage position on the selected `[MLT]` pad. */
+fun RandomPadGeneratorViewModel.cycleSelectedPadMalletStage() = transformSelectedPadPatch { kp ->
+    val p = kp.malletPatch ?: return@transformSelectedPadPatch null
+    val steps = listOf(-0.80f, -0.40f, 0.0f, 0.40f, 0.80f)
+    val curIdx = steps.indices.minByOrNull { abs(steps[it] - p.stagePosition) } ?: 2
+    val next = steps[(curIdx + 1) % steps.size]
+    val nextPatch = p.copy(stagePosition = next).validated()
+    kp.copy(malletPatch = nextPatch, pcm = ShortArray(0), stereoPcm = null) to "MLT STAGE -> ${nextPatch.stageLabel()}"
+}
+
+/** Cycles GLISS interval preset on the selected `[MLT]` pad. */
+fun RandomPadGeneratorViewModel.cycleSelectedPadMalletGliss() = transformSelectedPadPatch { kp ->
+    val p = kp.malletPatch ?: return@transformSelectedPadPatch null
+    val presets = MalletGlissPreset.entries
+    val curIdx = presets.indexOfFirst { it.steps == p.glissSteps }
+    val next = presets[(curIdx + 1) % presets.size]
+    val nextPatch = p.copy(glissSteps = next.steps).validated()
+    kp.copy(malletPatch = nextPatch, pcm = ShortArray(0), stereoPcm = null) to "MLT GLISS -> ${next.shortLabel}"
 }
 
 enum class HybridCycleTarget {

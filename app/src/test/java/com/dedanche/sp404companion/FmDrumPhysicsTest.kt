@@ -293,7 +293,7 @@ class FmDrumPhysicsTest {
         assertFalse("DUAL_CARRIER_1_2 with mod2Index>0 should respond to Op3 feedback", dualActiveFb0.contentEquals(dualActiveFbHi))
 
         // 3. DC-balanced TX waveforms at high carrier/modulator frequencies stay centered with zero click
-        for (wf in listOf(FmOperatorWaveform.HALF_SINE, FmOperatorWaveform.ABS_SINE, FmOperatorWaveform.FEEDBACK_SAW)) {
+        for (wf in FmOperatorWaveform.entries.filter { it != FmOperatorWaveform.SINE }) {
             val pcm = FmDrumSynth.render(
                 FmDrumPatch(
                     voice = DrumVoice.PERC,

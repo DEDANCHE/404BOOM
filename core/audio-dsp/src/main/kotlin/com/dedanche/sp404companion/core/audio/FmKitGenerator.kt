@@ -102,6 +102,8 @@ object FmKitGenerator {
                 driveCharacter = DriveCharacter.TAPE_WARMTH,
                 transientPunch = random.nextDouble(0.24, 0.40).toFloat(),
                 transientIndexBoost = 0.28f,
+                formantMix = 0.38f,
+                modPitchSweepSemi = 7f,
                 phaseStartDeg = 90f,
                 vintageMode = vintage,
                 seed = nextSeed()
@@ -118,11 +120,12 @@ object FmKitGenerator {
                 mod2Ratio = pick(2.0f, 3.0f),
                 mod2Index = random.nextDouble(0.45, 1.15).toFloat(),
                 mod2DecayMs = random.nextDouble(6.0, 14.0).toFloat(),
-                operatorWaveform = FmOperatorWaveform.HALF_SINE,
+                operatorWaveform = FmOperatorWaveform.FOLDED_SINE,
                 pitchSweepSemi = random.nextDouble(16.0, 28.0).toFloat(),
                 pitchDecayMs = random.nextDouble(10.0, 18.0).toFloat(),
                 toneHz = random.nextDouble(1500.0, 2900.0).toFloat(),
                 drive = random.nextDouble(0.22, 0.38).toFloat(),
+                vactrolLpg = 0.62f,
                 driveCharacter = DriveCharacter.TUBE_ASYMMETRIC,
                 transientPunch = random.nextDouble(0.28, 0.48).toFloat(),
                 transientIndexBoost = 0.36f,
@@ -467,6 +470,8 @@ object FmKitGenerator {
                 driveCharacter = DriveCharacter.TAPE_WARMTH,
                 opDetuneCents = 8f,
                 transientIndexBoost = 0.26f,
+                formantMix = 0.46f,
+                modPitchSweepSemi = 9f,
                 vintageMode = vintage,
                 seed = nextSeed()
             )
@@ -935,7 +940,10 @@ object FmKitGenerator {
             },
             algorithm = when (targetGenre) {
                 FmDrumGenre.VOLCA_METALLIC, FmDrumGenre.GABBER_DIST_FM -> FmAlgorithm.RING_MOD_12_3
+                FmDrumGenre.INDUSTRIAL_CLANG -> FmAlgorithm.CROSS_FB_METAL
                 FmDrumGenre.WEST_COAST_FM -> FmAlgorithm.Y_BRANCH_3_TO_12
+                FmDrumGenre.AMBIENT_BELL -> FmAlgorithm.PARALLEL_4_CARRIER
+                FmDrumGenre.DIGITONE_CLUB -> FmAlgorithm.DUAL_STACK_43_21
                 else -> pick(FmAlgorithm.PARALLEL_23_1, FmAlgorithm.SERIAL_3_2_1)
             },
             mod1Ratio = when (targetGenre) {
@@ -956,8 +964,17 @@ object FmKitGenerator {
                 else -> 0f
             },
             op4DecayMs = 14f,
-            operatorWaveform = if (targetGenre in setOf(FmDrumGenre.LOFI_TX81Z, FmDrumGenre.WEST_COAST_FM)) FmOperatorWaveform.HALF_SINE else FmOperatorWaveform.SINE,
+            operatorWaveform = when (targetGenre) {
+                FmDrumGenre.LOFI_TX81Z -> FmOperatorWaveform.HALF_SINE
+                FmDrumGenre.WEST_COAST_FM -> FmOperatorWaveform.FOLDED_SINE
+                FmDrumGenre.AMBIENT_BELL, FmDrumGenre.FS1R_FORMANT -> FmOperatorWaveform.DOUBLE_SINE
+                FmDrumGenre.DANCEHALL_90S, FmDrumGenre.EFM_MINIMAL -> FmOperatorWaveform.QUARTER_SINE
+                else -> FmOperatorWaveform.SINE
+            },
             pitchSweepSemi = if (targetGenre == FmDrumGenre.WEST_COAST_FM) random.nextDouble(10.0, 18.0).toFloat() else 0f,
+            modPitchSweepSemi = if (targetGenre in setOf(FmDrumGenre.DANCEHALL_90S, FmDrumGenre.FS1R_FORMANT)) 10f else 0f,
+            formantMix = if (targetGenre == FmDrumGenre.FS1R_FORMANT) 0.52f else 0f,
+            vactrolLpg = if (targetGenre == FmDrumGenre.WEST_COAST_FM) 0.72f else 0f,
             toneHz = random.nextDouble(4200.0, 9600.0).toFloat(),
             resonance = if (targetGenre == FmDrumGenre.FS1R_FORMANT) 2.2f else 1.0f,
             filterEnvSemi = if (targetGenre == FmDrumGenre.FS1R_FORMANT) 20f else 0f,
@@ -1181,7 +1198,10 @@ object FmKitGenerator {
                 else -> random.nextDouble(125.0, 250.0).toFloat()
             },
             algorithm = when {
-                isMetallicPerc -> if (targetGenre in setOf(FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.GABBER_DIST_FM)) FmAlgorithm.RING_MOD_12_3 else FmAlgorithm.PARALLEL_23_1
+                isMetallicPerc -> if (targetGenre in setOf(FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.VOLCA_METALLIC)) FmAlgorithm.CROSS_FB_METAL
+                    else if (targetGenre == FmDrumGenre.GABBER_DIST_FM) FmAlgorithm.RING_MOD_12_3
+                    else FmAlgorithm.PARALLEL_23_1
+                requested == FmDrumGenre.AMAPIANO_LOG -> FmAlgorithm.DUAL_STACK_43_21
                 isZapPerc -> FmAlgorithm.SERIAL_3_2_1
                 else -> FmAlgorithm.Y_BRANCH_3_TO_12
             },
@@ -1218,6 +1238,14 @@ object FmKitGenerator {
                 isZapPerc -> random.nextDouble(20.0, 32.0).toFloat()
                 else -> random.nextDouble(9.0, 18.0).toFloat()
             },
+            modPitchSweepSemi = when {
+                targetGenre == FmDrumGenre.DANCEHALL_90S -> 14f
+                requested == FmDrumGenre.AMAPIANO_LOG -> -9f
+                targetGenre == FmDrumGenre.FS1R_FORMANT -> 12f
+                else -> 0f
+            },
+            formantMix = if (targetGenre == FmDrumGenre.FS1R_FORMANT) 0.45f else 0f,
+            vactrolLpg = if (targetGenre == FmDrumGenre.WEST_COAST_FM) 0.65f else 0f,
             pitchDecayMs = if (isZapPerc) random.nextDouble(24.0, 54.0).toFloat() else random.nextDouble(20.0, 42.0).toFloat(),
             filterEnvSemi = if (isZapPerc) 18f else 10f,
             filterDecayMs = 75f,

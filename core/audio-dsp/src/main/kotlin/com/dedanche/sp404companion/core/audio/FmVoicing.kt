@@ -1,6 +1,6 @@
 package com.dedanche.sp404companion.core.audio
 
-enum class FmPadParameter { ALGORITHM, FILTER, WAVE, ATTACK, END, RATIO, FIXED, INDEX, SHELL, WIRES }
+enum class FmPadParameter { ALGORITHM, FILTER, WAVE, ATTACK, END, RATIO, FIXED, INDEX, SHELL, WIRES, FORMANT, LPG, MOD_GLIDE }
 
 fun FmDrumPatch.operatorShape(operator: Int): FmOperatorShape = (when (operator) {
     1 -> operator1

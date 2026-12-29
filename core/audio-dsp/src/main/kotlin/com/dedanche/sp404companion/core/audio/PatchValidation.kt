@@ -80,7 +80,7 @@ fun FmDrumPatch.validated(): FmDrumPatch {
         feedback, pitchSweepSemi, pitchDecayMs, noiseMix, noiseDecayMs, noiseHpHz, toneHz,
         resonance, drive, attackMs, transientPunch, level, phaseStartDeg, filterEnvSemi, filterDecayMs, fbDecayMs, modAttackMs,
         op4Ratio, op4Index, op4DecayMs, mod1FixedHz, mod2FixedHz,
-        opDetuneCents, transientIndexBoost
+        opDetuneCents, transientIndexBoost, modPitchSweepSemi, formantMix, vactrolLpg
     )
     return copy(
         carrierHz = carrierHz.coerceIn(28f, 12000f),
@@ -113,6 +113,9 @@ fun FmDrumPatch.validated(): FmDrumPatch {
         op4DecayMs = op4DecayMs.coerceIn(2f, 600f),
         mod1FixedHz = mod1FixedHz.coerceIn(0f, 16000f),
         mod2FixedHz = mod2FixedHz.coerceIn(0f, 16000f),
+        modPitchSweepSemi = modPitchSweepSemi.coerceIn(-36f, 48f),
+        formantMix = formantMix.coerceIn(0f, 1f),
+        vactrolLpg = vactrolLpg.coerceIn(0f, 1f),
         chordSemitones = normalizedFmChordSteps(chordSemitones),
         opDetuneCents = opDetuneCents.coerceIn(0f, 35f),
         transientIndexBoost = transientIndexBoost.coerceIn(0f, 1f),

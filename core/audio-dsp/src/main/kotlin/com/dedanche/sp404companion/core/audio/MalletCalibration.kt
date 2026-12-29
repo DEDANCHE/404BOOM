@@ -35,6 +35,7 @@ internal object MalletCalibration {
     private val softXylo = Curve(527.3f, 1582f, 3169.9f, 755f, 240f, 110f, 0.04f)
     private val box = Curve(824.7f, 1397.5f, 2274.9f, 785f, 335f, 360f, 1.24f)
     private val celesta = Curve(155.3f, 392.6f, 1110.4f, 2080f, 2060f, 1680f, 0.09f)
+    private val handpan = Curve(146.8f, 293.7f, 587.3f, 1650f, 1180f, 680f, 0.45f)
 
     // Art direction relative to the reference, not additional recorded instruments.
     private class Voicing(val curve: Curve, val sustain: Float, val contact: Float, val body: Float)
@@ -82,6 +83,11 @@ internal object MalletCalibration {
         MalletGenre.VIB_SOUL -> Voicing(hardVibe, .82f, .015f, .025f)
         MalletGenre.VIB_MOTOR_OFF -> Voicing(hardVibe, 1f, .025f, -.01f)
         MalletGenre.VIB_DARK -> Voicing(softVibe, .94f, -.025f, .04f)
+        MalletGenre.HNP_KURD -> Voicing(handpan, 1f, -.015f, .025f)
+        MalletGenre.HNP_CELTIC -> Voicing(handpan, 1.12f, .02f, .01f)
+        MalletGenre.HNP_DEEP -> Voicing(handpan, 1.24f, -.035f, .05f)
+        MalletGenre.HNP_MUTED -> Voicing(handpan, .55f, .03f, -.03f)
+        MalletGenre.HNP_AMBIENT -> Voicing(handpan, 1.38f, -.03f, .04f)
     }
 
     fun apply(style: MalletGenre, p: MalletBarPatch): MalletBarPatch {

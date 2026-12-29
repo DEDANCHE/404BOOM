@@ -114,11 +114,13 @@ object KalimbaRenderer {
 
     fun thumbModes(p: MalletBarPatch): List<ModalIdiophoneCore.Mode> {
         val rng = kotlin.random.Random(p.seed xor 0xBB67AE85.toInt())
-        val padThumpHz = 310.0 + rng.nextDouble(-35.0, 35.0)
-        val nailSnapHz = 2650.0 + rng.nextDouble(-300.0, 300.0)
+        // Smooth thumb-flesh vs. fingernail crossfade driven by hardness.
+        val nailMix = ((p.malletHardness - 0.25) / 0.65).coerceIn(0.0, 1.0)
+        val padThumpHz = 260.0 + 50.0 * (1.0 - nailMix) + rng.nextDouble(-30.0, 30.0)
+        val nailSnapHz = 2650.0 + 1150.0 * nailMix + rng.nextDouble(-300.0, 300.0)
         return listOf(
-            ModalIdiophoneCore.Mode(padThumpHz, 0.016, 0.085 + 0.035 * (1.0 - p.malletHardness)),
-            ModalIdiophoneCore.Mode(nailSnapHz, 0.0042, 0.022 + 0.055 * p.malletHardness)
+            ModalIdiophoneCore.Mode(padThumpHz, 0.017, 0.072 + 0.058 * (1.0 - nailMix)),
+            ModalIdiophoneCore.Mode(nailSnapHz, 0.0038 + 0.0012 * (1.0 - nailMix), 0.014 + 0.068 * nailMix)
         )
     }
 
@@ -158,14 +160,8 @@ object KalimbaRenderer {
         }
     }
 
-    private fun softRect(x: Double): Double {
-        val eps = 0.002
-        return (0.5 * (x + sqrt(x * x + eps * eps)) - 0.5 * eps).coerceAtLeast(0.0)
-    }
-
     fun render(p: MalletBarPatch, velocity: Int, rate: Int, checked: () -> Unit): ShortArray {
         val sr = rate * 2
-        val dt = 1.0 / sr
         val vel = velocity.coerceIn(1, 127) / 127.0
         val velGain = 0.30 + 0.70 * vel.pow(1.22)
         val hard = (p.malletHardness * (0.42 + 0.58 * vel)).coerceIn(0.05, 1.0)
@@ -190,19 +186,9 @@ object KalimbaRenderer {
         val release = MalletRelease(p, sr)
         val lastStrikeSec = if (roll) rollStarts[3].toDouble() / sr else 0.0
 
-        // Mbira bottle-cap / snail-shell buzz state
-        val useBuzz = p.buzzAmount > 0.005f
-        val buzzRng = kotlin.random.Random(p.seed xor 0x7F4A7C15)
-        val buzzBodyBpf = if (useBuzz) ResonantSvf((920.0 + p.fundamentalHz * 1.35).coerceIn(780.0, 2600.0), 1.85, sr) else null
-        val buzzAirBpf = if (useBuzz) ResonantSvf((2350.0 + p.fundamentalHz * 1.55).coerceIn(1850.0, 4600.0), 1.35, sr) else null
-        val buzzAtkAlpha = 1.0 - exp(-dt / 0.0018)
-        val buzzRelAlpha = 1.0 - exp(-dt / 0.018)
-        val buzzNoiseAlpha = 1.0 - exp(-2.0 * PI * 3600.0 / sr)
-        val buzzFlutterAlpha = 1.0 - exp(-2.0 * PI * 38.0 / sr)
-        val noiseRateScale = sqrt(sr / 96000.0)
-        var buzzEnvTrack = 0.0
-        var buzzNoiseLp = 0.0
-        var buzzFlutter = 0.0
+        // Mbira bottle-cap / snail-shell unilateral membrane buzz
+        val mbiraBuzz = MirlitonMembraneBuzz(sr, p.fundamentalHz.toDouble(), p.buzzAmount.toDouble(), p.buzzThreshold.toDouble(), p.seed, isMbira = true)
+        val glide = ImpactPitchGlide(sr, p.fundamentalHz.toDouble(), 7.0 * hard * vel * vel, 0.024, 0.14 * hard * vel)
 
         val tail = PercussionRenderTail(rate, t60 / ln(1000.0), lastStrikeSec, 6.0)
         val frames = MalletBarSynth.frameBudget(rate, tail.maxFrames)
@@ -215,6 +201,7 @@ object KalimbaRenderer {
         val registerGain = 10.0.pow(regNorm * (0.4 + 1.1 * (1.0 - vel)) / 20.0)
         val tone = ResonantSvf(p.toneHz.toDouble(), p.resonance.toDouble(), sr)
 
+        glide.trigger(if (roll) 0.52 else 1.0)
         var used = frames
         var strikeIdx = 0
         for (i in 0 until frames * 2) {
@@ -222,6 +209,7 @@ object KalimbaRenderer {
             if (i and 1023 == 0) checked()
             if (roll && strikeIdx < 3 && i >= rollStarts[strikeIdx + 1]) {
                 strikeIdx++
+                glide.trigger(0.62 + 0.10 * strikeIdx)
             }
             val k = i - rollStarts[strikeIdx]
             val excitation = if (k in 0 until contact) pulses[strikeIdx][k] else 0.0
@@ -231,31 +219,10 @@ object KalimbaRenderer {
             val boxOut = body.step(excitation)
             val thumbOut = thumb.step(actionPulse) * (if (dead) 1.35 else 1.0)
 
-            val mbiraOut = if (useBuzz) {
-                val pressure = (tineOut * 0.95 + boxOut * 0.75 + thumbOut * 0.35) * (0.55 + 0.45 * vel)
-                val absP = abs(pressure)
-                val alpha = if (absP > buzzEnvTrack) buzzAtkAlpha else buzzRelAlpha
-                buzzEnvTrack += alpha * (absP - buzzEnvTrack)
-                val normTrack = buzzEnvTrack * 2.5
-                val thresh = p.buzzThreshold * 0.50
-                val rawGate = ((normTrack - thresh) / (thresh * 1.15 + 0.05)).coerceIn(0.0, 1.0)
-                val gated = if (rawGate <= 1e-4) {
-                    0.0
-                } else {
-                    buzzFlutter += buzzFlutterAlpha * (buzzRng.nextDouble(-1.0, 1.0) * noiseRateScale - buzzFlutter)
-                    buzzNoiseLp += buzzNoiseAlpha * (buzzRng.nextDouble(-1.0, 1.0) * noiseRateScale - buzzNoiseLp)
-                    val normFlutter = (buzzFlutter * 18.0).coerceIn(-1.0, 1.0)
-                    val gap = 0.016 + normFlutter * 0.009
-                    val posSnap = softRect(pressure - gap)
-                    val negSnap = softRect(-pressure - gap * 2.2)
-                    val contactWave = posSnap - 0.35 * negSnap + 0.58 * (posSnap * posSnap * 5.0)
-                    val buzzHarm = FastDspMath.fastTanh(contactWave * (10.0 + p.buzzAmount * 16.0))
-                    (buzzHarm * (0.94 + 0.12 * normFlutter) + buzzNoiseLp * absP * 0.18) * rawGate.pow(1.5)
-                }
-                (buzzBodyBpf!!.processBandPass(gated) * 0.76 + buzzAirBpf!!.processBandPass(gated) * 0.24) * p.buzzAmount * 1.75
-            } else 0.0
+            val pressure = (tineOut * 0.95 + boxOut * 0.75 + thumbOut * 0.35) * (0.55 + 0.45 * vel)
+            val mbiraOut = mbiraBuzz.step(pressure)
 
-            val raw = tineOut + boxOut + thumbOut + mbiraOut
+            val raw = tineOut + boxOut + thumbOut + mbiraOut + glide.step()
             val frame = i / 2
             if (post.step(i, tone.process(raw), tail.fade(frame) * p.level * velGain * registerGain)) {
                 if (out.isNotEmpty()) out[frame] = (post.outputSample * 32767).roundToInt().coerceIn(-32767, 32767).toShort()

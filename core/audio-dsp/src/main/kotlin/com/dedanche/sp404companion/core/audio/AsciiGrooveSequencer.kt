@@ -374,6 +374,25 @@ object AsciiGrooveSequencer {
         )
     )
 
+    private val SDSV_GROOVE = GroovePattern("SIMMONS SDS-V", 50, listOf(
+        listOf(2, 4, 15),   // 1 Hex Bass Drum + Closed Hat + Crash
+        listOf(5),          // 2 Tight Hat
+        listOf(4),          // 3 Closed Hat
+        listOf(5, 7),       // 4 Tight Hat + Rim Clack
+        listOf(2, 3, 4),    // 5 Hex Bass Drum + Hex Snare + Closed Hat
+        listOf(5),          // 6 Tight Hat
+        listOf(6),          // 7 Open Hat
+        listOf(5, 1),       // 8 Tight Hat + Laser Zap
+        listOf(2, 4),       // 9 Hex Bass Drum + Closed Hat
+        listOf(5),          // 10 Tight Hat
+        listOf(2, 4),       // 11 Syncopated Kick + Closed Hat
+        listOf(5, 8),       // 12 Tight Hat + Hex Clap
+        listOf(3, 10),      // 13 Hex Snare + High Tom (220 Hz)
+        listOf(13),         // 14 Mid Tom (165 Hz)
+        listOf(9),          // 15 Low Tom (110 Hz)
+        listOf(14, 6)       // 16 Floor Tom (73.4 Hz) + Open Hat
+    ))
+
     private val UKG_2STEP_GROOVE = GroovePattern(
         name = "UKG 2-STEP",
         swingPercent = 58,
@@ -722,6 +741,17 @@ object AsciiGrooveSequencer {
     )
 
     // Original 16-step auditions. Leave space for the low bars to ring.
+    private val HANDPAN_GROOVE = GroovePattern(
+        name = "HANDPAN",
+        swingPercent = 54,
+        steps = listOf(
+            listOf(0), emptyList(), listOf(4), emptyList(),
+            listOf(2), emptyList(), listOf(5), listOf(7),
+            listOf(0), listOf(3), emptyList(), listOf(6),
+            listOf(1), emptyList(), listOf(4), emptyList()
+        )
+    )
+
     private val MALLET_BASS_GROOVE = GroovePattern("BASS MARIMBA", 54, listOf(
         listOf(0), emptyList(), emptyList(), listOf(4),
         emptyList(), emptyList(), listOf(2), emptyList(),
@@ -1120,6 +1150,8 @@ object AsciiGrooveSequencer {
                 malletNotes ?: MusicalScale.NATURAL_MINOR.generateNotes(malletRootNote),
                 malletRootNote
             )
+            MalletGenre.HNP_KURD, MalletGenre.HNP_CELTIC, MalletGenre.HNP_DEEP,
+            MalletGenre.HNP_MUTED, MalletGenre.HNP_AMBIENT -> HANDPAN_GROOVE
             else -> MALLET_MELODY_GROOVE
         }
         if (activeTab == VintageDrumSynth.TAB) {
@@ -1154,6 +1186,7 @@ object AsciiGrooveSequencer {
                 KitFlavor.HARDGROOVE -> HARDGROOVE
                 KitFlavor.TRANCE -> FOUR_FLOOR_GROOVE.copy(name = "TRANCE", swingPercent = 50)
                 KitFlavor.BREAKS -> BREAKS_GROOVE
+                KitFlavor.SDSV_CLASSIC, KitFlavor.SDSV_ELECTRO, KitFlavor.SDSV_SYNTHWAVE, KitFlavor.SDSV_INDUSTRIAL -> SDSV_GROOVE
                 KitFlavor.TR808_CLASSIC, KitFlavor.TR808_FACTORY, KitFlavor.TR808_SHORT,
                 KitFlavor.TR909_CLASSIC, KitFlavor.TR909_FACTORY,
                 KitFlavor.HOUSE_909, KitFlavor.DETROIT_TECHNO, KitFlavor.FRENCH_HOUSE, KitFlavor.HARDCORE_909, KitFlavor.TECH_HOUSE_GROOVE, KitFlavor.TECHNO_CLUB, KitFlavor.ACID_RAVE, KitFlavor.ELECTRO_808, KitFlavor.SYNTHWAVE_80S, KitFlavor.MIAMI_BASS,

@@ -5,6 +5,7 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -19,7 +20,7 @@ class CoupledMalletModes(
 ) {
     private val barMode = Resonance(sampleRate, barHz, barT60)
     private val tubeMode = Resonance(sampleRate, tubeHz, tubeT60)
-    private val halfKick = (2.0 * PI) * (2.0 * PI) * sqrt(barHz * tubeHz) * couplingHz / sampleRate
+    private val halfKick = 0.5 * (2.0 * PI) * (2.0 * PI) * sqrt(barHz * tubeHz) * couplingHz / sampleRate
     private val intoBar = halfKick / barMode.frequency
     private val intoTube = halfKick / tubeMode.frequency
 
@@ -70,3 +71,28 @@ fun malletContactForce(duration: Double, sampleRate: Int): DoubleArray {
 }
 
 fun malletTubeT60(hz: Double, q: Double): Double = (ln(1000.0) * q / (PI * hz)).coerceIn(0.012, 0.65)
+
+/** Hertzian contact force with velocity-dependent duration compression (duration ∝ v^-0.20). */
+fun malletHertzianContact(
+    duration: Double,
+    sampleRate: Int,
+    velocity: Double,
+    exponent: Double = 1.5
+): DoubleArray {
+    require(duration.isFinite() && duration > 0 && sampleRate > 0)
+    val effDur = (duration * velocity.coerceIn(0.08, 1.0).pow(-0.20)).coerceIn(0.00004, 0.0065)
+    val len = ceil(effDur * sampleRate).toInt().coerceAtLeast(3)
+    val out = DoubleArray(len)
+    var sum = 0.0
+    for (k in 0 until len) {
+        val u = (k + 0.5) / len
+        val v = sin(PI * u).coerceAtLeast(0.0).pow(exponent)
+        out[k] = v
+        sum += v
+    }
+    if (sum > 1e-12) {
+        val inv = 1.0 / sum
+        for (k in out.indices) out[k] *= inv
+    }
+    return out
+}

@@ -506,6 +506,9 @@ internal fun FmPadTimbreControls(
         FmAlgorithm.DUAL_CARRIER_1_2 -> "DUAL"
         FmAlgorithm.Y_BRANCH_3_TO_12 -> "Y"
         FmAlgorithm.RING_MOD_12_3 -> "RING"
+        FmAlgorithm.DUAL_STACK_43_21 -> "STK"
+        FmAlgorithm.PARALLEL_4_CARRIER -> "ADD"
+        FmAlgorithm.CROSS_FB_METAL -> "XFB"
     }
     val stages = if (patch.refined) patch.filterStages == 2 else patch.resonance > 1.65f || abs(patch.filterEnvSemi) > 8f
     fun value(v: Float): String = "%.2f".format(Locale.ROOT, v).trimEnd('0').trimEnd('.')
@@ -528,6 +531,16 @@ internal fun FmPadTimbreControls(
         PadTimbreControl("[SHELL ${((patch.snareShellGain ?: .66f) * 100).roundToInt()}%]", fg, dim, editable, { onCycle(FmPadParameter.SHELL, operator) })
         PadTimbreControl("[WIRES ${((patch.snareWireGain ?: 1f) * 100).roundToInt()}%]", fg, dim, editable, { onCycle(FmPadParameter.WIRES, operator) })
     }
+    PadTimbreControl("[FRM ${(patch.formantMix * 100f).roundToInt()}%]",
+        if (patch.formantMix > 0.01f) accent else fg, if (patch.formantMix > 0.01f) accent else dim,
+        editable, { onCycle(FmPadParameter.FORMANT, operator) })
+    PadTimbreControl("[LPG ${(patch.vactrolLpg * 100f).roundToInt()}%]",
+        if (patch.vactrolLpg > 0.01f) accent else fg, if (patch.vactrolLpg > 0.01f) accent else dim,
+        editable, { onCycle(FmPadParameter.LPG, operator) })
+    val gld = if (patch.modPitchSweepSemi == 0f) "OFF" else "%+.0fst".format(Locale.ROOT, patch.modPitchSweepSemi)
+    PadTimbreControl("[GLD $gld]",
+        if (patch.modPitchSweepSemi != 0f) accent else fg, if (patch.modPitchSweepSemi != 0f) accent else dim,
+        editable, { onCycle(FmPadParameter.MOD_GLIDE, operator) })
 }
 
 @Composable

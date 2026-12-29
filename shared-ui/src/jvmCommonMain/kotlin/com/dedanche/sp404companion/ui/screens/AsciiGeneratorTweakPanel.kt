@@ -240,6 +240,14 @@ fun AsciiGeneratorTweakPanel(
                         onCycleMalletArticulation = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadMalletArticulation()
+                        },
+                        onCycleMalletStage = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadMalletStage()
+                        },
+                        onCycleMalletGliss = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadMalletGliss()
                         }
                     )
 
