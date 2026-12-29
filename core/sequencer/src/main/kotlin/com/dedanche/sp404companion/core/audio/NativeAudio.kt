@@ -1,7 +1,8 @@
 package com.dedanche.sp404companion.core.audio
 
 object NativeAudio {
-    val isAvailable: Boolean get() = NativeBoomLibrary.isAvailable
+    // Direct JNI calls such as create() must also initialize the shared loader.
+    val isAvailable: Boolean = NativeBoomLibrary.isAvailable
 
     external fun create(): Long
     external fun destroy(handle: Long)

@@ -312,7 +312,8 @@ class SynthesisPipelineTest {
         val admitted = CountDownLatch(1)
         val release = CountDownLatch(1)
         val owner = thread(isDaemon = true) {
-            AudioRenderWorkers.mapIndexed(listOf(Unit)) { _, _ ->
+            // Both batches must enter admission. Smaller jobs intentionally bypass it.
+            AudioRenderWorkers.mapIndexed((0..3).toList()) { _, _ ->
                 admitted.countDown()
                 release.await()
             }
@@ -322,13 +323,18 @@ class SynthesisPipelineTest {
             val caller = CompletableDeferred<Thread>()
             val obsolete = launch(Dispatchers.IO) {
                 caller.complete(Thread.currentThread())
-                shapeBank(listOf(KitPad(0, "Cancelled", shortArrayOf(123))), KitDynamicsMode.HARD_127,
-                    TailLimitMode.FULL, 1, MasterColorMode.CLEAN)
+                shapeBank(List(4) { KitPad(it, "Cancelled", shortArrayOf(123)) }, KitDynamicsMode.HARD_127,
+                    TailLimitMode.FULL, 1, MasterColorMode.CLEAN,
+                    onPadReady = { fail("Queued bank rendered before admission") })
             }
             withTimeout(5_000) {
                 val waiting = caller.await()
-                while (waiting.state != Thread.State.WAITING) delay(1)
+                while (waiting.state != Thread.State.WAITING) {
+                    assertTrue("Bank exited before cancellation", obsolete.isActive)
+                    delay(1)
+                }
                 obsolete.cancelAndJoin()
+                assertTrue(obsolete.isCancelled)
                 assertTrue(owner.isAlive)
             }
         } finally {
