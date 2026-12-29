@@ -19,9 +19,13 @@ class MalletPreviewSample private constructor(
     override val bytes: Long get() = super.bytes + if (ownsPcm) pcm.size * 2L else 0L
 
     companion object {
-        private const val strikeFrames = 3072
-        private const val variants = 6
-        private val velocities = intArrayOf(46, 82, 120)
+        private const val strikeFrames = 2048
+        private const val rotations = 4
+        // Layer-major layout shared with AudioCore.h. Only the attacks are duplicated.
+        private val velocities = intArrayOf(15, 43, 71, 99, 127)
+        private val variants = velocities.size * rotations
+        private val hardness = floatArrayOf(-.038f, .021f, -.012f, .043f)
+        private val positions = floatArrayOf(.012f, -.024f, .029f, -.008f)
 
         fun patch(pad: KitPad): MalletBarPatch? =
             pad.malletPatch?.takeIf { it.refined && pad.renderRecipe != null && pad.stereoPcm == null }
@@ -45,6 +49,8 @@ class MalletPreviewSample private constructor(
             val reference = rms(frames) { pcm[it] / 32768.0 }
             fun renderAttack(strike: MalletBarPatch, velocity: Int): FloatArray = SynthesisRenderProfile.at(recipe.profile) {
                 val master = MalletBarSynth.renderPreviewAttack(strike, velocity, frames + PREVIEW_ATTACK_LOOKAHEAD, checkCancelled)
+                // Shape both the RMS reference and every strike before color and downsampling.
+                KitShaper.contour(master, pad, recipe, OfflineRenderRate.HIGH, checkCancelled)
                 val colored = MasterColorProcessor.processFloat(master, recipe.masterColor, OfflineRenderRate.HIGH, checkCancelled)
                 ExportRateConverter.halfRate(colored, 1, checkCancelled)
             }
@@ -53,17 +59,19 @@ class MalletPreviewSample private constructor(
             val referenceGain = (reference / baseRms).coerceIn(0.12, 4.0)
             val attacks = ShortArray(frames * variants)
             for ((layer, velocity) in velocities.withIndex()) {
-                for (alternate in 0..1) {
-                    val direction = if (alternate == 0) -1f else 1f
+                // Undo the renderer's gain curve before native velocity scaling.
+                val gain = (referenceGain * liveVelocityGain(120) / liveVelocityGain(velocity)).coerceIn(.12, 4.0)
+                for (alternate in 0 until rotations) {
+                    // Keep the seed aligned across velocity layers for coherent interpolation.
                     val strike = dry.copy(
-                        malletHardness = dry.malletHardness + direction * 0.035f,
-                        strikePosition = dry.strikePosition + direction * 0.021f
+                        malletHardness = dry.malletHardness + hardness[alternate],
+                        strikePosition = dry.strikePosition + positions[alternate],
+                        seed = dry.seed xor (alternate * 0x1742D5),
+                        bodySeed = dry.cabinetSeed
                     )
                     checkCancelled()
                     val colored = renderAttack(strike, velocity)
-                    val velocityGain = liveVelocityGain(velocity) / liveVelocityGain(120)
-                    val gain = (referenceGain * velocityGain).coerceIn(0.12, 4.0)
-                    val offset = (layer * 2 + alternate) * frames
+                    val offset = (layer * rotations + alternate) * frames
                     for (i in 0 until minOf(frames, colored.size)) {
                         attacks[offset + i] = (colored[i] * gain * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
                     }

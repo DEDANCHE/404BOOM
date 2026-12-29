@@ -101,6 +101,12 @@ object PadPatchStorage {
         val json = data.optJSONObject(key) ?: return null
         val tree = JsonParser.parseString(json.toString())
         if (!tree.isJsonObject) return null
+        if (type == MalletBarPatch::class.java) {
+            if (json.optInt("renderVersion", -1) != MalletBarSynth.REFINED_VERSION) return null
+            if (!json.has("stagePosition") || json.optJSONArray("glissSteps")?.length() != 4) return null
+            val material = MalletMaterial.entries.firstOrNull { it.name == json.optString("material") } ?: return null
+            if (material.instrument.name != json.optString("instrument")) return null
+        }
         if (type == VintageDrumPatch::class.java) {
             val vintage = tree.asJsonObject
             vintage.get("saturation")?.takeIf { !vintage.has("drive") }?.let { vintage.add("drive", it) }

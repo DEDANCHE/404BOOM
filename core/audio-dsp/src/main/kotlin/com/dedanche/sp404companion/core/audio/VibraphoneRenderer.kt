@@ -6,13 +6,9 @@ import kotlin.math.*
  * Independent physical-modeling Vibraphone (`VIB`) voice:
  * arch-tuned aluminum bars (`1 : 4.00 : ~9.8 : 17.5`, tapering to `~3.69x` in upper octave),
  * soft cord/yarn mallet contact, quarter-wave resonator tubes with motorized butterfly-valve
- * tremolo (`motorHz`), and 7 styles (Concert, Jazz, Soul, MotorOff, Bright, Dark, Muted).
+ * tremolo (`motorHz`), and 5 styles (Concert, Jazz, Soul, MotorOff, Dark).
  */
 object VibraphoneRenderer {
-    const val MOTOR_ON_TAG = 1.005f
-
-    fun mutateMotorTag(current: Float, offset: Float): Float =
-        if (current < MOTOR_ON_TAG) current else (current + offset).coerceAtLeast(MOTOR_ON_TAG)
     fun patch(
         style: MalletGenre,
         hz: Float,
@@ -31,14 +27,12 @@ object VibraphoneRenderer {
             MalletGenre.VIB_DARK -> floatArrayOf(2700f, 0.18f, 0.68f, 3900f, 0.38f, 6.6f, 0.07f)
             else -> floatArrayOf(2400f, 0.42f, 0.58f, 9600f, 0.22f, 5.8f, 0.05f) // VIB_CONCERT
         }
-        // Encode motor speed lightly in resonatorDetune (1.0 = motor off, 1.014..1.036 = slow..fast paddle tremolo)
-        val motorTag = when (style) {
-            MalletGenre.VIB_MOTOR_OFF -> 1.00f
-            MalletGenre.VIB_DARK -> 1.014f
-            MalletGenre.VIB_CONCERT -> 1.018f
-            MalletGenre.VIB_JAZZ -> 1.024f
-            MalletGenre.VIB_SOUL -> 1.036f
-            else -> 1.018f
+        val speed = when (style) {
+            MalletGenre.VIB_MOTOR_OFF -> 0f
+            MalletGenre.VIB_DARK -> 2.52f
+            MalletGenre.VIB_JAZZ -> 4.32f
+            MalletGenre.VIB_SOUL -> 6.48f
+            else -> 3.24f
         }
         val strikeBase = when (style) {
             MalletGenre.VIB_DARK -> 0.43f
@@ -51,7 +45,8 @@ object VibraphoneRenderer {
             malletHardness = v[1] + regNorm * 0.08f + hardnessOffset,
             resonatorMix = (v[2] - regNorm * 0.12f).coerceAtLeast(0.10f),
             resonatorQ = (v[5] - regNorm * 0.8f).coerceAtLeast(2.0f),
-            resonatorDetune = motorTag,
+            resonatorDetune = 1f,
+            vibMotorHz = speed,
             buzzAmount = 0f,
             buzzThreshold = 0.16f,
             toneHz = v[3] + regNorm * 1800f,
@@ -109,8 +104,7 @@ object VibraphoneRenderer {
     }
 
     fun tubeModes(p: MalletBarPatch): List<ModalIdiophoneCore.Mode> {
-        val tubeHz = if (p.refined) p.fundamentalHz * p.resonatorDetune.toDouble()
-        else p.fundamentalHz.toDouble().coerceIn(85.0, 2400.0)
+        val tubeHz = p.fundamentalHz * p.resonatorDetune.toDouble()
         val regAtten = (1.0 - (ln(p.fundamentalHz / 174.61) / ln(2.0)).coerceIn(0.0, 2.5) * 0.24).coerceIn(0.40, 1.0)
         val rng = kotlin.random.Random(p.cabinetSeed xor 0x6A09E667)
         val frameHz = 240.0 + rng.nextDouble(-20.0, 20.0)
@@ -164,19 +158,16 @@ object VibraphoneRenderer {
         val tubes = tubeModes(p)
         val barMode = bars.first()
         val tubeMode = tubes.first()
-        val coupled = if (p.refined && p.resonatorMix > 0f) CoupledMalletModes(
+        val coupled = if (p.resonatorMix > 0f) CoupledMalletModes(
             sr, barMode.hz, barMode.t60, tubeMode.hz, tubeMode.t60,
             barMode.hz * (0.002 + 0.014 * p.resonatorMix)
         ) else null
-        val bank = ModalIdiophoneCore(sr, if (coupled == null) bars else bars.drop(1))
+        val bank = ModalIdiophoneCore(sr, p.withNeighbors(if (coupled == null) bars else bars.drop(1)))
         val tube = ModalIdiophoneCore(sr, if (coupled == null) tubes else tubes.drop(1))
         val mech = ModalIdiophoneCore(sr, cordMalletModes(p))
 
-        // Motorized butterfly-valve tremolo decoded from resonatorDetune tag (0 Hz when motor off / dead stroke)
-        val motorDelta = (p.resonatorDetune - 1.0f).coerceAtLeast(0f)
-        val motorHz = if (p.refined) p.motorHz.toDouble() else if (dead || p.resonatorDetune < MOTOR_ON_TAG) 0.0 else (motorDelta * 180.0).coerceIn(2.2, 8.5)
-        val motorInc = motorHz / sr
-        val motorDepth = if (p.refined) p.motorDepth.toDouble() else if (motorHz > 0.0) (0.38 + 0.34 * p.resonatorMix).coerceIn(0.25, 0.72) else 0.0
+        val motorInc = p.motorHz.toDouble() / sr
+        val motorDepth = p.motorDepth.toDouble()
         var motorPhase = ((p.cabinetSeed and 63) / 63.0 - 0.5) * 0.14
         if (motorPhase < 0.0) motorPhase += 1.0
         val motorStepRad = 2.0 * PI * motorInc
@@ -189,19 +180,14 @@ object VibraphoneRenderer {
         val duration = ((0.00016 + 0.00062 * (1.0 - hard)) * (1.0 - 0.15 * regNorm) * (1.0 + 0.45 * (1.0 - vel))).coerceIn(0.00014, 0.0012)
         val force = contactForce(duration, sr)
         val contact = force.size
+        val pulses = p.contacts(force, hard, if (p.articulation == MalletArticulation.ROLL) 4 else 1)
 
         val roll = p.articulation == MalletArticulation.ROLL
-        val rollRng = kotlin.random.Random(p.seed xor 0x3C6EF372)
         val rollStepSec = (0.058 - 0.005 * regNorm).coerceIn(0.044, 0.062)
-        val rollStarts = if (roll) intArrayOf(
-            0,
-            ((rollStepSec + rollRng.nextDouble(-0.002, 0.002)) * sr).roundToInt(),
-            ((rollStepSec * 2.0 + rollRng.nextDouble(-0.0025, 0.0025)) * sr).roundToInt(),
-            ((rollStepSec * 3.04 + rollRng.nextDouble(-0.0025, 0.0025)) * sr).roundToInt()
-        ) else intArrayOf(0)
-        val rollStrengths = doubleArrayOf(0.50, 0.60, 0.70, 0.80)
-        val rollBright = doubleArrayOf(1.00, 0.92, 1.05, 0.97)
-        val noisePulses = Array(if (roll) 4 else 1) { malletNoise(p.seed, it, contact, sr) }
+        val rollStarts = p.rollTicks(rollStepSec, sr)
+        val noisePulses = Array(pulses.size) { malletNoise(p.seed, it, contact, sr) }
+        p.prepareActions(pulses, noisePulses, hard)
+        val release = MalletRelease(p, sr)
         val lastStrikeSec = if (roll) rollStarts[3].toDouble() / sr else 0.0
 
         val tail = PercussionRenderTail(rate, t60 / ln(1000.0), lastStrikeSec, 6.0)
@@ -224,10 +210,8 @@ object VibraphoneRenderer {
                 strikeIdx++
             }
             val k = i - rollStarts[strikeIdx]
-            val strikeGain = if (roll) rollStrengths[strikeIdx] else 1.0
-            val excitation = if (k in 0 until contact) force[k] * strikeGain else 0.0
-            val actionScale = 0.25 + 0.75 * hard
-            val actionPulse = if (k in 0 until contact) excitation * (0.42 + 0.58 * actionScale * noisePulses[strikeIdx][k]) * rollBright[strikeIdx] else 0.0
+            val excitation = if (k in 0 until contact) pulses[strikeIdx][k] else 0.0
+            val actionPulse = release.action(noisePulses[strikeIdx], k)
 
             val barBloom = if (i < bloomSamples) 0.5 * (1.0 - cos(PI * (i / bloomSamples))) else 1.0
             coupled?.step(excitation)
@@ -242,7 +226,7 @@ object VibraphoneRenderer {
                 val paddle = 0.5 * (1.0 - motorX)
                 val tubeMod = 1.0 - motorDepth * paddle
                 // Bar-to-tube acoustic radiation keeps tremolo audible (~3-5 dB) throughout the 2.5 s sustain
-                val barMod = 1.0 - (motorDepth * if (p.refined) 0.20 else 0.48) * paddle
+                val barMod = 1.0 - (motorDepth * 0.20) * paddle
                 barOut * barMod + tubeOut * tubeMod + mechOut
             } else {
                 barOut + tubeOut + mechOut

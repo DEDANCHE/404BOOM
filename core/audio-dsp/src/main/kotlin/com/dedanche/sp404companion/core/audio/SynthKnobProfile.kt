@@ -594,13 +594,10 @@ object SynthKnobBank {
     }
 
     private fun malletKnobs(p: MalletBarPatch): List<SynthKnobSpec> {
-        val isWood = p.instrument == MalletInstrument.MARIMBA ||
-            p.instrument == MalletInstrument.XYLOPHONE ||
-            p.instrument == MalletInstrument.BALAFON
-        val maxDecay = if (isWood) 5500f / ln(1000.0).toFloat() else 4000f
+        val maxDecay = if (p.instrument.usesWoodDecay()) 5500f else 4000f
         val head = listOf(
             spec("pitch", "PITCH", 55f, 3520f, "Hz", logScale = true),
-            spec("decay", "DECAY", 24f, maxDecay, "ms", logScale = true),
+            spec("decay", "T60", 24f * p.decayFactor, maxDecay, "ms", logScale = true),
             spec("tone", "TONE", 900f, 18000f, "Hz", logScale = true)
         )
         val tail = when {
@@ -879,7 +876,7 @@ object SynthKnobBank {
         pad.malletPatch?.let { p ->
             return when (id) {
                 "pitch" -> p.fundamentalHz
-                "decay" -> p.decayMs
+                "decay" -> p.decayT60Ms
                 "tone" -> p.toneHz
                 "mlt.motor" -> p.motorSettingHz
                 "mlt.mdep" -> p.motorSettingDepth * 100f
@@ -1230,16 +1227,12 @@ object SynthKnobBank {
         pad.malletPatch?.let { p ->
             val q = when (specId) {
                 "pitch" -> p.copy(fundamentalHz = value)
-                "decay" -> p.copy(decayMs = value)
+                "decay" -> p.copy(decayMs = value / p.decayFactor)
                 "tone" -> p.copy(toneHz = value)
                 "mlt.motor" -> p.copy(
-                    renderVersion = MalletBarSynth.REFINED_VERSION,
-                    resonatorDetune = if (!p.refined) 1f else p.resonatorDetune,
                     vibMotorHz = value
                 )
                 "mlt.mdep" -> p.copy(
-                    renderVersion = MalletBarSynth.REFINED_VERSION,
-                    resonatorDetune = if (!p.refined) 1f else p.resonatorDetune,
                     vibMotorHz = p.motorSettingHz,
                     vibMotorDepth = value / 100f
                 )
@@ -1251,7 +1244,8 @@ object SynthKnobBank {
                 "mlt.damp" -> p.copy(woodDamping = value / 100f)
                 else -> p
             }.validated()
-            return pad.copy(malletPatch = q, pcm = ShortArray(0), preserveRenderedAudio = false)
+            val name = if (specId == "pitch") p.retunedName(pad.name, q.fundamentalHz) else pad.name
+            return pad.copy(name = name, malletPatch = q, pcm = ShortArray(0), preserveRenderedAudio = false)
         }
         pad.vintageDrumPatch?.let { p ->
             val isBits = Sp12SynthBank.contains(p.presetId) || Tr626SynthBank.contains(p.presetId)

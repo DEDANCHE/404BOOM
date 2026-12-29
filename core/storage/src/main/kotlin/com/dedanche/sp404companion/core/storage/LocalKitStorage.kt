@@ -8,6 +8,7 @@ import com.dedanche.sp404companion.core.audio.ChipDrumGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumSynth
 import com.dedanche.sp404companion.core.audio.ChokeGroups
 import com.dedanche.sp404companion.core.audio.DrumHitBank
+import com.dedanche.sp404companion.core.audio.MalletBarSynth
 import com.dedanche.sp404companion.core.audio.MalletGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
@@ -494,7 +495,8 @@ class LocalKitStorage(private val filesDir: File) {
         if (manifest == null || manifest.length() == 0) return emptyList()
         val restored = runCatching { deserializePads(prefix, manifest) }.getOrDefault(emptyList())
         val incompatibleHybrid = tab == 3 && restored.any { it.kitPad.hybridPatch == null || it.kitPad.modalPatch != null }
-        val pads = if (incompatibleHybrid || (tab == VintageDrumSynth.TAB && restored.any { it.kitPad.vintageDrumPatch == null })) {
+        val incompatibleMallet = tab == MalletBarSynth.TAB && restored.any { it.kitPad.malletPatch?.refined != true }
+        val pads = if (incompatibleMallet || incompatibleHybrid || (tab == VintageDrumSynth.TAB && restored.any { it.kitPad.vintageDrumPatch == null })) {
             emptyList()
         } else restored
         unreadableBanks = if (pads.size == 16) unreadableBanks - tab else unreadableBanks + tab

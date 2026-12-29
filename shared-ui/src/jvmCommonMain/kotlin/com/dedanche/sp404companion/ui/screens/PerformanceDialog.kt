@@ -155,7 +155,7 @@ internal fun PerformanceDialog(
                         stage("ATTACK", recipe.attackDb) { recipe.copy(attackDb = it) }
                         stage("BODY", recipe.bodyDb) { recipe.copy(bodyDb = it) }
                         stage("TAIL", recipe.tailDb) { recipe.copy(tailDb = it) }
-                        keys {
+                        if (pad.malletPatch == null) keys {
                             keyButton("KIT BALANCE", recipe.ensembleBalance, available) {
                                 contour(recipe.copy(ensembleBalance = !recipe.ensembleBalance))
                             }

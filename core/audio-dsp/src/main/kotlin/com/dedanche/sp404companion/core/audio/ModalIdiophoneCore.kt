@@ -13,21 +13,28 @@ class ModalIdiophoneCore(sampleRate: Int, modes: List<Mode>) {
     private val y1: DoubleArray
     private val y2: DoubleArray
     private val count: Int
-    private var silent = true
+    private val expiry: IntArray
+    private var running = 0
+    private var quietTicks = 0
 
     init {
-        val active = modes.mapNotNull { m ->
+        val ordered = ArrayList<Mode>(modes.size)
+        for (m in modes) {
             require(m.hz.isFinite() && m.hz > 0 && m.t60.isFinite() && m.t60 > 0 && m.gain.isFinite())
-            if (m.hz >= sampleRate * 0.45 || abs(m.gain) <= 1e-12) null else m
+            if (m.hz < sampleRate * .45 && abs(m.gain) > 1e-12) ordered.add(m)
         }
-        count = active.size
+        // Longest first so we can drop a contiguous suffix without scanning silent modes.
+        ordered.sortByDescending { it.t60 }
+        count = ordered.size
+        expiry = IntArray(count)
         a = DoubleArray(count)
         b = DoubleArray(count)
         gain = DoubleArray(count)
         y1 = DoubleArray(count)
         y2 = DoubleArray(count)
         for (i in 0 until count) {
-            val m = active[i]
+            val m = ordered[i]
+            expiry[i] = ceil(m.t60 * sampleRate * 2.2).toInt()
             val w = 2 * PI * m.hz / sampleRate
             val r = exp(-ln(1000.0) / (sampleRate * m.t60))
             // Normalize impulse response peak envelope independently of sample rate.
@@ -38,22 +45,25 @@ class ModalIdiophoneCore(sampleRate: Int, modes: List<Mode>) {
     }
 
     fun step(excitation: Double): Double {
-        if (excitation != 0.0) silent = false
-        if (silent || count == 0) return 0.0
+        if (excitation != 0.0) {
+            quietTicks = 0
+            running = count
+        } else {
+            if (running == 0) return 0.0
+            quietTicks++
+            // -132 dB after the last drive. Never truncate a zero crossing or the full pad.
+            while (running > 0 && quietTicks >= expiry[running - 1]) {
+                running--
+                y1[running] = 0.0
+                y2[running] = 0.0
+            }
+        }
         var sum = 0.0
-        var maxAbs = 0.0
-        for (i in 0 until count) {
+        for (i in 0 until running) {
             val y = a[i] * y1[i] + b[i] * y2[i] + gain[i] * excitation
             y2[i] = y1[i]
             y1[i] = y
             sum += y
-            val ay = abs(y)
-            if (ay > maxAbs) maxAbs = ay
-        }
-        if (excitation == 0.0 && maxAbs < 1e-12) {
-            y1.fill(0.0)
-            y2.fill(0.0)
-            silent = true
         }
         return sum
     }

@@ -9,6 +9,7 @@ import com.dedanche.sp404companion.core.audio.HybridDrumGenre
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShaper
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
+import com.dedanche.sp404companion.core.audio.MalletGenre
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MembraneDrumGenre
 import com.dedanche.sp404companion.core.audio.MusicalScale
@@ -48,17 +49,17 @@ object KitShareCodec {
         "VA", "808", "FM", "HYB", "CHP", "ADD", "LAT", "PER",
         "BD", "SN", "CB", "HH", "HC", "PRC", "DRM", "AFR", "ASI", "MLT", "OLD"
     )
-    private val legacyShareEngines = setOf("MLT", "FM", "PRC", "OLD")
+    private val legacyShareEngines = setOf("FM", "PRC", "OLD")
     private val snapshotEngines = setOf(
         "VA", "808", "HYB", "ADD", "LAT", "AFR", "ASI",
-        "BD", "SN", "CB", "HH", "HC", "CHP"
+        "BD", "SN", "CB", "HH", "HC", "CHP", "MLT"
     ) + legacyShareEngines
 
     private fun acceptsSnapshotPatch(engineTag: String, pad: KitPad): Boolean = when (engineTag) {
         "VA" -> pad.drumPatch != null || pad.sub808Patch != null
         "808" -> pad.sub808Patch != null
         "CHP" -> pad.chipPatch != null
-        "MLT" -> pad.malletPatch != null
+        "MLT" -> pad.malletPatch?.refined == true
         "FM" -> pad.fmPatch != null
         "HYB" -> pad.hybridPatch != null && pad.modalPatch == null
         "ADD" -> pad.additivePatch != null
@@ -76,6 +77,7 @@ object KitShareCodec {
         val tag = engineTag.uppercase(Locale.ROOT)
         return when {
             tag == "MDL" || code.isBlank() -> false
+            tag == "MLT" -> code.startsWith("$SNAPSHOT_PREFIX|MLT|") && decode(code)?.padSnapshot != null
             tag !in snapshotEngines || code.startsWith("$SNAPSHOT_PREFIX|") -> true
             tag in legacyShareEngines -> code.startsWith("$PREFIX|$tag|") || code.startsWith("$LEGACY_PREFIX|$tag|")
             else -> false
@@ -154,6 +156,7 @@ object KitShareCodec {
         if (engineTag !in VALID_ENGINE_TAGS) return null
         if (exact && engineTag !in snapshotEngines) return null
         val genreName = parts[2]
+        if (engineTag == "MLT" && (!exact || MalletGenre.entries.none { it.name == genreName })) return null
         if (engineTag == "HYB" && HybridDrumGenre.entries.none { it.name == genreName }) return null
         if (engineTag == "OLD" && VintageDrumSynth.parseGenreOrNull(genreName) == null) return null
         if (engineTag == "ADD" && AdditiveDrumGenre.entries.none { it.name == genreName }) return null
@@ -210,6 +213,7 @@ object KitShareCodec {
             val patch = entry.getString("patch")
             val render = JSONObject(patch).optJSONObject("render") ?: return null
             val legacyRenderMode = !render.has("interactive")
+            if (engineTag == "MLT" && legacyRenderMode) return null
             if (!legacyRenderMode && render.get("interactive") !is Boolean) return null
             val pad = PadPatchStorage.restoreSnapshot(KitPad(index, name, ShortArray(0), muteGroup = mute), patch)
                 ?: return null

@@ -340,6 +340,21 @@ object KitShaper {
         return shapePad(pad.copy(pcm = OfflineFloatAdmission.shorts(0), stereoPcm = null, preserveRenderedAudio = false), recipe, checkCancelled, previewStandardRate = recipe.interactive)
     }
 
+    /** Isolated edits retain the original strike. Explicit rolls still use shapeKit. */
+    fun shapeEditedPad(
+        pad: KitPad, dynamics: KitDynamicsMode, tailLimit: TailLimitMode, seed: Int,
+        masterColor: MasterColorMode, previewStandardRate: Boolean = false,
+        checkCancelled: () -> Unit = {}
+    ): KitPad {
+        val recipe = pad.renderRecipe
+        if (pad.malletPatch != null && recipe != null) {
+            checkCancelled()
+            return shapePreviewPad(pad, recipe, checkCancelled, previewStandardRate = recipe.interactive)
+        }
+        return shapeKit(listOf(pad), dynamics, tailLimit, seed, masterColor,
+            previewStandardRate = previewStandardRate, checkCancelled = checkCancelled).first()
+    }
+
     private fun shapePreviewPad(
         pad: KitPad,
         recipe: PadRenderRecipe,
@@ -806,7 +821,7 @@ object KitShaper {
     }
 
     // Blend in linear gain to avoid discontinuities at the three envelope boundaries.
-    private fun contour(pcm: FloatArray, pad: KitPad, r: PadRenderRecipe, rate: Int, check: () -> Unit) {
+    internal fun contour(pcm: FloatArray, pad: KitPad, r: PadRenderRecipe, rate: Int, check: () -> Unit) {
         if (pad.vintageDrumPatch != null || pad.chipPatch != null || pad.sub808Patch != null ||
             pad.drumPatch?.rhythmModel != null) return
         val voice = pad.voice

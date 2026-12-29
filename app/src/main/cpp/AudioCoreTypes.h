@@ -108,7 +108,9 @@ struct Sample {
     uint64_t id=0;
     std::vector<float> pcm;
     std::vector<float> right;
-    static constexpr int attackLayers=6;
+    static constexpr int fmAttacks=6;
+    static constexpr int malletLayers=5, malletRotations=4;
+    static constexpr int malletAttacks=malletLayers*malletRotations;
     std::vector<float> attacks;
     size_t attackFrames=0;
     Svf tubeFilter;
@@ -116,12 +118,15 @@ struct Sample {
     float tubeQ=2.4f;
     double motorCos=1, motorSin=0;
     bool vibraphone=false;
+    bool mallet=false;
+    float stagePosition=0.f, stageWidth=0.f;
     bool fm=false;
     bool expressive=false;
     Strike strike=Strike::Generic;
     std::array<unsigned,4> rotation{}; // per sample and velocity, audio thread only
     int hat=0; // 1 open, 2 closed, 3 pedal
     std::array<unsigned,3> nextStrike{}; // audio callback only
+    unsigned malletCursor=0;
     std::atomic<int> refs{0};
     bool retired=false; // control thread only
 };

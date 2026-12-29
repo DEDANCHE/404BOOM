@@ -9,6 +9,10 @@ class Mixer {
     struct Voice {
         Sample* sample=nullptr;
         size_t pos=0, attackOffset=0;
+        size_t upperAttack=0;
+        float stageLow=0.f;
+        float layerMix=0.f, feltLow=0.f, feltHigh=1.f, handLimit=1.f;
+        bool handMute=false;
         int group=0, fade=0, fadeSpan=fadeLength;
         float gain=1, damperGain=1;
         int seqTrack=-1;
@@ -107,7 +111,11 @@ class Mixer {
         v.fade=v.fadeSpan=targetFrames;
     }
     bool start(Sample* s,int group,float gain,int track=-1,uint64_t gateEnd=0,double speed=1.) {
-        if(!s || s->pcm.empty()) {if(s)s->refs.fetch_sub(1,std::memory_order_release);return false;}
+        if(!s || s->pcm.empty() || !std::isfinite(gain) ||
+           (s->attackFrames && s->attacks.size() != s->attackFrames*(s->fm ? Sample::fmAttacks : Sample::malletAttacks))) {
+            if(s)s->refs.fetch_sub(1,std::memory_order_release);
+            return false;
+        }
         if(group>0) for(auto& v:voices)if(v.sample && v.group==group) {
             const int chokeFrames=(v.sample->hat==1 && s->hat>=2) ?
                 (s->hat==3 ? rate*8/1000 : rate*18/1000) : fadeLength;
@@ -150,6 +158,10 @@ class Mixer {
         chosen->speed=speed;
         chosen->pos=0;
         chosen->attackOffset=0;
+        chosen->upperAttack=0;
+        chosen->layerMix=chosen->feltLow=0.f;
+        chosen->feltHigh=chosen->handLimit=1.f;
+        chosen->handMute=false;
         chosen->fade=0;
         chosen->fadeSpan=fadeLength;
         chosen->damperGain=1.f;
@@ -157,7 +169,7 @@ class Mixer {
         chosen->rightGain=1.f;
         chosen->samplePosition=0.;
         chosen->contact=chosen->lowL=chosen->lowR=0.f;
-        if(s->expressive) {
+        if(s->expressive && (s->fm || !s->attackFrames)) {
             // Four velocity responses, each with a separate round-robin cursor.
             // The first full-strength hit is neutral. Pitch changes stay below four cents.
             const unsigned layer = gain<40.f/127 ? 0 : gain<72.f/127 ? 1 : gain<104.f/127 ? 2 : 3;
@@ -210,9 +222,18 @@ class Mixer {
             chosen->leftGain=seqGains[track].left;
             chosen->rightGain=seqGains[track].right;
         }
-        if(s->attackFrames>0) {
+        if(s->attackFrames>0 && s->fm) {
             const unsigned layer=gain<0.50f?0:gain<0.78f?1:2;
             chosen->attackOffset=(layer*2+(s->nextStrike[layer]++ & 1u))*s->attackFrames;
+        } else if(s->attackFrames>0) {
+            // Same physical strike in both layers. MIDI knots 15, 43, 71, 99, 127.
+            const float level=std::clamp((gain*127.f-15.f)/28.f,0.f,4.f);
+            const unsigned lo=static_cast<unsigned>(level);
+            const unsigned hi=std::min(lo+1u,4u);
+            const unsigned hit=s->malletCursor++ % Sample::malletRotations;
+            chosen->attackOffset=(lo*Sample::malletRotations+hit)*s->attackFrames;
+            chosen->upperAttack=(hi*Sample::malletRotations+hit)*s->attackFrames;
+            chosen->layerMix=level-lo;
         }
         chosen->damped=s->vibraphone && !pedalOpen;
         if(s->motorDepth>0.f) {
@@ -372,6 +393,7 @@ class Mixer {
             case Kind::Damp:
                 for(auto& v:voices) if(v.sample && v.sample->id==c.dampId && v.seqTrack<0) {
                     // Closing a pedal further may shorten a fade, never restart it.
+                    if(v.sample->mallet) v.handMute=true;
                     shortenFade(v,c.dampFrames);
                 }
                 break;
@@ -419,7 +441,7 @@ class Mixer {
             case Kind::StopSequence:stopSequence();break;
         }
     }
-    float readVoice(Voice& v, float& stereoDelta) {
+    float readVoice(Voice& v, float& stereoDelta, float* busSide=nullptr) {
         if(v.pos>=v.sample->pcm.size()){retire(v);return 0;}
         const auto& sample=*v.sample;
         const bool pitched=v.speed!=1.;
@@ -448,11 +470,14 @@ class Mixer {
             const float fracPos=static_cast<float>(pos)+fraction;
             const float t=fracPos<static_cast<float>(start)?0.f:std::min(1.f,(fracPos-static_cast<float>(start)+1.f)/blendFrames);
             const float blend=t*t*(3.f-2.f*t);
-            const size_t atkIdx=v.attackOffset+pos;
-            const float atk0=sample.attacks[atkIdx];
-            const float attack=(pitched && pos+1<sample.attackFrames)
-                ? atk0+(sample.attacks[atkIdx+1]-atk0)*fraction
-                : atk0;
+            const auto strike=[&](size_t offset) {
+                const size_t idx=offset+pos;
+                const float a=sample.attacks[idx];
+                return pitched && pos+1<sample.attackFrames
+                    ? a+(sample.attacks[idx+1]-a)*fraction : a;
+            };
+            float attack=strike(v.attackOffset);
+            if(v.layerMix>0.f) attack+=(strike(v.upperAttack)-attack)*v.layerMix;
             x=attack+(x-attack)*blend;
         }
         if(sample.motorDepth>0.f) {
@@ -463,15 +488,20 @@ class Mixer {
             v.motorY=v.motorX*sample.motorSin+v.motorY*sample.motorCos;
             v.motorX=nextX;
         }
-        if(v.damped) {
-            // Felt closes gradually. Leave the initial contact audible on a closed-pedal strike.
-            if(pos>=rate/150) v.damperGain*=0.99856f;
-            x*=v.damperGain;
-            if(v.damperGain<0.0001f) { retire(v); return 0; }
-        } else if(v.damperGain<1.f) {
-            v.damperGain+=static_cast<float>((1.f-v.damperGain)*0.00021);
-            v.damperGain=std::min(1.f,v.damperGain);
-            x*=v.damperGain;
+        if(v.damped || v.handMute || v.damperGain<1.f) {
+            // Felt damps the upper partials first. Reopening stops the loss without
+            // restoring energy that has already dissipated.
+            v.feltLow+=.18f*(x-v.feltLow);
+            if(v.damped && pos>=rate/150) {
+                v.damperGain*=.99856f;
+                v.feltHigh*=.996f;
+                if(v.damperGain<.0001f) { retire(v); return 0; }
+            }
+            if(v.handMute && v.fade>0) {
+                const float remaining=static_cast<float>(v.fade)/v.fadeSpan;
+                v.handLimit=std::min(v.handLimit,remaining*remaining);
+            }
+            x=(v.feltLow+(x-v.feltLow)*v.feltHigh*v.handLimit)*v.damperGain;
         }
         float gain=v.gain;
         if(v.fade>0) gain*=static_cast<float>(v.fade)/v.fadeSpan;
@@ -489,12 +519,24 @@ class Mixer {
             if(v.contact<.0001f) v.contact=0.f;
         }
         if(!sample.right.empty()) stereoDelta+=(right-x)*gain;
+        else if(sample.mallet && sample.stageWidth>0.f) {
+            // 48 kHz equivalent of SynthAudioCommon's 4/8 ms early reflections.
+            const float early=pos>=192 ? sample.pcm[pos-192]*.072f : 0.f;
+            const float late=pos>=384 ? sample.pcm[pos-384]*.046f : 0.f;
+            const float image=.29f*sample.stagePosition*x+(early-late)*v.damperGain*v.handLimit;
+            v.stageLow+=.020726f*(image-v.stageLow);
+            const float fade=std::min(1.f,static_cast<float>(sample.pcm.size()-1-pos)/192.f);
+            const float room=std::max(0.f,1.f-std::abs(x));
+            const float side=clamp((image-v.stageLow)*sample.stageWidth*fade,-room,room);
+            if(busSide) *busSide+=side*gain;
+            else { x-=side; stereoDelta+=2.f*side*gain; }
+        }
         x*=gain;
         const bool faded=v.fade>0 && --v.fade==0;
         if(faded || v.pos>=sample.pcm.size())retire(v);
         return x;
     }
-    void mixActive(std::array<Voice,voiceSlots>& slots,uint32_t& mask,float& dry,float& mallets,float& fm,
+    void mixActive(std::array<Voice,voiceSlots>& slots,uint32_t& mask,float& dry,float& mallets,float& malletSide,float& fm,
                    float& stereoDelta,float& seqLeft,float& seqRight,
                    float* stems,const int* stemIndex,size_t stemStride) {
         // Ascending slot order preserves float summation order within each bus.
@@ -519,7 +561,7 @@ class Mixer {
                 }
             }
             else if(voice.sample->fm)fm+=readVoice(voice,stereoDelta);
-            else if(voice.sample->attackFrames>0)mallets+=readVoice(voice,stereoDelta);
+            else if(voice.sample->mallet || voice.sample->attackFrames>0)mallets+=readVoice(voice,stereoDelta,&malletSide);
             else dry+=readVoice(voice,stereoDelta);
             if(!voice.sample)mask&=~bit;
         };
@@ -752,11 +794,11 @@ public:
                     }
                 }
             }
-            float x=0.f, mallets=0.f, fm=0.f, stereoDelta=0.f, seqLeft=0.f, seqRight=0.f;
+            float x=0.f, mallets=0.f, malletSide=0.f, fm=0.f, stereoDelta=0.f, seqLeft=0.f, seqRight=0.f;
             auto* frameStems=stems?stems+static_cast<size_t>(i)*2:nullptr;
             const size_t stemStride=static_cast<size_t>(count)*2;
-            mixActive(voices,activeVoices,x,mallets,fm,stereoDelta,seqLeft,seqRight,frameStems,stemIndex,stemStride);
-            mixActive(tails,activeTails,x,mallets,fm,stereoDelta,seqLeft,seqRight,frameStems,stemIndex,stemStride);
+            mixActive(voices,activeVoices,x,mallets,malletSide,fm,stereoDelta,seqLeft,seqRight,frameStems,stemIndex,stemStride);
+            mixActive(tails,activeTails,x,mallets,malletSide,fm,stereoDelta,seqLeft,seqRight,frameStems,stemIndex,stemStride);
             // Reserve space for other engines before the main bus. Attacks use a smooth knee.
             const float malletAbs=std::abs(mallets);
             const float wantedMallet=malletAbs>0.46f?0.46f/malletAbs:1.f;
@@ -773,7 +815,9 @@ public:
             const float postFm=std::abs(fm);
             if(postFm>.60f)fm=std::copysign(.60f+.08f*std::tanh((postFm-.60f)/.08f),fm);
             x+=mallets+fm;
-            float right=x+stereoDelta+seqRight;
+            malletSide*=malletBusGain;
+            float right=x+stereoDelta+seqRight+malletSide;
+            x-=malletSide;
             x+=seqLeft;
             if(!std::isfinite(x))x=0.f;
             if(!std::isfinite(right))right=0.f;

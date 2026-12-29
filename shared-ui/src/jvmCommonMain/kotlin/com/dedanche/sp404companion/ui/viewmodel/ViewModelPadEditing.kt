@@ -330,15 +330,15 @@ fun RandomPadGeneratorViewModel.tweakSelectedPad(
         val normalizedUpdated = if (updatedKitPad.pcm.isEmpty() && KitShaper.hasPatch(updatedKitPad)) {
             updatedKitPad.copy(preserveRenderedAudio = false)
         } else updatedKitPad
-        val shaped = KitShaper.shapeKit(
-            pads = listOf(normalizedUpdated),
+        val shaped = KitShaper.shapeEditedPad(
+            pad = normalizedUpdated,
             dynamics = snap.dynamicsMode,
             tailLimit = snap.tailLimitMode,
             seed = (padIdx + 1) * 7919,
             masterColor = snap.masterColorMode,
             previewStandardRate = true,
             checkCancelled = checkCancel
-        ).first()
+        )
         ensureActive()
         val msg = "TWK %02d: %s".format(Locale.ROOT, padIdx + 1, shaped.name.uppercase(Locale.ROOT))
         val applied = withContext(Dispatchers.Main.immediate) {
@@ -369,15 +369,15 @@ fun RandomPadGeneratorViewModel.tweakSelectedPadEngineParameterImpl(parameter: I
         val normalizedUpdated = if (updated.pcm.isEmpty() && KitShaper.hasPatch(updated)) {
             updated.copy(preserveRenderedAudio = false)
         } else updated
-        val shaped = KitShaper.shapeKit(
-            pads = listOf(normalizedUpdated),
+        val shaped = KitShaper.shapeEditedPad(
+            pad = normalizedUpdated,
             dynamics = snap.dynamicsMode,
             tailLimit = snap.tailLimitMode,
             seed = (padIdx + 1) * 7919,
             masterColor = snap.masterColorMode,
             previewStandardRate = true,
             checkCancelled = checkCancel
-        ).first()
+        )
         ensureActive()
         val msg = "TWK %02d: %s".format(Locale.ROOT, padIdx + 1, shaped.name.uppercase(Locale.ROOT))
         val applied = withContext(Dispatchers.Main.immediate) {
@@ -416,15 +416,15 @@ fun RandomPadGeneratorViewModel.setSelectedPadKnob(
         val checkCancel: () -> Unit = { ensureActive() }
         val updated = SynthKnobBank.applyNormalized(slot.kitPad, specId, normalizedValue.coerceIn(0f, 1f))
         ensureActive()
-        val shaped = KitShaper.shapeKit(
-            pads = listOf(updated),
+        val shaped = KitShaper.shapeEditedPad(
+            pad = updated,
             dynamics = snap.dynamicsMode,
             tailLimit = snap.tailLimitMode,
             seed = (padIdx + 1) * 7919,
             masterColor = snap.masterColorMode,
             previewStandardRate = true,
             checkCancelled = checkCancel
-        ).first()
+        )
         ensureActive()
         val knobSpec = SynthKnobBank.knobsForPad(shaped).firstOrNull { it.id == specId }
         val msg = if (knobSpec != null) {
@@ -553,10 +553,8 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadMalletStrike() = transformSelect
     val p = kp.malletPatch ?: return@transformSelectedPadPatch null
     val strike = nextTimbreValue(p.strikePosition, 0.12f, 0.23f, 0.34f, 0.47f)
     val patch = p.copy(
-        renderVersion = MalletBarSynth.REFINED_VERSION,
         strikePosition = strike,
         vibMotorHz = p.motorSettingHz.takeIf { p.instrument == MalletInstrument.VIBRAPHONE },
-        resonatorDetune = if (!p.refined && p.instrument == MalletInstrument.VIBRAPHONE) 1f else p.resonatorDetune
     ).validated()
     kp.copy(malletPatch = patch, pcm = ShortArray(0)) to "MLT POSITION ${(strike * 100).toInt()}%"
 }
@@ -565,8 +563,6 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadMalletMotor(depth: Boolean) = tr
     val p = kp.malletPatch?.takeIf { it.instrument == MalletInstrument.VIBRAPHONE }
         ?: return@transformSelectedPadPatch null
     val patch = p.copy(
-        renderVersion = MalletBarSynth.REFINED_VERSION,
-        resonatorDetune = if (p.refined) p.resonatorDetune else 1f,
         vibMotorHz = if (depth) p.motorSettingHz else nextTimbreValue(p.motorSettingHz, 0f, 2.4f, 4.2f, 6.2f),
         vibMotorDepth = if (depth) nextTimbreValue(p.motorSettingDepth, 0.25f, 0.45f, 0.70f) else p.vibMotorDepth
     ).validated()
@@ -576,9 +572,8 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadMalletMotor(depth: Boolean) = tr
 fun RandomPadGeneratorViewModel.cycleSelectedPadMalletTubeTuning() = transformSelectedPadPatch { kp ->
     val p = kp.malletPatch?.takeIf { it.instrument == MalletInstrument.VIBRAPHONE }
         ?: return@transformSelectedPadPatch null
-    val detune = nextTimbreValue(if (p.refined) p.resonatorDetune else 1f, .985f, .993f, 1f, 1.007f, 1.015f)
+    val detune = nextTimbreValue(p.resonatorDetune, .985f, .993f, 1f, 1.007f, 1.015f)
     val patch = p.copy(
-        renderVersion = MalletBarSynth.REFINED_VERSION,
         resonatorDetune = detune,
         vibMotorHz = p.motorSettingHz
     ).validated()
@@ -587,6 +582,12 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadMalletTubeTuning() = transformSe
 
 private fun RandomPadGeneratorViewModel.nextTimbreValue(current: Float, vararg values: Float): Float =
     values.firstOrNull { it > current + 0.001f } ?: values.first()
+
+fun RandomPadGeneratorViewModel.cycleSelectedPadMalletMaterial() = transformSelectedPadPatch { kp ->
+    val p = kp.malletPatch ?: return@transformSelectedPadPatch null
+    val next = p.material.next()
+    kp.copy(malletPatch = p.copy(material = next), pcm = ShortArray(0)) to "MLT MATERIAL ${next.label}"
+}
 
 /** Cycles [MalletInstrument] on the selected `[MLT]` pad. */
 fun RandomPadGeneratorViewModel.cycleSelectedPadMalletInstrument() = transformSelectedPadPatch { kp ->
@@ -668,10 +669,11 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadMalletInstrument() = transformSe
             toneHz = 10200f + pitchNorm * 2200f, decayMs = 102f * regDecay
         )
     }.copy(
-        renderVersion = MalletBarSynth.REFINED_VERSION,
         resonatorDetune = 1f,
         vibMotorHz = 3.24f.takeIf { next == MalletInstrument.VIBRAPHONE },
-        vibMotorDepth = null
+        vibMotorDepth = null,
+        material = MalletMaterial.standard(next),
+        hasMembrane = false
     ).validated()
     val updatedName = kp.name.replace(Regex("^(MRB|XYL|BLF|CEL|KAL|MUB|VIB)\\b", RegexOption.IGNORE_CASE), next.shortLabel)
     kp.copy(name = updatedName, malletPatch = nextPatch, pcm = ShortArray(0)) to "MLT -> ${next.label.uppercase()}"
@@ -693,19 +695,16 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadMalletBuzz() = transformSelected
     kp.copy(malletPatch = nextPatch, pcm = ShortArray(0)) to "MLT BUZZ -> ${(next * 100f).roundToInt()}%"
 }
 
-/** Cycles strike articulation (Single / Dead Stroke / Roll) on the selected `[MLT]` pad. */
+/** Cycles strike articulation on the selected `[MLT]` pad. */
 fun RandomPadGeneratorViewModel.cycleSelectedPadMalletArticulation() = transformSelectedPadPatch { kp ->
     val p = kp.malletPatch ?: return@transformSelectedPadPatch null
     val list = MalletArticulation.entries
     val next = list[(list.indexOf(p.articulation) + 1) % list.size]
     val nextPatch = p.copy(articulation = next).validated()
-    val baseName = kp.name.removeSuffix(" D").removeSuffix(" R")
-    val suffix = when (next) {
-        MalletArticulation.DEAD_STROKE -> " D"
-        MalletArticulation.ROLL -> " R"
-        MalletArticulation.SINGLE -> ""
-    }
-    kp.copy(name = baseName + suffix, malletPatch = nextPatch, pcm = ShortArray(0)) to "MLT ART -> ${next.label.uppercase()}"
+    val baseName = kp.name.removeSuffix(p.articulation.suffix)
+    val suffix = next.suffix
+    kp.copy(name = baseName + suffix, malletPatch = nextPatch, pcm = ShortArray(0),
+        stereoPcm = null, preserveRenderedAudio = false) to "MLT ART -> ${next.label.uppercase()}"
 }
 
 enum class HybridCycleTarget {
@@ -888,14 +887,14 @@ private fun RandomPadGeneratorViewModel.transformSelectedPadPatch(
         val normalizedUpdated = if (updatedKitPad.pcm.isEmpty() && KitShaper.hasPatch(updatedKitPad)) {
             updatedKitPad.copy(preserveRenderedAudio = false)
         } else updatedKitPad
-        val shaped = KitShaper.shapeKit(
-            pads = listOf(normalizedUpdated),
+        val shaped = KitShaper.shapeEditedPad(
+            pad = normalizedUpdated,
             dynamics = snap.dynamicsMode,
             tailLimit = snap.tailLimitMode,
             seed = (padIdx + 1) * 7919,
             masterColor = snap.masterColorMode,
             checkCancelled = checkCancel
-        ).first()
+        )
         ensureActive()
         val applied = withContext(Dispatchers.Main.immediate) {
             commitSinglePadEdit(tab, collectorBankIdx, padIdx, slot, shaped, label)
@@ -929,7 +928,13 @@ fun RandomPadGeneratorViewModel.rerollSelectedPad() {
         val rng = Random(System.nanoTime())
         val checkCancel: () -> Unit = { ensureActive() }
         val activeSet = emptySet<Int>()
-        val generatedKit = when (tab) {
+        val rawPad = if (tab == MalletBarSynth.TAB) {
+            val pad = originalSlot.kitPad
+            val patch = pad.malletPatch ?: return@launch
+            // Keep the tuned bar, its cabinet and its articulation, even in a mixed kit.
+            pad.copy(malletPatch = patch.rerollStrike(rng), pcm = ShortArray(0),
+                stereoPcm = null, preserveRenderedAudio = false)
+        } else when (tab) {
             1 -> Sub808KitGenerator.generateRandom808Kit(
                 if (snap.selected808Genre != Sub808Genre.ANY) snap.selected808Genre else snap.resolved808Genre,
                 snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
@@ -986,10 +991,6 @@ fun RandomPadGeneratorViewModel.rerollSelectedPad() {
                 if (snap.selectedAsianPercGenre != AsianPercGenre.ANY) snap.selectedAsianPercGenre else snap.resolvedAsianPercGenre,
                 snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
             )
-            MalletBarSynth.TAB -> MalletBarSynth.generateRandomMalletKit(
-                if (snap.selectedMalletGenre != MalletGenre.ANY) snap.selectedMalletGenre else snap.resolvedMalletGenre,
-                snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel
-            )
             VintageDrumSynth.TAB -> {
                 val effectiveVintage = snap.selectedVintageDrumGenre.takeIf { it != VintageDrumGenre.ANY }
                     ?: snap.resolvedVintageDrumGenre
@@ -1006,8 +1007,7 @@ fun RandomPadGeneratorViewModel.rerollSelectedPad() {
                 val flavor = if (snap.selectedDrumGenre != KitFlavor.RANDOM) snap.selectedDrumGenre else snap.resolvedDrumGenre
                 KitGenerator.generateRandomKit(flavor, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
             }
-        }
-        val rawPad = generatedKit.getOrNull(padIdx) ?: return@launch
+        }.getOrNull(padIdx) ?: return@launch
         ensureActive()
         val shaped = KitShaper.shapeKit(
             pads = listOf(rawPad),

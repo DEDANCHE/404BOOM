@@ -20,7 +20,7 @@ internal class PerformanceMidi(dir: File, private val scope: CoroutineScope) {
     val learn = MutableStateFlow<LearnTarget?>(null)
     val message = MutableStateFlow("Notes 36–51  ·  CC 1–8")
     val pedal = IntArray(16)
-    val lastPlate = IntArray(16) { -1 }
+    val lastDampable = IntArray(16) { -1 }
     var foreground = true
     @Volatile private var saveJob: Job? = null
     private val loadJob: Job
@@ -102,7 +102,7 @@ internal class PerformanceMidi(dir: File, private val scope: CoroutineScope) {
     // Only the main dispatcher mutates the four profiles. Background writers see immutable snapshots.
     private fun publish(slot: Int) {
         learn.value = null
-        lastPlate.fill(-1)
+        lastDampable.fill(-1)
         pedal.fill(0)
         selection.value = Selection(slot, profiles[slot])
         val snapshot = profiles.copyOf()
@@ -158,15 +158,15 @@ fun RandomPadGeneratorViewModel.receivePerformance(status: Int, key: Int, value:
                 if (pad.pcm.isEmpty()) return@launch
                 val hit = st.audition?.resolve(pad) ?: pad
                 previewPlayer.playPad(hit, velocity = p.curve.apply(value))
-                if (pad.voice == DrumVoice.CYMBAL || pad.voice == DrumVoice.OPEN_HAT) midi.lastPlate[channel] = index
+                if (pad.malletPatch != null || pad.voice == DrumVoice.CYMBAL || pad.voice == DrumVoice.OPEN_HAT) midi.lastDampable[channel] = index
                 if (pad.voice == DrumVoice.OPEN_HAT) p.fadeMs(midi.pedal[channel])?.let { previewPlayer.dampPad(hit, it) }
                 flashPad(index, false, pad.name)
             }
             0xa0, 0xd0 -> if (p.pressure && value >= 16) {
-                val index = if (kind == 0xd0) midi.lastPlate[channel] else p.pad(channel, key) ?: return@launch
+                val index = if (kind == 0xd0) midi.lastDampable[channel] else p.pad(channel, key) ?: return@launch
                 val pad = st.activePads.getOrNull(index)?.kitPad ?: return@launch
                 val hit = st.audition?.resolve(pad) ?: pad
-                if (pad.voice == DrumVoice.CYMBAL || pad.voice == DrumVoice.OPEN_HAT)
+                if (pad.malletPatch != null || pad.voice == DrumVoice.CYMBAL || pad.voice == DrumVoice.OPEN_HAT)
                     previewPlayer.dampPad(hit, 8 + (127 - value) * 2)
             }
             0xb0 -> {

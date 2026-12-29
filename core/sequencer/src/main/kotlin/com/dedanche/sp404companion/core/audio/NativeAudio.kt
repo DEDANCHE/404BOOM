@@ -12,8 +12,8 @@ object NativeAudio {
     external fun load(handle: Long, pcm: ShortArray, hat: Int, stereo: Boolean, expressive: Boolean = false, strike: Int = 0): Long
     external fun damp(handle: Long, sampleId: Long, ms: Int): Boolean
     external fun loadMallet(
-        handle: Long, pcm: ShortArray, attacks: ShortArray, attackFrames: Int,
-        tubeHz: Float, tubeQ: Float, motorHz: Float, motorDepth: Float, expressive: Boolean = false
+        handle: Long, pcm: ShortArray, attacks: ShortArray?, attackFrames: Int,
+        tubeHz: Float, tubeQ: Float, motorHz: Float, motorDepth: Float, expressive: Boolean, stagePosition: Float, stageWidth: Float
     ): Long
     external fun loadFm(handle: Long, pcm: ShortArray, attacks: ShortArray?, attackFrames: Int, hat: Int, expressive: Boolean = false, strike: Int = 0): Long
     external fun malletPedal(handle: Long, open: Boolean): Boolean

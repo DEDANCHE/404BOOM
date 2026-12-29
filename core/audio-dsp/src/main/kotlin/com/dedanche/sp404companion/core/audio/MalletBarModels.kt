@@ -35,7 +35,20 @@ enum class MusicBoxProfile { STANDARD, ANTIQUE, BROKEN, TOY }
 enum class MalletArticulation(val shortLabel: String, val label: String) {
     SINGLE("1HIT", "Single Hit"),
     DEAD_STROKE("DEAD", "Dead Stroke"),
-    ROLL("ROLL", "Mallet Roll")
+    ROLL("ROLL", "Mallet Roll"),
+    SOFT("SOFT", "Soft Strike"),
+    HARD("HARD", "Hard Accent"),
+    FLAM("FLAM", "Flam"),
+    GLISS("GLISS", "Glissando"),
+    TREMOLO("TREMOLO", "Tremolo"),
+    MUTE("MUTE", "Partial Mute");
+
+    val suffix: String get() = when (this) {
+        SINGLE -> ""
+        DEAD_STROKE -> " D"
+        ROLL -> " R"
+        else -> " " + shortLabel.take(2)
+    }
 }
 
 enum class MalletGenre(
@@ -153,17 +166,21 @@ data class MalletBarPatch(
     val level: Float = 0.89f,
     val seed: Int = 404,
     val musicBoxProfile: MusicBoxProfile? = null,
-    val renderVersion: Int = 0,
+    val renderVersion: Int = MalletBarSynth.REFINED_VERSION,
+    val material: MalletMaterial = MalletMaterial.standard(instrument),
+    val stagePosition: Float = 0f,
+    val glissSteps: List<Int> = listOf(2, 4, 5, 7),
+    val lowerBarHz: Float = 0f,
+    val upperBarHz: Float = 0f,
     val bodySeed: Int = 0,
     val vibMotorHz: Float? = null,
-    val vibMotorDepth: Float? = null
+    val vibMotorDepth: Float? = null,
+    val hasMembrane: Boolean = instrument == MalletInstrument.MARIMBA && buzzAmount > 0f
 ) {
+    val stageWidth: Float get() = ((fundamentalHz - 80f) / 160f).coerceIn(0f, 1f)
     val refined: Boolean get() = renderVersion == MalletBarSynth.REFINED_VERSION
-    val cabinetSeed: Int get() = if (refined && bodySeed != 0) bodySeed else seed
-    val legacyVibMotorHz: Float get() =
-        if (resonatorDetune < VibraphoneRenderer.MOTOR_ON_TAG) 0f
-        else ((resonatorDetune - 1f) * 180f).coerceIn(2.2f, 8.5f)
-    val motorSettingHz: Float get() = if (refined) vibMotorHz ?: 0f else legacyVibMotorHz
+    val cabinetSeed: Int get() = if (bodySeed != 0) bodySeed else seed
+    val motorSettingHz: Float get() = vibMotorHz ?: 0f
     val motorSettingDepth: Float get() = vibMotorDepth ?: (0.38f + 0.34f * resonatorMix)
     val motorHz: Float get() =
         if (instrument == MalletInstrument.VIBRAPHONE && articulation != MalletArticulation.DEAD_STROKE) motorSettingHz else 0f
@@ -171,20 +188,43 @@ data class MalletBarPatch(
     val buzzControlAvailable: Boolean get() =
         instrument == MalletInstrument.BALAFON ||
         instrument == MalletInstrument.KALIMBA ||
-        (instrument == MalletInstrument.MARIMBA && buzzAmount > 0.02f)
+        (instrument == MalletInstrument.MARIMBA && (hasMembrane || buzzAmount > 0f))
     // Preserve the on-disk units of wooden patches while reporting a common T60.
-    val decayT60Ms: Float
-        get() = if (instrument.usesWoodDecay()) decayMs * WOOD_T60_FACTOR else decayMs
+    val decayFactor: Float get() = if (instrument.usesWoodDecay()) WOOD_T60_FACTOR else 1f
+    val decayT60Ms: Float get() = decayMs * decayFactor
+
+    fun retunedName(name: String, newHz: Float): String {
+        fun note(hz: Float) = Sub808Synth.noteName((69 + 12 * kotlin.math.log2(hz / 440.0)).roundToInt())
+        val suffix = articulation.suffix.takeIf { name.endsWith(it) }.orEmpty()
+        val base = name.dropLast(suffix.length)
+        val token = base.substringAfterLast(' ')
+        if (token != note(fundamentalHz)) return name
+        return base.dropLast(token.length) + note(newHz) + suffix
+    }
 
     val resolvedMusicBoxProfile: MusicBoxProfile
-        get() = musicBoxProfile ?: when {
-            resonatorDetune > 1.02f -> MusicBoxProfile.TOY
-            drive >= 0.12f -> MusicBoxProfile.BROKEN
-            drive in 0.08f..0.11f && decayMs >= 1400f -> MusicBoxProfile.ANTIQUE
-            else -> MusicBoxProfile.STANDARD
-        }
+        get() = musicBoxProfile ?: MusicBoxProfile.STANDARD
+
+    fun rerollStrike(random: Random): MalletBarPatch {
+        fun offset(radius: Float) = (2f * random.nextFloat() - 1f) * radius
+        return copy(
+            seed = random.nextInt(1, Int.MAX_VALUE),
+            bodySeed = cabinetSeed,
+            malletHardness = malletHardness + offset(.18f),
+            strikePosition = strikePosition + offset(.10f),
+            toneHz = toneHz * (1f + offset(.16f)),
+            decayMs = decayMs * (1f + offset(.19f)),
+            resonatorMix = resonatorMix + offset(.09f),
+            buzzAmount = buzzAmount * (1f + offset(.20f))
+        ).validated()
+    }
 
     fun validated(): MalletBarPatch = copy(
+        material = if (material.instrument == instrument) material else MalletMaterial.standard(instrument),
+        stagePosition = stagePosition.bounded(0f, -1f, 1f),
+        glissSteps = glissSteps.also { require(it.size == 4 && it.all { step -> step in -48..48 }) },
+        lowerBarHz = lowerBarHz.bounded(0f, 0f, 3520f),
+        upperBarHz = upperBarHz.bounded(0f, 0f, 3520f),
         fundamentalHz = fundamentalHz.bounded(261.63f, 55f, 3520f),
         decayMs = decayMs.bounded(185f, 24f, if (instrument.usesWoodDecay()) 5500f / WOOD_T60_FACTOR else 4000f),
         malletHardness = malletHardness.bounded(0.36f, 0.05f, 1f),
@@ -192,6 +232,7 @@ data class MalletBarPatch(
         resonatorMix = resonatorMix.bounded(0.42f, 0f, 1f),
         resonatorQ = resonatorQ.bounded(4.3f, 1.5f, 12f),
         resonatorDetune = resonatorDetune.bounded(1f, 0.94f, 1.06f),
+        hasMembrane = instrument == MalletInstrument.MARIMBA && buzzControlAvailable,
         buzzAmount = buzzAmount.bounded(0f, 0f, 1f),
         buzzThreshold = buzzThreshold.bounded(0.14f, 0.04f, 0.45f),
         woodDamping = woodDamping.bounded(0.30f, 0.08f, 0.95f),
@@ -203,7 +244,7 @@ data class MalletBarPatch(
         musicBoxProfile = resolvedMusicBoxProfile.takeIf { instrument == MalletInstrument.MUSIC_BOX },
         vibMotorHz = vibMotorHz?.bounded(0f, 0f, 8.5f)?.takeIf { instrument == MalletInstrument.VIBRAPHONE },
         vibMotorDepth = vibMotorDepth?.bounded(0.5f, 0f, 0.85f)?.takeIf { instrument == MalletInstrument.VIBRAPHONE }
-    ).also { require(it.renderVersion in 0..MalletBarSynth.REFINED_VERSION) }
+    ).also { require(it.refined) { "Unsupported MLT render version" } }
 }
 
 internal val WOOD_T60_FACTOR = kotlin.math.ln(1000.0).toFloat()

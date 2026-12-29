@@ -380,10 +380,11 @@ int main() {
         Sample mallet;
         mallet.pcm.assign(4000,.1f);
         mallet.attackFrames=1024;
-        for(int layer=1;layer<=6;layer++)mallet.attacks.insert(mallet.attacks.end(),1024,layer*.04f);
+        mallet.mallet=true;
+        for(int layer=1;layer<=Sample::malletAttacks;layer++)mallet.attacks.insert(mallet.attacks.end(),1024,layer*.012f);
         std::array<float,4000> out{};
-        const std::array<float,5> gains{.4f,.4f,.65f,1.f,1.f};
-        const std::array<float,5> values{.016f,.032f,.078f,.20f,.24f};
+        const std::array<float,5> gains{15.f/127,29.f/127,71.f/127,1.f,1.f};
+        const std::array<float,5> values{.012f*gains[0],.048f*gains[1],.132f*gains[2],.24f,.204f};
         for(size_t i=0;i<gains.size();i++) {
             mallet.refs=1;
             Command hit;hit.kind=Kind::Play;hit.sample=&mallet;hit.gain=gains[i];CHECK(mixer.enqueue(hit));

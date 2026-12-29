@@ -223,11 +223,33 @@ object SynthAudioCommon {
             }
         }
 
-        val isMallet = pad.malletPatch != null
+        pad.malletPatch?.let { bar ->
+            // Mid/side pair shared with AudioCore. Summing to mono recovers the dry bar.
+            val out = OfflineFloatAdmission.floats(mono.size * 2)
+            val a = sampleRate / 250
+            val b = sampleRate / 125
+            val pole = 1f - kotlin.math.exp(-1005.31f / sampleRate)
+            var low = 0f
+            val width = bar.stageWidth
+            for (i in mono.indices) {
+                if ((i and 1023) == 0) checkCancelled()
+                val x = mono[i].coerceIn(-1f, 1f)
+                val early = if (i >= a) mono[i - a] * .072f else 0f
+                val late = if (i >= b) mono[i - b] * .046f else 0f
+                val image = .29f * bar.stagePosition * x + early - late
+                low += pole * (image - low)
+                val fade = minOf(1f, (mono.lastIndex - i).toFloat() / a.coerceAtLeast(1))
+                val room = 1f - kotlin.math.abs(x)
+                val side = ((image - low) * width * fade).coerceIn(-room, room)
+                out[2 * i] = x - side
+                out[2 * i + 1] = x + side
+            }
+            return out
+        }
         val isVintageKick = pad.vintageDrumPatch?.let {
             VintageDrumSynth.hasActivePreset(it.presetId) && VintageDrumSynth.presetInfo(it.presetId).familyId == 0
         } == true
-        val isLowAnchor = !isMallet && (
+        val isLowAnchor = (
             pad.sub808Patch != null ||
                 isVintageKick ||
                 (pad.padIndex in 0..1 && pad.drumPatch?.rhythmModel == null) ||
@@ -250,19 +272,16 @@ object SynthAudioCommon {
         val worldPercussion = pad.isWorldPercussion()
         val pan = when {
             isLowAnchor -> 0.0
-            isMallet -> ((pad.padIndex.coerceIn(0, 15) / 15.0) * 2.0 - 1.0) * 0.34
             else -> panTable[pad.padIndex and 15] * if (worldPercussion) 0.25 else 1.0
         }
         val clap = pad.hybridPatch?.takeIf { it.voice == DrumVoice.CLAP && SynthesisRenderProfile.current.expressive }
         val width = when {
             isLowAnchor -> 0.0
             clap != null -> .17 + .105 * clap.stroke + .09 * clap.roughness
-            isMallet -> 0.24
             else -> if (worldPercussion) 0.12 else 0.32
         }
         val roomMix = when {
             isLowAnchor -> 0.0
-            isMallet -> 0.06
             worldPercussion -> 0.04
             pad.padIndex >= 4 -> 0.08
             else -> 0.03

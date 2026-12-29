@@ -149,16 +149,17 @@ static bool copyPcm(JNIEnv* env, jshortArray source, std::vector<float>& target,
 }
 
 static jlong loadSample(JNIEnv* env, jlong h, jshortArray pcm, jshortArray attacks, jint frames,
-                        jfloat tubeHz, jfloat motorHz, jfloat motorDepth, bool fm, jint hat, bool stereo, jfloat tubeQ, bool expressive, jint strike=0) {
+                        jfloat tubeHz, jfloat motorHz, jfloat motorDepth, bool fm, jint hat, bool stereo, jfloat tubeQ, bool expressive, jint strike=0, bool mallet=false, float stagePosition=0.f, float stageWidth=0.f) {
     auto* ep = ptr(h); if (!ep || !pcm) return 0; auto& e = *ep;
     const jsize size = env->GetArrayLength(pcm);
     constexpr size_t budget = 32u * 1024u * 1024u;
     if (size <= 0 || static_cast<size_t>(size) > budget / sizeof(float) || (stereo && (size % 2 != 0 || attacks))) return 0;
+    const int variants = fm ? Sample::fmAttacks : Sample::malletAttacks;
     if (attacks && (frames < 32 || frames > 4096 || frames > size / 2 ||
-        env->GetArrayLength(attacks) != frames * Sample::attackLayers)) return 0;
+        env->GetArrayLength(attacks) != frames * variants)) return 0;
     if (!std::isfinite(tubeHz) || !std::isfinite(motorHz) || !std::isfinite(motorDepth)) return 0;
     if (!std::isfinite(tubeQ) || tubeQ < 0.f || (tubeHz > 0.f && (tubeQ < 1.f || tubeQ > 12.f))) return 0;
-    const jsize attackSize = attacks ? frames * Sample::attackLayers : 0;
+    const jsize attackSize = attacks ? frames * variants : 0;
     try {
         std::lock_guard<std::mutex> lock(e.control);
         e.collect();
@@ -180,6 +181,9 @@ static jlong loadSample(JNIEnv* env, jlong h, jshortArray pcm, jshortArray attac
         if (attacks && !copyPcm(env, attacks, sample->attacks, attackSize)) return 0;
         sample->attackFrames = static_cast<size_t>(frames);
         sample->vibraphone = tubeHz > 0.f;
+        sample->mallet = mallet;
+        sample->stagePosition = std::clamp(stagePosition, -1.f, 1.f);
+        sample->stageWidth = std::clamp(stageWidth, 0.f, 1.f);
         sample->fm = fm;
         sample->expressive = expressive;
         sample->strike = static_cast<Strike>(std::clamp(strike, 0, 5));
@@ -205,9 +209,9 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_N
     return loadSample(env, h, pcm, nullptr, 0, 0, 0, 0, false, hat, stereo, 2.4f, expressive, strike);
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_loadMallet(
-    JNIEnv* env, jobject, jlong h, jshortArray pcm, jshortArray attacks, jint frames, jfloat tubeHz, jfloat tubeQ, jfloat motorHz, jfloat motorDepth, jboolean expressive) {
-    if (!attacks) return 0;
-    return loadSample(env, h, pcm, attacks, frames, tubeHz, motorHz, motorDepth, false, 0, false, tubeQ, expressive);
+    JNIEnv* env, jobject, jlong h, jshortArray pcm, jshortArray attacks, jint frames, jfloat tubeHz, jfloat tubeQ, jfloat motorHz, jfloat motorDepth, jboolean expressive, jfloat stagePosition, jfloat stageWidth) {
+    if (!attacks && frames != 0) return 0;
+    return loadSample(env, h, pcm, attacks, frames, tubeHz, motorHz, motorDepth, false, 0, false, tubeQ, expressive, 0, true, stagePosition, stageWidth);
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_loadFm(
     JNIEnv* env, jobject, jlong h, jshortArray pcm, jshortArray attacks, jint frames, jint hat, jboolean expressive, jint strike) {

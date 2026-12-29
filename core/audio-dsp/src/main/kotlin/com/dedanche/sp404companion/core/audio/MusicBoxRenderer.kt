@@ -125,8 +125,7 @@ object MusicBoxRenderer {
             isAntique -> 680.0
             else -> 980.0
         } + rng.nextDouble(-65.0, 65.0)
-        val cavityHz = if (p.refined) (0.60 * woodBoxHz + 0.22 * bedplateHz) * p.resonatorDetune
-        else (p.fundamentalHz * p.resonatorDetune.toDouble()).coerceIn(140.0, 3200.0)
+        val cavityHz = (0.60 * woodBoxHz + 0.22 * bedplateHz) * p.resonatorDetune
         val regAtten = (1.0 - (ln(p.fundamentalHz / 523.25) / ln(2.0)).coerceIn(0.0, 2.5) * 0.20).coerceIn(0.45, 1.0)
         return listOf(
             ModalIdiophoneCore.Mode(cavityHz, (p.resonatorQ / (PI * cavityHz) * ln(1000.0)).coerceIn(0.010, 0.30), 0.20 * p.resonatorMix * regAtten),
@@ -188,32 +187,27 @@ object MusicBoxRenderer {
         val dead = p.articulation == MalletArticulation.DEAD_STROKE
         val t60 = (p.decayMs / 1000.0 * if (dead) 0.20 else 1.0).coerceAtLeast(0.025)
 
-        val bank = ModalIdiophoneCore(sr, combModes(p, hard))
+        val bank = ModalIdiophoneCore(sr, p.withNeighbors(combModes(p, hard)))
         val box = ModalIdiophoneCore(sr, boxModes(p))
         val mech = ModalIdiophoneCore(sr, pinModes(p))
 
         val pinDur = ((0.00007 + 0.00028 * (1.0 - hard)) * (1.0 - 0.12 * regNorm) * (1.0 + 0.30 * (1.0 - vel))).coerceIn(0.00006, 0.00050)
         val bloomSamples = (((0.0024 - 0.0004 * regNorm).coerceIn(0.0014, 0.0026)) * sr).coerceAtLeast(1.0)
-        val pinGeometry = if (p.refined) (0.70 + 1.65 * p.strikePosition) * when (p.resolvedMusicBoxProfile) {
+        val pinGeometry = (0.70 + 1.65 * p.strikePosition) * when (p.resolvedMusicBoxProfile) {
             MusicBoxProfile.STANDARD -> 1.0
             MusicBoxProfile.TOY -> 0.72
             MusicBoxProfile.ANTIQUE -> 1.28
             MusicBoxProfile.BROKEN -> 1.53
-        } else 1.0
+        }
         val force = pinForce((pinDur * pinGeometry).coerceIn(0.00004, 0.00072), sr)
         val contact = force.size
+        val pulses = p.contacts(force, hard, if (p.articulation == MalletArticulation.ROLL) 4 else 1)
         val roll = p.articulation == MalletArticulation.ROLL
-        val rollRng = kotlin.random.Random(p.seed xor 0x3C6EF372)
         val rollStepSec = (0.048 - 0.004 * regNorm).coerceIn(0.036, 0.052)
-        val rollStarts = if (roll) intArrayOf(
-            0,
-            ((rollStepSec + rollRng.nextDouble(-0.0015, 0.0015)) * sr).roundToInt(),
-            ((rollStepSec * 2.0 + rollRng.nextDouble(-0.002, 0.002)) * sr).roundToInt(),
-            ((rollStepSec * 3.04 + rollRng.nextDouble(-0.002, 0.002)) * sr).roundToInt()
-        ) else intArrayOf(0)
-        val rollStrengths = doubleArrayOf(0.50, 0.60, 0.70, 0.80)
-        val rollBright = doubleArrayOf(1.00, 0.94, 1.05, 0.98)
-        val noisePulses = Array(if (roll) 4 else 1) { pinNoise(p.seed, it, contact, sr) }
+        val rollStarts = p.rollTicks(rollStepSec, sr)
+        val noisePulses = Array(pulses.size) { pinNoise(p.seed, it, contact, sr) }
+        p.prepareActions(pulses, noisePulses, hard)
+        val release = MalletRelease(p, sr)
         val lastStrikeSec = if (roll) rollStarts[3].toDouble() / sr else 0.0
 
         val tail = PercussionRenderTail(rate, t60 / ln(1000.0), lastStrikeSec, 6.0)
@@ -236,10 +230,8 @@ object MusicBoxRenderer {
                 strikeIdx++
             }
             val k = i - rollStarts[strikeIdx]
-            val strikeGain = if (roll) rollStrengths[strikeIdx] else 1.0
-            val excitation = if (k in 0 until contact) force[k] * strikeGain else 0.0
-            val actionScale = 0.30 + 0.70 * hard
-            val actionPulse = if (k in 0 until contact) excitation * (0.45 + 0.55 * actionScale * noisePulses[strikeIdx][k]) * rollBright[strikeIdx] else 0.0
+            val excitation = if (k in 0 until contact) pulses[strikeIdx][k] else 0.0
+            val actionPulse = release.action(noisePulses[strikeIdx], k)
 
             val combBloom = if (i < bloomSamples) 0.5 * (1.0 - cos(PI * (i / bloomSamples))) else 1.0
             val combOut = bank.step(excitation) * combBloom

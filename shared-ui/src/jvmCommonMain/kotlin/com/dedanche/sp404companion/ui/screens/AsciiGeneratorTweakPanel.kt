@@ -207,6 +207,15 @@ fun AsciiGeneratorTweakPanel(
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadMalletInstrument()
                         },
+                        onCycleMalletMaterial = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.cycleSelectedPadMalletMaterial()
+                        },
+                        onDampMallet = {
+                            state.activePads.getOrNull(state.selectedPadIndex)?.kitPad?.let { pad ->
+                                viewModel.previewPlayer.dampPad(state.audition?.resolve(pad) ?: pad, 115)
+                            }
+                        },
                         onCycleMalletBuzz = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadMalletBuzz()

@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dedanche.sp404companion.core.audio.MalletArticulation
 import com.dedanche.sp404companion.core.audio.SynthKnobBank
 import com.dedanche.sp404companion.core.audio.SynthKnobSpec
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
@@ -174,7 +175,11 @@ fun AsciiRotaryKnobPanel(
                             modelFormatted = formatted,
                             knobSize = knobSize,
                             compact = isLandscape,
-                            enabled = canEdit,
+                            enabled = canEdit && when (spec.id) {
+                                "mlt.motor" -> pad.malletPatch?.articulation != MalletArticulation.DEAD_STROKE
+                                "mlt.mdep" -> (pad.malletPatch?.motorHz ?: 0f) > 0f
+                                else -> true
+                            },
                             trackColor = trackColor,
                             activeColor = activeColor,
                             tickColor = tickColor,

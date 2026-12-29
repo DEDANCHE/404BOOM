@@ -721,6 +721,32 @@ object AsciiGrooveSequencer {
         )
     )
 
+    // Original 16-step auditions. Leave space for the low bars to ring.
+    private val MALLET_BASS_GROOVE = GroovePattern("BASS MARIMBA", 54, listOf(
+        listOf(0), emptyList(), emptyList(), listOf(4),
+        emptyList(), emptyList(), listOf(2), emptyList(),
+        listOf(0), emptyList(), listOf(5), emptyList(),
+        emptyList(), listOf(3), emptyList(), listOf(1)
+    ))
+    private val MALLET_RAG_GROOVE = GroovePattern("RAGTIME XYLO", 56, listOf(
+        listOf(0), emptyList(), listOf(7, 9), listOf(11),
+        listOf(4), listOf(10), emptyList(), listOf(7, 9),
+        listOf(2), emptyList(), listOf(6, 8), listOf(10),
+        listOf(4), listOf(8), emptyList(), listOf(7)
+    ))
+    private val MALLET_GYIL_GROOVE = GroovePattern("GYIL RESPONSE", 53, listOf(
+        listOf(0), emptyList(), listOf(6), listOf(2),
+        emptyList(), listOf(8), listOf(0), emptyList(),
+        listOf(5), listOf(3), emptyList(), listOf(7),
+        listOf(1), emptyList(), listOf(6), emptyList()
+    ))
+    private val MALLET_CHOPI_GROOVE = GroovePattern("TIMBILA", 50, listOf(
+        listOf(1, 8), listOf(5), emptyList(), listOf(10),
+        listOf(3), listOf(7), listOf(1), listOf(12),
+        listOf(2, 9), emptyList(), listOf(6), listOf(11),
+        listOf(4), listOf(8), listOf(5), emptyList()
+    ))
+
     private val MALLET_MELODY_GROOVE = GroovePattern(
         name = "MALLET MELODY",
         swingPercent = 52,
@@ -1078,6 +1104,10 @@ object AsciiGrooveSequencer {
         }
         if (activeTab == MalletBarSynth.TAB) return when (malletGenre) {
             MalletGenre.MARIMBA_ROLLS, MalletGenre.ORCHESTRAL_XYLO_ROLLS -> MALLET_ROLL_GROOVE
+            MalletGenre.BASS_MARIMBA -> MALLET_BASS_GROOVE
+            MalletGenre.JAZZ_RAGTIME_XYLO -> MALLET_RAG_GROOVE
+            MalletGenre.GHANAIAN_GYIL -> MALLET_GYIL_GROOVE
+            MalletGenre.CHOPI_TIMBILA -> MALLET_CHOPI_GROOVE
             MalletGenre.AFRO_GROOVE_BALAFON -> MALLET_AFRO_BALAFON_GROOVE
             MalletGenre.CEL_CONCERT, MalletGenre.CEL_SOFT, MalletGenre.CEL_BRIGHT,
             MalletGenre.CEL_DREAMY, MalletGenre.CEL_VINTAGE -> CELESTA_ARPEGGIO_GROOVE

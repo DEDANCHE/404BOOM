@@ -210,11 +210,7 @@ fun KitPad.telemetrySummary(): String {
         )
     }
     malletPatch != null -> {
-        val artTag = when (malletPatch.articulation) {
-            MalletArticulation.SINGLE -> "1H"
-            MalletArticulation.DEAD_STROKE -> "DD"
-            MalletArticulation.ROLL -> "RL"
-        }
+        val artTag = malletPatch.articulation.shortLabel
         "%s/%s | %.0fHZ | STK %d%% | Q%.1f | %dMS".format(
             Locale.ROOT,
             malletPatch.instrument.shortLabel,

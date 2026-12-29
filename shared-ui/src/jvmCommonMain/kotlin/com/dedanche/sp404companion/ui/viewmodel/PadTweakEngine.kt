@@ -590,17 +590,7 @@ object PadTweakEngine {
                         resonatorMix = orig.resonatorMix + resDelta * 0.30f,
                         resonatorQ = orig.resonatorQ + resDelta * 1.4f
                     ).validated()
-                    val newName = if (pitchDeltaSemis != 0f) {
-                        val oldMidi = (69.0 + 12.0 * kotlin.math.log2(orig.fundamentalHz / 440.0)).roundToInt()
-                        val newMidi = (69.0 + 12.0 * kotlin.math.log2(p.fundamentalHz / 440.0)).roundToInt()
-                        val artSuffix = when {
-                            kp.name.endsWith(" D") -> " D"
-                            kp.name.endsWith(" R") -> " R"
-                            else -> ""
-                        }
-                        val baseName = if (artSuffix.isNotEmpty()) kp.name.dropLast(artSuffix.length) else kp.name
-                        replaceChordNoteToken(baseName, oldMidi, newMidi) + artSuffix
-                    } else kp.name
+                    val newName = if (pitchDeltaSemis != 0f) orig.retunedName(kp.name, p.fundamentalHz) else kp.name
                     kp.copy(name = newName, malletPatch = p, pcm = ShortArray(0))
                 }
                 else -> {
@@ -1051,9 +1041,7 @@ object PadTweakEngine {
                         strikePosition = orig.strikePosition + delta(0.08),
                         resonatorMix = orig.resonatorMix + delta(0.14),
                         resonatorQ = orig.resonatorQ * drift(0.88, 1.14),
-                        resonatorDetune = if (orig.instrument == MalletInstrument.VIBRAPHONE && !orig.refined) {
-                            VibraphoneRenderer.mutateMotorTag(orig.resonatorDetune, delta(0.012))
-                        } else orig.resonatorDetune + delta(0.012),
+                        resonatorDetune = orig.resonatorDetune + delta(0.012),
                         vibMotorHz = orig.vibMotorHz?.let { if (it == 0f) it else (it + delta(0.9)).coerceAtLeast(1f) },
                         woodDamping = orig.woodDamping + delta(0.08),
                         buzzAmount = nextBuzz,

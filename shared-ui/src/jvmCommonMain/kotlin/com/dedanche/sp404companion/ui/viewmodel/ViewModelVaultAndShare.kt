@@ -20,6 +20,7 @@ import java.io.File
 import java.util.Locale
 import kotlin.random.Random
 
+
 /** Preset Vault CRUD, ZIP backup/restore, kit morphing, and SP404K share-code codecs extracted from [RandomPadGeneratorViewModel]. */
 fun RandomPadGeneratorViewModel.morphWithVaultKitImpl(kit: SavedUserKit) {
     val current = _state.value
@@ -355,10 +356,14 @@ fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
         val decodedGenreName = kit.genreEnumName.ifEmpty {
             KitShareCodec.decode(kit.shareCode)?.genreName.orEmpty()
         }
+        if (targetTab == MalletBarSynth.TAB && MalletGenre.entries.none { it.name == decodedGenreName }) {
+            _state.update { it.copy(statusMessage = "ERR: INVALID MLT STYLE") }
+            return@launch
+        }
         val matchesBank = acceptsBankPads(targetTab, loadedPads)
         val legacyBellKit = targetTab == DrumHitBank.COWBELL.tab && !matchesBank
         if (!matchesBank && !legacyBellKit) {
-            _state.update { it.copy(statusMessage = "ERR: CORRUPT ${kit.engineTag.uppercase(Locale.ROOT)} KIT") }
+            _state.update { it.copy(statusMessage = "ERR: INVALID OR OBSOLETE ${kit.engineTag.uppercase(Locale.ROOT)} KIT") }
             return@launch
         }
         withContext(Dispatchers.Main.immediate) {
@@ -503,8 +508,8 @@ fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
                 }
                 MalletBarSynth.TAB -> {
                     malletRollJob?.cancel()
-                    val sel = runCatching { MalletGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedMalletGenre }
-                    val g = MalletBarSynth.resolveGenre(sel)
+                    val sel = MalletGenre.valueOf(decodedGenreName)
+                    val g = MalletBarSynth.resolveGenre(sel, Random((kit.seedHex.toIntOrNull(16) ?: 0x0404) xor 0x404B00))
                     val (canPrev, canNext) = malletHistory.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
                     _state.update { it.copy(activeTab = MalletBarSynth.TAB, selectedMalletGenre = sel, resolvedMalletGenre = g, malletSeedHex = kit.seedHex, malletPads = loadedPads, canPrevMalletKit = canPrev, canNextMalletKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, grooveBpmOverride = kit.suggestedBpm, statusMessage = "LOADED MLT: ${kit.name.uppercase()}") }
                 }
@@ -542,6 +547,7 @@ fun RandomPadGeneratorViewModel.deleteKitFromVaultImpl(kitId: String) {
 }
 
 fun RandomPadGeneratorViewModel.acceptsBankPads(tab: Int, slots: List<PadSlotUi>): Boolean = when (tab) {
+    MalletBarSynth.TAB -> slots.size == 16 && slots.all { it.kitPad.malletPatch?.refined == true }
     3 -> slots.size == 16 && slots.all { it.kitPad.hybridPatch != null && it.kitPad.modalPatch == null }
     VintageDrumSynth.TAB -> slots.all { it.kitPad.vintageDrumPatch?.isMachineVoice == true }
     else -> DrumHitBank.forTab(tab)?.let { bank -> slots.all { bank.acceptsAt(it.index, it.kitPad) } } ?: true
@@ -558,7 +564,15 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
     }
     val decoded = KitShareCodec.decode(rawCode)
     if (decoded == null) {
-        _state.update { it.copy(statusMessage = "ERR: INVALID SHARE CODE") }
+        val fields = rawCode.split('|', limit = 4)
+        val style = fields.getOrNull(2)?.trim().orEmpty()
+        val error = when {
+            !fields.getOrNull(1)?.trim().equals("MLT", ignoreCase = true) -> "INVALID SHARE CODE"
+            style.isEmpty() -> "MISSING MLT STYLE"
+            MalletGenre.entries.none { it.name == style } -> "UNKNOWN MLT STYLE"
+            else -> "INVALID OR OBSOLETE MLT SNAPSHOT"
+        }
+        _state.update { it.copy(statusMessage = "ERR: $error") }
         return false
     }
     val seedInt = decoded.seedHex.toIntOrNull(16) ?: 0x0404
@@ -613,7 +627,7 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
                         val source = slot.kitPad
                         var pad = KitShaper.recreatePad(source, checkCancelled)
                         // Early K3 snapshots omitted the interactive flag. Only accept an exact match.
-                        if (legacyRenderMode && pad.pcm.contentHashCode() != pcmChecksum) {
+                        if (targetTab != MalletBarSynth.TAB && legacyRenderMode && pad.pcm.contentHashCode() != pcmChecksum) {
                             checkCancelled()
                             val alternate = checkNotNull(source.renderRecipe).copy(interactive = true)
                             pad = KitShaper.recreatePad(source.copy(renderRecipe = alternate), checkCancelled)
@@ -908,13 +922,9 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
                 }
             }
             MalletBarSynth.TAB -> {
-                val g = runCatching { MalletGenre.valueOf(decoded.genreName) }.getOrElse { MalletGenre.ANY }
+                val g = MalletGenre.valueOf(decoded.genreName)
                 val resG = MalletBarSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
-                val slots = exactPads ?: run {
-                    val raw = MalletBarSynth.generateLegacyMalletKit(resG, decoded.rootNote, decoded.scale, seededRandom, checkCancelled)
-                    val shaped = shapeLegacyPads(raw)
-                    shaped.mapIndexed { i, p -> PadSlotUi(i, p, isLocked = ((decoded.lockMask shr i) and 1) == 1) }
-                }
+                val slots = checkNotNull(exactPads)
                 withContext(Dispatchers.Main.immediate) {
                     cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
                     val (canPrev, canNext) = malletHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)

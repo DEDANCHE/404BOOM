@@ -77,7 +77,7 @@ object KalimbaRenderer {
             val nyq = ((20500.0 - f) / 2800.0).coerceIn(0.0, 1.0)
             val modeT60 = if (i == 0) t60.coerceAtLeast(0.025)
             else (t60 / (1.0 + i.toDouble().pow(1.95) * (1.35 + p.woodDamping * 2.6))).coerceAtLeast(0.004)
-            val spatial = if (p.refined && i > 0) {
+            val spatial = if (i > 0) {
                 // Plucking nearer the clamp changes the signed participation of each bending mode.
                 cos(PI * (i + 0.5) * p.strikePosition)
             } else 1.0
@@ -103,8 +103,7 @@ object KalimbaRenderer {
         // VCSL Kalimba soundbox Helmholtz (~175 Hz) and top-plate (~395 Hz) resonances + tuned cavity
         val helmholtzHz = 178.0 + rng.nextDouble(-14.0, 14.0)
         val plateHz = 395.0 + rng.nextDouble(-25.0, 25.0)
-        val cavityHz = if (p.refined) (310.0 + rng.nextDouble(-18.0, 18.0)) * p.resonatorDetune
-        else (p.fundamentalHz * p.resonatorDetune.toDouble()).coerceIn(90.0, 2200.0)
+        val cavityHz = (310.0 + rng.nextDouble(-18.0, 18.0)) * p.resonatorDetune
         val regAtten = (1.0 - (ln(p.fundamentalHz / 196.0) / ln(2.0)).coerceIn(0.0, 2.5) * 0.22).coerceIn(0.45, 1.0)
         return listOf(
             ModalIdiophoneCore.Mode(cavityHz, (p.resonatorQ / (PI * cavityHz) * ln(1000.0)).coerceIn(0.012, 0.36), 0.24 * p.resonatorMix * regAtten),
@@ -174,7 +173,7 @@ object KalimbaRenderer {
         val dead = p.articulation == MalletArticulation.DEAD_STROKE
         val t60 = (p.decayMs / 1000.0 * if (dead) 0.22 else 1.0).coerceAtLeast(0.025)
 
-        val bank = ModalIdiophoneCore(sr, tineModes(p, hard))
+        val bank = ModalIdiophoneCore(sr, p.withNeighbors(tineModes(p, hard)))
         val body = ModalIdiophoneCore(sr, bodyModes(p))
         val thumb = ModalIdiophoneCore(sr, thumbModes(p))
 
@@ -182,18 +181,13 @@ object KalimbaRenderer {
         val bloomSamples = (0.0038 * sr).coerceAtLeast(1.0)
         val force = pluckForce(pluckDur, sr)
         val contact = force.size
+        val pulses = p.contacts(force, hard, if (p.articulation == MalletArticulation.ROLL) 4 else 1)
         val roll = p.articulation == MalletArticulation.ROLL
-        val rollRng = kotlin.random.Random(p.seed xor 0x3C6EF372)
         val rollStepSec = (0.054 - 0.004 * regNorm).coerceIn(0.042, 0.058)
-        val rollStarts = if (roll) intArrayOf(
-            0,
-            ((rollStepSec + rollRng.nextDouble(-0.002, 0.002)) * sr).roundToInt(),
-            ((rollStepSec * 2.0 + rollRng.nextDouble(-0.0025, 0.0025)) * sr).roundToInt(),
-            ((rollStepSec * 3.04 + rollRng.nextDouble(-0.0025, 0.0025)) * sr).roundToInt()
-        ) else intArrayOf(0)
-        val rollStrengths = doubleArrayOf(0.52, 0.62, 0.72, 0.82)
-        val rollBright = doubleArrayOf(1.00, 0.92, 1.06, 0.98)
-        val noisePulses = Array(if (roll) 4 else 1) { thumbNoise(p.seed, it, contact, sr) }
+        val rollStarts = p.rollTicks(rollStepSec, sr)
+        val noisePulses = Array(pulses.size) { thumbNoise(p.seed, it, contact, sr) }
+        p.prepareActions(pulses, noisePulses, hard)
+        val release = MalletRelease(p, sr)
         val lastStrikeSec = if (roll) rollStarts[3].toDouble() / sr else 0.0
 
         // Mbira bottle-cap / snail-shell buzz state
@@ -230,10 +224,8 @@ object KalimbaRenderer {
                 strikeIdx++
             }
             val k = i - rollStarts[strikeIdx]
-            val strikeGain = if (roll) rollStrengths[strikeIdx] else 1.0
-            val excitation = if (k in 0 until contact) force[k] * strikeGain else 0.0
-            val actionScale = 0.25 + 0.75 * hard
-            val actionPulse = if (k in 0 until contact) excitation * (0.42 + 0.58 * actionScale * noisePulses[strikeIdx][k]) * rollBright[strikeIdx] else 0.0
+            val excitation = if (k in 0 until contact) pulses[strikeIdx][k] else 0.0
+            val actionPulse = release.action(noisePulses[strikeIdx], k)
             val tineBloom = if (i < bloomSamples) 0.5 * (1.0 - cos(PI * (i / bloomSamples))) else 1.0
             val tineOut = bank.step(excitation) * tineBloom
             val boxOut = body.step(excitation)

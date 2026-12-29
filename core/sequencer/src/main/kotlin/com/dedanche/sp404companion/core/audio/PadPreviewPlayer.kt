@@ -348,6 +348,7 @@ class PadPreviewPlayer(
         require(sampleRate > 0) { "Invalid sample rate" }
         val key = pad?.let { sampleKey(it, renderedOnly) } ?: PcmCacheKey(pcm, sampleRate, stereo = channels == 2)
         val fmPatch = key.patch as? FmDrumPatch
+        val malletPatch = key.patch as? MalletBarPatch
         val layers = prepared[key]
         val fm = layers as? FmPreviewSample
         val mallet = layers as? MalletPreviewSample
@@ -374,20 +375,29 @@ class PadPreviewPlayer(
                 ?: throw NativeSampleLoadException()
             NativeAudio.retire(handle, oldest.value.id); cacheBytes -= oldest.value.bytes; cache.remove(oldest.key)
         }
+        // The provisional PCM already contains the offline motor. Only enable the damper.
+        fun loadPlain(): Long {
+            val p = malletPatch ?: return NativeAudio.load(handle, loadPcm, key.hat, key.stereo, key.expressive, key.strike)
+            val vibe = p.instrument == MalletInstrument.VIBRAPHONE
+            return NativeAudio.loadMallet(handle, loadPcm, null, 0,
+                if (vibe) p.fundamentalHz * p.resonatorDetune else 0f,
+                if (vibe) p.resonatorQ else 0f, 0f, 0f, key.expressive, p.stagePosition, p.stageWidth)
+        }
         var loadedWithAttacks = layers != null
         var id = when {
             mallet != null -> NativeAudio.loadMallet(
                 handle, mallet.pcm, mallet.attacks, mallet.attackFrames,
-                mallet.tubeHz, mallet.tubeQ, mallet.motorHz, mallet.motorDepth, key.expressive
+                mallet.tubeHz, mallet.tubeQ, mallet.motorHz, mallet.motorDepth, key.expressive,
+                requireNotNull(malletPatch).stagePosition, malletPatch.stageWidth
             )
             fmPatch != null -> NativeAudio.loadFm(handle, loadPcm, fm?.attacks, fm?.frames ?: 0, key.hat, key.expressive, key.strike)
-            else -> NativeAudio.load(handle, loadPcm, key.hat, key.stereo, key.expressive, key.strike)
+            else -> loadPlain()
         }
         if (id == 0L && (mallet != null || fm != null)) {
             if (cached != null) return cached.id
             loadedWithAttacks = false
             bytes = baseBytes
-            id = NativeAudio.load(handle, loadPcm, key.hat, key.stereo, key.expressive, key.strike)
+            id = loadPlain()
         }
         if (id == 0L) throw NativeSampleLoadException()
         if (cached != null) {

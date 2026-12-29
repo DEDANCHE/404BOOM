@@ -63,7 +63,7 @@ object CelestaRenderer {
         val out = ArrayList<ModalIdiophoneCore.Mode>(ratios.size + 1)
         val rng = kotlin.random.Random(p.seed xor 0xCA5E1A)
         ratios.forEachIndexed { i, r ->
-            val detune = if (p.refined && i > 0) {
+            val detune = if (i > 0) {
                 1.0 + rng.nextDouble(-0.0034, 0.0034) * (i.toDouble() / ratios.size)
             } else 1.0
             val f = p.fundamentalHz * r * detune
@@ -143,7 +143,7 @@ object CelestaRenderer {
         val registerNorm = (ln(p.fundamentalHz / 261.625) / ln(2.0)).coerceIn(0.0, 2.0)
         val t60 = (p.decayMs / 1000.0 * if (p.articulation == MalletArticulation.DEAD_STROKE) .24 else 1.0).coerceAtLeast(0.022)
         val modes = barModes(p, hard)
-        val bank = ModalIdiophoneCore(sr, modes)
+        val bank = ModalIdiophoneCore(sr, p.withNeighbors(modes))
         val body = ModalIdiophoneCore(sr, bodyModes(p))
         val mechanical = ModalIdiophoneCore(sr, mechanicalModes(p))
         // Acoustic resonator-aperture bloom (~2..5 ms) preserves felt action at t=0 while swelling plate sustain naturally.
@@ -152,19 +152,14 @@ object CelestaRenderer {
         val duration = ((0.00045 + 0.00145 * (1.0 - hard)) * (1.0 - 0.16 * registerNorm) * (1.0 + 0.45 * (1.0 - vel))).coerceIn(0.00030, 0.0024)
         val force = contactForce(duration, sr)
         val contact = force.size
+        val pulses = p.contacts(force, hard, if (p.articulation == MalletArticulation.ROLL) 4 else 1)
         val roll = p.articulation == MalletArticulation.ROLL
         // Humanized L/R crescendo roll (attenuates modal stacking while building organically across 4 strikes).
-        val rollRng = kotlin.random.Random(p.seed xor 0x3C6EF372)
         val rollStepSec = (0.056 - 0.005 * registerNorm).coerceIn(0.044, 0.060)
-        val rollStarts = if (roll) intArrayOf(
-            0,
-            ((rollStepSec + rollRng.nextDouble(-0.002, 0.002)) * sr).roundToInt(),
-            ((rollStepSec * 2.0 + rollRng.nextDouble(-0.0025, 0.0025)) * sr).roundToInt(),
-            ((rollStepSec * 3.04 + rollRng.nextDouble(-0.0025, 0.0025)) * sr).roundToInt()
-        ) else intArrayOf(0)
-        val rollStrengths = doubleArrayOf(0.56, 0.68, 0.78, 0.88)
-        val rollBright = doubleArrayOf(1.00, 0.91, 1.07, 0.98)
-        val noisePulses = Array(if (roll) 4 else 1) { hammerNoise(p.seed, it, contact, sr) }
+        val rollStarts = p.rollTicks(rollStepSec, sr)
+        val noisePulses = Array(pulses.size) { hammerNoise(p.seed, it, contact, sr) }
+        p.prepareActions(pulses, noisePulses, hard)
+        val release = MalletRelease(p, sr)
         val lastStrikeSec = if (roll) rollStarts[3].toDouble() / sr else 0.0
         val tail = PercussionRenderTail(rate, t60 / ln(1000.0), lastStrikeSec, 6.0)
         val frames = MalletBarSynth.frameBudget(rate, tail.maxFrames)
@@ -186,11 +181,8 @@ object CelestaRenderer {
                 strikeIdx++
             }
             val k = i - rollStarts[strikeIdx]
-            val strikeGain = if (roll) rollStrengths[strikeIdx] else 1.0
-            val excitation = if (k in 0 until contact) force[k] * strikeGain else 0.0
-            // Felt key-action thump excites cabinet action even on soft hits while escapement scatter scales with hardness.
-            val actionScale = 0.25 + 0.75 * hard
-            val actionPulse = if (k in 0 until contact) excitation * (0.45 + 0.55 * actionScale * noisePulses[strikeIdx][k]) * rollBright[strikeIdx] else 0.0
+            val excitation = if (k in 0 until contact) pulses[strikeIdx][k] else 0.0
+            val actionPulse = release.action(noisePulses[strikeIdx], k)
             val plateBloom = if (i < bloomSamples) 0.5 * (1.0 - cos(PI * (i / bloomSamples))) else 1.0
             val raw = (bank.step(excitation) + body.step(excitation)) * plateBloom + mechanical.step(actionPulse)
             val frame = i / 2

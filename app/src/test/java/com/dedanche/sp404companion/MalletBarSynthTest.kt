@@ -54,16 +54,14 @@ class MalletBarSynthTest {
         assertEquals(5.2f, live.motorHz, 0f)
         assertEquals(.34f, live.motorDepth, 0f)
         assertEquals(shaped[3].malletPatch!!.resonatorQ, live.tubeQ, 0f)
-        assertEquals(6 * live.attackFrames, live.attacks.size)
+        assertEquals(20 * live.attackFrames, live.attacks.size)
         assertTrue(live.attackFrames <= 3072)
         assertFalse(live.attacks.sliceArray(0 until live.attackFrames).contentEquals(
             live.attacks.sliceArray(live.attackFrames until 2 * live.attackFrames)
         ))
         val k2 = KitShareCodec.encode("MLT", MalletGenre.VIB_JAZZ.name, 53, MusicalScale.DORIAN, 118, "0B47", slots)
-        assertTrue(KitShareCodec.isPortableCode("MLT", k2))
-        assertNull(KitShareCodec.decode(k2)?.padSnapshot)
-        val legacy = MalletBarSynth.generateLegacyMalletKit(MalletGenre.VIB_JAZZ, 53, MusicalScale.DORIAN, Random(seed), {})
-        assertTrue(legacy.all { val m = it.malletPatch; m?.renderVersion == 0 && m.vibMotorHz == null })
+        assertFalse(KitShareCodec.isPortableCode("MLT", k2))
+        assertNull(KitShareCodec.decode(k2))
     }
 
     @Test
@@ -131,11 +129,11 @@ class MalletBarSynthTest {
     }
 
     @Test
-    fun musicBoxProfileSurvivesDecayAndDriveEditsAndLegacyRestore() {
-        val legacy = MalletBarPatch(instrument = MalletInstrument.MUSIC_BOX, decayMs = 1750f, drive = .09f)
-        val pad = KitPad(0, "Antique", ShortArray(0), malletPatch = legacy)
+    fun musicBoxProfileSurvivesDecayAndDriveEdits() {
+        val patch = MalletBarPatch(instrument = MalletInstrument.MUSIC_BOX, musicBoxProfile = MusicBoxProfile.ANTIQUE,
+            decayMs = 1750f, drive = .09f)
+        val pad = KitPad(0, "Antique", ShortArray(0), malletPatch = patch)
         val json = org.json.JSONObject(PadPatchStorage.encode(pad)!!)
-        json.getJSONObject("data").getJSONObject("malletPatch").remove("musicBoxProfile")
         val restored = PadPatchStorage.restore(pad.copy(malletPatch = null), json.toString()).malletPatch!!
         assertEquals(MusicBoxProfile.ANTIQUE, restored.musicBoxProfile)
         val edited = restored.copy(decayMs = 900f, drive = .4f).validated()
@@ -301,7 +299,7 @@ class MalletBarSynthTest {
     }
 
     @Test
-    fun allSixteenGenresRenderClickFreeWithSilenceAndCancellation() {
+    fun allMalletGenresRenderClickFreeWithSilenceAndCancellation() {
         val rng = Random(4040)
         for (genre in MalletGenre.entries.filter { it != MalletGenre.ANY }) {
             val kit = MalletBarSynth.generateRandomMalletKit(
@@ -443,7 +441,7 @@ class MalletBarSynthTest {
     }
 
     @Test
-    fun malletShareCodeRoundTripsAndAdditiveCowbellAndEmptyWavFormatsFallBackSafely() {
+    fun malletRejectsSeedOnlyCodeAndAdditiveCowbellAndEmptyWavFormatsFallBackSafely() {
         val kit = MalletBarSynth.generateRandomMalletKit(
             genre = MalletGenre.MANDE_BALAFON,
             rootNote = 38,
@@ -453,11 +451,7 @@ class MalletBarSynthTest {
         )
         val slots = kit.mapIndexed { idx, pad -> PadSlotUi(idx, pad, isLocked = idx % 4 == 0) }
         val code = KitShareCodec.encode("MLT", MalletGenre.MANDE_BALAFON.name, 38, MusicalScale.DORIAN, 118, "0B47", slots)
-        val decoded = KitShareCodec.decode(code)
-        assertNotNull("MLT share code must decode cleanly", decoded)
-        assertEquals("MLT", decoded!!.engineTag)
-        assertEquals(MalletGenre.MANDE_BALAFON.name, decoded.genreName)
-        assertEquals("0B47", decoded.seedHex)
+        assertNull(KitShareCodec.decode(code))
 
         val cowbellPatch = AdditiveDrumSynth.randomPatch(DrumVoice.COWBELL, AdditiveDrumGenre.CHURCH_CARILLON, random = Random(99))
         assertEquals("Additive randomPatch(COWBELL) must not return KICK", DrumVoice.COWBELL, cowbellPatch.voice)
@@ -848,7 +842,7 @@ class MalletBarSynthTest {
                 "Expected preview for $genre"
             }
             assertTrue(preview.attackFrames in 32..3072)
-            assertEquals(6 * preview.attackFrames, preview.attacks.size)
+            assertEquals(20 * preview.attackFrames, preview.attacks.size)
             if (genre.instrument == MalletInstrument.VIBRAPHONE) {
                 assertTrue(preview.tubeHz > 0f)
                 assertTrue(preview.tubeQ in 1f..12f)
