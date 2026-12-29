@@ -50,7 +50,7 @@ internal fun PerformanceDialog(
                 if (state.activeTab != live.activeTab || live.activePads.getOrNull(index)?.kitPad !== pad ||
                     live.activePads[index].isLocked || live.isExporting) return@launch
                 if (vm.commitPadContourEdit(
-                        live.activeTab, live.activeCollectorBankIndex, index,
+                        live.activeTab, if (live.activeTab == 20) live.activeCollectorBankIndex else -1, index,
                         expectedSlot, result, "CONTOUR • PAD ${index + 1}"
                     )
                 ) {

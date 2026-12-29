@@ -279,7 +279,9 @@ fun RandomPadGeneratorViewModel.recallBankSnapshot(isSlotB: Boolean): Boolean {
                 }
                 banks[idx] = restored
                 val candidate = base.withCollectorAudio(banks, "RECALLED BANK [$slotLabel]")
-                if (candidate.collectorBanks === base.collectorBanks) return@update candidate
+                if (candidate.collectorBanks === base.collectorBanks) {
+                    return@update st.copy(statusMessage = candidate.statusMessage)
+                }
                 appliedCollectorIdx = idx
                 candidate
             }
@@ -335,7 +337,8 @@ fun RandomPadGeneratorViewModel.commitPadContourEdit(
     newPad: KitPad,
     statusMessage: String
 ): Boolean {
-    val applied = commitSinglePadEdit(tab, collectorBankIdx, padIdx, expectedSlot, newPad, statusMessage)
+    val bankIdx = if (tab == 20) collectorBankIdx else -1
+    val applied = commitSinglePadEdit(tab, bankIdx, padIdx, expectedSlot, newPad, statusMessage)
     if (applied) persistAsync()
     return applied
 }
@@ -419,7 +422,8 @@ private fun RandomPadGeneratorViewModel.commitSinglePadEdit(
     if (applied && recordUndo) {
         val prev = previousPadForUndo
         if (prev != null && prev.pcm.isNotEmpty()) {
-            val key = PadUndoKey(tab, collectorBankIdx, padIdx)
+            val undoBankIdx = if (tab == 20) collectorBankIdx else -1
+            val key = PadUndoKey(tab, undoBankIdx, padIdx)
             val (undoKeys, redoKeys, abKeys) = synchronized(padUndoLock) {
                 val copy = prev.deepCopyAudio()
                 if (key !in padUndoOriginals) {

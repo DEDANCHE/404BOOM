@@ -119,7 +119,7 @@ fun TrXsManagerScreen(
     val latest8Revision by rememberUpdatedState(tr8sRevision)
     val latestOnKitNameCommit by rememberUpdatedState(onKitNameCommit)
 
-    fun commitDraft(holder: TrKitNameDraft, clearFocus: Boolean = false) {
+    fun commitDraft(holder: TrKitNameDraft, clearFocus: Boolean = false): String {
         val clean = holder.draft.trim().take(16).uppercase().ifEmpty {
             if (holder.machine == MachineType.TR_6S) "TR6S KIT" else "TR8S KIT"
         }
@@ -129,8 +129,9 @@ fun TrXsManagerScreen(
             latestOnKitNameCommit(holder.machine, clean)
         }
         if (clearFocus) focusManager.clearFocus()
+        return clean
     }
-    fun commitKitNameIfDirty(clearFocus: Boolean = false) = commitDraft(kitNameDraft, clearFocus)
+    fun commitKitNameIfDirty(clearFocus: Boolean = false): String = commitDraft(kitNameDraft, clearFocus)
 
     DisposableEffect(kit.machine, kitRevision, kitNameDraft) {
         onDispose {
@@ -172,7 +173,7 @@ fun TrXsManagerScreen(
     }
 
     fun swapPadsWithUndo(a: Int, b: Int) {
-        commitKitNameIfDirty()
+        val committedName = commitKitNameIfDirty()
         val live = latestKit
         val slotA = live.slots.getOrNull(a) ?: return
         val slotB = live.slots.getOrNull(b) ?: return
@@ -184,6 +185,7 @@ fun TrXsManagerScreen(
             )
         )
         val copy = live.deepCopy()
+        copy.name = committedName
         copy.swapPads(a, b)
         onKitUpdated(copy, "SWAPPED ${copy.slots[a].padId} <-> ${copy.slots[b].padId}", false)
     }
@@ -202,13 +204,14 @@ fun TrXsManagerScreen(
     }
 
     fun applyUndoOrRedo(isUndo: Boolean) {
-        commitKitNameIfDirty()
+        val committedName = commitKitNameIfDirty()
         val source = if (isUndo) undoStack else redoStack
         val target = if (isUndo) redoStack else undoStack
         if (source.isEmpty()) return
         val entry = source.last()
         val liveKit = latestKit
         val copy = liveKit.deepCopy()
+        copy.name = committedName
         val reverseMap = linkedMapOf<Int, TrPadUndoSnapshot>()
         for ((idx, snap) in entry.snapshots) {
             val slot = copy.slots.getOrNull(idx) ?: continue
@@ -226,7 +229,8 @@ fun TrXsManagerScreen(
             slot.decay = snap.decay
         }
         if (copy.totalAllocatedBytes > KitData.MAX_KIT_BYTES && copy.totalAllocatedBytes > liveKit.totalAllocatedBytes) {
-            onKitUpdated(liveKit, "ERR: ${if (isUndo) "UNDO" else "REDO"} EXCEEDS 12 MB (96 BLK) LIMIT", false)
+            val kept = liveKit.copy(name = committedName)
+            onKitUpdated(kept, "ERR: ${if (isUndo) "UNDO" else "REDO"} EXCEEDS 12 MB (96 BLK) LIMIT", false)
             return
         }
         source.removeAt(source.lastIndex)
@@ -348,7 +352,7 @@ fun TrXsManagerScreen(
                         onSwapPads = ::swapPadsWithUndo,
                         onCopyPad = ::copyPadWithUndo,
                         onResetPadToRomWithUndo = { idx ->
-                            commitKitNameIfDirty()
+                            val committedName = commitKitNameIfDirty()
                             val slot = kit.slots.getOrNull(idx) ?: return@TrXsKitPadsSection
                             pushUndoEntry(TrKitUndoEntry(mapOf(idx to captureSlotSnapshot(slot)), "RESET ${slot.padId}"))
                             val updated = kit.shallowCopyWithUpdatedSlot(slotIndex = idx) { s ->
@@ -358,10 +362,12 @@ fun TrXsManagerScreen(
                                 s.romToneId = KitData.DEFAULT_ROM_TONE_IDS[s.padId] ?: 27
                                 s.name = KitData.DEFAULT_ROM_NAMES[s.padId] ?: "ROM TONE"
                             }
+                            updated.name = committedName
                             onKitUpdated(updated, "RESET ${slot.padId} -> 909 ROM", false)
                         },
                         onKitUpdated = { k, msg, reset ->
-                            commitKitNameIfDirty()
+                            val committedName = commitKitNameIfDirty()
+                            if (!reset) k.name = committedName
                             onKitUpdated(k, msg, reset)
                         },
                         onConvertMachine = {
@@ -500,7 +506,7 @@ fun TrXsManagerScreen(
                         onSwapPads = ::swapPadsWithUndo,
                         onCopyPad = ::copyPadWithUndo,
                         onResetPadToRomWithUndo = { idx ->
-                            commitKitNameIfDirty()
+                            val committedName = commitKitNameIfDirty()
                             val slot = kit.slots.getOrNull(idx) ?: return@TrXsKitPadsSection
                             pushUndoEntry(TrKitUndoEntry(mapOf(idx to captureSlotSnapshot(slot)), "RESET ${slot.padId}"))
                             val updated = kit.shallowCopyWithUpdatedSlot(slotIndex = idx) { s ->
@@ -510,10 +516,12 @@ fun TrXsManagerScreen(
                                 s.romToneId = KitData.DEFAULT_ROM_TONE_IDS[s.padId] ?: 27
                                 s.name = KitData.DEFAULT_ROM_NAMES[s.padId] ?: "ROM TONE"
                             }
+                            updated.name = committedName
                             onKitUpdated(updated, "RESET ${slot.padId} -> 909 ROM", false)
                         },
                         onKitUpdated = { k, msg, reset ->
-                            commitKitNameIfDirty()
+                            val committedName = commitKitNameIfDirty()
+                            if (!reset) k.name = committedName
                             onKitUpdated(k, msg, reset)
                         },
                         onConvertMachine = {
