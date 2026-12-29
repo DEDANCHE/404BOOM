@@ -420,8 +420,8 @@ fun AsciiPadTweakBar(
             for (parameter in displayedParameters) {
                 val mlt = activePad?.malletPatch
                 val rowEnabled = canTweak &&
-                    !((":mlt.motor:" in parameter.stateKey) && mlt?.articulation == MalletArticulation.DEAD_STROKE) &&
-                    !((":mlt.mdep:" in parameter.stateKey) && (mlt?.motorHz ?: 0f) <= 0f)
+                    !(parameter.stateKey?.contains(":mlt.motor:") == true && mlt?.articulation == MalletArticulation.DEAD_STROKE) &&
+                    !(parameter.stateKey?.contains(":mlt.mdep:") == true && (mlt?.motorHz ?: 0f) <= 0f)
                 TweakSliderRow(
                     parameter = parameter,
                     fg = fg,
