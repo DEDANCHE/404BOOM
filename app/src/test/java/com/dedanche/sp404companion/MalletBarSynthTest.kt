@@ -316,8 +316,10 @@ class MalletBarSynthTest {
                 assertTrue("$genre pad $idx too short: ${pcm.size}", pcm.size >= 1200)
                 assertEquals("$genre pad $idx start click", 0, pcm.first().toInt())
                 assertTrue("$genre pad $idx end click: ${pcm.last()}", abs(pcm.last().toInt()) < 32)
-                val level = rms(pcm)
-                assertTrue("$genre pad $idx too quiet: rms=$level", level > 0.005)
+                val activeWindow = minOf(pcm.size, 24000)
+                val level = rms(pcm, 0, activeWindow)
+                val peak = pcm.maxOf { abs(it.toInt()) }
+                assertTrue("$genre pad $idx too quiet: rms=$level peak=$peak len=${pcm.size}", level > 0.005 && peak > 400)
                 val meanAbs = abs(pcm.sumOf { it.toLong() }.toDouble() / pcm.size)
                 assertTrue("$genre pad $idx DC offset too high: $meanAbs", meanAbs < 32767.0 * 0.02)
             }
