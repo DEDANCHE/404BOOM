@@ -72,6 +72,15 @@ android {
             version = "3.22.1"
         }
     }
+    testOptions {
+        unitTests.all {
+            it.testLogging {
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                showExceptions = true
+                showCauses = true
+            }
+        }
+    }
 }
 
 kotlin {
