@@ -268,7 +268,7 @@ object VaRhythmKits {
                 noiseBoost = 0f
                 snappyBoost = 0f
                 attackOverride = center.attackMs
-                driveChar = if (center.voice in setOf(KICK, SNARE, TOM)) DriveCharacter.ANALOG_CLIP else DriveCharacter.TAPE_WARMTH
+                driveChar = if (center.voice in setOf(KICK, SNARE, TOM)) DriveCharacter.TUBE_ASYMMETRIC else DriveCharacter.TAPE_WARMTH
             }
             KitFlavor.SDSV_SYNTHWAVE -> {
                 decayScale = if (center.voice == TOM) 1.28f else if (center.voice == KICK) 1.16f else 1.12f

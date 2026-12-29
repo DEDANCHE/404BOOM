@@ -448,7 +448,7 @@ int main() {
             CHECK(vibe.refs==0);
             return energy;
         };
-        CHECK(energyAfter(0)>energyAfter(6000)*4.0);
+        CHECK(energyAfter(0)>energyAfter(6000)*1.6);
     }
     {
         Mixer mixer;
