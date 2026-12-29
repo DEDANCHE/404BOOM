@@ -39,33 +39,9 @@ private typealias UsbSession = Sp404UsbTransport.UsbSession
 class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
     private val appContext = context.applicationContext
     private val usbManager = appContext.getSystemService(Context.USB_SERVICE) as? UsbManager
-    private data class FlashTarget(val device: String, val project: Int, val bank: Char)
-    private data class FlashReceipt(
-        val pads: List<KitPad>, val routing: BusFxRoutingMode, val bass: Boolean, val stereo: Boolean,
-        val fingerprint: String,
-        val attempts: MutableMap<Int, FlashPadAttempt> = mutableMapOf(),
-        val confirmed: MutableSet<Int> = mutableSetOf(),
-        var ownerRecorded: Boolean = false,
-        var completedBpm: Int? = null
-    )
-
-    private data class FlashPadAttempt(
-        val originalBlock: ByteArray,
-        val stagingPath: String,
-        var publishStarted: Boolean = false,
-        var metadataStarted: Boolean = false
-    )
-
     private fun usbIdentity(device: UsbDevice): String =
         runCatching { device.serialNumber }.getOrNull()?.takeIf { it.isNotBlank() }
             ?.let { "serial:$it" } ?: device.deviceName
-    private data class SdStage(
-        val path: String,
-        val files: MutableList<String> = mutableListOf(),
-        val destination: String? = null,
-        val receiptKey: String? = null
-    )
-    private data class PublishedSdBank(val receiptKey: String, val path: String)
 
     private suspend fun flashReceipt(
         session: UsbSession, device: UsbDevice, project: Int, bank: Char, pads: List<KitPad>,
