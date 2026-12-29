@@ -3,6 +3,7 @@ package com.dedanche.sp404companion.ui.viewmodel
 import com.dedanche.sp404companion.core.audio.DrumHitBank
 import com.dedanche.sp404companion.core.audio.MalletBarSynth
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
+import com.dedanche.sp404companion.core.audio.suggestedBpm
 
 /**
  * Canonical registry of procedural synthesis engine tabs, preserving legacy sparse numeric

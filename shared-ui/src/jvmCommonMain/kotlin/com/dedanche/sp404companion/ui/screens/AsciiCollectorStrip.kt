@@ -248,8 +248,6 @@ fun AsciiCollectorDropZone(
         }
     }
 }
-
-@Composable
 private fun CollectorDropTile(
     title: String,
     slots: String,

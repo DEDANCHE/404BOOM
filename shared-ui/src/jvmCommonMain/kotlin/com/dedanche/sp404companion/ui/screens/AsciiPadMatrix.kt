@@ -192,6 +192,7 @@ internal fun DesktopTooltip(
 }
 
 
+@Composable
 fun AsciiPadMatrix(
     state: GeneratorUiState,
     fg: Color,
