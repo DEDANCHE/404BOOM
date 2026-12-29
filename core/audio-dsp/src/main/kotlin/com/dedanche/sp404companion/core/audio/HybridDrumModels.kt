@@ -58,6 +58,9 @@ enum class HybridDrumGenre(val displayName: String, val shortLabel: String, val 
     DRILL("UK / NY Drill", "Drill", "Focused sub kicks, high-cracked 269 Hz drill snares, counter-rims & razor hats"),
     NEO_SOUL("Neo-Soul / R&B", "Neo-Soul", "Soft low kicks, damped snares, warm rims and loose hats"),
     BIG_BEAT("Big Beat", "Big Beat", "Fuzzy break kicks, broad snares and splashing crash accents"),
+    BAILE_FUNK("Baile Funk / Carioca", "Baile", "Tamborzao chest kicks, dry slap snares, woody agogos & sharp hats"),
+    SHATTA_BOUYON("Shatta / Bouyon", "Shatta", "Dry Caribbean punch kicks, snapping rims, clipped claps & bright shakers"),
+    PLUGGNB_RAGE("Pluggnb / Rage", "Rage", "Hard-clipped sub kicks, thin laser snares, airy hats & crisp zaps"),
     ANY("Random Hybrid", "Any", "Randomly pick any [HYB] genre");
 
     val label: String get() = displayName
@@ -79,6 +82,9 @@ enum class HybridDrumGenre(val displayName: String, val shortLabel: String, val 
         DRILL -> 142
         NEO_SOUL -> 86
         BIG_BEAT -> 126
+        BAILE_FUNK -> 130
+        SHATTA_BOUYON -> 108
+        PLUGGNB_RAGE -> 148
         ANY -> 92
     }
 }

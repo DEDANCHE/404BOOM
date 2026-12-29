@@ -472,7 +472,7 @@ class MalletBarSynthTest {
     }
 
     @Test
-    fun malletTweakMutatePatchStorageAndGroovePatternsWorkCleanly() {
+    fun malletTweakMutateAndPatchStorageWorkCleanly() {
         // 1. PadPatchStorage JSON round-trip preserves all MalletBarPatch fields
         val balafonPatch = MalletBarPatch(
             instrument = MalletInstrument.BALAFON,
@@ -517,24 +517,6 @@ class MalletBarSynthTest {
         val mutedBuzzBalafon = pad.copy(malletPatch = balafonPatch.copy(buzzAmount = 0f))
         val mutatedMuted = PadTweakEngine.mutatePad(mutedBuzzBalafon, tab = MalletBarSynth.TAB, canChangeArticulation = false, rng = Random(99), newSeed = 500) {}
         assertEquals("Mutating a 0%-buzz Balafon must not resurrect buzz", 0f, mutatedMuted.malletPatch!!.buzzAmount, 1e-5f)
-
-        // 4. Dedicated Mallet groove patterns keep ROLL steps properly spaced (no adjacent-step roll collisions)
-        val rollGroove = AsciiGrooveSequencer.patternForTab(
-            activeTab = MalletBarSynth.TAB,
-            drumGenre = KitFlavor.BOOM_BAP,
-            fmGenre = FmDrumGenre.ANY,
-            modalGenre = ModalDrumGenre.ANY,
-            chipGenre = ChipDrumGenre.ANY,
-            additiveGenre = AdditiveDrumGenre.ANY,
-            malletGenre = MalletGenre.MARIMBA_ROLLS
-        )
-        assertEquals("MALLET ROLLS", rollGroove.name)
-        for (i in 0 until rollGroove.steps.size - 1) {
-            assertFalse(
-                "MALLET_ROLL_GROOVE must not fire consecutive 16th rolls at step $i",
-                rollGroove.steps[i].isNotEmpty() && rollGroove.steps[i + 1].isNotEmpty()
-            )
-        }
     }
 
     @Test
@@ -593,17 +575,6 @@ class MalletBarSynthTest {
         val dryCel = MalletBarSynth.render(base.copy(resonatorMix = 0f), velocity = 127)
         val resCel = MalletBarSynth.render(base.copy(resonatorMix = 0.65f, resonatorQ = 5f), velocity = 127)
         assertTrue("Resonator box should reinforce CELESTA sustain without cancellation", rms(resCel, (0.08 * sr).toInt(), (0.35 * sr).toInt()) > rms(dryCel, (0.08 * sr).toInt(), (0.35 * sr).toInt()))
-
-        val celGroove = AsciiGrooveSequencer.patternForTab(
-            activeTab = MalletBarSynth.TAB,
-            drumGenre = KitFlavor.BOOM_BAP,
-            fmGenre = FmDrumGenre.ANY,
-            modalGenre = ModalDrumGenre.ANY,
-            chipGenre = ChipDrumGenre.ANY,
-            additiveGenre = AdditiveDrumGenre.ANY,
-            malletGenre = MalletGenre.CEL_CONCERT
-        )
-        assertEquals("CELESTA ARP", celGroove.name)
     }
 
     @Test
@@ -650,17 +621,6 @@ class MalletBarSynthTest {
         val encoded = PadPatchStorage.encode(kit[4])
         assertNotNull("KALIMBA patch should encode cleanly", encoded)
         assertEquals(singlePatch, PadPatchStorage.restore(kit[4].copy(malletPatch = null), encoded).malletPatch)
-
-        val kalGroove = AsciiGrooveSequencer.patternForTab(
-            activeTab = MalletBarSynth.TAB,
-            drumGenre = KitFlavor.BOOM_BAP,
-            fmGenre = FmDrumGenre.ANY,
-            modalGenre = ModalDrumGenre.ANY,
-            chipGenre = ChipDrumGenre.ANY,
-            additiveGenre = AdditiveDrumGenre.ANY,
-            malletGenre = MalletGenre.KAL_CLASSIC
-        )
-        assertEquals("KALIMBA PLUCK", kalGroove.name)
     }
 
     @Test
@@ -703,17 +663,6 @@ class MalletBarSynthTest {
 
         val mutated = PadTweakEngine.mutatePad(kit[4], tab = MalletBarSynth.TAB, canChangeArticulation = false, rng = Random(77), newSeed = 1234) {}
         assertEquals("Mutating MUSIC_BOX must keep buzzAmount at 0f", 0f, mutated.malletPatch!!.buzzAmount, 1e-5f)
-
-        val mubGroove = AsciiGrooveSequencer.patternForTab(
-            activeTab = MalletBarSynth.TAB,
-            drumGenre = KitFlavor.BOOM_BAP,
-            fmGenre = FmDrumGenre.ANY,
-            modalGenre = ModalDrumGenre.ANY,
-            chipGenre = ChipDrumGenre.ANY,
-            additiveGenre = AdditiveDrumGenre.ANY,
-            malletGenre = MalletGenre.MUB_CLASSIC
-        )
-        assertEquals("MUSIC BOX", mubGroove.name)
     }
 
     @Test
@@ -762,24 +711,6 @@ class MalletBarSynthTest {
             motorOff, MalletBarSynth.TAB, canChangeArticulation = false, rng = Random(1), newSeed = 1
         ) {}
         assertEquals(0f, mutatedMotorOff.malletPatch!!.motorHz, 0f)
-
-        val midiNotes = kit.map { (69 + 12 * log2(it.malletPatch!!.fundamentalHz / 440.0)).roundToInt() }
-        val vibGroove = AsciiGrooveSequencer.patternForTab(
-            activeTab = MalletBarSynth.TAB,
-            drumGenre = KitFlavor.BOOM_BAP,
-            fmGenre = FmDrumGenre.ANY,
-            modalGenre = ModalDrumGenre.ANY,
-            chipGenre = ChipDrumGenre.ANY,
-            additiveGenre = AdditiveDrumGenre.ANY,
-            malletGenre = MalletGenre.VIB_JAZZ,
-            malletNotes = midiNotes,
-            malletRootNote = 53
-        )
-        assertEquals("VIBES CHORD", vibGroove.name)
-        fun pitchClasses(step: Int) = vibGroove.steps[step].map { midiNotes[it] % 12 }.toSet()
-        assertEquals(setOf(5, 8, 0), pitchClasses(0))
-        assertEquals(setOf(10, 1, 5, 8), pitchClasses(6))
-        assertEquals(setOf(0, 3, 7), pitchClasses(12))
     }
 
     @Test

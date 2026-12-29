@@ -76,7 +76,7 @@ internal fun SlicerExportPopup(
                         SliceKey("USB SP-404MKII", fg, bg, lit = usb, modifier = Modifier.weight(1.5f)) { usb = true }
                     }
                 }
-                val usbBpm = GrooveTempo.clamp(s.bpm)
+                val usbBpm = TempoLimits.clamp(s.bpm)
                 SliceLabel(if (usb) "PROJECT ${state.targetProject}   /   BANK ${s.exportBank}  •  $usbBpm BPM" else "BANK ${s.exportBank}", fg)
                 if (usb && usbBpm != s.bpm) SliceLabel("USB TEMPO LIMITED TO $usbBpm BPM", accent, 12, true)
                 for (row in 0..1) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -1,6 +1,5 @@
 package com.dedanche.sp404companion.core.storage
 
-import com.dedanche.sp404companion.core.audio.GroovePattern
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.audio.MusicalScale
@@ -37,8 +36,7 @@ data class BatchBankEntry(
     val is808Kit: Boolean,
     val pads: List<KitPad>,
     val sourceCollectorBankIndex: Int? = null,
-    val shapingConfig: KitShapingConfig? = null,
-    val groovePattern: GroovePattern? = null
+    val shapingConfig: KitShapingConfig? = null
 )
 
 object PresetVaultFilter {

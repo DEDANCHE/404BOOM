@@ -214,7 +214,7 @@ fun AsciiGeneratorTweakPanel(
                         },
                         onDampMallet = {
                             state.activePads.getOrNull(state.selectedPadIndex)?.kitPad?.let { pad ->
-                                viewModel.previewPlayer.dampPad(state.audition?.resolve(pad) ?: pad, 115)
+                                viewModel.previewPlayer.dampPad(pad, 115)
                             }
                         },
                         onCycleMalletBuzz = {

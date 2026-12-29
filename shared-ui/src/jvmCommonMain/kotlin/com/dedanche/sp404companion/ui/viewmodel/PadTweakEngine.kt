@@ -652,7 +652,7 @@ object PadTweakEngine {
                         clapSpreadMs = orig.clapSpreadMs * drift(0.88, 1.14),
                         bellRatio = orig.bellRatio * drift(0.95, 1.06),
                         articulation = nextArt,
-                        seed = newSeed
+                        seed = if (orig.rhythmModel == VaRhythmModel.TR606) orig.seed else newSeed
                     ).validated()
                     kp.copy(drumPatch = p, pcm = ShortArray(0), stereoPcm = null)
                 }

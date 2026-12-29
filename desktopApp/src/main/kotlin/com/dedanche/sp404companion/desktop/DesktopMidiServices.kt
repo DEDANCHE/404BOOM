@@ -2,7 +2,6 @@ package com.dedanche.sp404companion.desktop
 
 import com.dedanche.sp404companion.core.audio.AudioPlatformBridge
 import com.dedanche.sp404companion.core.audio.DecodedAudio
-import com.dedanche.sp404companion.core.audio.GrooveTempo
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.audio.NativeAudio
@@ -10,9 +9,8 @@ import com.dedanche.sp404companion.core.audio.PcmResampler
 import com.dedanche.sp404companion.core.audio.PreviewAudioRouting
 import com.dedanche.sp404companion.core.audio.WavFileDecoder
 import com.dedanche.sp404companion.core.audio.generateWaveformPeaks
-import com.dedanche.sp404companion.core.seq.SeqAddress
-import com.dedanche.sp404companion.core.seq.SeqMidiInputBackend
-import com.dedanche.sp404companion.core.seq.SeqMidiInputParser
+import com.dedanche.sp404companion.core.seq.PerformanceMidiInputBackend
+import com.dedanche.sp404companion.core.seq.PerformanceMidiInputParser
 import com.dedanche.sp404companion.core.storage.AudioDecoderBackend
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
 import com.dedanche.sp404companion.core.storage.JvmAtomicFile
@@ -111,30 +109,26 @@ class JvmMidiService {
         }.getOrDefault(false)
 }
 
-internal class DesktopMidiInputReceiver(
-    onNoteOn: (SeqAddress, Int, Long) -> Unit,
-    onControlChange: ((Int, Int, Int) -> Unit)?,
-    onPerformance: ((Int, Int, Int) -> Unit)? = null
+internal class DesktopPerformanceMidiReceiver(
+    onPerformance: (Int, Int, Int) -> Unit
 ) : Receiver {
-    // Running status and partial messages belong to one physical input only.
-    private val parser = SeqMidiInputParser(onNoteOn, onControlChange, onPerformance)
+    private val parser = PerformanceMidiInputParser(onPerformance)
     @Volatile private var closed = false
 
     @Synchronized
     override fun send(message: MidiMessage, timeStamp: Long) {
         if (closed) return
         val bytes = message.message
-        parser.feed(bytes, 0, bytes.size, System.nanoTime())
+        parser.feed(bytes, 0, bytes.size)
     }
 
+    @Synchronized
     override fun close() { closed = true }
 }
 
-class JvmSeqMidiInputBackend(
-    private val onNoteOn: (address: SeqAddress, velocity: Int, timestampNs: Long) -> Unit,
-    private val onControlChange: ((channel0: Int, ccNumber: Int, value: Int) -> Unit)? = null,
-    private val onPerformance: ((Int, Int, Int) -> Unit)? = null
-) : SeqMidiInputBackend {
+class JvmPerformanceMidiInputBackend(
+    private val onPerformance: (Int, Int, Int) -> Unit
+) : PerformanceMidiInputBackend {
     private val _connectedDevices = MutableStateFlow<List<String>>(emptyList())
     override val connectedDevices: StateFlow<List<String>> = _connectedDevices.asStateFlow()
     private val inputs = mutableListOf<() -> Unit>()
@@ -147,7 +141,7 @@ class JvmSeqMidiInputBackend(
             runCatching {
                 val dev = MidiSystem.getMidiDevice(info)
                 if (dev is Sequencer || dev.maxTransmitters == 0) return@runCatching
-                val receiver = DesktopMidiInputReceiver(onNoteOn, onControlChange, onPerformance)
+                val receiver = DesktopPerformanceMidiReceiver(onPerformance)
                 val owned = !dev.isOpen
                 var transmitter: javax.sound.midi.Transmitter? = null
                 val cleanup = {
@@ -196,11 +190,6 @@ class JvmSp404MidiBackend(
             priority = Thread.MAX_PRIORITY
         }
     }.apply { removeOnCancelPolicy = true }
-    private val clockTask = AtomicReference<ScheduledFuture<*>?>(null)
-    @Volatile
-    private var clockRunning = false
-    @Volatile
-    private var clockBpm = 120
 
     // The device lock also protects queued note transitions and port changes.
     private var transportGeneration = 0L
@@ -209,7 +198,6 @@ class JvmSp404MidiBackend(
         noteOffTasks.values.forEach { it.cancel(false) }
         noteOffTasks.clear()
         openReceiver?.let { receiver ->
-            if (clockRunning) runCatching { receiver.send(ShortMessage(ShortMessage.STOP), -1L) }
             for (key in activeNotes) runCatching {
                 receiver.send(ShortMessage(ShortMessage.NOTE_OFF, key ushr 8, key and 127, 0), -1L)
             }
@@ -233,7 +221,6 @@ class JvmSp404MidiBackend(
             openDevice = dev
             val receiver = dev.receiver
             openReceiver = receiver
-            if (clockRunning) receiver.send(ShortMessage(ShortMessage.START), -1L)
             receiver
         }.getOrElse {
             closeDeviceLocked()
@@ -278,9 +265,7 @@ class JvmSp404MidiBackend(
 
     override fun disconnect() {
         synchronized(deviceLock) {
-            clockTask.getAndSet(null)?.cancel(false)
             closeDeviceLocked()
-            clockRunning = false
             selectedPort = null
         }
     }
@@ -386,49 +371,6 @@ class JvmSp404MidiBackend(
                 }, delayNs, TimeUnit.NANOSECONDS)
             }
         }
-    }
-
-    private fun sendRealtimeStatus(status: Int) {
-        sendShortMessage(ShortMessage(status))
-    }
-
-    private fun scheduleClockTicks(bpm: Int) {
-        if (closed) return
-        clockTask.getAndSet(null)?.cancel(false)
-        val safeBpm = GrooveTempo.clamp(bpm)
-        clockBpm = safeBpm
-        val periodNs = (60_000_000_000L / (safeBpm * 24L)).coerceAtLeast(1_000_000L)
-        val future = runCatching {
-            clockExecutor.scheduleAtFixedRate(
-                { synchronized(deviceLock) {
-                    if (clockRunning && !closed) sendRealtimeStatus(ShortMessage.TIMING_CLOCK)
-                } },
-                0L,
-                periodNs,
-                TimeUnit.NANOSECONDS
-            )
-        }.getOrNull()
-        clockTask.set(future)
-    }
-
-    override fun startMidiClock(bpm: Int): Unit = synchronized(deviceLock) {
-        if (closed) return@synchronized
-        if (selectedPort == null) ensureConnected()
-        if (!clockRunning) sendRealtimeStatus(ShortMessage.START)
-        clockRunning = true
-        scheduleClockTicks(bpm)
-    }
-
-    override fun updateMidiClockBpm(bpm: Int): Unit = synchronized(deviceLock) {
-        if (closed) return@synchronized
-        clockBpm = GrooveTempo.clamp(bpm)
-        if (clockRunning) scheduleClockTicks(clockBpm)
-    }
-
-    override fun stopMidiClock(): Unit = synchronized(deviceLock) {
-        clockTask.getAndSet(null)?.cancel(false)
-        drainLocked()
-        clockRunning = false
     }
 
     override fun close() {

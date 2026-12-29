@@ -15,14 +15,13 @@ enum class VintageMachineGroup(
     DRUMTRAKS_SYNTH("DRUMTRAKS (1984)", "DRUMTRAKS SYNTH"),
     DRUMULATOR_SYNTH("DRUMULATOR (1985)", "DRUMULATOR SYNTH"),
     SP12_SYNTH("SP-12 (1985)", "SP-12 SYNTH"),
-    TR606_SYNTH("TR-606 (1981)", "606 SYNTH"),
-    TR505_SYNTH("505 (1986)", "505 SYNTH"),
-    TR626_SYNTH("626 (1987)", "626 SYNTH"),
     TR707_SYNTH("707 (1985)", "707 SYNTH"),
     TR727_SYNTH("727 (1985)", "727 SYNTH"),
+    TR505_SYNTH("505 (1986)", "505 SYNTH"),
     DDD1_SYNTH("DDD-1 (1986)", "DDD1 SYNTH"),
-    HR16_SYNTH("HR-16 (1987)", "HR16 SYNTH"),
-    RX5_SYNTH("RX5 (1986)", "RX5 SYNTH")
+    RX5_SYNTH("RX5 (1986)", "RX5 SYNTH"),
+    TR626_SYNTH("626 (1987)", "626 SYNTH"),
+    HR16_SYNTH("HR-16 (1987)", "HR16 SYNTH")
 }
 
 /**
@@ -50,9 +49,6 @@ enum class VintageDrumGenre(
     DRUMULATOR_SYNTH_ELECTRIC1("Drumulator SYNTH — Electric Set 1", "DRUM SYNTH E1", "16-pad Drumulator Electric Set 1 by pure synthesis", 112, false, 0, VintageMachineGroup.DRUMULATOR_SYNTH, "Electric Set 1"),
     DRUMULATOR_SYNTH_ELECTRIC2("Drumulator SYNTH — Electric Set 2", "DRUM SYNTH E2", "16-pad Drumulator Electric Set 2 by pure synthesis", 112, false, 0, VintageMachineGroup.DRUMULATOR_SYNTH, "Electric Set 2"),
     DRUMULATOR_SYNTH_ALTERNATIVE("Drumulator SYNTH — Alternative Drums", "DRUM SYNTH ALT", "16-pad Drumulator Alternative Drums by pure synthesis", 112, false, 0, VintageMachineGroup.DRUMULATOR_SYNTH, "Alternative Drums"),
-
-    // 606 (1981) analog Drumatix kit
-    TR606_SYNTH("606 SYNTH — Kit", "606 SYNTH", "16-pad Roland TR-606 Drumatix analog kit by pure synthesis", 126, false, 0, VintageMachineGroup.TR606_SYNTH, "Kit"),
 
     // 505 (1986) kit
     TR505_SYNTH("505 SYNTH — Kit", "505 SYNTH", "16-pad 505 kit by pure synthesis", 112, false, 0, VintageMachineGroup.TR505_SYNTH, "Kit"),
@@ -110,11 +106,9 @@ data class VintageDrumPatch(
     val hasSampleHatDecay: Boolean get() = Lm2SynthBank.drumVoice(presetId) == DrumVoice.CLOSED_HAT
     val hasNativePitch: Boolean get() =
         DmxSynthBank.contains(presetId) || Lm2SynthBank.hasTuning(presetId) ||
-            DrumtraksSynthBank.contains(presetId) || isSp12Voice || isTr626Voice ||
-            Tr606SynthBank.contains(presetId)
+            DrumtraksSynthBank.contains(presetId) || isSp12Voice || isTr626Voice
     val hasNativeDecay: Boolean get() =
         hasSampleHatDecay || isSp12Voice || isTr626Voice ||
-            Tr606SynthBank.contains(presetId) ||
             DrumtraksSynthBank.drumVoice(presetId) == DrumVoice.CLOSED_HAT
 
     fun validated(): VintageDrumPatch {
@@ -161,7 +155,6 @@ data class VintagePresetInfo(
         get() = when (machineId) {
             Lm2SynthBank.MACHINE -> "LM2 SYNTH"
             DrumulatorSynthBank.MACHINE -> "DRUMULATOR SYNTH"
-            Tr606SynthBank.MACHINE -> "TR-606 SYNTH"
             Tr505SynthBank.MACHINE -> "TR-505 SYNTH"
             Tr626SynthBank.MACHINE -> "TR-626 SYNTH"
             Tr707SynthBank.MACHINE -> "TR-707 SYNTH"
@@ -179,7 +172,7 @@ data class VintagePresetInfo(
 /** [OLD] kit generation and playback. */
 object VintageDrumSynth {
     const val TAB: Int = 31
-    const val PRESET_COUNT: Int = Tr606SynthBank.FIRST_ID + Tr606SynthBank.VOICE_COUNT
+    const val PRESET_COUNT: Int = Rx5SynthBank.FIRST_ID + Rx5SynthBank.VOICE_COUNT
     val factoryBanks: List<VintageDrumGenre> = listOf(
         VintageDrumGenre.DMX_SYNTH,
         VintageDrumGenre.LM2_SYNTH,
@@ -192,17 +185,16 @@ object VintageDrumSynth {
         VintageDrumGenre.DRUMULATOR_SYNTH_ALTERNATIVE,
         VintageDrumGenre.SP12_SYNTH_A,
         VintageDrumGenre.SP12_SYNTH_B,
-        VintageDrumGenre.TR606_SYNTH,
-        VintageDrumGenre.TR505_SYNTH,
-        VintageDrumGenre.TR626_SYNTH_A,
-        VintageDrumGenre.TR626_SYNTH_LATIN,
         VintageDrumGenre.TR707_SYNTH,
         VintageDrumGenre.TR727_SYNTH,
+        VintageDrumGenre.TR505_SYNTH,
         VintageDrumGenre.DDD1_SYNTH,
-        VintageDrumGenre.HR16_SYNTH,
         VintageDrumGenre.RX5_SYNTH,
         VintageDrumGenre.RX5_SYNTH_B,
-        VintageDrumGenre.RX5_SYNTH_C
+        VintageDrumGenre.RX5_SYNTH_C,
+        VintageDrumGenre.TR626_SYNTH_A,
+        VintageDrumGenre.TR626_SYNTH_LATIN,
+        VintageDrumGenre.HR16_SYNTH
     )
 
     fun menuBanksFor(machine: VintageMachineGroup): List<VintageDrumGenre> =
@@ -213,15 +205,13 @@ object VintageDrumSynth {
             DrumulatorSynthBank.contains(id) || Sp12SynthBank.contains(id) ||
             Tr505SynthBank.contains(id) || Tr626SynthBank.contains(id) ||
             Tr707SynthBank.contains(id) || Tr727SynthBank.contains(id) ||
-            Ddd1SynthBank.contains(id) || Hr16SynthBank.contains(id) || Rx5SynthBank.contains(id) ||
-            Tr606SynthBank.contains(id)
+            Ddd1SynthBank.contains(id) || Hr16SynthBank.contains(id) || Rx5SynthBank.contains(id)
 
     fun presetInfo(id: Int): VintagePresetInfo =
         DmxSynthBank.info(id) ?: Lm2SynthBank.info(id) ?: DrumtraksSynthBank.info(id)
             ?: DrumulatorSynthBank.info(id) ?: Sp12SynthBank.info(id) ?: Tr505SynthBank.info(id)
             ?: Tr626SynthBank.info(id) ?: Tr707SynthBank.info(id) ?: Tr727SynthBank.info(id)
             ?: Ddd1SynthBank.info(id) ?: Hr16SynthBank.info(id) ?: Rx5SynthBank.info(id)
-            ?: Tr606SynthBank.info(id)
             ?: error("No active OLD preset for id $id")
 
     fun drumVoice(presetId: Int): DrumVoice? =
@@ -231,7 +221,6 @@ object VintageDrumSynth {
             ?: Tr626SynthBank.drumVoice(presetId) ?: Tr707SynthBank.drumVoice(presetId)
             ?: Tr727SynthBank.drumVoice(presetId) ?: Ddd1SynthBank.drumVoice(presetId)
             ?: Hr16SynthBank.drumVoice(presetId) ?: Rx5SynthBank.drumVoice(presetId)
-            ?: Tr606SynthBank.drumVoice(presetId)
 
     fun parseGenreOrNull(name: String?): VintageDrumGenre? {
         if (name.isNullOrBlank()) return null
@@ -246,7 +235,7 @@ object VintageDrumSynth {
 
     /**
      * Generates a curated 16-pad SP-404 kit aligned with 404BOOM's standard drum-engine layout
-     * so `[PLAY GROOVE]` and `AsciiGrooveSequencer.forEngineLayout` hit the exact intended voices:
+     * Layout mapped directly to the vintage drum pad order:
      *   0: Main Kick, 1: Alt Kick, 2: Main Snare, 3: Clap / Alt Snare,
      *   4: Closed HH, 5: Accented CHH / Sidestick / Timbale, 6: Open HH, 7: Rim / Clave / Alt Snare,
      *   8..10: High / Mid / Low Toms, 11: Cowbell / Agogo,
@@ -265,7 +254,6 @@ object VintageDrumSynth {
             VintageMachineGroup.DRUMTRAKS_SYNTH -> DrumtraksSynthBank.generateKit(activePadIndices, checkCancelled)
             VintageMachineGroup.DRUMULATOR_SYNTH -> DrumulatorSynthBank.generateKit(resolved, activePadIndices, checkCancelled)
             VintageMachineGroup.SP12_SYNTH -> Sp12SynthBank.generateKit(resolved, activePadIndices, checkCancelled)
-            VintageMachineGroup.TR606_SYNTH -> Tr606SynthBank.generateKit(activePadIndices, checkCancelled)
             VintageMachineGroup.TR505_SYNTH -> Tr505SynthBank.generateKit(activePadIndices, checkCancelled)
             VintageMachineGroup.TR626_SYNTH -> Tr626SynthBank.generateKit(resolved, activePadIndices, checkCancelled)
             VintageMachineGroup.TR707_SYNTH -> Tr707SynthBank.generateKit(activePadIndices, checkCancelled)
@@ -297,7 +285,6 @@ object VintageDrumSynth {
             Ddd1SynthBank.contains(id) -> Ddd1SynthBank.render(patch, rate, checkCancelled)
             Hr16SynthBank.contains(id) -> Hr16SynthBank.render(patch, rate, checkCancelled)
             Rx5SynthBank.contains(id) -> Rx5SynthBank.render(patch, rate, checkCancelled)
-            Tr606SynthBank.contains(id) -> Tr606SynthBank.render(patch, rate, checkCancelled)
             else -> error("No active OLD preset for id $id")
         }
         val tweaked = applyIndependentTweaks(output, patch, checkCancelled)
@@ -494,9 +481,6 @@ object VintageDrumSynth {
                     val hpfHz = 20f * (950f / 20f).pow(b)
                     applyOnePoleHighPassInPlace(audio, sampleRate, hpfHz, checkCancelled)
                 }
-            }
-            Tr606SynthBank.contains(id) -> {
-                // characterA (ACCENT) and characterB (SNAPPY) are synthesized natively in Tr606Hardware.render.
             }
         }
     }

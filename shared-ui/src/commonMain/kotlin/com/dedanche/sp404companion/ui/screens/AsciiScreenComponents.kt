@@ -412,23 +412,17 @@ fun AsciiOledPeakMeter(
     peakBars: StateFlow<Int>,
     fg: Color,
     accent: Color,
-    groovePlaying: Boolean,
     expanded: Boolean,
-    modifier: Modifier,
-    onToggleGroove: (() -> Unit)?
+    modifier: Modifier
 ) {
     val vuBarsState = peakBars.collectAsState()
     if (expanded) {
         val meter = modifier
             .height(if (isDesktopPlatform) 18.dp else 24.dp)
             .semantics { contentDescription = "Peak meter" }
-        val action = if (onToggleGroove == null) meter else meter.clickable(
-            onClickLabel = if (groovePlaying) "Stop groove" else "Start groove",
-            onClick = onToggleGroove
-        )
         Box(
-            modifier = action
-                .border(1.dp, if (groovePlaying) accent else fg.copy(alpha = 0.35f))
+            modifier = meter
+                .border(1.dp, fg.copy(alpha = 0.35f))
                 .padding(horizontal = 3.dp, vertical = 3.dp)
                 .drawBehind {
                     val bars = vuBarsState.value
@@ -470,9 +464,7 @@ fun AsciiOledPeakMeter(
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         softWrap = false,
-        modifier = if (onToggleGroove == null) modifier.padding(start = 4.dp) else modifier
-            .clickable(onClickLabel = if (groovePlaying) "Stop groove" else "Start groove", onClick = onToggleGroove)
-            .padding(start = 4.dp)
+        modifier = modifier.padding(start = 4.dp)
     )
 }
 

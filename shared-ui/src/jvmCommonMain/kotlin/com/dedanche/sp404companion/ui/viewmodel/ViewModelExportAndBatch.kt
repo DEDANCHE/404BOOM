@@ -207,7 +207,7 @@ private suspend fun RandomPadGeneratorViewModel.commitBatchBuild(
 fun RandomPadGeneratorViewModel.autoBuildMixtapeBatchImpl(template: MixtapeTemplate) {
     val current = _state.value
     if (mixtapeBuildJob?.isActive == true || current.isExporting) return
-    val bpm = current.grooveBpmOverride ?: template.defaultBpm
+    val bpm = current.kitBpmOverride ?: template.defaultBpm
     val rootNote = current.rootNote
     val scale = current.selectedScale
     val dyn = current.dynamicsMode
@@ -565,7 +565,7 @@ fun RandomPadGeneratorViewModel.writeUnzippedKitToFolderImpl(folder: PlatformFol
         20 -> Triple("PADS_BANK${collectorBankIdx + 1}", current.activeBpm, "PADS")
         else -> Triple("VA_${current.resolvedDrumGenre.shortLabel}", current.resolvedDrumGenre.suggestedBpm(), "VA")
     }
-    val bpm = current.grooveBpmOverride ?: baseBpm
+    val bpm = current.kitBpmOverride ?: baseBpm
     val folderName = buildKitFolderName(bank, tab, current, collectorBankIdx.coerceAtLeast(0))
 
     var started = false
@@ -986,7 +986,7 @@ fun RandomPadGeneratorViewModel.writeLocalZipImpl(destination: PlatformZipDestin
         20 -> Triple("PADS_BANK${collectorBankIdx + 1}", current.activeBpm, "PADS")
         else -> Triple("VA_${current.resolvedDrumGenre.shortLabel}", current.resolvedDrumGenre.suggestedBpm(), "VA")
     }
-    val bpm = current.grooveBpmOverride ?: baseBpm
+    val bpm = current.kitBpmOverride ?: baseBpm
 
     var started = false
     _state.update { st ->
@@ -1062,7 +1062,7 @@ fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsbExport, d
         20 -> Triple(current.activeBpm, "PADS_BANK${collectorBankIdx + 1}", "PADS")
         else -> Triple(current.resolvedDrumGenre.suggestedBpm(), "VA_${current.resolvedDrumGenre.shortLabel}", "VA")
     }
-    val bpm = request.kit.usbTempo ?: current.grooveBpmOverride ?: baseBpm
+    val bpm = request.kit.usbTempo ?: current.kitBpmOverride ?: baseBpm
 
     var started = false
     _state.update { st ->

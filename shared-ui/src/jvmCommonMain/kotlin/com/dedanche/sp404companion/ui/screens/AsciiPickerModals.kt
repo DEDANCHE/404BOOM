@@ -569,6 +569,7 @@ fun AsciiGenrePickerModal(
                                     VaRhythmModel.TR808 -> "TR-808"
                                     VaRhythmModel.TR909 -> "TR-909"
                                     VaRhythmModel.SDSV -> "Simmons SDS-V"
+                                    VaRhythmModel.TR606 -> "TR-606"
                                     else -> "VA"
                                 }
                                 GenrePickerRow(

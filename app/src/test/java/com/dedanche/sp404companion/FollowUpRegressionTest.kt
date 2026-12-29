@@ -26,16 +26,12 @@ class FollowUpRegressionTest {
         val patch = Sub808Patch(rootNote = 43, glideFromNote = 36, waveShapeMix = .42f)
         val pads = List(16) { i -> PadSlotUi(i, KitPad(i, "pad", shortArrayOf(42), sub808Patch = patch)) }
         val stateDir = temp.newFolder("state")
-        val steps = List(16) { if (it % 4 == 0) listOf(0, 2) else emptyList() }
         LocalKitStorage(stateDir).save(GeneratorUiState(
-            sub808Pads = pads, customGrooveSteps = steps, groovePreset = GroovePreset.DANCEHALL_90S,
-            grooveBpmOverride = 144, grooveSwingOverride = 60, resolved808Genre = Sub808Genre.DONK_BOUNCE
+            sub808Pads = pads,
+            kitBpmOverride = 144, resolved808Genre = Sub808Genre.DONK_BOUNCE
         ).toKitSaveRequest())
         val loaded = requireNotNull(LocalKitStorage(stateDir).load())
-        assertEquals(steps, loaded.customGrooveSteps)
-        assertEquals(GroovePreset.DANCEHALL_90S, loaded.groovePreset)
-        assertEquals(144, loaded.grooveBpmOverride)
-        assertEquals(60, loaded.grooveSwingOverride)
+        assertEquals(144, loaded.kitBpmOverride)
         assertEquals(Sub808Genre.DONK_BOUNCE, loaded.resolved808Genre)
         assertEquals(patch, loaded.sub808Pads.first().kitPad.sub808Patch)
 

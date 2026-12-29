@@ -95,10 +95,7 @@ fun GeneratorUiState.toKitSaveRequest(): KitSaveRequest = KitSaveRequest(
     autoRollOnGenreChange = autoRollOnGenreChange,
     asciiThemeName = asciiTheme.name,
     hapticsEnabled = hapticsEnabled,
-    groovePresetName = groovePreset.name,
-    grooveBpmOverride = grooveBpmOverride,
-    grooveSwingOverride = grooveSwingOverride,
-    customGrooveSteps = customGrooveSteps,
+    kitBpmOverride = kitBpmOverride,
     engineBanks = EngineTab.entries.map { tab ->
         StoredEngineBank(tab.tabId, tab.storageKey, tab.storagePrefix, padsForTab(tab.tabId).toStoredPadSlots())
     },

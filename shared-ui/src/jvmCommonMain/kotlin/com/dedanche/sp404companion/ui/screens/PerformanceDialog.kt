@@ -33,7 +33,6 @@ internal fun PerformanceDialog(
         LaunchedEffect(Unit) { close() }
         return
     }
-    val currentPad by rememberUpdatedState(pad)
     val editScope = rememberCoroutineScope()
     var rendering by remember { mutableStateOf(false) }
     fun contour(recipe: PadRenderRecipe) {
@@ -72,7 +71,6 @@ internal fun PerformanceDialog(
     var blind by remember { mutableStateOf(false) }
     var swap by remember { mutableStateOf(false) }
     var side by remember(bank, index) { mutableStateOf(-1) }
-    var startedHere by remember { mutableStateOf(false) }
     LaunchedEffect(bank, index) {
         midi.message.value = "Notes 36–51  ·  CC 1–8"
     }
@@ -83,16 +81,10 @@ internal fun PerformanceDialog(
             MatchedAudition.prepare(pair.first, pair.second, matched)
         }
     }
-    val selected = if (side < 0) null else if ((side == 1) xor (blind && swap)) prepared?.second else prepared?.first
     DisposableEffect(bank, index) {
         onDispose {
             midi.learn.value = null
-            vm.audition(currentPad, null)
-            if (startedHere && vm._state.value.isGroovePlaying) vm.stopGroove()
         }
-    }
-    LaunchedEffect(selected, compare, state.isGroovePlaying) {
-        vm.audition(currentPad, if (compare && state.isGroovePlaying) selected else null)
     }
     @Composable fun label(text: String, color: Color = dim) {
         Text(text, color = color, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
@@ -125,8 +117,6 @@ internal fun PerformanceDialog(
             label("PAD ${index+1}   /   ${pad.name}", accent)
             keys {
                 keyButton("MIDI IN", !compare) {
-                    if (startedHere && state.isGroovePlaying) vm.stopGroove()
-                    startedHere = false
                     compare = false
                     side = -1
                 }
@@ -212,26 +202,19 @@ internal fun PerformanceDialog(
                                 side = i
                                 val pairNow = prepared ?: return@keyButton
                                 val hit = if ((i == 1) xor (blind && swap)) pairNow.second else pairNow.first
-                                if (!state.isGroovePlaying) vm.previewPlayer.playPad(hit)
+                                vm.previewPlayer.playPad(hit)
                             }
                         }
                     }
                     keys {
                         keyButton("MATCH", matched) { matched = !matched }
                         keyButton(if (blind) "REVEAL" else "BLIND", blind) {
-                            if (!blind) { swap = Random.nextBoolean(); side = if (state.isGroovePlaying) 0 else -1 }
+                            if (!blind) { swap = Random.nextBoolean(); side = -1 }
                             else if (swap && side >= 0) side = 1 - side
                             blind = !blind
                         }
                     }
-                    keys {
-                        keyButton(if (state.isGroovePlaying) "STOP GROOVE" else "PLAY GROOVE", state.isGroovePlaying) {
-                            startedHere = !state.isGroovePlaying
-                            if (startedHere && selected != null) vm.audition(pad, selected)
-                            vm.toggleGroovePlay()
-                        }
-                    }
-                    label("MATCH uses the loudest 80 ms. Groove changes follow the pattern. Your kit and exports stay unchanged.")
+                    label("MATCH uses the loudest 80 ms. Your kit and exports stay unchanged.")
                 }
             }
             keys { keyButton("DONE") { close() } }

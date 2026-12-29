@@ -502,7 +502,7 @@ fun RandomPadGeneratorViewModel.applyMidiCcToSelectedPadKnob(
     viewModelScope.launch(Dispatchers.Main.immediate) {
         setLiveTriggerStatus("CC$ccNumber -> $knobLabel ($value0To127)")
         if (_state.value.activePads.getOrNull(index) !== slot) return@launch
-        setSelectedPadKnob(mapped.specId, mapped.normalized, playPreview = !snap.isGroovePlaying, persist = true,
+        setSelectedPadKnob(mapped.specId, mapped.normalized, playPreview = true, persist = true,
             recordUndo = shouldRecordUndo, targetPad = index, midiCcUndoKey = undoKey)
     }
     return true
@@ -1019,7 +1019,7 @@ fun RandomPadGeneratorViewModel.rerollSelectedPad() {
             )
             3 -> HybridDrumSynth.generateAtTempo(
                 if (snap.selectedHybridGenre != HybridDrumGenre.ANY) snap.selectedHybridGenre else snap.resolvedHybridGenre,
-                snap.rootNote, snap.selectedScale, rng, activeSet, snap.grooveBpmOverride, checkCancelled = checkCancel
+                snap.rootNote, snap.selectedScale, rng, activeSet, snap.kitBpmOverride, checkCancelled = checkCancel
             )
             4 -> ChipDrumSynth.generateRandomChipKit(
                 if (snap.selectedChipGenre != ChipDrumGenre.ANY) snap.selectedChipGenre else snap.resolvedChipGenre,

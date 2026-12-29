@@ -368,14 +368,7 @@ data class GeneratorUiState(
     val vintageDrumPads: List<PadSlotUi> = emptyList(),
     val canPrevVintageDrumKit: Boolean = false,
     val canNextVintageDrumKit: Boolean = false,
-    // 16-Step ASCII Groove Auditioner & Pattern Grid State
-    val isGroovePlaying: Boolean = false,
-    val currentGrooveStep: Int = -1,
-    val grooveBpmOverride: Int? = null,
-    val groovePreset: GroovePreset = GroovePreset.AUTO,
-    val grooveSwingOverride: Int? = null,
-    val customGrooveSteps: List<List<Int>>? = null,
-    val chopPlayback: ChopPlayback? = null,
+    val kitBpmOverride: Int? = null,
     val selectedPadIndex: Int = 0,
     // Shared Runtime & Options
     val selectedScale: MusicalScale = MusicalScale.NATURAL_MINOR,
@@ -409,7 +402,6 @@ data class GeneratorUiState(
     val vaultSearchQuery: String = "",
     val vaultFavoritesOnly: Boolean = false,
     // Hardware SP-404MKII Companion Live MIDI & Inspector State
-    val midiClockSyncEnabled: Boolean = false,
     val hardwareBus1FxOn: Boolean = true,
     val hardwareBus2FxOn: Boolean = true,
     val hardwareBankVolume: Int = 100,
@@ -438,7 +430,6 @@ data class GeneratorUiState(
     val mutationMode: MutationTarget = MutationTarget.ALL,
     val mutationHistoryKey: PadUndoKey? = null,
     val lastMidiCcReadout: String? = null,
-    val audition: GrooveAudition? = null,
     // In-memory last dropped slot index per collector bank
     val lastDroppedCollectorSlots: Map<Int, Int> = emptyMap(),
     // Persisted last SP-404 bank chosen in Export modal
@@ -574,11 +565,8 @@ data class GeneratorUiState(
     val isMalletTab: Boolean get() = activeTab == MalletBarSynth.TAB
     val isVintageDrumTab: Boolean get() = activeTab == VintageDrumSynth.TAB
 
-    val activeChop: ChopPlayback? get() = chopPlayback?.takeIf {
-        activeTab == EngineTab.COLLECTOR_TAB_ID && it.bank.get() === currentCollectorBank && groovePreset == GroovePreset.AUTO
-    }
     val activeBpm: Int
-        get() = activeChop?.bpm ?: grooveBpmOverride ?: when (activeTab) {
+        get() = kitBpmOverride ?: when (activeTab) {
             EngineTab.COLLECTOR_TAB_ID -> 120
             else -> (EngineTab.fromTabId(activeTab) ?: EngineTab.VA).suggestedBpm(this)
         }

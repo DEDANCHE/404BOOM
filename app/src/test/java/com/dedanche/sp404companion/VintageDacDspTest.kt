@@ -6,10 +6,6 @@ import com.dedanche.sp404companion.core.audio.PostChainProcessor
 import com.dedanche.sp404companion.core.audio.VintageDacDsp
 import com.dedanche.sp404companion.core.audio.VintageMode
 import com.dedanche.sp404companion.core.audio.WavFileDecoder
-import com.dedanche.sp404companion.core.seq.SeqAddress
-import com.dedanche.sp404companion.core.seq.SeqEvent
-import com.dedanche.sp404companion.core.seq.SeqPattern
-import com.dedanche.sp404companion.core.seq.SeqPatternBin
 import kotlin.math.sin
 import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
@@ -91,30 +87,4 @@ class VintageDacDspTest {
         out[0] = 0.99f
         assertEquals(0.1f, source[0], 0f)
     }
-
-    @Test
-    fun withoutBarsNeverLeavesSingleTickGatedNoteForBinExport() {
-        val barTicks = 1920
-        val pattern = SeqPattern(
-            bars = 2,
-            beats = 4,
-            events = listOf(
-                SeqEvent(
-                    tick = barTicks - 1,
-                    sound = SeqAddress(0, 0),
-                    velocity = 100,
-                    duration = 240,
-                    gate = true
-                )
-            )
-        )
-        val cropped = requireNotNull(pattern.withoutBars(setOf(1)))
-        assertEquals(1, cropped.events.size)
-        assertEquals(1, cropped.events[0].duration)
-        assertFalse(cropped.events[0].gate)
-        val encoded = SeqPatternBin.encode(cropped)
-        assertTrue(encoded.isNotEmpty())
-    }
-
-
 }

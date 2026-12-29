@@ -51,7 +51,10 @@ enum class FmDrumGenre(
     NEW_JACK_SWING("New Jack Swing", "New Jack", "Knocking kicks, wide digital claps & swung metallic hats"),
     UK_GARAGE("UK Garage / 2-Step", "UK Garage", "Short kicks, glass rims & clipped ghost snares"),
     DUB_TECHNO("Dub Techno", "Dub Techno", "Deep round kicks, muted metal & slowly closing toms"),
-    AMAPIANO_LOG("Amapiano / Log Drum", "Amapiano", "Tuned log drums, soft kicks & bright sand shakers")
+    AMAPIANO_LOG("Amapiano / Log Drum", "Amapiano", "Tuned log drums, soft kicks & bright sand shakers"),
+    IDM_GLITCH("IDM / Glitch / Braindance", "IDM FM", "Surgical micro-clicks, inharmonic ratios & rapid pitch mod"),
+    HYPERPOP("Hyperpop / PC Music", "HyperFM", "Plastic metallic snares, ultra-bright kicks & glassy zaps"),
+    FOOTWORK_JUKE("Footwork / Juke 160", "Juke FM", "Tight 160 BPM kicks, hollow FM toms, sharp cowbells & clipped hats")
 }
 
 data class FmDrumPatch(

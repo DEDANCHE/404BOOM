@@ -36,8 +36,6 @@ std::vector<std::string> listPlatformOutputDevices();
 class Engine final {
     std::unique_ptr<AudioStreamBackend> backend;
     std::unordered_map<uint64_t, std::unique_ptr<Sample>> samples;
-    std::vector<std::unique_ptr<GrooveBank>> banks;
-    std::vector<std::unique_ptr<SeqBank>> sequences;
     uint64_t nextId = 1;
     std::atomic<bool> restart{true};
     bool suspended = false;
@@ -152,7 +150,7 @@ public:
         return it == samples.end() ? nullptr : it->second.get();
     }
 
-    bool play(uint64_t id, int group, uint64_t frame, float gain, int track = -1) {
+    bool play(uint64_t id, int group, uint64_t frame, float gain) {
         auto* sample = find(id);
         if (!sample || sample->retired) return false;
         sample->refs.fetch_add(1, std::memory_order_relaxed);
@@ -162,7 +160,6 @@ public:
         c.group = group;
         c.frame = frame;
         c.gain = std::clamp(gain, 0.0f, 4.0f);
-        c.seqTrack = track;
         if (mixer.enqueue(c)) return true;
         sample->refs.fetch_sub(1, std::memory_order_release);
         return false;
@@ -173,72 +170,11 @@ public:
     }
 
     void collect() {
-        for (auto it = banks.begin(); it != banks.end();) {
-            if ((*it)->finished.load(std::memory_order_acquire)) {
-                for (auto* sample : (*it)->samples) if (sample) sample->refs.fetch_sub(1, std::memory_order_release);
-                it = banks.erase(it);
-            } else ++it;
-        }
-        for (auto it = sequences.begin(); it != sequences.end();) {
-            if ((*it)->finished.load(std::memory_order_acquire)) {
-                for (auto* sample : (*it)->samples) if (sample) sample->refs.fetch_sub(1, std::memory_order_release);
-                it = sequences.erase(it);
-            } else ++it;
-        }
         for (auto it = samples.begin(); it != samples.end();) {
             auto& s = *it->second;
             if (s.retired && s.refs.load(std::memory_order_acquire) == 0) it = samples.erase(it);
             else ++it;
         }
-    }
-
-    bool groove(std::unique_ptr<GrooveBank> bank) {
-        try {
-            // Grow the owner list while the caller's bank is still available for rollback.
-            banks.emplace_back();
-        } catch (const std::bad_alloc&) {
-            for (auto* sample : bank->samples) {
-                if (sample) sample->refs.fetch_sub(1, std::memory_order_release);
-            }
-            return false;
-        }
-        banks.back() = std::move(bank);
-
-        Command command;
-        command.kind = Kind::Groove;
-        command.bank = banks.back().get();
-        if (mixer.enqueue(command)) return true;
-
-        for (auto* sample : banks.back()->samples) {
-            if (sample) sample->refs.fetch_sub(1, std::memory_order_release);
-        }
-        banks.pop_back();
-        return false;
-    }
-
-    bool sequence(std::unique_ptr<SeqBank> bank, bool immediate) {
-        sequences.push_back(std::move(bank));
-        auto* queued = sequences.back().get();
-        for (auto* sample : queued->samples) if (sample) sample->refs.fetch_add(1, std::memory_order_relaxed);
-        Command command;
-        command.kind = Kind::Sequence;
-        command.sequence = queued;
-        command.seqImmediate = immediate;
-        if (mixer.enqueue(command)) return true;
-        for (auto* sample : queued->samples) if (sample) sample->refs.fetch_sub(1, std::memory_order_release);
-        sequences.pop_back();
-        return false;
-    }
-
-    bool containsRenderedFrame(double frame, uint64_t rendered) const {
-        return backend && backend->isOpen() && !restart.load(std::memory_order_acquire) &&
-            frame >= static_cast<double>(streamFrameOrigin) && frame < static_cast<double>(rendered);
-    }
-
-    bool renderOffline(float* data, int frames, float* stems, const int* stemIndex) {
-        if (backend && backend->isOpen()) return false;
-        mixer.render(data, frames, 2, stems, stemIndex);
-        return true;
     }
 
     int bufferFrames() const { return backend ? backend->bufferFrames() : 0; }

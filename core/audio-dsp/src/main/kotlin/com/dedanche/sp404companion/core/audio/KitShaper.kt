@@ -45,6 +45,9 @@ fun KitFlavor.suggestedBpm(): Int = when (this) {
     KitFlavor.MIAMI_BASS -> 128
     KitFlavor.SYNTHWAVE_80S -> 108
     KitFlavor.WEST_COAST -> 95
+    KitFlavor.ELECTRO_FUNK -> 114
+    KitFlavor.MICRO_HOUSE -> 126
+    KitFlavor.AFRO_TECH -> 124
     KitFlavor.DISCO_BOOGIE -> 118
     KitFlavor.DRILL_UK_SLIDE -> 142
     KitFlavor.INDUSTRIAL_EBM -> 132
@@ -59,6 +62,10 @@ fun KitFlavor.suggestedBpm(): Int = when (this) {
     KitFlavor.SDSV_ELECTRO -> 126
     KitFlavor.SDSV_SYNTHWAVE -> 108
     KitFlavor.SDSV_INDUSTRIAL -> 132
+    KitFlavor.TR606_CLASSIC -> 126
+    KitFlavor.TR606_ACID -> 136
+    KitFlavor.TR606_ELECTRO -> 124
+    KitFlavor.TR606_INDUSTRIAL -> 132
     else -> checkNotNull(baseStyle).suggestedBpm()
 }
 
@@ -85,6 +92,9 @@ fun Sub808Genre.suggestedBpm(): Int = when (this) {
     Sub808Genre.DANCEHALL_90S -> 96
     Sub808Genre.BAILE_FUNK -> 130
     Sub808Genre.NEO_SOUL -> 84
+    Sub808Genre.DUB_TECHNO -> 122
+    Sub808Genre.REGGATON_PERREO -> 96
+    Sub808Genre.BALTIMORE_CLUB -> 132
     Sub808Genre.ANY -> 125
 }
 
@@ -106,6 +116,9 @@ fun FmDrumGenre.suggestedBpm(): Int = when (this) {
     FmDrumGenre.UK_GARAGE -> 132
     FmDrumGenre.DUB_TECHNO -> 120
     FmDrumGenre.AMAPIANO_LOG -> 112
+    FmDrumGenre.IDM_GLITCH -> 140
+    FmDrumGenre.HYPERPOP -> 156
+    FmDrumGenre.FOOTWORK_JUKE -> 160
     FmDrumGenre.ANY -> 126
 }
 

@@ -2,6 +2,10 @@ package com.dedanche.sp404companion.core.audio
 
 import kotlin.math.*
 
+/** Shared BPM clamping helper used across storage, export, USB MIDI clock, and UI. */
+object TempoLimits {
+    fun clamp(bpm: Int): Int = bpm.coerceIn(40, 200)
+}
 
 class FastAudioRng(seed: Long) {
     private var state: Long = if (seed == 0L) -0x61c8864680b583ebL else seed

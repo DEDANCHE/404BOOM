@@ -199,6 +199,9 @@ enum class KitFlavor(
     TRAP_DRILL("Trap & Drill", "Trap/Drill", "Hard clipping 808s, roll snares, trap woods, trap bells & crashes"),
     UK_GARAGE("UK Garage / 2-Step", "UKG", "Knocky 2-step kicks, 2-step ghost snares, skippy blocks & splash"),
     WEST_COAST("West Coast G-Funk", "G-Funk", "Smooth sine glides, G-funk ghost snares, west claves & splash"),
+    ELECTRO_FUNK("Electro-Funk / Zapp", "ElecFnk", "Snappy analog clap stacks, pitched cowbells, dry punch kicks & zaps"),
+    MICRO_HOUSE("Minimal / Micro-House", "Micro", "Short woody clicks, tight muted kicks, micro hats & clean rims"),
+    AFRO_TECH("Afro-Tech / Gqom", "AfroTec", "Dark heavy kicks, tribal toms, metallic shakers & wide claps"),
     SHATTA("Shatta VA", "Shatta"), BELE("Bèlè VA", "Bèlè"), GWO_KA("Gwo Ka VA", "Gwo Ka"),
 
     TR808_CLASSIC("TR-808 Classic", "8X8", rhythmModel = VaRhythmModel.TR808),
@@ -217,6 +220,7 @@ enum class KitFlavor(
     TR808_SYNTHWAVE_80S(VaRhythmModel.TR808, { SYNTHWAVE_80S }),
     TR808_TRAP_DRILL(VaRhythmModel.TR808, { TRAP_DRILL }),
     TR808_WEST_COAST(VaRhythmModel.TR808, { WEST_COAST }),
+    TR808_ELECTRO_FUNK(VaRhythmModel.TR808, { ELECTRO_FUNK }),
     TR808_SHATTA(VaRhythmModel.TR808, { SHATTA }),
 
     TR909_CLASSIC("TR-909 Classic", "9X9", rhythmModel = VaRhythmModel.TR909),
@@ -239,13 +243,19 @@ enum class KitFlavor(
     TR909_HARDGROOVE(VaRhythmModel.TR909, { HARDGROOVE }),
     TR909_TRANCE(VaRhythmModel.TR909, { TRANCE }),
     TR909_BREAKS(VaRhythmModel.TR909, { BREAKS }),
+    TR909_MICRO_HOUSE(VaRhythmModel.TR909, { MICRO_HOUSE }),
+    TR909_AFRO_TECH(VaRhythmModel.TR909, { AFRO_TECH }),
     TR808_FACTORY("Réglage usine", "8X8 USINE", rhythmModel = VaRhythmModel.TR808),
     TR909_FACTORY("Réglage usine", "9X9 USINE", rhythmModel = VaRhythmModel.TR909),
     TR808_SHORT("Réglage court", "8X8 COURT", rhythmModel = VaRhythmModel.TR808),
     SDSV_CLASSIC("Simmons SDS-V Classic", "SDS-V", rhythmModel = VaRhythmModel.SDSV),
     SDSV_ELECTRO("Simmons SDS-V Electro", "SDS ELEC", rhythmModel = VaRhythmModel.SDSV),
     SDSV_SYNTHWAVE("Simmons SDS-V 80s Wave", "SDS WAVE", rhythmModel = VaRhythmModel.SDSV),
-    SDSV_INDUSTRIAL("Simmons SDS-V Industrial", "SDS IND", rhythmModel = VaRhythmModel.SDSV);
+    SDSV_INDUSTRIAL("Simmons SDS-V Industrial", "SDS IND", rhythmModel = VaRhythmModel.SDSV),
+    TR606_CLASSIC("TR-606 Classic", "6X6", rhythmModel = VaRhythmModel.TR606),
+    TR606_ACID("TR-606 Acid / 303", "606 ACID", rhythmModel = VaRhythmModel.TR606),
+    TR606_ELECTRO("TR-606 Electro", "606 ELEC", rhythmModel = VaRhythmModel.TR606),
+    TR606_INDUSTRIAL("TR-606 Industrial", "606 IND", rhythmModel = VaRhythmModel.TR606);
 
     private constructor(model: VaRhythmModel, style: () -> KitFlavor) :
         this("", "", rhythmModel = model, style = style)
@@ -365,6 +375,9 @@ object KitGenerator {
             KitFlavor.REGGAETON -> Sub808Genre.BAILE_FUNK
             KitFlavor.SYNTHWAVE_80S -> Sub808Genre.NEO_SOUL
             KitFlavor.WEST_COAST -> Sub808Genre.WEST_COAST
+            KitFlavor.ELECTRO_FUNK -> Sub808Genre.ELECTRO_808
+            KitFlavor.MICRO_HOUSE -> Sub808Genre.DUB_TECHNO
+            KitFlavor.AFRO_TECH -> Sub808Genre.AFROBEATS
             KitFlavor.AFROBEATS -> Sub808Genre.AFROBEATS
             KitFlavor.MIAMI_BASS -> Sub808Genre.MIAMI_BASS
             KitFlavor.DISCO_BOOGIE -> Sub808Genre.NEO_SOUL

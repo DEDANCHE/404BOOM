@@ -2,9 +2,7 @@ package com.dedanche.sp404companion.core.storage
 
 import com.dedanche.sp404companion.core.audio.AudioPlatformBridge
 import com.dedanche.sp404companion.core.audio.PadPreviewPlayer
-import com.dedanche.sp404companion.core.seq.SeqAddress
-import com.dedanche.sp404companion.core.seq.SeqMidiInputBackend
-import com.dedanche.sp404companion.core.seq.SeqProjectStorage
+import com.dedanche.sp404companion.core.seq.PerformanceMidiInputBackend
 import com.dedanche.sp404companion.core.trxs.TrXsAudioBackend
 import com.dedanche.sp404companion.core.trxs.TrXsMidiBackend
 
@@ -16,7 +14,6 @@ class PlatformServices(
     val paths: PlatformPaths,
     val storage: LocalKitStorage,
     val vaultStorage: PresetVaultStorage,
-    val seqStorage: SeqProjectStorage,
     val audioDecoder: AudioDecoderBackend,
     val audioBridge: AudioPlatformBridge,
     val exporter: Sp404UsbBackend,
@@ -24,5 +21,5 @@ class PlatformServices(
     val rolandUsbMidi: TrXsMidiBackend,
     val midiTrigger: Sp404MidiBackend,
     val powerMonitor: UsbPowerBackend,
-    val seqMidiInputFactory: ((SeqAddress, Int, Long) -> Unit) -> SeqMidiInputBackend
+    val performanceMidiInputFactory: ((Int, Int, Int) -> Unit) -> PerformanceMidiInputBackend
 )

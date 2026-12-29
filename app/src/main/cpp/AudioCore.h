@@ -16,9 +16,6 @@ class Mixer {
         bool handMute=false;
         int group=0, fade=0, fadeSpan=fadeLength;
         float gain=1, damperGain=1;
-        int seqTrack=-1;
-        float leftGain=1.f,rightGain=1.f;
-        uint64_t gateEnd=0;
         double samplePosition=0.,speed=1.;
         float contact=0.f, brightness=0.f, accent=0.f, lowL=0.f, lowR=0.f;
         float pole=.38f, release=.99725f;
@@ -34,57 +31,12 @@ class Mixer {
     std::array<Command,256> pending{};
     size_t pendingCount=0;
     SpscQueue<Command,256> commands;
-    std::atomic<uint64_t> requestedGrooveStop{0};
-    std::atomic<uint64_t> requestedGrooveFadeOrder{0};
-    uint64_t appliedGrooveStop=0;
-    GrooveBank* groove=nullptr;
-    GrooveBank* nextGroove=nullptr;
-    double nextStep=0;
-    uint64_t nextStepFrame=0;
-    std::array<uint64_t,16> due{};
-    uint16_t delayed=0;
-    uint64_t nextDelayedFrame=0;
-    std::array<int,16> delayedStep{};
-    int step=0;
     uint64_t frame=0, order=0;
     MacroFilterState macroFilter, macroFilterRight;
     float limiterGain=1;
     float malletBusGain=1;
     bool pedalOpen=true;
     float fmBusGain=1;
-    SeqBank* sequence=nullptr;
-    SeqBank* nextSequence=nullptr;
-    std::array<std::atomic<uint64_t>,seqTrackCount+1> seqCanceledThrough{};
-
-    bool canceledSequence(const SeqBank* bank) const {
-        if(!bank || bank->slot<0 || bank->slot>seqTrackCount)return false;
-        const auto cutoff=seqCanceledThrough[bank->slot].load(std::memory_order_acquire);
-        return cutoff!=0 && bank->id<=cutoff;
-    }
-
-    void discardCanceledNext() {
-        if(!canceledSequence(nextSequence))return;
-        auto* canceled=nextSequence;
-        nextSequence=nullptr;
-        canceled->finished.store(true,std::memory_order_release);
-    }
-    size_t seqHitIndex=0;
-    double seqOrigin=0;
-    uint64_t seqAudibleStart=0;
-    uint64_t seqDue=0;
-    uint64_t seqBeatDue=0;
-    int seqBeat=0;
-    static constexpr int clickFrames=960;
-    std::array<std::array<float,clickFrames>,2> seqClicks{};
-    std::atomic<int> seqMetronomeLevel{0};
-    int clickAt=clickFrames,clickAccent=0;
-    std::atomic<uint64_t> seqStopOrder{0};
-    uint64_t appliedSeqStop=0;
-    struct SeqGain { float left=1.f,right=1.f; };
-    std::array<SeqGain,seqTrackCount> seqGains{};
-    std::array<std::atomic<uint32_t>,seqTrackCount> seqRequestedMix{};
-    std::atomic<uint32_t> seqMixRevision{0};
-    uint32_t seqAppliedMix=0;
     static unsigned firstSetBit(uint32_t bits) {
 #ifdef _MSC_VER
         unsigned long index;
@@ -100,8 +52,6 @@ class Mixer {
     void retire(Voice& v) {if(v.sample)v.sample->refs.fetch_sub(1,std::memory_order_release);v={};}
     void discard(Command& c) {
         if(c.sample)c.sample->refs.fetch_sub(1,std::memory_order_release);
-        if(c.bank)c.bank->finished.store(true,std::memory_order_release);
-        if(c.sequence)c.sequence->finished.store(true,std::memory_order_release);
     }
     static void shortenFade(Voice& v,int targetFrames) {
         if(targetFrames<=0) targetFrames=1;
@@ -111,7 +61,7 @@ class Mixer {
         }
         v.fade=v.fadeSpan=targetFrames;
     }
-    bool start(Sample* s,int group,float gain,int track=-1,uint64_t gateEnd=0,double speed=1.) {
+    bool start(Sample* s,int group,float gain) {
         if(!s || s->pcm.empty() || !std::isfinite(gain) ||
            (s->attackFrames && s->attacks.size() != s->attackFrames*(s->fm ? Sample::fmAttacks : Sample::malletAttacks))) {
             if(s)s->refs.fetch_sub(1,std::memory_order_release);
@@ -154,9 +104,7 @@ class Mixer {
         chosen->group=group;
         chosen->gain=gain;
         chosen->born=frame;
-        chosen->seqTrack=track;
-        chosen->gateEnd=gateEnd;
-        chosen->speed=speed;
+        chosen->speed=1.;
         chosen->pos=0;
         chosen->attackOffset=0;
         chosen->upperAttack=0;
@@ -166,8 +114,6 @@ class Mixer {
         chosen->fade=0;
         chosen->fadeSpan=fadeLength;
         chosen->damperGain=1.f;
-        chosen->leftGain=1.f;
-        chosen->rightGain=1.f;
         chosen->samplePosition=0.;
         chosen->contact=chosen->lowL=chosen->lowR=0.f;
         if(s->expressive && (s->fm || !s->attackFrames)) {
@@ -219,10 +165,6 @@ class Mixer {
             }
             chosen->contact=1.f;
         }
-        if(track>=0) {
-            chosen->leftGain=seqGains[track].left;
-            chosen->rightGain=seqGains[track].right;
-        }
         if(s->attackFrames>0 && s->fm) {
             // Continuous velocity interpolation across FM velocity knots 46, 82, 120.
             const float level=std::clamp((gain*127.f-46.f)/36.f,0.f,2.f);
@@ -252,159 +194,25 @@ class Mixer {
         }
         return true;
     }
-    void stopGroove() {
-        if(groove)groove->finished.store(true,std::memory_order_release);
-        if(nextGroove)nextGroove->finished.store(true,std::memory_order_release);
-        delayed=0;groove=nextGroove=nullptr;currentStep.store(-1,std::memory_order_relaxed);
-
-    }
-    void stopSequence() {
-        if(sequence)sequence->finished.store(true,std::memory_order_release);
-        if(nextSequence)nextSequence->finished.store(true,std::memory_order_release);
-        sequence=nextSequence=nullptr;
-        seqClockVersion.fetch_add(1);
-        seqClockCount.store(0);
-        seqPosition.store(0,std::memory_order_release);
-        seqClockVersion.fetch_add(1);
-        clickAt=clickFrames;
-        fadeSequenceVoices(fadeLength);
-    }
-    void fadeSequenceVoices(int length) {
-        const auto fade=[length](auto& slots) {
-            for(auto& voice:slots) {
-                if(voice.sample && voice.seqTrack>=0 && voice.fade==0)voice.fade=voice.fadeSpan=length;
-            }
-        };
-        fade(voices);
-        fade(tails);
-    }
-    void activateSequence(SeqBank* next,double origin) {
-        const int countIn=sequence==next?0:next->countInBeats;
-        if(sequence && sequence!=next) {
-            // MKII pattern change stops the outgoing sounds; refreshing the same pattern keeps its tails.
-            if(sequence->slot!=next->slot)fadeSequenceVoices(96);
-            sequence->finished.store(true,std::memory_order_release);
-        }
-        sequence=next;
-        seqOrigin=origin+countIn*480*next->framesPerTick;
-        seqAudibleStart=static_cast<uint64_t>(std::llround(seqOrigin));
-        seqClockVersion.fetch_add(1);
-        const auto count=seqClockCount.load();
-        auto& loop=seqClockLoops[count%seqClockLoops.size()];
-        loop.start.store(seqAudibleStart);
-        loop.end.store(static_cast<uint64_t>(std::llround(seqOrigin+next->lengthTicks*next->framesPerTick)));
-        loop.id.store(next->id);
-        loop.length.store(next->lengthTicks);
-        loop.framesPerTick.store(next->framesPerTick);
-        seqClockCount.store(count+1);
-        seqClockVersion.fetch_add(1);
-        seqHitIndex=0;
-        seqBeat=-countIn;
-        seqBeatDue=static_cast<uint64_t>(std::llround(origin));
-        scheduleSeqHit();
-    }
-    void scheduleSeqHit() {
-        const int tick=seqHitIndex<sequence->hits.size()?sequence->hits[seqHitIndex].tick:sequence->lengthTicks;
-        seqDue=static_cast<uint64_t>(std::llround(seqOrigin+tick*sequence->framesPerTick));
-    }
-    void triggerSequence() {
-        if(seqHitIndex==sequence->hits.size()) {
-            const double boundary=seqOrigin+sequence->lengthTicks*sequence->framesPerTick;
-            discardCanceledNext();
-            if(nextSequence) {
-                activateSequence(nextSequence,boundary);
-                nextSequence=nullptr;
-            } else if(sequence->oneShot) {
-                stopSequence();
-                return;
-            } else {
-                activateSequence(sequence,boundary);
-            }
-        }
-        while(seqHitIndex<sequence->hits.size() && frame>=seqDue) {
-            const auto first=seqHitIndex;
-            const int tick=sequence->hits[first].tick;
-            std::array<const SeqHit*,17> winners{};
-            while(seqHitIndex<sequence->hits.size() && sequence->hits[seqHitIndex].tick==tick) {
-                const auto& hit=sequence->hits[seqHitIndex++];
-                const auto& gain=seqGains[hit.track];
-                const int group=sequence->groups[hit.track];
-                if(group==0 || (gain.left==0.f && gain.right==0.f))continue;
-                const auto* before=winners[group];
-                const int priority=sequence->samples[hit.track]->hat;
-                if(!before || priority>sequence->samples[before->track]->hat ||
-                   (priority==sequence->samples[before->track]->hat && hit.track>before->track))winners[group]=&hit;
-            }
-            for(auto at=first;at<seqHitIndex;++at) {
-                const auto& hit=sequence->hits[at];
-                const auto& gain=seqGains[hit.track];
-                const int group=sequence->groups[hit.track];
-                if((gain.left==0.f && gain.right==0.f) || (group>0 && winners[group]!=&hit))continue;
-                auto* sample=sequence->samples[hit.track];
-                sample->refs.fetch_add(1,std::memory_order_relaxed);
-                const auto gateEnd=hit.gateTicks==0?uint64_t{0}:
-                    frame+static_cast<uint64_t>(std::llround(hit.gateTicks*sequence->framesPerTick));
-                start(sample,group,hit.gain,hit.track,gateEnd,hit.speed);
-            }
-            scheduleSeqHit();
-        }
-    }
-    float renderSeqClick(int level) {
-        if(sequence && frame<seqAudibleStart)level=sequence->countInVolume;
-        if(!level){clickAt=clickFrames;return 0.f;}
-        if(sequence && frame>=seqBeatDue) {
-            const double beatFrames=sequence->framesPerTick*480;
-            if(frame>seqBeatDue) {
-                seqBeat=std::max(seqBeat,static_cast<int>((frame-seqOrigin)/beatFrames));
-                seqBeatDue=static_cast<uint64_t>(std::llround(seqOrigin+seqBeat*beatFrames));
-                if(seqBeatDue<frame)seqBeatDue=static_cast<uint64_t>(std::llround(seqOrigin+(++seqBeat)*beatFrames));
-            }
-            if(frame==seqBeatDue) {
-                clickAccent=seqBeat%sequence->beatsPerBar==0?1:0;
-                clickAt=0;
-                seqBeatDue=static_cast<uint64_t>(std::llround(seqOrigin+(++seqBeat)*beatFrames));
-            }
-        }
-        return clickAt<clickFrames?seqClicks[clickAccent][clickAt++]*(level*.048f):0.f;
-    }
-    void updateSeqPosition() {
-        if(!sequence)return;
-        seqClockFrame.store(frame);
-        if(frame<=seqAudibleStart) {
-            seqPosition.store(0,std::memory_order_release);
-            return;
-        }
-        const int tick=std::clamp(static_cast<int>((static_cast<double>(frame)-seqOrigin)/sequence->framesPerTick),
-            0,sequence->lengthTicks-1);
-        seqPosition.store((sequence->id<<seqPositionBits)|static_cast<uint64_t>(tick),std::memory_order_release);
-    }
-    void readSeqMix() {
-        const auto revision=seqMixRevision.load(std::memory_order_acquire);
-        if(revision==seqAppliedMix || (revision&1u))return;
-        std::array<SeqGain,seqTrackCount> mix;
-        for(int track=0;track<seqTrackCount;++track) {
-            const auto packed=seqRequestedMix[track].load(std::memory_order_relaxed);
-            mix[track]={static_cast<float>(packed>>16)/65535.f,static_cast<float>(packed&0xffffu)/65535.f};
-        }
-        std::atomic_thread_fence(std::memory_order_acquire);
-        if(seqMixRevision.load(std::memory_order_relaxed)!=revision)return;
-        seqGains=mix;
-        seqAppliedMix=revision;
-    }
     void apply(Command& c) {
         switch(c.kind) {
-            case Kind::Play:start(c.sample,c.group,c.gain,c.seqTrack);break;
+            case Kind::Play:start(c.sample,c.group,c.gain);break;
             case Kind::MacroFilter:
                 macroFilter.set(c.macroMode,c.macroCutoff,c.macroQ);
                 macroFilterRight.set(c.macroMode,c.macroCutoff,c.macroQ);
                 break;
-            case Kind::Damp:
-                for(auto& v:voices) if(v.sample && v.sample->id==c.dampId && v.seqTrack<0) {
-                    // Closing a pedal further may shorten a fade, never restart it.
-                    if(v.sample->mallet) v.handMute=true;
-                    shortenFade(v,c.dampFrames);
-                }
+            case Kind::Damp: {
+                const auto dampMatching = [&](auto& slots) {
+                    for(auto& v:slots) if(v.sample && v.sample->id==c.dampId) {
+                        // Closing a pedal further may shorten a fade, never restart it.
+                        if(v.sample->mallet) v.handMute=true;
+                        shortenFade(v,c.dampFrames);
+                    }
+                };
+                dampMatching(voices);
+                dampMatching(tails);
                 break;
+            }
             case Kind::MalletPedal:
                 pedalOpen=c.held;
                 if(pedalOpen) {
@@ -421,32 +229,6 @@ class Mixer {
                 break;
             case Kind::Stop:
                 fadeVoices();break;
-            case Kind::StopGrooveForReload:fadeVoices();[[fallthrough]];
-            case Kind::StopGroove:stopGroove();break;
-            case Kind::Groove:
-                if(c.order<=appliedGrooveStop){discard(c);break;}
-                if(sequence)stopSequence();
-                if(!groove){
-                    groove=c.bank;
-                    nextStep=static_cast<double>(frame);
-                    nextStepFrame=static_cast<uint64_t>(std::llround(nextStep));
-                    step=0;
-                }
-                else {if(nextGroove)nextGroove->finished.store(true,std::memory_order_release);nextGroove=c.bank;}
-                break;
-            case Kind::Sequence:
-                if(c.order<=appliedSeqStop || canceledSequence(c.sequence) ||
-                   (c.sequence->afterId!=0 && (!sequence || sequence->id!=c.sequence->afterId))) {
-                    discard(c);
-                    break;
-                }
-                if(groove)stopGroove();
-                if(nextSequence)nextSequence->finished.store(true,std::memory_order_release);
-                nextSequence=nullptr;
-                if(!sequence || c.seqImmediate)activateSequence(c.sequence,static_cast<double>(frame));
-                else nextSequence=c.sequence;
-                break;
-            case Kind::StopSequence:stopSequence();break;
         }
     }
     float readVoice(Voice& v, float& stereoDelta, float* busSide=nullptr) {
@@ -559,30 +341,10 @@ class Mixer {
         return x;
     }
     void mixActive(std::array<Voice,voiceSlots>& slots,uint32_t& mask,float& dry,float& mallets,float& malletSide,float& fm,
-                   float& stereoDelta,float& seqLeft,float& seqRight,
-                   float* stems,const int* stemIndex,size_t stemStride) {
+                   float& stereoDelta) {
         // Ascending slot order preserves float summation order within each bus.
         const auto mixSlot=[&](Voice& voice,uint32_t bit) {
-            if(voice.seqTrack>=0) {
-                if(voice.gateEnd && frame>=voice.gateEnd && voice.fade==0)voice.fade=voice.fadeSpan=96;
-                const int track=voice.seqTrack;
-                const auto smooth=[](float current,float target) {
-                    return std::abs(target-current)<.00001f?target:current+(target-current)*.006f;
-                };
-                voice.leftGain=smooth(voice.leftGain,seqGains[track].left);
-                voice.rightGain=smooth(voice.rightGain,seqGains[track].right);
-                const float leftGain=voice.leftGain,rightGain=voice.rightGain;
-                float delta=0.f;
-                const float sample=readVoice(voice,delta);
-                const float left=sample*leftGain,right=(sample+delta)*rightGain;
-                seqLeft+=left;seqRight+=right;
-                if(stems && stemIndex[track]>=0) {
-                    auto* stem=stems+static_cast<size_t>(stemIndex[track])*stemStride;
-                    stem[0]+=left;
-                    stem[1]+=right;
-                }
-            }
-            else if(voice.sample->fm)fm+=readVoice(voice,stereoDelta);
+            if(voice.sample->fm)fm+=readVoice(voice,stereoDelta);
             else if(voice.sample->mallet || voice.sample->attackFrames>0)mallets+=readVoice(voice,stereoDelta,&malletSide);
             else dry+=readVoice(voice,stereoDelta);
             if(!voice.sample)mask&=~bit;
@@ -602,89 +364,14 @@ class Mixer {
     }
 public:
     std::atomic<uint64_t> clock{0}, overflow{0};
-    std::atomic<int> currentStep{-1};
-    struct GrooveEvent {
-        uint64_t frame=0;
-        uint32_t step=0,mask=0,bpm=0;
-        uint64_t requestId=0;
-        std::array<uint64_t,2> packedVelocities{};
-
-        void addHit(int pad,float gain) {
-            const auto velocity=static_cast<uint64_t>(std::lround(std::clamp(gain,0.f,1.f)*127.f));
-            mask|=1u<<pad;
-            packedVelocities[pad/8]|=velocity<<((pad%8)*8);
-        }
-    };
-    SpscQueue<GrooveEvent,128> grooveEvents;
-    std::atomic<uint64_t> grooveEventDrops{0};
     std::atomic<float> peak{0};
-    std::atomic<uint64_t> seqPosition{0};
-    std::atomic<uint32_t> seqClockVersion{0};
-    std::atomic<uint64_t> seqClockFrame{0};
-    std::atomic<uint64_t> seqClockCount{0};
-    struct SeqClockLoop {
-        std::atomic<uint64_t> start{0},end{0},id{0};
-        std::atomic<int> length{0};
-        std::atomic<double> framesPerTick{1.0};
-    };
-    // The current render callback can be several loops ahead of a delayed touch.
-    std::array<SeqClockLoop,32> seqClockLoops{};
 
-    uint64_t sequenceTickAt(double heard,uint64_t* ordinal=nullptr) const {
-        const auto count=seqClockCount.load();
-        const auto available=std::min(count,static_cast<uint64_t>(seqClockLoops.size()));
-        for(uint64_t i=0;i<available;++i) {
-            const auto& loop=seqClockLoops[(count-1-i)%seqClockLoops.size()];
-            const double start=static_cast<double>(loop.start.load());
-            if(heard<start)continue;
-            if(heard>=static_cast<double>(loop.end.load()))return 0;
-            const int length=loop.length.load();
-            const double tick=(heard-start)/loop.framesPerTick.load();
-            if(length<=0)return 0;
-            const auto rounded=static_cast<uint64_t>(std::min<long long>(std::llround(tick),length-1));
-            if(ordinal)*ordinal=count-i;
-            return (loop.id.load()<<seqPositionBits)|rounded;
-        }
-        return 0;
-    }
-
-    Mixer() {
-        for(auto& cutoff:seqCanceledThrough)cutoff.store(0,std::memory_order_relaxed);
-        for(int accent=0;accent<2;++accent)for(int i=0;i<clickFrames;++i) {
-            const double phase=static_cast<double>(i)/clickFrames;
-            seqClicks[accent][i]=static_cast<float>(std::sin(2*pi*(accent?1760:1175)*i/rate)*
-                std::min(1.,16*phase)*(1-phase)*(1-phase));
-        }
-    }
-    void cancelSequence(int slot,uint64_t through) {
-        if(slot>=0 && slot<=seqTrackCount) {
-            uint64_t cur=seqCanceledThrough[slot].load(std::memory_order_relaxed);
-            while(cur<through && !seqCanceledThrough[slot].compare_exchange_weak(
-                cur,through,std::memory_order_release,std::memory_order_relaxed)){}
-        }
-    }
-    void setSeqMetronome(int level) {seqMetronomeLevel.store(std::clamp(level,0,5),std::memory_order_relaxed);}
-    void setSeqMix(const std::array<uint32_t,seqTrackCount>& mix) {
-        seqMixRevision.fetch_add(1,std::memory_order_relaxed);
-        std::atomic_thread_fence(std::memory_order_release);
-        for(int track=0;track<seqTrackCount;++track)seqRequestedMix[track].store(mix[track],std::memory_order_relaxed);
-        seqMixRevision.fetch_add(1,std::memory_order_release);
-    }
+    Mixer() = default;
     bool enqueue(Command c) {
         c.order=++order;
-        if(c.kind==Kind::StopSequence) {
-            seqStopOrder.store(c.order,std::memory_order_release);
-            return true;
-        }
-        if(c.kind==Kind::StopGroove || c.kind==Kind::StopGrooveForReload) {
-            // Track fade requests separately so a plain StopGroove cannot drop a pending reload fade.
-            if(c.kind==Kind::StopGrooveForReload) requestedGrooveFadeOrder.store(c.order,std::memory_order_release);
-            requestedGrooveStop.store(c.order,std::memory_order_release);
-            return true;
-        }
         if(!commands.push(c)){overflow.fetch_add(1,std::memory_order_relaxed);return false;}return true;
     }
-    void render(float* out,int count,int channels=1,float* stems=nullptr,const int* stemIndex=nullptr) {
+    void render(float* out,int count,int channels=1) {
         if(!out || count<=0 || channels<=0)return;
         Command c;
         for(int i=0;i<64 && commands.pop(c);i++) {
@@ -693,35 +380,9 @@ public:
             while(at>0 && (pending[at-1].frame>c.frame || (pending[at-1].frame==c.frame && pending[at-1].order>c.order))){pending[at]=pending[at-1];--at;}
             pending[at]=c;
         }
-        const auto stopOrder=requestedGrooveStop.load(std::memory_order_acquire);
-        if(stopOrder!=appliedGrooveStop) {
-            const auto prevStop=appliedGrooveStop;
-            appliedGrooveStop=stopOrder;
-            stopGroove();
-            if(requestedGrooveFadeOrder.load(std::memory_order_acquire)>prevStop)fadeVoices();
-        }
-        const auto sequenceStop=seqStopOrder.load(std::memory_order_acquire);
-        if(sequenceStop!=appliedSeqStop) {
-            appliedSeqStop=sequenceStop;
-            stopSequence();
-        }
-        discardCanceledNext();
-        if(canceledSequence(sequence)) {
-            auto* following=nextSequence;
-            nextSequence=nullptr;
-            stopSequence();
-            if(following)activateSequence(following,static_cast<double>(frame));
-        }
-        readSeqMix();
-        const int metro=seqMetronomeLevel.load(std::memory_order_relaxed);
-        const bool counting=sequence && frame<seqAudibleStart;
-        if(!metro && !counting)clickAt=clickFrames;
         // The callback clock keeps running while silent, including the vibraphone motor's phase.
-        const auto blockEnd=frame+static_cast<uint64_t>(count);
         if(pendingCount==0 && !activeVoices && !activeTails &&
-           macroFilter.mode==0 && macroFilter.activeMode==0 && macroFilterRight.activeMode==0 &&
-           clickAt==clickFrames && (!sequence || (seqDue>=blockEnd && ((!metro && !counting) || seqBeatDue>=blockEnd))) &&
-           (!groove || (nextStepFrame>=blockEnd && (!delayed || nextDelayedFrame>=blockEnd)))) {
+           macroFilter.mode==0 && macroFilter.activeMode==0 && macroFilterRight.activeMode==0) {
             // Match the per-sample release, including the float fixed point near unity.
             const auto recover=[count](float gain,float speed) {
                 for(int i=0;i<count;i++) {
@@ -736,7 +397,6 @@ public:
             fmBusGain=recover(fmBusGain,.0012f);
             std::fill_n(out,static_cast<size_t>(count)*channels,0.f);
             frame+=count;
-            updateSeqPosition();
             clock.store(frame,std::memory_order_release);
             peak.store(0.f,std::memory_order_relaxed);
             return;
@@ -747,80 +407,9 @@ public:
             while(pendingHead<pendingCount && pending[pendingHead].frame<=frame) {
                 apply(pending[pendingHead++]);
             }
-            if(sequence && frame>=seqDue)triggerSequence();
-            if(groove && frame>=nextStepFrame) {
-                if(nextGroove) {
-                    const bool sameRequest=nextGroove->requestId==groove->requestId && groove->requestId!=0;
-                    groove->finished.store(true,std::memory_order_release);
-                    groove=nextGroove;nextGroove=nullptr;
-                    if(!sameRequest){delayed=0;delayedStep.fill(0);}
-                    step%=groove->subdivisions;
-                }
-                const uint16_t mask=groove->masks[step];
-                const double bpm=clamp(groove->bpm,40,200);
-                GrooveEvent event{frame,static_cast<uint32_t>(step),0,
-                    static_cast<uint32_t>(std::lround(bpm)),groove->requestId};
-                // One articulation wins per choke family on a simultaneous step.
-                for(int pad=0;pad<16;pad++)if(mask&(1u<<pad)) {
-                    if(!groove->samples[pad])continue;
-                    int group=groove->groups[pad];bool superseded=false;
-                    const auto ticks=groove->delays[step*16+pad];
-                    if(group>0) for(int other=0;other<16;other++) {
-                        if(other==pad || !(mask&(1u<<other)) || groove->groups[other]!=group)continue;
-                        if(groove->delays[step*16+other]!=ticks || !groove->samples[other])continue;
-                        const auto* a=groove->samples[pad];
-                        const auto* b=groove->samples[other];
-                        const int priorityA=a?a->hat:0, priorityB=b?b->hat:0;
-                        superseded|=priorityA==priorityB ? other>pad : priorityB>priorityA;
-                    }
-                    if(superseded)continue;
-                    if(ticks>0) {
-                        const auto at=frame+static_cast<uint64_t>(std::llround(ticks*rate*60.0/(bpm*480)));
-                        if(!delayed || at<nextDelayedFrame)nextDelayedFrame=at;
-                        delayed|=static_cast<uint16_t>(1u<<pad);
-                        delayedStep[pad]=step;
-                        due[pad]=at;
-                        continue;
-                    }
-                    const auto gain=groove->gains[step*16+pad];
-                    if(auto* sample=groove->samples[pad]) {
-                        sample->refs.fetch_add(1,std::memory_order_relaxed);
-                        if(start(sample,group,gain))event.addHit(pad,gain);
-                    }
-                }
-                currentStep.store(step,std::memory_order_relaxed);
-                if(!grooveEvents.push(event))grooveEventDrops.fetch_add(1,std::memory_order_relaxed);
-                double offset=groove->subdivisions==12?0:(clamp(groove->swing,50,68)-50)/100;
-                nextStep+=rate*60.0/(bpm*(groove->subdivisions/4.0))*(1+(step%2==0?offset:-offset));
-                nextStepFrame=static_cast<uint64_t>(std::llround(nextStep));
-                step=(step+1)%groove->subdivisions;
-            }
-            if(groove && delayed && frame>=nextDelayedFrame) {
-                nextDelayedFrame=std::numeric_limits<uint64_t>::max();
-                for(uint32_t waiting=delayed;waiting;waiting&=waiting-1) {
-                    const int pad=firstSetBit(waiting);
-                    if(frame<due[pad]) {
-                        nextDelayedFrame=std::min(nextDelayedFrame,due[pad]);
-                        continue;
-                    }
-                    delayed &= static_cast<uint16_t>(~(1u<<pad));
-                    const int dStep=delayedStep[pad];
-                    const auto gain=groove->gains[dStep*16+pad];
-                    bool played=false;
-                    if(auto* sample=groove->samples[pad]) {sample->refs.fetch_add(1,std::memory_order_relaxed);played=start(sample,groove->groups[pad],gain);}
-                    if(played) {
-                        GrooveEvent event{frame,static_cast<uint32_t>(dStep),0,
-                            static_cast<uint32_t>(std::lround(clamp(groove->bpm,40,200))),groove->requestId};
-                        event.addHit(pad,gain);
-                        if(!grooveEvents.push(event))grooveEventDrops.fetch_add(1,std::memory_order_relaxed);
-                    }
-                }
-            }
-            float x=0.f, mallets=0.f, malletSide=0.f, fm=0.f, stereoDelta=0.f, seqLeft=0.f, seqRight=0.f;
-            auto* frameStems=stems?stems+static_cast<size_t>(i)*2:nullptr;
-            const size_t stemStride=static_cast<size_t>(count)*2;
-            mixActive(voices,activeVoices,x,mallets,malletSide,fm,stereoDelta,seqLeft,seqRight,frameStems,stemIndex,stemStride);
-            mixActive(tails,activeTails,x,mallets,malletSide,fm,stereoDelta,seqLeft,seqRight,frameStems,stemIndex,stemStride);
+            float x=0.f, mallets=0.f, malletSide=0.f, fm=0.f, stereoDelta=0.f;
+            mixActive(voices,activeVoices,x,mallets,malletSide,fm,stereoDelta);
+            mixActive(tails,activeTails,x,mallets,malletSide,fm,stereoDelta);
             // Reserve space for other engines before the main bus. Link Mid/Side so stereo image stays intact.
             const float malletPeak=std::max(std::abs(mallets-malletSide),std::abs(mallets+malletSide));
             const float wantedMallet=malletPeak>0.46f?0.46f/malletPeak:1.f;
@@ -840,18 +429,14 @@ public:
             const float postFm=std::abs(fm);
             if(postFm>.60f)fm=std::copysign(.60f+.08f*std::tanh((postFm-.60f)/.08f),fm);
             x+=mallets+fm;
-            float right=x+stereoDelta+seqRight+malletSide;
+            float right=x+stereoDelta+malletSide;
             x-=malletSide;
-            x+=seqLeft;
             if(!std::isfinite(x))x=0.f;
             if(!std::isfinite(right))right=0.f;
             x=macroFilter.process(x);
             right=macroFilterRight.process(right);
             if(!std::isfinite(x)){x=0.f;macroFilter.svf.z1=0;macroFilter.svf.z2=0;}
             if(!std::isfinite(right)){right=0.f;macroFilterRight.svf.z1=0;macroFilterRight.svf.z2=0;}
-            const float click=renderSeqClick(metro);
-            x+=click;
-            right+=click;
             // Smooth-attack bus limiter + C1 soft-knee ceiling above 0.70 (prevents polyphonic sustain saturation on phone speakers).
             const float preAbs=std::max(std::abs(x),std::abs(right));
             const float wanted=preAbs>0.70f?0.70f/preAbs:1.0f;
@@ -875,12 +460,10 @@ public:
             for(size_t k=pendingHead;k<pendingCount;k++) pending[k-pendingHead]=pending[k];
             pendingCount-=pendingHead;
         }
-        updateSeqPosition();
         clock.store(frame,std::memory_order_release);peak.store(blockPeak,std::memory_order_relaxed);
     }
     // Only after the device callback is stopped; releases reservations without freeing buffers.
     void reset() {
-        stopGroove();stopSequence();GrooveEvent event;while(grooveEvents.pop(event)){}
         for(auto& v:voices)retire(v);for(auto& v:tails)retire(v);
         activeVoices=activeTails=0;
         Command c;while(commands.pop(c))discard(c);for(size_t i=0;i<pendingCount;i++)discard(pending[i]);pendingCount=0;

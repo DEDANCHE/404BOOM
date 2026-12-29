@@ -62,7 +62,10 @@ enum class Sub808Genre(
     WEST_COAST("West Coast G-Funk", "G-Funk", "Smooth gliding sine wave & round thump"),
     SHATTA("Shatta Heavy Sub", "SHATTA", "Martinican-inspired deep bass, short punch and controlled harmonics"),
     BELE("Bèlè Inspired Sub", "BELE", "Short rounded bass accompaniment"),
-    GWO_KA("Gwo Ka Inspired Sub", "GWO KA", "Deep articulated bass accompaniment")
+    GWO_KA("Gwo Ka Inspired Sub", "GWO KA", "Deep articulated bass accompaniment"),
+    DUB_TECHNO("Dub Techno Sub", "DubTech", "Deep clean sine weight, long hypnotic tail & gentle warmth"),
+    REGGATON_PERREO("Reggaeton / Neo-Perreo", "Perreo", "Tight club-calibrated dembow sub, clean knock & short decay"),
+    BALTIMORE_CLUB("Baltimore / Bmore Club", "Bmore", "Bouncy short club sub, fast pitch drop & gritty punch")
 }
 
 enum class MusicalScale(val label: String, val intervals: IntArray) {

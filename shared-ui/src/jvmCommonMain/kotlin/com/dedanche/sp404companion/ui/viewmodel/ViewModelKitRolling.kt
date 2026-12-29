@@ -14,7 +14,6 @@ import kotlin.random.Random
 internal fun RandomPadGeneratorViewModel.renderParallelism(): Int {
     val cores = Runtime.getRuntime().availableProcessors()
     return when {
-        _state.value.isGroovePlaying -> (cores / 3).coerceIn(1, 3)
         Runtime.getRuntime().maxMemory() < 256L * 1024 * 1024 -> 2
         else -> (cores - 1).coerceIn(1, 8)
     }
@@ -271,7 +270,7 @@ fun RandomPadGeneratorViewModel.rollModalKitImpl(initial: Boolean = false) {
         val renderPads = emptySet<Int>()
         val rawGenerated = HybridDrumSynth.generateAtTempo(
             resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads,
-            current.grooveBpmOverride
+            current.kitBpmOverride
         ) { ensureActive() }
         val shapedGenerated = shapeLiveBank(
             rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked

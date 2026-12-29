@@ -41,9 +41,6 @@ interface Sp404MidiBackend {
     fun setBankVolume(bankIndex: Int, level0To127: Int)
     fun triggerChromatic(note: Int, velocity: Int = 120)
     fun triggerPad(padIndex: Int, bankIndex: Int, velocity: Int = 120, presentationNs: Long = 0L)
-    fun startMidiClock(bpm: Int)
-    fun updateMidiClockBpm(bpm: Int)
-    fun stopMidiClock()
     fun listOutputPorts(): List<String> = emptyList()
     fun selectedOutputPortName(): String? = null
     fun selectOutputPort(portName: String?) {}

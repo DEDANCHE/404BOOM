@@ -189,12 +189,12 @@ internal fun SlicerStudio(
             }
         }
     }
-    fun render(export: SlicerExport?, groove: Boolean = false) {
+    fun render(export: SlicerExport?) {
         if (!ready || state.isExporting) return
         stop()
         vm.commitChoppedSampleToCollectorImpl(ChopMode.SINGLE_PAD, s.sensitivity / 100f,
             0f, MasterColorMode.CLEAN, 1, false, s.marks.toList(), export, s.reversedPads.toSet(),
-            s.order.take(s.count), s.bpm, groove, s.normalizeSlices)
+            s.order.take(s.count), s.bpm, s.normalizeSlices)
     }
     SideEffect {
         s.stopPreview = { stop() }
@@ -706,8 +706,6 @@ internal fun SlicerStudio(
                         accent, bg, ready && !state.isExporting, true, Modifier.fillMaxWidth()) {
                         render(null)
                     }
-                    SliceKey("CHOP TO GROOVE (16 STEPS)", accent, bg, ready && !state.isExporting,
-                        modifier = Modifier.fillMaxWidth()) { render(null, groove = true) }
                     SliceKey("EXPORT ZIP / USB", fg, bg, ready && !state.isExporting,
                         modifier = Modifier.fillMaxWidth()) { s.showExport = true }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -991,8 +989,6 @@ internal fun SlicerStudio(
                     accent, bg, ready && !state.isExporting, true, Modifier.fillMaxWidth()) {
                     render(null)
                 }
-                SliceKey("CHOP TO GROOVE  /  16 STEPS", accent, bg, ready && !state.isExporting,
-                    modifier = Modifier.fillMaxWidth()) { render(null, groove = true) }
                 SliceKey("UNLOAD SAMPLE", fg, bg, ready || (audio != null && s.count < 1), modifier = Modifier.fillMaxWidth()) {
                     vm.dismissSampleChopModal()
                 }

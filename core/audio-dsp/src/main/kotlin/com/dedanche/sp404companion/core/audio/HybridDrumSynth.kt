@@ -805,6 +805,9 @@ object HybridDrumSynth {
             HybridDrumGenre.IDM_GLITCH -> 12000f + random.nextFloat() * 16000f
             HybridDrumGenre.HOODTRAP_JERSEY -> 32000f + random.nextFloat() * 12000f
             HybridDrumGenre.DRILL -> 36000f + random.nextFloat() * 10000f
+            HybridDrumGenre.BAILE_FUNK -> 29000f + random.nextFloat() * 12000f
+            HybridDrumGenre.SHATTA_BOUYON -> 34000f + random.nextFloat() * 10000f
+            HybridDrumGenre.PLUGGNB_RAGE -> 38000f + random.nextFloat() * 10000f
             else -> 28000f + random.nextFloat() * 14000f
         }
         val kitGrit = when (target) {
@@ -816,6 +819,9 @@ object HybridDrumSynth {
             HybridDrumGenre.TRAP_PHONK -> 0.38f + random.nextFloat() * 0.26f
             HybridDrumGenre.HOODTRAP_JERSEY -> 0.48f + random.nextFloat() * 0.24f
             HybridDrumGenre.DRILL -> 0.40f + random.nextFloat() * 0.22f
+            HybridDrumGenre.BAILE_FUNK -> 0.46f + random.nextFloat() * 0.22f
+            HybridDrumGenre.SHATTA_BOUYON -> 0.36f + random.nextFloat() * 0.18f
+            HybridDrumGenre.PLUGGNB_RAGE -> 0.56f + random.nextFloat() * 0.24f
             HybridDrumGenre.JUNGLE_BREAK -> 0.32f + random.nextFloat() * 0.22f
             else -> 0.14f + random.nextFloat() * 0.18f
         }
@@ -827,6 +833,9 @@ object HybridDrumSynth {
             HybridDrumGenre.ELECTRO_DETROIT, HybridDrumGenre.UK_GARAGE -> 1.35f
             HybridDrumGenre.DRILL -> 1.25f
             HybridDrumGenre.HOODTRAP_JERSEY -> 1.10f
+            HybridDrumGenre.BAILE_FUNK -> 1.18f
+            HybridDrumGenre.SHATTA_BOUYON -> 1.05f
+            HybridDrumGenre.PLUGGNB_RAGE -> 1.38f
             HybridDrumGenre.DUSTY_LOFI, HybridDrumGenre.JAZZ_HOP -> 0.65f
             else -> 1.0f
         }
@@ -836,12 +845,14 @@ object HybridDrumSynth {
             HybridDrumGenre.BOOM_BAP_NY, HybridDrumGenre.DUSTY_LOFI, HybridDrumGenre.JAZZ_HOP -> 4.5f
             HybridDrumGenre.SP1200_GRIME, HybridDrumGenre.AMAPIANO_SHATTA -> 3.0f
             HybridDrumGenre.HOODTRAP_JERSEY, HybridDrumGenre.DRILL -> 0.6f
+            HybridDrumGenre.BAILE_FUNK, HybridDrumGenre.SHATTA_BOUYON -> 0.9f
+            HybridDrumGenre.PLUGGNB_RAGE -> 0.4f
             else -> 0.8f
         }
         val kickBodyMode = when (target) {
             HybridDrumGenre.BIG_BEAT -> HybridBodyMode.VA_TRI
             HybridDrumGenre.INDUSTRIAL_EBM -> HybridBodyMode.VA_SAW
-            HybridDrumGenre.SP1200_GRIME, HybridDrumGenre.ELECTRO_DETROIT, HybridDrumGenre.HOODTRAP_JERSEY -> HybridBodyMode.VA_TRI
+            HybridDrumGenre.SP1200_GRIME, HybridDrumGenre.ELECTRO_DETROIT, HybridDrumGenre.HOODTRAP_JERSEY, HybridDrumGenre.BAILE_FUNK, HybridDrumGenre.PLUGGNB_RAGE -> HybridBodyMode.VA_TRI
             else -> HybridBodyMode.VA_SINE
         }
 
@@ -859,6 +870,9 @@ object HybridDrumSynth {
             HybridVoicing.UKG, HybridVoicing.JUNGLE -> 5 to 2
             HybridVoicing.DETROIT, HybridVoicing.PHONK, HybridVoicing.HOODTRAP -> 3 to 0
             HybridVoicing.DRILL -> 5 to 1
+            HybridVoicing.BAILE -> 3 to 6
+            HybridVoicing.SHATTA -> 4 to 2
+            HybridVoicing.RAGE -> 2 to 5
             HybridVoicing.GRIME, HybridVoicing.BOOM -> 4 to 1
         }
 
@@ -956,6 +970,9 @@ object HybridDrumSynth {
             HybridDrumGenre.DRILL -> 248f + random.nextFloat() * 40f
             HybridDrumGenre.HOODTRAP_JERSEY -> 195f + random.nextFloat() * 30f
             HybridDrumGenre.TRAP_PHONK -> 200f + random.nextFloat() * 40f
+            HybridDrumGenre.BAILE_FUNK -> 212f + random.nextFloat() * 34f
+            HybridDrumGenre.SHATTA_BOUYON -> 225f + random.nextFloat() * 32f
+            HybridDrumGenre.PLUGGNB_RAGE -> 238f + random.nextFloat() * 36f
             else -> 185f + random.nextFloat() * 45f
         }
         val pad2 = Triple("HYB SNARE", 0, snare(snareHz, ghost = false))
@@ -966,6 +983,10 @@ object HybridDrumSynth {
                 Triple("HYB DRILL BELL", 0, makePatch(DrumVoice.COWBELL, 1320f + random.nextFloat() * 110f, decay(style.times.tom), 6400f + random.nextFloat() * 1400f, HybridBodyMode.MODAL_COMB, HybridTransientMode.FM_2OP, HybridNoiseMode.LFSR, HybridFilterMode.BP, 0.78f, 0.58f, 0.14f, fmRatio = 2.74f, fmIndex = 4.9f, modalQ = 52f, combMix = 0.52f))
             HybridDrumGenre.HOODTRAP_JERSEY ->
                 Triple("HYB TRI BELL", 0, makePatch(DrumVoice.COWBELL, 920f + random.nextFloat() * 80f, decay(style.times.tom), 5200f + random.nextFloat() * 1400f, HybridBodyMode.MODAL_COMB, HybridTransientMode.FM_2OP, HybridNoiseMode.WHITE, HybridFilterMode.BP, 0.80f, 0.54f, 0.10f, fmRatio = 2.18f, fmIndex = 4.2f, modalQ = 46f, combMix = 0.48f))
+            HybridDrumGenre.BAILE_FUNK ->
+                Triple("HYB AGOGO CB", 0, makePatch(DrumVoice.COWBELL, 780f + random.nextFloat() * 90f, decay(style.times.tom), 4900f + random.nextFloat() * 1400f, HybridBodyMode.MODAL_COMB, HybridTransientMode.FM_2OP, HybridNoiseMode.WHITE, HybridFilterMode.BP, 0.82f, 0.56f, 0.10f, fmRatio = 1.84f, fmIndex = 4.3f, modalQ = 48f, combMix = 0.52f))
+            HybridDrumGenre.PLUGGNB_RAGE ->
+                Triple("HYB RAGE BELL", 0, makePatch(DrumVoice.COWBELL, 1080f + random.nextFloat() * 120f, decay(style.times.tom), 6200f + random.nextFloat() * 1600f, HybridBodyMode.MODAL_COMB, HybridTransientMode.FM_2OP, HybridNoiseMode.LFSR, HybridFilterMode.BP, 0.78f, 0.60f, 0.12f, fmRatio = 2.94f, fmIndex = 5.1f, modalQ = 50f, combMix = 0.50f))
             else ->
                 Triple("HYB COW/MET", 0, makePatch(DrumVoice.COWBELL, 540f + random.nextFloat() * 220f, decay(style.times.tom), 4200f + random.nextFloat() * 2000f, HybridBodyMode.MODAL_COMB, HybridTransientMode.FM_2OP, HybridNoiseMode.LFSR, HybridFilterMode.BP, 0.80f, 0.54f, 0.14f, fmRatio = 1.41f + random.nextFloat() * 1.1f, fmIndex = 4.2f, modalQ = 46f, combMix = 0.50f))
         }

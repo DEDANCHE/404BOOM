@@ -156,16 +156,16 @@ fun RandomPadGeneratorViewModel.receivePerformance(status: Int, key: Int, value:
                 val index = p.pad(channel, key) ?: return@launch
                 val pad = st.activePads.getOrNull(index)?.kitPad ?: return@launch
                 if (pad.pcm.isEmpty()) return@launch
-                val hit = st.audition?.resolve(pad) ?: pad
+                val hit = pad
                 previewPlayer.playPad(hit, velocity = p.curve.apply(value))
                 if (pad.malletPatch != null || pad.voice == DrumVoice.CYMBAL || pad.voice == DrumVoice.OPEN_HAT) midi.lastDampable[channel] = index
                 if (pad.voice == DrumVoice.OPEN_HAT) p.fadeMs(midi.pedal[channel])?.let { previewPlayer.dampPad(hit, it) }
-                flashPad(index, false, pad.name)
+                flashPad(index, pad.name)
             }
             0xa0, 0xd0 -> if (p.pressure && value >= 16) {
                 val index = if (kind == 0xd0) midi.lastDampable[channel] else p.pad(channel, key) ?: return@launch
                 val pad = st.activePads.getOrNull(index)?.kitPad ?: return@launch
-                val hit = st.audition?.resolve(pad) ?: pad
+                val hit = pad
                 if (pad.malletPatch != null || pad.voice == DrumVoice.CYMBAL || pad.voice == DrumVoice.OPEN_HAT)
                     previewPlayer.dampPad(hit, 8 + (127 - value) * 2)
             }
@@ -174,7 +174,7 @@ fun RandomPadGeneratorViewModel.receivePerformance(status: Int, key: Int, value:
                     midi.pedal[channel] = value
                     val ms = p.fadeMs(value) ?: return@launch
                     for (slot in st.activePads) if (slot.kitPad.voice == DrumVoice.OPEN_HAT) {
-                        val hit = st.audition?.resolve(slot.kitPad) ?: slot.kitPad
+                        val hit = slot.kitPad
                         previewPlayer.dampPad(hit, ms)
                     }
                 } else if (key == 64 && p.pedal && st.isMalletTab) {
@@ -186,4 +186,11 @@ fun RandomPadGeneratorViewModel.receivePerformance(status: Int, key: Int, value:
             }
         }
     }
+}
+
+internal fun RandomPadGeneratorViewModel.comparePair(state: GeneratorUiState): Pair<KitPad, KitPad>? {
+    val index = state.selectedPadIndex
+    val current = state.activePads.getOrNull(index)?.kitPad ?: return null
+    val bankIdx = if (state.isPadsTab) state.activeCollectorBankIndex else -1
+    return padHistory.comparePair(state.activeTab, bankIdx, index, current)
 }

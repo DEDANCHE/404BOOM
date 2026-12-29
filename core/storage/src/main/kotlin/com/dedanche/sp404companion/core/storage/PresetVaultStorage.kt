@@ -1,7 +1,7 @@
 package com.dedanche.sp404companion.core.storage
 
 import com.dedanche.sp404companion.core.audio.KitPad
-import com.dedanche.sp404companion.core.audio.GrooveTempo
+import com.dedanche.sp404companion.core.audio.TempoLimits
 import com.dedanche.sp404companion.core.audio.MusicalScale
 import org.json.JSONArray
 import org.json.JSONObject
@@ -84,7 +84,7 @@ class PresetVaultStorage(private val vaultDir: File) {
         val engineTag = obj.optString("engineTag", "VA").let { if (forImport) it.take(32) else it }
         val genreShort = obj.optString("genreShort", "CUSTOM").let { if (forImport) it.take(64) else it }
         val scale = runCatching { MusicalScale.valueOf(obj.optString("scale")) }.getOrElse { MusicalScale.NATURAL_MINOR }
-        val bpm = GrooveTempo.clamp(obj.optInt("suggestedBpm", 120))
+        val bpm = TempoLimits.clamp(obj.optInt("suggestedBpm", 120))
         val tags = if (tagsArr != null) {
             val maxTags = if (forImport) minOf(tagsArr.length(), 16) else tagsArr.length()
             (0 until maxTags).mapNotNull { tIdx ->

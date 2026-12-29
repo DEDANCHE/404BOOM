@@ -12,15 +12,12 @@ import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.io.Closeable
 
-/** Listens to external Android MIDI input ports and forwards SP-404MKII pad hits to [onNoteOn]. */
-internal class SeqMidiInput(
+/** Listens to external Android MIDI input ports and forwards performance events to [onPerformance]. */
+internal class AndroidPerformanceMidiInput(
     context: Context,
-    private val onNoteOn: (address: SeqAddress, velocity: Int, timestampNs: Long) -> Unit,
-    private val onControlChange: ((channel: Int, cc: Int, value: Int) -> Unit)? = null,
-    private val onPerformance: ((Int, Int, Int) -> Unit)? = null
-) : SeqMidiInputBackend {
+    private val onPerformance: (status: Int, key: Int, value: Int) -> Unit
+) : PerformanceMidiInputBackend {
     private val midiManager: MidiManager? = context.applicationContext.getSystemService(MidiManager::class.java)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val lock = Any()
@@ -112,16 +109,10 @@ internal class SeqMidiInput(
             try {
                 for (portIndex in 0 until info.outputPortCount) {
                     val port = device.openOutputPort(portIndex) ?: continue
-                    val parser = SeqMidiInputParser(
-                        onNoteOn = { address, velocity, timestampNs ->
-                            onNoteOn(address, velocity, timestampNs)
-                        },
-                        onControlChange = onControlChange, onPerformance = onPerformance
-                    )
+                    val parser = PerformanceMidiInputParser(onPerformance)
                     val receiver = object : MidiReceiver() {
                         override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
-                            val atNs = if (timestamp > 0L) timestamp else System.nanoTime()
-                            parser.feed(msg, offset, count, atNs)
+                            parser.feed(msg, offset, count)
                         }
                     }
                     ports += port

@@ -60,9 +60,9 @@ object FmKitGenerator {
             else -> VintageMode.CLEAN_16BIT
         }
         val driveChar = when (targetGenre) {
-            FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.WEST_COAST_FM -> DriveCharacter.WAVEFOLD
-            FmDrumGenre.GABBER_DIST_FM -> if (random.nextBoolean()) DriveCharacter.TUBE_ASYMMETRIC else DriveCharacter.WAVEFOLD
-            FmDrumGenre.DIGITONE_CLUB, FmDrumGenre.LIQUID_DNB, FmDrumGenre.DANCEHALL_90S -> DriveCharacter.TUBE_ASYMMETRIC
+            FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.WEST_COAST_FM, FmDrumGenre.IDM_GLITCH -> DriveCharacter.WAVEFOLD
+            FmDrumGenre.GABBER_DIST_FM, FmDrumGenre.HYPERPOP -> if (random.nextBoolean()) DriveCharacter.TUBE_ASYMMETRIC else DriveCharacter.WAVEFOLD
+            FmDrumGenre.DIGITONE_CLUB, FmDrumGenre.LIQUID_DNB, FmDrumGenre.DANCEHALL_90S, FmDrumGenre.FOOTWORK_JUKE -> DriveCharacter.TUBE_ASYMMETRIC
             else -> DriveCharacter.TAPE_WARMTH
         }
         val kickDriveChar = if (driveChar == DriveCharacter.WAVEFOLD) DriveCharacter.TUBE_ASYMMETRIC else driveChar
@@ -76,6 +76,68 @@ object FmKitGenerator {
         val subKickBaseHz = Sub808Synth.noteToHz(subKickMidi).toFloat()
         val kickArche = random.nextInt(3)
         val kick1 = when (targetGenre) {
+            FmDrumGenre.IDM_GLITCH -> FmDrumPatch(
+                voice = DrumVoice.KICK,
+                carrierHz = subKickBaseHz,
+                decayMs = random.nextDouble(95.0, 145.0).toFloat(),
+                algorithm = pick(FmAlgorithm.SERIAL_3_2_1, FmAlgorithm.Y_BRANCH_3_TO_12),
+                mod1Ratio = pick(1.414f, 2.718f, 3.14f),
+                mod1Index = random.nextDouble(2.4, 4.2).toFloat(),
+                mod1DecayMs = random.nextDouble(8.0, 18.0).toFloat(),
+                mod2Ratio = pick(4.17f, 5.31f),
+                mod2Index = random.nextDouble(0.8, 1.8).toFloat(),
+                mod2DecayMs = random.nextDouble(4.0, 11.0).toFloat(),
+                feedback = random.nextDouble(0.25, 0.55).toFloat(),
+                pitchSweepSemi = random.nextDouble(22.0, 34.0).toFloat(),
+                pitchDecayMs = random.nextDouble(8.0, 18.0).toFloat(),
+                toneHz = random.nextDouble(6000.0, 11000.0).toFloat(),
+                drive = random.nextDouble(0.22, 0.42).toFloat(),
+                driveCharacter = kickDriveChar,
+                transientPunch = 0.45f,
+                vintageMode = kickVintage,
+                seed = nextSeed()
+            )
+            FmDrumGenre.HYPERPOP -> FmDrumPatch(
+                voice = DrumVoice.KICK,
+                carrierHz = subKickBaseHz,
+                decayMs = random.nextDouble(115.0, 185.0).toFloat(),
+                algorithm = FmAlgorithm.SERIAL_3_2_1,
+                mod1Ratio = pick(1.5f, 2.0f, 3.0f),
+                mod1Index = random.nextDouble(2.8, 4.6).toFloat(),
+                mod1DecayMs = random.nextDouble(12.0, 24.0).toFloat(),
+                mod2Ratio = pick(4.0f, 5.5f),
+                mod2Index = random.nextDouble(1.0, 2.2).toFloat(),
+                mod2DecayMs = random.nextDouble(6.0, 14.0).toFloat(),
+                feedback = random.nextDouble(0.30, 0.60).toFloat(),
+                pitchSweepSemi = random.nextDouble(24.0, 38.0).toFloat(),
+                pitchDecayMs = random.nextDouble(12.0, 22.0).toFloat(),
+                toneHz = random.nextDouble(8500.0, 14500.0).toFloat(),
+                drive = random.nextDouble(0.35, 0.58).toFloat(),
+                driveCharacter = kickDriveChar,
+                transientPunch = 0.55f,
+                vintageMode = kickVintage,
+                seed = nextSeed()
+            )
+            FmDrumGenre.FOOTWORK_JUKE -> FmDrumPatch(
+                voice = DrumVoice.KICK,
+                carrierHz = subKickBaseHz,
+                decayMs = random.nextDouble(105.0, 155.0).toFloat(),
+                algorithm = FmAlgorithm.Y_BRANCH_3_TO_12,
+                mod1Ratio = pick(1.0f, 1.5f, 2.0f),
+                mod1Index = random.nextDouble(1.6, 2.8).toFloat(),
+                mod1DecayMs = random.nextDouble(14.0, 26.0).toFloat(),
+                mod2Ratio = 2.5f,
+                mod2Index = random.nextDouble(0.5, 1.1).toFloat(),
+                mod2DecayMs = random.nextDouble(8.0, 16.0).toFloat(),
+                pitchSweepSemi = random.nextDouble(18.0, 28.0).toFloat(),
+                pitchDecayMs = random.nextDouble(14.0, 24.0).toFloat(),
+                toneHz = random.nextDouble(3800.0, 6800.0).toFloat(),
+                drive = random.nextDouble(0.28, 0.46).toFloat(),
+                driveCharacter = kickDriveChar,
+                transientPunch = 0.42f,
+                vintageMode = kickVintage,
+                seed = nextSeed()
+            )
             FmDrumGenre.FS1R_FORMANT -> FmDrumPatch(
                 // Calibrated from Yamaha FS1R hardware (kick d-20 126ms, dom 64Hz, cent 206Hz)
                 voice = DrumVoice.KICK,

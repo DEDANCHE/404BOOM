@@ -1,9 +1,7 @@
 package com.dedanche.sp404companion
 
-import com.dedanche.sp404companion.core.audio.AsciiGrooveSequencer
 import com.dedanche.sp404companion.core.audio.ChopMode
 import com.dedanche.sp404companion.core.audio.ExportDspMastering
-import com.dedanche.sp404companion.core.audio.GroovePreset
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MusicalScale
@@ -171,10 +169,6 @@ class CompanionUpgradesTest {
 
         val darkTagMatch = PresetVaultFilter.filterKits(listOf(kitA, kitB), query = "#dark", favoritesOnly = false)
         assertEquals(listOf("kit_1"), darkTagMatch.map { it.id })
-
-        val summary = AsciiGrooveSequencer.buildGrooveSummaryText(AsciiGrooveSequencer.patternForPreset(GroovePreset.TRAP_DRILL)!!, 140)
-        assertTrue(summary.contains("140 BPM"))
-        assertTrue(summary.contains("GROOVE_PATTERN.mid"))
     }
 
     @Test

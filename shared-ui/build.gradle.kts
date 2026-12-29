@@ -25,7 +25,7 @@ kotlin {
             dependencies {
                 api(project(":core:audio-dsp"))
                 api(project(":core:storage"))
-                api(project(":core:sequencer"))
+                api(project(":core:live-audio"))
                 api(project(":core:trxs"))
                 implementation(compose.runtime)
                 implementation(compose.foundation)

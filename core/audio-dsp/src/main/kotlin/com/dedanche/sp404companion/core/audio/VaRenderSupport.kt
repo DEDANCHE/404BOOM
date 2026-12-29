@@ -516,7 +516,7 @@ object VaMachineColorProfiles {
             VaRhythmModel.TR808 -> resolve808(patch)
             VaRhythmModel.TR909 -> resolve909(patch)
             VaRhythmModel.SDSV -> resolveSdsV(patch)
-            VaRhythmModel.VA, null -> null
+            VaRhythmModel.TR606, VaRhythmModel.VA, null -> null
         } ?: return null
         return if (p.isActive) p else null
     }

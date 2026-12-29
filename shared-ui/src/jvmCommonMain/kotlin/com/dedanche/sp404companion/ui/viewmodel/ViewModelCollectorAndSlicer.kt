@@ -22,47 +22,7 @@ import java.util.Locale
 import kotlin.math.log2
 import kotlin.math.roundToInt
 
-/** Groove sequencer, hardware USB MIDI/inspector, `[PADS]` collector management, Pad Blender, and sample auto-chop extracted from [RandomPadGeneratorViewModel]. */
-data class ChopPlayback(
-    val bank: java.lang.ref.WeakReference<List<PadSlotUi>>,
-    val pattern: GroovePattern, val bpm: Int
-)
-
-fun RandomPadGeneratorViewModel.resolveActiveGroovePatternImpl(st: GeneratorUiState = _state.value): GroovePattern {
-    st.activeChop?.let { return it.pattern }
-    val base = AsciiGrooveSequencer.patternForPreset(st.groovePreset)?.let { preset ->
-        val laidOut = AsciiGrooveSequencer.forEngineLayout(preset, st.activeTab)
-        if (st.activeTab == VintageDrumSynth.TAB) {
-            AsciiGrooveSequencer.remapForVintageMachine(laidOut, st.resolvedVintageDrumGenre)
-        } else laidOut
-    } ?: AsciiGrooveSequencer.patternForTab(
-            activeTab = st.activeTab,
-            drumGenre = st.resolvedDrumGenre,
-            fmGenre = st.resolvedFmGenre,
-            modalGenre = st.resolvedModalGenre,
-            chipGenre = st.resolvedChipGenre,
-            additiveGenre = st.resolvedAdditiveGenre,
-            percGenre = st.resolvedPercGenre,
-            membraneGenre = st.resolvedMembraneGenre,
-            africanPercGenre = st.resolvedAfricanPercGenre,
-            asianPercGenre = st.resolvedAsianPercGenre,
-            sub808Genre = st.resolved808Genre,
-            malletGenre = st.resolvedMalletGenre,
-            malletNotes = if (st.activeTab == MalletBarSynth.TAB) st.activePads.map { slot ->
-                slot.kitPad.malletPatch?.fundamentalHz?.takeIf { it.isFinite() && it > 0 }?.let { hz ->
-                    (69.0 + 12.0 * log2(hz.toDouble() / 440.0)).roundToInt()
-                }
-            } else null,
-            malletRootNote = st.rootNote,
-            vintageDrumGenre = st.resolvedVintageDrumGenre,
-            hybridGenre = st.resolvedHybridGenre
-        )
-    val steps = st.customGrooveSteps ?: base.steps
-    val swing = st.grooveSwingOverride ?: base.swingPercent
-    val name = if (st.customGrooveSteps != null) "CUSTOM" else base.name
-    return GroovePattern(name = name, swingPercent = swing, steps = steps)
-}
-
+/** Hardware USB MIDI/inspector, `[PADS]` collector management, Pad Blender, and sample auto-chop extracted from [RandomPadGeneratorViewModel]. */
 fun RandomPadGeneratorViewModel.togglePreviewAudioRoutingImpl() {
     val next = if (_state.value.previewAudioRouting == PreviewAudioRouting.PHONE_LOCAL) {
         PreviewAudioRouting.SYSTEM_USB
@@ -75,100 +35,11 @@ fun RandomPadGeneratorViewModel.togglePreviewAudioRoutingImpl() {
 
 // === KIT MORPH / CROSSOVER BLENDER & VAULT BACKUP/RESTORE ===
 
-fun RandomPadGeneratorViewModel.toggleGroovePlayImpl() {
-    if (_state.value.isGroovePlaying) {
-        stopGroove()
-    } else {
-        startGroove()
-    }
-}
-
-fun RandomPadGeneratorViewModel.stopGrooveImpl() {
-    grooveJob?.cancel()
-    grooveJob = null
-    previewPlayer.stopGroove()
-    midiTrigger.stopMidiClock()
-    updateLiveGrooveStep(-1)
-    _state.update { it.copy(isGroovePlaying = false, currentGrooveStep = -1) }
-}
-
-fun RandomPadGeneratorViewModel.startGroove() {
-    grooveJob?.cancel()
-    val stInit = _state.value
-    if (stInit.midiClockSyncEnabled) {
-        midiTrigger.startMidiClock(stInit.activeBpm)
-    }
-    _state.update { it.copy(isGroovePlaying = true, currentGrooveStep = -1) }
-    grooveJob = viewModelScope.launch {
-        val session = coroutineContext[Job]
-        var revision = 0L
-        val lastSentClockBpm = java.util.concurrent.atomic.AtomicInteger(-1)
-        launch {
-            var previousPads: List<PadSlotUi>? = null
-            var previousAudition: GrooveAudition? = null
-            var previousPattern: GroovePattern? = null
-            var previousBpm = -1
-            var previousColor: MasterColorMode? = null
-            state.collect { st ->
-                if (!st.isGroovePlaying) return@collect
-                if (!isPadGridTab(st.activeTab)) {
-                    stopGroove()
-                    return@collect
-                }
-                val pattern = resolveActiveGroovePattern(st)
-                if (st.activePads !== previousPads || st.audition !== previousAudition || pattern != previousPattern || st.activeBpm != previousBpm || st.masterColorMode != previousColor) {
-                    val installRevision = ++revision
-                    previewPlayer.updateGroove(
-                        st.activePads.map { st.audition?.resolve(it.kitPad) ?: it.kitPad }, pattern, st.activeBpm,
-                        onTimedHit = { event ->
-                            val current = _state.value
-                            if (current.isGroovePlaying && current.activeTab == st.activeTab) {
-                                if (current.midiClockSyncEnabled && event.bpm != lastSentClockBpm.get()) {
-                                    midiTrigger.updateMidiClockBpm(event.bpm)
-                                    lastSentClockBpm.set(event.bpm)
-                                }
-                                current.midiLiveTarget.bankIndex?.let { bank ->
-                                    for (pad in 0..15) if (event.mask and (1 shl pad) != 0) {
-                                        midiTrigger.triggerPad(pad, bank, event.velocityAt(pad), event.presentationNs)
-                                    }
-                                }
-                            }
-                        }
-                    ) { message ->
-                        viewModelScope.launch {
-                            if (grooveJob === session && revision == installRevision) {
-                                stopGroove()
-                                _state.update { it.copy(statusMessage = "ERR: $message") }
-                            }
-                        }
-                    }
-                    previousPads = st.activePads
-                    previousAudition = st.audition
-                    previousPattern = pattern
-                    previousBpm = st.activeBpm
-                    previousColor = st.masterColorMode
-                }
-            }
-        }
-        launch {
-            previewPlayer.grooveEvent.collect { event ->
-                val st = _state.value
-                if (!st.isGroovePlaying) return@collect
-                val step = event.step
-                val mask = event.mask
-                val pads = (0 until 16).filter { mask and (1 shl it) != 0 }
-                pads.forEach { pad -> flashPad(pad, fromSequencer = true) }
-                updateLiveGrooveStep(step)
-            }
-        }
-    }
-}
-
 fun RandomPadGeneratorViewModel.refreshUsbStatusImpl() {
     powerMonitor.checkConnectedDevices()
     val connected = exporter.findSp404SamplerDevice() != null
     _state.update { it.copy(usbConnected = connected) }
-    if (connected && (_state.value.midiLiveTarget != UsbMidiLiveTarget.OFF || _state.value.midiClockSyncEnabled)) {
+    if (connected && _state.value.midiLiveTarget != UsbMidiLiveTarget.OFF) {
         midiTrigger.ensureConnected()
     } else if (!connected && !localFileExportOnly) {
         midiTrigger.disconnect()
@@ -181,24 +52,6 @@ fun RandomPadGeneratorViewModel.cycleLiveMacroFilterImpl() {
     val next = list[(list.indexOf(cur) + 1) % list.size]
     previewPlayer.setMacroFilter(next.mode, next.cutoffHz, next.resonanceQ)
     _state.update { it.copy(liveMacroFilter = next, statusMessage = "NATIVE FILTER: ${next.label}") }
-}
-
-fun RandomPadGeneratorViewModel.toggleMidiClockSyncImpl() {
-    val next = !_state.value.midiClockSyncEnabled
-    if (next) {
-        midiTrigger.ensureConnected()
-        if (_state.value.isGroovePlaying) {
-            midiTrigger.startMidiClock(_state.value.activeBpm)
-        }
-    } else {
-        midiTrigger.stopMidiClock()
-    }
-    _state.update {
-        it.copy(
-            midiClockSyncEnabled = next,
-            statusMessage = if (next) "USB MIDI CLOCK SYNC: ON (${it.activeBpm} BPM)" else "USB MIDI CLOCK SYNC: OFF"
-        )
-    }
 }
 
 fun RandomPadGeneratorViewModel.toggleHardwareBusFxImpl(bus: Sp404FxBus) {
@@ -819,7 +672,6 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
     reversedPads: Set<Int> = emptySet(),
     order: List<Int> = emptyList(),
     tempo: Int? = null,
-    chopToGroove: Boolean = false,
     normalizeSlices: Boolean = true
 ) {
     val request = _state.value
@@ -850,7 +702,7 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
         _state.update { it.copy(sampleChopError = null, statusMessage = "SAVE SLICER ZIP • BANK ${export.bank}") }
         launchKitFilePicker(PendingKitFileExport(
             request.copy(exportAsZip = true, importedSampleAudio = null,
-                importedEstimatedBpm = estBpm, grooveBpmOverride = null,
+                importedEstimatedBpm = estBpm, kitBpmOverride = null,
                 exportWavFormats = export.zipFormats, exportStereo = export.stereo),
             export.bank, EngineTab.SLICER_TAB_ID, -1, emptyList(), slicePlan = plan
         ))
@@ -915,17 +767,6 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                     _state.update { it.copy(isChoppingSample = false, sampleChopError = errMsg) }
                     return@withContext
                 }
-                val chop = if (chopToGroove && markers != null) {
-                    val span = (markers.last() - markers.first()).coerceAtLeast(1)
-                    val grid = List(16) { mutableListOf<Int>() }
-                    order.forEachIndexed { slot, source ->
-                        val step = ((markers[source] - markers.first()) * 16.0 / span).roundToInt().coerceIn(0, 15)
-                        grid[step].add(slot)
-                    }
-                    val bpm = GrooveTempo.clamp(tempo ?: (240.0 * decoded.sampleRate / span).roundToInt())
-                    ChopPlayback(java.lang.ref.WeakReference(_state.value.currentCollectorBank),
-                        GroovePattern("CHOP 1 BAR", 50, grid), bpm)
-                } else null
                 _state.update {
                     it.copy(
                         showSampleChopModal = false,
@@ -935,10 +776,7 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                         importedEstimatedBpm = if (markers != null) request.importedEstimatedBpm else null,
                         isChoppingSample = false,
                         sampleChopError = null,
-                        chopPlayback = chop ?: it.chopPlayback,
-                        groovePreset = if (chop != null) GroovePreset.AUTO else it.groovePreset,
-                        statusMessage = if (chop != null) "PADS • CHOP 1 BAR • ${chop.bpm} BPM" else it.statusMessage,
-                        grooveBpmOverride = if (applyEstimatedBpm && estBpm != null) GrooveTempo.clamp(estBpm.roundToInt()) else it.grooveBpmOverride
+                        kitBpmOverride = if (applyEstimatedBpm && estBpm != null) TempoLimits.clamp(estBpm.roundToInt()) else it.kitBpmOverride
                     )
                 }
                 previewPlayer.releaseAll()
@@ -949,7 +787,7 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                         targetProject = request.targetProject, exportStereo = export.stereo)
                     requestPreparedKitUsb(PendingKitFileExport(snapshot, export.bank, EngineTab.COLLECTOR_TAB_ID,
                         live.activeCollectorBankIndex, live.currentCollectorBank,
-                        usbTempo = estBpm?.let { GrooveTempo.clamp(it.roundToInt()) }), false, export.requestUsb, expectedDevice)
+                        usbTempo = estBpm?.let { TempoLimits.clamp(it.roundToInt()) }), false, export.requestUsb, expectedDevice)
                 }
             }
         } catch (t: Throwable) {

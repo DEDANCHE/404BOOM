@@ -223,18 +223,7 @@ class Sub808PhysicsTest {
             highBandRatio(pcmDriven, 120.0, sr / 10, sr / 2) > highBandRatio(pcmClean, 120.0, sr / 10, sr / 2) * 1.4
         )
 
-        // Genre-specific 808 grooves and smart 808 knobs
-        val drillGroove = AsciiGrooveSequencer.patternForTab(
-            1, KitFlavor.RANDOM, FmDrumGenre.ANY, ModalDrumGenre.ANY, ChipDrumGenre.ANY,
-            AdditiveDrumGenre.ANY, sub808Genre = Sub808Genre.TRAP_DRILL
-        )
-        assertEquals("808 DRILL", drillGroove.name)
-        val acidGroove = AsciiGrooveSequencer.patternForTab(
-            1, KitFlavor.RANDOM, FmDrumGenre.ANY, ModalDrumGenre.ANY, ChipDrumGenre.ANY,
-            AdditiveDrumGenre.ANY, sub808Genre = Sub808Genre.ACID_303
-        )
-        assertEquals("808 ACID", acidGroove.name)
-
+        // Smart 808 knobs
         val acidPad = KitPad(0, "303 C2", ShortArray(0), sub808Patch = Sub808Synth.randomPatch(Sub808Genre.ACID_303, 36, Random(303)))
         val acidKnobs = SynthKnobBank.knobsForPad(acidPad).map { it.id }
         assertTrue("Expected 808.res on ladderFilter pad: $acidKnobs", "808.res" in acidKnobs)

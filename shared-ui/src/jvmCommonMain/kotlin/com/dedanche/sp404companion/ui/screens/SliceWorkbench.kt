@@ -143,7 +143,7 @@ internal fun SliceTools(s: SlicerSession, audio: DecodedAudio?, ready: Boolean, 
                     }
                     a to b
                 }
-                if (s.marks != region || s.draggingMarker || s.analysing) return@launch
+                if (s.marks != region || s.reversedPads != reverse || s.draggingMarker || s.analysing) return@launch
                 if (bounds.second - bounds.first < 64) {
                     report("NO PLAYABLE SIGNAL")
                     return@launch

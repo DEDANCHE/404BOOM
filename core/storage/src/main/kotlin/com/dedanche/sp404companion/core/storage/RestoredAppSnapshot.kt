@@ -5,7 +5,6 @@ import com.dedanche.sp404companion.core.audio.AfricanPercGenre
 import com.dedanche.sp404companion.core.audio.AsianPercGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumGenre
 import com.dedanche.sp404companion.core.audio.FmDrumGenre
-import com.dedanche.sp404companion.core.audio.GroovePreset
 import com.dedanche.sp404companion.core.audio.HandPercGenre
 import com.dedanche.sp404companion.core.audio.HybridDrumGenre
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
@@ -109,8 +108,5 @@ data class RestoredAppSnapshot(
     val resolvedAsianPercGenre: AsianPercGenre? = null,
     val resolvedMalletGenre: MalletGenre? = null,
     val resolvedVintageDrumGenre: VintageDrumGenre? = null,
-    val groovePreset: GroovePreset = GroovePreset.AUTO,
-    val grooveBpmOverride: Int? = null,
-    val grooveSwingOverride: Int? = null,
-    val customGrooveSteps: List<List<Int>>? = null
+    val kitBpmOverride: Int? = null
 )

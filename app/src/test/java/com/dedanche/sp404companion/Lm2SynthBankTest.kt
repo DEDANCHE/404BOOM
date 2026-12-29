@@ -1,12 +1,10 @@
 package com.dedanche.sp404companion
 
-import com.dedanche.sp404companion.core.audio.AsciiGrooveSequencer
-import com.dedanche.sp404companion.core.audio.GroovePattern
 import com.dedanche.sp404companion.core.audio.Lm2Hardware
 import com.dedanche.sp404companion.core.audio.Lm2SynthBank
 import com.dedanche.sp404companion.core.audio.DrumulatorSynthBank
 import com.dedanche.sp404companion.core.audio.Tr626SynthBank
-import com.dedanche.sp404companion.core.audio.Tr606SynthBank
+import com.dedanche.sp404companion.core.audio.Rx5SynthBank
 import com.dedanche.sp404companion.core.audio.Ddd1SynthBank
 import com.dedanche.sp404companion.core.audio.Tr727SynthBank
 import com.dedanche.sp404companion.core.audio.OfflineRenderRate
@@ -31,7 +29,7 @@ class Lm2SynthBankTest {
             VintageDrumSynth.menuBanksFor(VintageMachineGroup.LM2_SYNTH)
         )
         assertEquals(
-            Tr606SynthBank.FIRST_ID + Tr606SynthBank.VOICE_COUNT,
+            Rx5SynthBank.FIRST_ID + Rx5SynthBank.VOICE_COUNT,
             VintageDrumSynth.PRESET_COUNT
         )
         val (resolved, pads) = VintageDrumSynth.generateRandomKit(
@@ -54,11 +52,6 @@ class Lm2SynthBankTest {
         assertTrue(seen.all(Lm2SynthBank::contains))
         assertTrue(seen.none(Lm2Hardware::contains))
 
-        val remapped = AsciiGrooveSequencer.remapForVintageMachine(
-            GroovePattern(name = "t", steps = List(16) { listOf(1) }),
-            VintageDrumGenre.LM2_SYNTH
-        )
-        assertTrue(remapped.steps.all { it == listOf(0) })
     }
 
     @Test

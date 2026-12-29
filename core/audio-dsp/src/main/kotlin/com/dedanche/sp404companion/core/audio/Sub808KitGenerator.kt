@@ -52,6 +52,9 @@ object Sub808KitGenerator {
             Sub808Genre.NEO_SOUL -> "SILK"
             Sub808Genre.AFROBEATS -> "AFRO"
             Sub808Genre.MIAMI_BASS -> "MIAMI"
+            Sub808Genre.DUB_TECHNO -> "DUBTEC"
+            Sub808Genre.REGGATON_PERREO -> "PERREO"
+            Sub808Genre.BALTIMORE_CLUB -> "BMORE"
             Sub808Genre.ANY -> "808"
         }
 

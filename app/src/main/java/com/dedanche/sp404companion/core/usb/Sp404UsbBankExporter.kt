@@ -7,7 +7,7 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbManager
-import com.dedanche.sp404companion.core.audio.GrooveTempo
+import com.dedanche.sp404companion.core.audio.TempoLimits
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.audio.PadWavNames
@@ -1117,7 +1117,7 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
             preflightFlashBank(session, projectNum, bankChar, pads, mutableSetOf(), receipt)
         }
 
-        val tempo = GrooveTempo.clamp(suggestedBpm)
+        val tempo = TempoLimits.clamp(suggestedBpm)
         val tempoHundredths = tempo * 100
         // Preflight above (or at batch start) has already verified each confirmed pad on the device.
         if (receipt.completedBpm == tempo &&

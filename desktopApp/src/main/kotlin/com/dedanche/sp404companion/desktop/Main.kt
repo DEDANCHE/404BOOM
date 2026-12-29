@@ -25,7 +25,6 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import androidx.compose.ui.window.WindowPosition
-import com.dedanche.sp404companion.core.seq.SeqProjectStorage
 import com.dedanche.sp404companion.core.storage.LocalKitStorage
 import com.dedanche.sp404companion.core.storage.PlatformServices
 import com.dedanche.sp404companion.core.storage.PresetVaultStorage
@@ -82,12 +81,10 @@ fun main() = application {
         val exportPrefs = DesktopKeyValueStore(paths, "sp404_export")
         val ioPrefs = DesktopKeyValueStore(paths, "desktop_io")
         val trXsAudio = JvmTrXsAudioBackend()
-        var vmRef: RandomPadGeneratorViewModel? = null
         val services = PlatformServices(
             paths = paths,
             storage = LocalKitStorage(paths.filesDir),
             vaultStorage = PresetVaultStorage(File(paths.filesDir, "user_vault")),
-            seqStorage = SeqProjectStorage(DesktopKeyValueStore(paths, "seq_project")),
             audioDecoder = JvmAudioDecoder(),
             audioBridge = DesktopAudioPlatformBridge(trXsAudio, ioPrefs),
             exporter = JvmSp404UsbBackend(exportPrefs),
@@ -95,16 +92,11 @@ fun main() = application {
             rolandUsbMidi = JvmTrXsMidiBackend(),
             midiTrigger = JvmSp404MidiBackend(prefs = ioPrefs),
             powerMonitor = DesktopUsbPowerBackend(),
-            seqMidiInputFactory = { onNote ->
-                JvmSeqMidiInputBackend(
-                    onNoteOn = onNote,
-                    onPerformance = { status, key, value ->
-                        vmRef?.receivePerformance(status, key, value)
-                    }
-                )
+            performanceMidiInputFactory = { onPerformance ->
+                JvmPerformanceMidiInputBackend(onPerformance)
             }
         )
-        RandomPadGeneratorViewModel(services, scope, localFileExportOnly = true).also { vmRef = it }
+        RandomPadGeneratorViewModel(services, scope, localFileExportOnly = true)
     }
 
     var closing by remember { mutableStateOf(false) }
@@ -177,10 +169,6 @@ fun main() = application {
                     event.key == Key.Escape -> DesktopBackDispatcher.dispatchBack()
                     DesktopBackDispatcher.hasOpenHandlers -> false
                     inSlicer -> false
-                    event.key == Key.Spacebar && !hasAnyMod -> {
-                        viewModel.toggleGroovePlay()
-                        true
-                    }
                     event.key == Key.G && hasCmd -> {
                         viewModel.rollActiveKit()
                         true

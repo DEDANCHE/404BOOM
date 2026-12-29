@@ -183,16 +183,6 @@ fun AsciiOptionsTab(
                     viewModel.updateOptions(midiLiveTarget = next)
                 }
 
-                OptionRow(
-                    label = "MIDI CLOCK SYNC (24PPQ)",
-                    value = if (state.midiClockSyncEnabled) "[ON (${state.activeBpm} BPM)]" else "[OFF]",
-                    fg = fg,
-                    valueColor = if (state.midiClockSyncEnabled) accent else dim,
-                    dim = dim
-                ) {
-                    viewModel.toggleMidiClockSync()
-                }
-
                 // Hardware SP-404MKII Live Companion: Bus FX CCs, Bank Volume, Ch16 Chromatic & Bank Scan
                 Column(
                     modifier = Modifier
@@ -565,7 +555,7 @@ fun AsciiOptionsTab(
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
-                Text("Ctrl+Tab switches themes. Shortcuts: Ctrl+G roll, Ctrl+S quick WAV, Ctrl+E export, Ctrl+Z undo, Ctrl+R reroll, Ctrl+M mutate, Ctrl+L lock, Space groove, 1-4/Q-R/A-F/Z-V play pads.",
+                Text("Ctrl+Tab switches themes. Shortcuts: Ctrl+G roll, Ctrl+S quick WAV, Ctrl+E export, Ctrl+Z undo, Ctrl+R reroll, Ctrl+M mutate, Ctrl+L lock, 1-4/Q-R/A-F/Z-V play pads.",
                     color = dim, fontSize = 12.sp)
             } else if (!isDesktopPlatform) {
                 Row(

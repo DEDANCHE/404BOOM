@@ -2,7 +2,6 @@ package com.dedanche.sp404companion.desktop
 
 import com.dedanche.sp404companion.core.audio.AudioPlatformBridge
 import com.dedanche.sp404companion.core.audio.DecodedAudio
-import com.dedanche.sp404companion.core.audio.GrooveTempo
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.audio.NativeAudio
@@ -10,9 +9,6 @@ import com.dedanche.sp404companion.core.audio.PcmResampler
 import com.dedanche.sp404companion.core.audio.PreviewAudioRouting
 import com.dedanche.sp404companion.core.audio.WavFileDecoder
 import com.dedanche.sp404companion.core.audio.generateWaveformPeaks
-import com.dedanche.sp404companion.core.seq.SeqAddress
-import com.dedanche.sp404companion.core.seq.SeqMidiInputBackend
-import com.dedanche.sp404companion.core.seq.SeqMidiInputParser
 import com.dedanche.sp404companion.core.storage.AudioDecoderBackend
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
 import com.dedanche.sp404companion.core.storage.JvmAtomicFile

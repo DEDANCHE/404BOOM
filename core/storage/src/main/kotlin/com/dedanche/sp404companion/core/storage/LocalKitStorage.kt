@@ -15,8 +15,7 @@ import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 import com.dedanche.sp404companion.core.audio.FmDrumGenre
 import com.dedanche.sp404companion.core.audio.HandPercGenre
 import com.dedanche.sp404companion.core.audio.HybridDrumGenre
-import com.dedanche.sp404companion.core.audio.GroovePattern
-import com.dedanche.sp404companion.core.audio.GrooveTempo
+import com.dedanche.sp404companion.core.audio.TempoLimits
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.KitFlavor
 import com.dedanche.sp404companion.core.audio.KitPad
@@ -32,7 +31,6 @@ import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
 import com.dedanche.sp404companion.core.usb.WavBitFormat
-import com.dedanche.sp404companion.core.audio.GroovePreset
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -149,12 +147,7 @@ class LocalKitStorage(private val filesDir: File) {
                     put("asciiTheme", state.asciiThemeName)
                     put("hapticsEnabled", state.hapticsEnabled)
                     state.resolvedGenreNames.forEach { (key, value) -> put(key, value) }
-                    put("groovePreset", state.groovePresetName)
-                    state.grooveBpmOverride?.let { put("grooveBpmOverride", it) }
-                    state.grooveSwingOverride?.let { put("grooveSwingOverride", it) }
-                    state.customGrooveSteps?.let { steps ->
-                        put("customGrooveSteps", JSONArray(steps.map { JSONArray(it) }))
-                    }
+                    state.kitBpmOverride?.let { put("kitBpmOverride", it) }
 
                     for (bank in state.engineBanks) {
                         put(bank.storageKey, bankPads(bank.storageKey, bank.storagePrefix, bank.pads))
@@ -238,10 +231,6 @@ class LocalKitStorage(private val filesDir: File) {
             put("shape", JSONObject().put("dynamics", config.dynamics.name).put("tail", config.tailLimit.name)
                 .put("seed", config.seed).put("color", config.masterColor.name))
         }
-        entry.groovePattern?.let { pattern ->
-            put("groove", JSONObject().put("name", pattern.name).put("swing", pattern.swingPercent)
-                .put("steps", JSONArray(pattern.steps.map { JSONArray(it) })))
-        }
         put("pads", pads)
     }
 
@@ -259,13 +248,9 @@ class LocalKitStorage(private val filesDir: File) {
                         TailLimitMode.valueOf(it.getString("tail")), it.getInt("seed"),
                         MasterColorMode.valueOf(it.getString("color")))
                 }
-                val groove = record.optJSONObject("groove")?.let {
-                    GroovePattern(it.getString("name"), it.getInt("swing"),
-                        checkNotNull(decodeGrooveSteps(it.optJSONArray("steps"), preserveOrder = true)))
-                }
                 BatchBankEntry(bank, record.getString("engine"), record.getString("genre"), record.getString("seed"),
                     record.getInt("bpm"), record.getBoolean("is808"), slots.map { it.kitPad },
-                    record.optInt("collector", -1).takeIf { it >= 0 }, config, groove)
+                    record.optInt("collector", -1).takeIf { it >= 0 }, config)
             }.getOrNull()
             if (restored == null) unreadableBatch[bank] = record else put(bank, restored)
         }
@@ -409,10 +394,10 @@ class LocalKitStorage(private val filesDir: File) {
                 resolvedAsianPercGenre = runCatching { AsianPercGenre.valueOf(json.optString("resolvedAsianPercGenre")) }.getOrNull(),
                 resolvedMalletGenre = runCatching { MalletGenre.valueOf(json.optString("resolvedMalletGenre")) }.getOrNull(),
                 resolvedVintageDrumGenre = VintageDrumSynth.parseGenreOrNull(json.optString("resolvedVintageDrumGenre")),
-                groovePreset = enumOrDefault(json.optString("groovePreset"), GroovePreset.AUTO),
-                grooveBpmOverride = json.optInt("grooveBpmOverride").takeIf { it in 40..220 }?.let(GrooveTempo::clamp),
-                grooveSwingOverride = json.optInt("grooveSwingOverride").takeIf { it in 50..68 },
-                customGrooveSteps = decodeGrooveSteps(json.optJSONArray("customGrooveSteps")),
+                kitBpmOverride = (
+                    json.optInt("kitBpmOverride").takeIf { it > 0 }
+                        ?: json.optInt("grooveBpmOverride").takeIf { it > 0 }
+                    )?.let(TempoLimits::clamp),
                 selectedDrumGenre = drumGenre,
                 selected808Genre = sub808Genre,
                 selectedFmGenre = fmGenre,
@@ -698,18 +683,6 @@ class LocalKitStorage(private val filesDir: File) {
             val root = entry.optInt("root", -1)
             val scale = runCatching { MusicalScale.valueOf(entry.optString("scale")) }.getOrNull()
             if (root in 24..84 && scale != null) put(bank.tab, KitTuning(root, scale))
-        }
-    }
-
-    private fun decodeGrooveSteps(array: JSONArray?, preserveOrder: Boolean = false): List<List<Int>>? {
-        if (array?.length() != 16) return null
-        return List(16) { step ->
-            val pads = array.optJSONArray(step) ?: return null
-            val indices = (0 until pads.length()).map { pads.optInt(it, -1) }
-            if (preserveOrder) {
-                if (indices.any { it !in 0..15 }) return null
-                indices
-            } else indices.filter { it in 0..15 }.distinct().sorted()
         }
     }
 

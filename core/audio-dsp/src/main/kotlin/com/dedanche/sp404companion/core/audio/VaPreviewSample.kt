@@ -38,7 +38,12 @@ class VaPreviewSample private constructor(
                 val velocity = velocities[layer]
                 val strike = patch.copy(
                     level = 1f,
-                    seed = if (alternate == 0 || isKick) patch.seed else patch.seed xor 0x517CC1B7,
+                    seed = when {
+                        alternate == 0 || isKick -> patch.seed
+                        // Preserve low 4 bits on TR-606 so Math.floorMod(seed - 60600, 16) keeps the same voiceId.
+                        patch.rhythmModel == VaRhythmModel.TR606 -> patch.seed xor 0x517CC1B0
+                        else -> patch.seed xor 0x517CC1B7
+                    },
                     analogDrift = if (alternate == 0) patch.analogDrift else (patch.analogDrift + 0.08f).coerceAtMost(1f)
                 )
                 val colored = SynthesisRenderProfile.at(recipe.profile) {

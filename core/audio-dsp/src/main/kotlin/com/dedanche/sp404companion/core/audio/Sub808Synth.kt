@@ -332,6 +332,68 @@ object Sub808Synth {
                     subProtect = true
                 )
             }
+            Sub808Genre.DUB_TECHNO -> {
+                Sub808Patch(
+                    rootNote = note,
+                    attackMs = random.nextDouble(4.0, 10.0).toFloat(),
+                    decayMs = random.nextDouble(1600.0, 2800.0).toFloat(),
+                    sustainLevel = random.nextDouble(0.80, 0.94).toFloat(),
+                    releaseMs = random.nextDouble(220.0, 420.0).toFloat(),
+                    punchSemi = random.nextDouble(2.5, 6.0).toFloat(),
+                    punchDecayMs = random.nextDouble(18.0, 34.0).toFloat(),
+                    drive = random.nextDouble(0.06, 0.16).toFloat(),
+                    driveCharacter = DriveCharacter.TAPE_WARMTH,
+                    toneHz = random.nextDouble(420.0, 920.0).toFloat(),
+                    subOsc = random.nextDouble(0.45, 0.72).toFloat(),
+                    secondHarmonic = random.nextDouble(0.08, 0.18).toFloat(),
+                    thirdHarmonic = 0.02f,
+                    clickLevel = random.nextDouble(0.02, 0.08).toFloat(),
+                    phaseStartDeg = 0f,
+                    subProtect = true
+                )
+            }
+            Sub808Genre.REGGATON_PERREO -> {
+                Sub808Patch(
+                    rootNote = note,
+                    attackMs = random.nextDouble(1.0, 2.8).toFloat(),
+                    decayMs = random.nextDouble(520.0, 920.0).toFloat(),
+                    sustainLevel = random.nextDouble(0.62, 0.78).toFloat(),
+                    releaseMs = random.nextDouble(85.0, 160.0).toFloat(),
+                    punchSemi = random.nextDouble(9.0, 16.0).toFloat(),
+                    punchDecayMs = random.nextDouble(16.0, 26.0).toFloat(),
+                    drive = random.nextDouble(0.18, 0.34).toFloat(),
+                    driveCharacter = DriveCharacter.TAPE_WARMTH,
+                    toneHz = random.nextDouble(950.0, 1850.0).toFloat(),
+                    subOsc = random.nextDouble(0.32, 0.56).toFloat(),
+                    secondHarmonic = random.nextDouble(0.18, 0.34).toFloat(),
+                    thirdHarmonic = random.nextDouble(0.05, 0.14).toFloat(),
+                    clickType = Sub808Click.TOP_KICK,
+                    clickLevel = random.nextDouble(0.16, 0.28).toFloat(),
+                    phaseStartDeg = 0f,
+                    subProtect = true
+                )
+            }
+            Sub808Genre.BALTIMORE_CLUB -> {
+                Sub808Patch(
+                    rootNote = note,
+                    attackMs = random.nextDouble(0.6, 1.8).toFloat(),
+                    decayMs = random.nextDouble(380.0, 680.0).toFloat(),
+                    sustainLevel = random.nextDouble(0.55, 0.72).toFloat(),
+                    releaseMs = random.nextDouble(70.0, 130.0).toFloat(),
+                    punchSemi = random.nextDouble(12.0, 21.0).toFloat(),
+                    punchDecayMs = random.nextDouble(14.0, 24.0).toFloat(),
+                    drive = random.nextDouble(0.26, 0.46).toFloat(),
+                    driveCharacter = DriveCharacter.TUBE_ASYMMETRIC,
+                    toneHz = random.nextDouble(1350.0, 2600.0).toFloat(),
+                    subOsc = random.nextDouble(0.28, 0.50).toFloat(),
+                    secondHarmonic = random.nextDouble(0.22, 0.40).toFloat(),
+                    thirdHarmonic = random.nextDouble(0.08, 0.20).toFloat(),
+                    clickType = Sub808Click.TOP_KICK,
+                    clickLevel = random.nextDouble(0.22, 0.38).toFloat(),
+                    phaseStartDeg = 0f,
+                    subProtect = true
+                )
+            }
             Sub808Genre.AMAPIANO_LOG -> {
                 Sub808Patch(
                     rootNote = note,

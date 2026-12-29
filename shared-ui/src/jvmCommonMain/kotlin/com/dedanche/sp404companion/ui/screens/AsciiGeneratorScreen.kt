@@ -910,12 +910,27 @@ fun AsciiGeneratorScreen(
                             }
                         }
 
-                        PopupActionButton(
-                            label = if (isLocked) "[UNLOCK]" else "[LOCK]",
-                            enabled = !isEmptySlot && !state.isExporting,
-                            highlighted = isLocked,
-                            onClick = { viewModel.toggleActivePadLock(padIndex) }
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PopupActionButton(
+                                label = "[TWEAK]",
+                                enabled = !isEmptySlot && !state.isExporting,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    viewModel.selectPadForTweaking(padIndex)
+                                    showPadTweakPopup = true
+                                }
+                            )
+                            PopupActionButton(
+                                label = if (isLocked) "[UNLOCK]" else "[LOCK]",
+                                enabled = !isEmptySlot && !state.isExporting,
+                                highlighted = isLocked,
+                                modifier = Modifier.weight(1f),
+                                onClick = { viewModel.toggleActivePadLock(padIndex) }
+                            )
+                        }
                         PopupActionButton(
                             label = "[SEND TO SP404MK2]",
                             enabled = canSend && !state.isPadsTab,

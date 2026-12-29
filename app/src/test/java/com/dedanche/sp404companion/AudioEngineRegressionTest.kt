@@ -12,18 +12,6 @@ class AudioEngineRegressionTest {
     private fun rms(pcm: ShortArray, from: Int = 0, until: Int = pcm.size): Double =
         sqrt((from until until).sumOf { pcm[it].toDouble().pow(2) } / (until - from)) / 32768
 
-    @Test fun engineGroovesResolveKickAndSnareRoles() {
-        val stock = AsciiGrooveSequencer.patternForPreset(GroovePreset.FOUR_FLOOR)!!
-        for (tab in listOf(2, 3, 4, 5, 7, 12)) {
-            val mapped = AsciiGrooveSequencer.forEngineLayout(stock, tab)
-            assertEquals(setOf(0, 4), mapped.steps[0].toSet())
-            assertTrue(mapped.steps[4].contains(2))
-            assertEquals(mapped.steps[0].distinct(), mapped.steps[0])
-        }
-        assertEquals(stock, AsciiGrooveSequencer.forEngineLayout(stock, 0))
-        assertEquals(stock, AsciiGrooveSequencer.forEngineLayout(stock, 9))
-    }
-
     @Test fun dpcmTailFollowsAmplitudeEnvelope() {
         val patch = ChipDrumPatch(DrumVoice.KICK, 55f, 30f, waveform = ChipWaveform.DPCM_1BIT,
             drive = 0f, nonLinearDac = false, toneHz = 18000f, tickRateHz = 0f, transientPunch = 0f)
@@ -216,19 +204,6 @@ class AudioEngineRegressionTest {
         assertEquals(124, AdditiveDrumGenre.KAWAI_K5000.suggestedBpm())
 
         val rng = Random(1994)
-        val dhGroove = AsciiGrooveSequencer.patternForPreset(GroovePreset.DANCEHALL_90S)
-        assertNotNull(dhGroove)
-        assertEquals("90s DANCEHALL", dhGroove!!.name)
-
-        val tabPattern = AsciiGrooveSequencer.patternForTab(
-            activeTab = 0,
-            drumGenre = KitFlavor.DANCEHALL_90S,
-            fmGenre = FmDrumGenre.DANCEHALL_90S,
-            modalGenre = ModalDrumGenre.DANCEHALL_90S,
-            chipGenre = ChipDrumGenre.DMG_DANCEHALL,
-            additiveGenre = AdditiveDrumGenre.KAWAI_K5000
-        )
-        assertEquals("90s DANCEHALL", tabPattern.name)
 
         val kits = listOf(
             KitGenerator.generateRandomKit(KitFlavor.DANCEHALL_90S, 36, MusicalScale.NATURAL_MINOR, rng, setOf(0, 2, 3, 14)),
@@ -267,17 +242,6 @@ class AudioEngineRegressionTest {
         }
 
         assertTrue(HandPercGenre.SALSA_CUBANA.suggestedBpm() in 80..145)
-
-        val percGroove = AsciiGrooveSequencer.patternForTab(
-            activeTab = 7,
-            drumGenre = KitFlavor.BOOM_BAP,
-            fmGenre = FmDrumGenre.ANY,
-            modalGenre = ModalDrumGenre.ANY,
-            chipGenre = ChipDrumGenre.ANY,
-            additiveGenre = AdditiveDrumGenre.ANY,
-            percGenre = HandPercGenre.SALSA_CUBANA
-        )
-        assertTrue(percGroove.steps.isNotEmpty())
     }
 
     @Test fun worldAndMembraneEnginesRenderShapeAndGroove() {
@@ -311,18 +275,6 @@ class AudioEngineRegressionTest {
         assertTrue(MembraneDrumGenre.TAIKO_CINEMA.suggestedBpm() in 70..175)
         assertTrue(AfricanPercGenre.WEST_AFRICAN_MANDE.suggestedBpm() in 70..175)
         assertTrue(AsianPercGenre.TAIKO_MATSURI.suggestedBpm() in 70..175)
-
-        for (tab in listOf(12, 17, 18, 20)) {
-            val g = AsciiGrooveSequencer.patternForTab(
-                activeTab = tab,
-                drumGenre = KitFlavor.BOOM_BAP,
-                fmGenre = FmDrumGenre.ANY,
-                modalGenre = ModalDrumGenre.ANY,
-                chipGenre = ChipDrumGenre.ANY,
-                additiveGenre = AdditiveDrumGenre.ANY
-            )
-            assertEquals(16, g.steps.size)
-        }
     }
 
     @Test fun latLatinPercussionGenresAndHighFreqNyquistRolloff() {

@@ -103,7 +103,6 @@ class RandomPadGeneratorViewModel(
         performanceMidi.foreground = value
         if (!value) {
             previewPlayer.setForeground(false)
-            if (_state.value.isGroovePlaying) stopGroove()
             trXsAudioPlayer.stop()
         } else {
             previewPlayer.setForeground(true)
@@ -128,7 +127,9 @@ class RandomPadGeneratorViewModel(
     val midiTrigger: Sp404MidiBackend = services.midiTrigger
     val powerMonitor: UsbPowerBackend = services.powerMonitor
     private val externalMidiInput = runCatching {
-        services.seqMidiInputFactory { _, _, _ -> }
+        services.performanceMidiInputFactory { status, key, value ->
+            receivePerformance(status, key, value)
+        }
     }.getOrNull()
     var lastMidiCcUndoKey: String? = null
     var lastMidiCcUndoAtMs: Long = 0L
@@ -185,7 +186,6 @@ class RandomPadGeneratorViewModel(
     var vintageDrumRollJob: Job?
         get() = rollJobs[EngineTab.OLD]
         set(value) { if (value == null) rollJobs.remove(EngineTab.OLD) else rollJobs[EngineTab.OLD] = value }
-    var grooveJob: Job? = null
     var tweakJob: Job? = null
     var vaultLoadJob: Job? = null
     private val vaultWrites = java.util.concurrent.ConcurrentHashMap.newKeySet<Job>()
@@ -250,8 +250,6 @@ class RandomPadGeneratorViewModel(
 
     var tabRestoreWaitJob: Job? = null
     val reshapeJobs = mutableMapOf<Int, Job>()
-    private val _liveGrooveStep = MutableStateFlow(-1)
-    val liveGrooveStep: StateFlow<Int> = _liveGrooveStep.asStateFlow()
     private val livePadActivity = List(16) { MutableStateFlow(false) }
     private val livePadActivityFlows = livePadActivity.map { it.asStateFlow() }
     fun livePadActivity(index: Int): StateFlow<Boolean> = livePadActivityFlows[index]
@@ -260,10 +258,6 @@ class RandomPadGeneratorViewModel(
 
     internal fun setLiveTriggerStatus(message: String) {
         _liveTriggerStatus.value = _state.value.statusMessage to message
-    }
-
-    fun updateLiveGrooveStep(step: Int) {
-        _liveGrooveStep.value = step
     }
 
     fun cancelPendingKitFileExport(reason: String) {
@@ -361,7 +355,8 @@ class RandomPadGeneratorViewModel(
     val availableDrumGenres: List<KitFlavor> =
         listOf(KitFlavor.TR808_FACTORY, KitFlavor.TR808_SHORT) + CuratedGenreSets.va808 +
             KitFlavor.TR909_FACTORY + CuratedGenreSets.va909 +
-            listOf(KitFlavor.SDSV_CLASSIC, KitFlavor.SDSV_ELECTRO, KitFlavor.SDSV_SYNTHWAVE, KitFlavor.SDSV_INDUSTRIAL)
+            listOf(KitFlavor.SDSV_CLASSIC, KitFlavor.SDSV_ELECTRO, KitFlavor.SDSV_SYNTHWAVE, KitFlavor.SDSV_INDUSTRIAL) +
+            listOf(KitFlavor.TR606_CLASSIC, KitFlavor.TR606_ACID, KitFlavor.TR606_ELECTRO, KitFlavor.TR606_INDUSTRIAL)
     val available808Genres: List<Sub808Genre> = listOf(Sub808Genre.ANY) + CuratedGenreSets.sub808
     val availableFmGenres: List<FmDrumGenre> = listOf(FmDrumGenre.ANY) + CuratedGenreSets.fm
     val availableHybridGenres: List<HybridDrumGenre> = listOf(HybridDrumGenre.ANY) + CuratedGenreSets.hybrid
@@ -476,10 +471,7 @@ class RandomPadGeneratorViewModel(
                         resolvedVintageDrumGenre = resVintage,
                         vintageDrumSeedHex = restored.vintageDrumSeedHex,
                         selectedScale = restored.selectedScale,
-                        groovePreset = restored.groovePreset,
-                        grooveBpmOverride = restored.grooveBpmOverride,
-                        grooveSwingOverride = restored.grooveSwingOverride,
-                        customGrooveSteps = restored.customGrooveSteps,
+                        kitBpmOverride = restored.kitBpmOverride,
                         rootNote = restored.rootNote,
                         kitTuning = restored.kitTuning,
                         exportTarget = if (localFileExportOnly) UsbExportTarget.LOCAL_SD_ZIP else restored.exportTarget,
@@ -621,16 +613,12 @@ class RandomPadGeneratorViewModel(
 
     private fun activateTab(next: Int) {
         val previous = _state.value.activeTab
-        val keepGroove = false
         viewModelScope.launch(Dispatchers.IO) { refreshUsbStatus() }
         if (next in VALID_ENGINE_TABS) {
             lastKitTab = next
         }
         if (previous == EngineTab.TR_XS_TAB_ID && next != EngineTab.TR_XS_TAB_ID) {
             trXsAudioPlayer.stop()
-        }
-        if (!isPadGridTab(next)) {
-            stopGroove()
         }
         _state.update { current ->
             val msg = when (next) {
@@ -671,8 +659,7 @@ class RandomPadGeneratorViewModel(
             _liveTriggerStatus.value = null
             current.copy(
                 activeTab = next,
-                grooveBpmOverride = current.grooveBpmOverride.takeIf { keepGroove },
-                customGrooveSteps = current.customGrooveSteps.takeIf { keepGroove },
+                kitBpmOverride = null,
                 statusMessage = msg
             )
         }
@@ -783,7 +770,7 @@ class RandomPadGeneratorViewModel(
         clearPadUndoForTab(0)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.drumPads else current.drumPads.map { it.copy(isLocked = false) }
-            current.copy(selectedDrumGenre = genre, drumPads = updatedPads, grooveBpmOverride = null, statusMessage = "VA GENRE: ${genre.shortLabel.uppercase()}")
+            current.copy(selectedDrumGenre = genre, drumPads = updatedPads, kitBpmOverride = null, statusMessage = "VA GENRE: ${genre.shortLabel.uppercase()}")
         }
         if (_state.value.autoRollOnGenreChange) rollDrumKit() else persistAsync()
     }
@@ -794,7 +781,7 @@ class RandomPadGeneratorViewModel(
         clearPadUndoForTab(1)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.sub808Pads else current.sub808Pads.map { it.copy(isLocked = false) }
-            current.copy(selected808Genre = genre, sub808Pads = updatedPads, grooveBpmOverride = null, statusMessage = "808 GENRE: ${genre.shortLabel.uppercase()}")
+            current.copy(selected808Genre = genre, sub808Pads = updatedPads, kitBpmOverride = null, statusMessage = "808 GENRE: ${genre.shortLabel.uppercase()}")
         }
         if (_state.value.autoRollOnGenreChange) roll808Kit() else persistAsync()
     }
@@ -805,7 +792,7 @@ class RandomPadGeneratorViewModel(
         clearPadUndoForTab(2)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.fmPads else current.fmPads.map { it.copy(isLocked = false) }
-            current.copy(selectedFmGenre = genre, fmPads = updatedPads, grooveBpmOverride = null, statusMessage = "FM GENRE: ${genre.shortLabel.uppercase()}")
+            current.copy(selectedFmGenre = genre, fmPads = updatedPads, kitBpmOverride = null, statusMessage = "FM GENRE: ${genre.shortLabel.uppercase()}")
         }
         if (_state.value.autoRollOnGenreChange) rollFmKit() else persistAsync()
     }
@@ -816,7 +803,7 @@ class RandomPadGeneratorViewModel(
         clearPadUndoForTab(3)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.modalPads else current.modalPads.map { it.copy(isLocked = false) }
-            current.copy(selectedHybridGenre = genre, modalPads = updatedPads, grooveBpmOverride = null, statusMessage = "HYB GENRE: ${genre.shortLabel.uppercase()}")
+            current.copy(selectedHybridGenre = genre, modalPads = updatedPads, kitBpmOverride = null, statusMessage = "HYB GENRE: ${genre.shortLabel.uppercase()}")
         }
         if (_state.value.autoRollOnGenreChange) rollModalKit() else persistAsync()
     }
@@ -827,7 +814,7 @@ class RandomPadGeneratorViewModel(
         clearPadUndoForTab(4)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.chipPads else current.chipPads.map { it.copy(isLocked = false) }
-            current.copy(selectedChipGenre = genre, chipPads = updatedPads, grooveBpmOverride = null, statusMessage = "CHP GENRE: ${genre.shortLabel.uppercase()}")
+            current.copy(selectedChipGenre = genre, chipPads = updatedPads, kitBpmOverride = null, statusMessage = "CHP GENRE: ${genre.shortLabel.uppercase()}")
         }
         if (_state.value.autoRollOnGenreChange) rollChipKit() else persistAsync()
     }
@@ -838,7 +825,7 @@ class RandomPadGeneratorViewModel(
         clearPadUndoForTab(5)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.additivePads else current.additivePads.map { it.copy(isLocked = false) }
-            current.copy(selectedAdditiveGenre = genre, additivePads = updatedPads, grooveBpmOverride = null, statusMessage = "ADD GENRE: ${genre.shortLabel.uppercase()}")
+            current.copy(selectedAdditiveGenre = genre, additivePads = updatedPads, kitBpmOverride = null, statusMessage = "ADD GENRE: ${genre.shortLabel.uppercase()}")
         }
         if (_state.value.autoRollOnGenreChange) rollAdditiveKit() else persistAsync()
     }
@@ -849,7 +836,7 @@ class RandomPadGeneratorViewModel(
         clearPadUndoForTab(7)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.percPads else current.percPads.map { it.copy(isLocked = false) }
-            current.copy(selectedPercGenre = genre, percPads = updatedPads, grooveBpmOverride = null, statusMessage = "LAT GENRE: ${genre.shortLabel.uppercase()}")
+            current.copy(selectedPercGenre = genre, percPads = updatedPads, kitBpmOverride = null, statusMessage = "LAT GENRE: ${genre.shortLabel.uppercase()}")
         }
         if (_state.value.autoRollOnGenreChange) rollPercKit() else persistAsync()
     }
@@ -862,7 +849,7 @@ class RandomPadGeneratorViewModel(
         clearPadUndoForTab(12)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.membranePads else current.membranePads.map { it.copy(isLocked = false) }
-            current.copy(selectedMembraneGenre = genre, membranePads = updatedPads, grooveBpmOverride = null, statusMessage = "PRC GENRE: ${genre.shortLabel.uppercase()}")
+            current.copy(selectedMembraneGenre = genre, membranePads = updatedPads, kitBpmOverride = null, statusMessage = "PRC GENRE: ${genre.shortLabel.uppercase()}")
         }
         if (_state.value.autoRollOnGenreChange) rollMembraneKit() else persistAsync()
     }
@@ -873,7 +860,7 @@ class RandomPadGeneratorViewModel(
         clearPadUndoForTab(17)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.africanPercPads else current.africanPercPads.map { it.copy(isLocked = false) }
-            current.copy(selectedAfricanPercGenre = genre, africanPercPads = updatedPads, grooveBpmOverride = null, statusMessage = "AFR GENRE: ${genre.shortLabel.uppercase()}")
+            current.copy(selectedAfricanPercGenre = genre, africanPercPads = updatedPads, kitBpmOverride = null, statusMessage = "AFR GENRE: ${genre.shortLabel.uppercase()}")
         }
         if (_state.value.autoRollOnGenreChange) rollAfricanPercKit() else persistAsync()
     }
@@ -884,7 +871,7 @@ class RandomPadGeneratorViewModel(
         clearPadUndoForTab(18)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.asianPercPads else current.asianPercPads.map { it.copy(isLocked = false) }
-            current.copy(selectedAsianPercGenre = genre, asianPercPads = updatedPads, grooveBpmOverride = null, statusMessage = "ASI GENRE: ${genre.shortLabel.uppercase()}")
+            current.copy(selectedAsianPercGenre = genre, asianPercPads = updatedPads, kitBpmOverride = null, statusMessage = "ASI GENRE: ${genre.shortLabel.uppercase()}")
         }
         if (_state.value.autoRollOnGenreChange) rollAsianPercKit() else persistAsync()
     }
@@ -895,7 +882,7 @@ class RandomPadGeneratorViewModel(
         clearPadUndoForTab(MalletBarSynth.TAB)
         _state.update { current ->
             val updatedPads = if (current.keepLocksOnGenreChange) current.malletPads else current.malletPads.map { it.copy(isLocked = false) }
-            current.copy(selectedMalletGenre = genre, malletPads = updatedPads, grooveBpmOverride = null, statusMessage = "MLT GENRE: ${genre.shortLabel.uppercase()}")
+            current.copy(selectedMalletGenre = genre, malletPads = updatedPads, kitBpmOverride = null, statusMessage = "MLT GENRE: ${genre.shortLabel.uppercase()}")
         }
         if (_state.value.autoRollOnGenreChange) rollMalletKit() else persistAsync()
     }
@@ -910,7 +897,7 @@ class RandomPadGeneratorViewModel(
         _state.update {
             it.copy(
                 selectedVintageDrumGenre = genre,
-                grooveBpmOverride = null,
+                kitBpmOverride = null,
                 statusMessage = "LOADING ${genre.shortLabel.uppercase()}..."
             )
         }
@@ -1203,26 +1190,24 @@ class RandomPadGeneratorViewModel(
     }
 
 
-    fun previewActivePad(padIndex: Int, fromSequencer: Boolean = false, velocity: Int = 127) {
+    fun previewActivePad(padIndex: Int, velocity: Int = 127) {
         val current = _state.value
         val slot = current.activePads.getOrNull(padIndex) ?: return
         if (slot.isEmptyCollectorSlot()) {
-            if (!fromSequencer) {
-                val emptyMsg = if (current.isVintageDrumTab) {
-                    "OLD PAD %02d EMPTY".format(Locale.ROOT, padIndex + 1)
-                } else {
-                    "[PADS] B${current.activeCollectorBankIndex + 1} PAD %02d EMPTY".format(Locale.ROOT, padIndex + 1)
-                }
-                _state.update {
-                    it.copy(
-                        selectedPadIndex = padIndex,
-                        statusMessage = if (it.isExporting) it.statusMessage else emptyMsg
-                    )
-                }
+            val emptyMsg = if (current.isVintageDrumTab) {
+                "OLD PAD %02d EMPTY".format(Locale.ROOT, padIndex + 1)
+            } else {
+                "[PADS] B${current.activeCollectorBankIndex + 1} PAD %02d EMPTY".format(Locale.ROOT, padIndex + 1)
+            }
+            _state.update {
+                it.copy(
+                    selectedPadIndex = padIndex,
+                    statusMessage = if (it.isExporting) it.statusMessage else emptyMsg
+                )
             }
             return
         }
-        if (!fromSequencer) previewPlayer.playPad(
+        previewPlayer.playPad(
             slot.kitPad, current.activeTab * 16 + padIndex,
             velocity = if (slot.kitPad.malletPatch?.refined == true || slot.kitPad.fmPatch?.refined == true ||
                 slot.kitPad.renderRecipe?.profile?.expressive == true) velocity else 127
@@ -1232,24 +1217,22 @@ class RandomPadGeneratorViewModel(
             midiTrigger.triggerPad(padIndex = padIndex, bankIndex = bankIdx)
         }
 
-        flashPad(padIndex, fromSequencer, slot.kitPad.name)
+        flashPad(padIndex, slot.kitPad.name)
     }
 
-    fun flashPad(padIndex: Int, fromSequencer: Boolean, padName: String = "") {
+    fun flashPad(padIndex: Int, padName: String = "") {
         val activity = livePadActivity.getOrNull(padIndex) ?: return
         padFlashJobs[padIndex]?.cancel()
         lateinit var job: Job
         job = viewModelScope.launch {
             try {
                 activity.value = true
-                if (!fromSequencer) {
-                    val cur = _state.value
-                    if (cur.selectedPadIndex != padIndex) {
-                        _state.update { it.copy(selectedPadIndex = padIndex) }
-                    }
-                    if (!cur.isExporting) {
-                        _liveTriggerStatus.value = cur.statusMessage to "TRIG %02d: %s".format(Locale.ROOT, padIndex + 1, padName.uppercase())
-                    }
+                val cur = _state.value
+                if (cur.selectedPadIndex != padIndex) {
+                    _state.update { it.copy(selectedPadIndex = padIndex) }
+                }
+                if (!cur.isExporting) {
+                    _liveTriggerStatus.value = cur.statusMessage to "TRIG %02d: %s".format(Locale.ROOT, padIndex + 1, padName.uppercase())
                 }
                 delay(115)
                 activity.value = false
@@ -1344,13 +1327,9 @@ class RandomPadGeneratorViewModel(
     fun exportBatchQueueToSp404(authorizedDevice: UsbSamplerDevice? = null, onNeedUsbPermission: (UsbSamplerDevice) -> Unit) = exportBatchQueueToSp404Impl(authorizedDevice, onNeedUsbPermission)
     fun preparedLocalZipFilename(): String? = preparedLocalZipFilenameImpl()
     fun writeLocalZip(destination: PlatformZipDestination?) = writeLocalZipImpl(destination)
-    fun resolveActiveGroovePattern(st: GeneratorUiState = _state.value): GroovePattern = resolveActiveGroovePatternImpl(st)
     fun togglePreviewAudioRouting() = togglePreviewAudioRoutingImpl()
-    fun toggleGroovePlay() = toggleGroovePlayImpl()
-    fun stopGroove() = stopGrooveImpl()
     fun refreshUsbStatus() = refreshUsbStatusImpl()
     fun cycleLiveMacroFilter() = cycleLiveMacroFilterImpl()
-    fun toggleMidiClockSync() = toggleMidiClockSyncImpl()
     fun listMidiOutputPorts(): List<String> = midiTrigger.listOutputPorts()
     fun selectedMidiOutputPortName(): String? = midiTrigger.selectedOutputPortName()
     fun selectMidiOutputPort(portName: String?) = midiTrigger.selectOutputPort(portName)
@@ -1518,7 +1497,7 @@ class RandomPadGeneratorViewModel(
             )
         }
         if (midiLiveTarget != prevMidi) {
-            if (midiLiveTarget == UsbMidiLiveTarget.OFF && !_state.value.midiClockSyncEnabled) {
+            if (midiLiveTarget == UsbMidiLiveTarget.OFF) {
                 midiTrigger.disconnect()
             } else {
                 midiTrigger.ensureConnected()
@@ -1656,7 +1635,6 @@ class RandomPadGeneratorViewModel(
         // Both restores run on sessionIoScope. The final save must wait for them to finish.
         tabRestoreWaitJob?.cancel()
         reshapeJobs.values.forEach { it.cancel() }
-        grooveJob?.cancel()
         drumRollJob?.cancel()
         sub808RollJob?.cancel()
         fmRollJob?.cancel()

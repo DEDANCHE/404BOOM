@@ -1,10 +1,6 @@
 package com.dedanche.sp404companion
 
 import com.dedanche.sp404companion.core.audio.*
-import com.dedanche.sp404companion.core.seq.SeqAddress
-import com.dedanche.sp404companion.core.seq.SeqMix
-import com.dedanche.sp404companion.core.seq.SeqPattern
-import com.dedanche.sp404companion.core.seq.SeqProjectStorage
 import com.dedanche.sp404companion.core.storage.JvmAtomicFile
 import com.dedanche.sp404companion.core.storage.KeyValueStore
 import com.dedanche.sp404companion.ui.screens.formatShortFileSize
@@ -148,29 +144,5 @@ class RenderOptimizationRegressionTest {
         } finally {
             dir.deleteRecursively()
         }
-    }
-
-    @Test
-    fun seqProjectStorageWorksWithPureJvmKeyValueStore() {
-        val backing = mutableMapOf<String, Any?>()
-        val store = object : KeyValueStore {
-            override fun all(): Map<String, Any?> = backing.toMap()
-            override fun commit(mutations: Map<String, Any?>): Boolean {
-                for ((k, v) in mutations) {
-                    if (v == null) backing.remove(k) else backing[k] = v
-                }
-                return true
-            }
-        }
-        val storage = SeqProjectStorage(store)
-        val addr = SeqAddress(0, 3)
-        val pattern = SeqPattern(bpm = 128)
-        val mix = SeqMix(96, true, -12)
-        storage.savePattern(addr, pattern)
-        storage.saveMix(addr, mix)
-
-        val loaded = SeqProjectStorage(store).load()
-        assertEquals(pattern, loaded.patterns[addr])
-        assertEquals(mix, loaded.mix[addr])
     }
 }

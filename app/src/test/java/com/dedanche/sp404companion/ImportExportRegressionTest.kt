@@ -39,56 +39,6 @@ class ImportExportRegressionTest {
         }
     }
 
-    @Test fun midiRetainsFullBarAndMatchesNativeSwing() {
-        val steps = List(16) { if (it == 1) listOf(0) else emptyList() }
-        val pattern = GroovePattern("Swing", 60, steps)
-        fun parseTrackTicks(p: GroovePattern): Pair<Long?, Long> {
-            val bytes = AsciiGrooveSequencer.exportPatternToMidi(p, 120)
-            assertEquals("MThd", String(bytes, 0, 4))
-            assertEquals("MTrk", String(bytes, 14, 4))
-            val trackLen = ByteBuffer.wrap(bytes, 18, 4).order(ByteOrder.BIG_ENDIAN).int
-            var pos = 22
-            val end = pos + trackLen
-            var tick = 0L
-            var firstNoteOnTick: Long? = null
-            while (pos < end) {
-                var delta = 0L
-                while (true) {
-                    val b = bytes[pos++].toInt() and 0xFF
-                    delta = (delta shl 7) or (b and 0x7F).toLong()
-                    if ((b and 0x80) == 0) break
-                }
-                tick += delta
-                val status = bytes[pos++].toInt() and 0xFF
-                when {
-                    status == 0xFF -> {
-                        pos++ // meta type
-                        var metaLen = 0
-                        while (true) {
-                            val b = bytes[pos++].toInt() and 0xFF
-                            metaLen = (metaLen shl 7) or (b and 0x7F)
-                            if ((b and 0x80) == 0) break
-                        }
-                        pos += metaLen
-                    }
-                    (status and 0xF0) == 0x90 -> {
-                        val vel = bytes[pos + 1].toInt() and 0xFF
-                        if (firstNoteOnTick == null && vel > 0) firstNoteOnTick = tick
-                        pos += 2
-                    }
-                    (status and 0xF0) in setOf(0x80, 0xA0, 0xB0, 0xE0) -> pos += 2
-                    (status and 0xF0) in setOf(0xC0, 0xD0) -> pos += 1
-                    else -> fail("Unexpected MIDI status 0x${status.toString(16)}")
-                }
-            }
-            return firstNoteOnTick to tick
-        }
-        val (noteTick, tickLength) = parseTrackTicks(pattern)
-        assertEquals(132L, noteTick)
-        assertEquals(1920L, tickLength)
-        assertEquals(1920L, parseTrackTicks(pattern.copy(steps = List(16) { emptyList() })).second)
-    }
-
     @Test fun wavePaddingAndFloatOutputPeak() {
         val ceiling = 10.0.pow(-1.0 / 20)
         val scratch = floatArrayOf(-0.9f, 0.9f, 1f, -1f, 0.4f, 1f)

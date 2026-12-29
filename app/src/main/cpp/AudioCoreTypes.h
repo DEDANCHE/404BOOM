@@ -131,51 +131,13 @@ struct Sample {
     std::atomic<int> refs{0};
     bool retired=false; // control thread only
 };
-struct GrooveBank {
-    uint64_t requestId=0;
-    std::array<Sample*,16> samples{};
-    std::array<int,16> groups{};
-    std::array<uint16_t,16> masks{};
-    int subdivisions=16;
-    std::array<float,256> gains = [] { std::array<float,256> a{}; a.fill(1.f); return a; }();
-    std::array<int,256> delays{};
-    double bpm=120, swing=50;
-    std::atomic<bool> finished{false};
-};
-constexpr int seqTrackCount=160;
-constexpr int seqPositionBits=18;
-constexpr uint64_t seqTickMask=(uint64_t{1}<<seqPositionBits)-1;
-static_assert(64*7*480<=seqTickMask);
-struct SeqHit {
-    int tick=0, track=0, gateTicks=0;
-    float gain=1.f;
-    double speed=1.;
-};
-struct SeqBank {
-    uint64_t id=0,afterId=0;
-    bool oneShot=false;
-    int slot=-1;
-    int lengthTicks=0;
-    int beatsPerBar=4;
-    int countInBeats=0,countInVolume=3;
-    double framesPerTick=1;
-    std::array<Sample*,seqTrackCount> samples{};
-    std::array<int,seqTrackCount> groups{};
-    std::vector<SeqHit> hits;
-    std::atomic<bool> finished{false};
-};
-enum class Kind { Play, Stop, Groove, StopGroove, StopGrooveForReload, MacroFilter, MalletPedal,
-                  Sequence, StopSequence, Damp };
+enum class Kind { Play, Stop, MacroFilter, MalletPedal, Damp };
 struct Command {
     uint64_t dampId=0;
     int dampFrames=0;
     Kind kind=Kind::Stop;
     uint64_t frame=0, order=0;
     Sample* sample=nullptr;
-    GrooveBank* bank=nullptr;
-    SeqBank* sequence=nullptr;
-    int seqTrack=-1;
-    bool seqImmediate=false;
     int group=0, macroMode=0;
     float gain=1, macroCutoff=18000.f, macroQ=0.707f;
     bool held=false;

@@ -4,7 +4,7 @@ import com.dedanche.sp404companion.core.audio.DrumVoice.*
 import kotlin.random.Random
 
 enum class VaRhythmModel(val label: String) {
-    VA("VA"), TR808("8X8"), TR909("9X9"), SDSV("SDS")
+    VA("VA"), TR808("8X8"), TR909("9X9"), SDSV("SDS"), TR606("6X6")
 }
 
 /**
@@ -364,7 +364,52 @@ object VaRhythmKits {
         flavor == KitFlavor.TR909_CLASSIC -> tr909
         flavor.rhythmModel == VaRhythmModel.TR909 -> tr909Factory
         flavor.rhythmModel == VaRhythmModel.SDSV -> sdsv
+        flavor.rhythmModel == VaRhythmModel.TR606 -> tr606
         else -> error("No dedicated voice layout for VA")
+    }
+
+    private val tr606: List<Pad> by lazy {
+        List(Tr606Hardware.VOICE_COUNT) { index ->
+            val info = requireNotNull(Tr606Hardware.info(Tr606Hardware.FIRST_ID + index))
+            val voice = requireNotNull(Tr606Hardware.drumVoice(Tr606Hardware.FIRST_ID + index))
+            val patch = DrumPatch(
+                voice = voice,
+                pitchHz = info.nominalHz.coerceIn(30f, 16000f),
+                decayMs = info.nominalDecayMs.coerceIn(15f, 2200f),
+                sweep = 0f,
+                noise = 0.25f,
+                toneHz = 9500f,
+                attackMs = 0.25f,
+                drive = 0.20f,
+                level = 0.88f,
+                resonance = 0.71f,
+                bridgeMix = 0f,
+                driveCharacter = DriveCharacter.CLEAN,
+                rhythmModel = VaRhythmModel.TR606,
+                seed = 60600 + index
+            )
+            Pad(info.padLabel, patch, info.muteGroup)
+        }
+    }
+
+    private fun voiceTr606(base: DrumPatch, flavor: KitFlavor, random: Random): DrumPatch {
+        val pitchJitter = 1f + (random.nextFloat() * 2f - 1f) * 0.025f
+        val decayJitter = 1f + (random.nextFloat() * 2f - 1f) * 0.02f
+        val snappyJitter = (random.nextFloat() * 2f - 1f) * 0.02f
+        val isLow = base.voice == KICK || base.voice == TOM
+        val (accent, snappy, decayScale, toneHz, pitchScale) = when (flavor) {
+            KitFlavor.TR606_ACID -> listOf(0.58f, 0.44f, if (isLow) 1.28f else 1.04f, 11500f, 1.0f)
+            KitFlavor.TR606_ELECTRO -> listOf(0.38f, 0.68f, 0.82f, 15500f, 1.02f)
+            KitFlavor.TR606_INDUSTRIAL -> listOf(0.88f, 0.78f, 1.08f, 9800f, 0.97f)
+            else -> listOf(0.20f, 0.25f, 1.0f, 14500f, 1.0f)
+        }
+        return base.copy(
+            pitchHz = (base.pitchHz * pitchJitter * pitchScale).coerceIn(30f, 16000f),
+            decayMs = (base.decayMs * decayScale * decayJitter).coerceIn(15f, 2200f),
+            toneHz = toneHz,
+            drive = (accent * 0.85f).coerceIn(0f, 1f),
+            noise = (snappy + snappyJitter).coerceIn(0f, 1f)
+        ).validated()
     }
 
     fun generate(
@@ -381,6 +426,7 @@ object VaRhythmKits {
             checkCancelled()
             val patch = when {
                 flavor.rhythmModel == VaRhythmModel.SDSV -> voiceSdsV(pad.patch, flavor, random, sdsTomScale)
+                flavor.rhythmModel == VaRhythmModel.TR606 -> voiceTr606(pad.patch, flavor, random)
                 flavor.isFixedPreset -> pad.patch
                 else -> {
                     val fixedScale = when {
@@ -423,6 +469,7 @@ object VaRhythmKits {
         }
         return when {
             flavor.rhythmModel == VaRhythmModel.SDSV -> voiceSdsV(patch, flavor, random)
+            flavor.rhythmModel == VaRhythmModel.TR606 -> voiceTr606(patch, flavor, random)
             flavor.isFixedPreset -> patch
             else -> voicePatch(patch, flavor, random)
         }

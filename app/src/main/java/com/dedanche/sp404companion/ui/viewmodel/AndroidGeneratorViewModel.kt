@@ -5,8 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dedanche.sp404companion.core.audio.AndroidAudioDecoder
 import com.dedanche.sp404companion.core.audio.AndroidAudioPlatformBridge
-import com.dedanche.sp404companion.core.seq.SeqMidiInput
-import com.dedanche.sp404companion.core.seq.SeqProjectStorage
+import com.dedanche.sp404companion.core.seq.AndroidPerformanceMidiInput
 import com.dedanche.sp404companion.core.storage.LocalKitStorage
 import com.dedanche.sp404companion.core.storage.PlatformPaths
 import com.dedanche.sp404companion.core.storage.PlatformServices
@@ -24,7 +23,6 @@ class AndroidGeneratorViewModel(app: Application) : AndroidViewModel(app) {
             paths = PlatformPaths(app.filesDir, app.cacheDir),
             storage = LocalKitStorage(app),
             vaultStorage = PresetVaultStorage(app),
-            seqStorage = SeqProjectStorage(app),
             audioDecoder = AndroidAudioDecoder(app),
             audioBridge = AndroidAudioPlatformBridge(app),
             exporter = Sp404UsbBankExporter(app),
@@ -34,14 +32,8 @@ class AndroidGeneratorViewModel(app: Application) : AndroidViewModel(app) {
                 vmRef?.notifyUsbMidiFailure(reason)
             },
             powerMonitor = UsbPowerMonitor(app),
-            seqMidiInputFactory = { onNote ->
-                SeqMidiInput(
-                    context = app,
-                    onNoteOn = onNote,
-                    onPerformance = { status, key, value ->
-                        vmRef?.receivePerformance(status, key, value)
-                    }
-                )
+            performanceMidiInputFactory = { onPerformance ->
+                AndroidPerformanceMidiInput(app, onPerformance)
             }
         )
         RandomPadGeneratorViewModel(services, viewModelScope).also { vmRef = it }

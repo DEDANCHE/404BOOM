@@ -71,35 +71,6 @@ class SourceAuditRegressionTest {
     }
 
     @Test
-    fun midiPreservesSlowTempoAndSelectsClosedHatOnCollision() {
-        val closed = KitPad(4, "Closed", shortArrayOf(1), ChokeGroups.HATS, DrumPatch.default(DrumVoice.CLOSED_HAT))
-        val open = KitPad(6, "Open", shortArrayOf(1), ChokeGroups.HATS, DrumPatch.default(DrumVoice.OPEN_HAT))
-        val pattern = GroovePattern("Test", steps = listOf(listOf(4, 6), listOf(6)))
-        val midi = AsciiGrooveSequencer.exportPatternToMidi(pattern, 49, kit = listOf(closed, open))
-        val track = ByteArrayInputStream(midi, 22, midi.size - 22)
-        assertEquals(listOf(0, 0xFF, 0x51, 3), List(4) { track.read() })
-        val tempo = (track.read() shl 16) or (track.read() shl 8) or track.read()
-        assertEquals(60_000_000 / 49, tempo)
-        val notes = mutableListOf<Int>()
-        while (track.available() > 0) {
-            while (track.read() >= 0x80) Unit // Skip the variable-length delta.
-            when (val status = track.read()) {
-                0x90 -> {
-                    notes.add(track.read())
-                    track.read()
-                }
-                0x80 -> assertEquals(2L, track.skip(2))
-                0xFF -> {
-                    assertEquals(0x2F, track.read())
-                    assertEquals(0, track.read())
-                }
-                else -> error("Unexpected MIDI event $status")
-            }
-        }
-        assertEquals(listOf(40, 42), notes)
-    }
-
-    @Test
     fun hybridPatchRoundTripsThroughStorageAndShareSnapshot() {
         val kit = HybridDrumSynth.generateRandomHybridKit(
             genre = HybridDrumGenre.UK_GARAGE,
@@ -125,16 +96,5 @@ class SourceAuditRegressionTest {
         assertEquals(134, decoded.bpm)
         assertTrue(snapPad.slot.isLocked)
         assertEquals(patch, snapPad.slot.kitPad.hybridPatch)
-
-        val groove = AsciiGrooveSequencer.patternForTab(
-            activeTab = 3,
-            drumGenre = KitFlavor.BOOM_BAP,
-            fmGenre = FmDrumGenre.DIGITONE_CLUB,
-            modalGenre = ModalDrumGenre.AMAPIANO_LOG,
-            chipGenre = ChipDrumGenre.GAMEBOY_DMG,
-            additiveGenre = AdditiveDrumGenre.CRYSTAL_GLASS,
-            hybridGenre = HybridDrumGenre.UK_GARAGE
-        )
-        assertEquals("UKG 2-STEP", groove.name)
     }
 }

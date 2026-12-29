@@ -25,7 +25,10 @@ object CuratedGenreSets {
         Sub808Genre.TRAP_DRILL,
         Sub808Genre.UK_GARAGE,
         Sub808Genre.WEST_COAST,
-        Sub808Genre.SHATTA
+        Sub808Genre.SHATTA,
+        Sub808Genre.DUB_TECHNO,
+        Sub808Genre.REGGATON_PERREO,
+        Sub808Genre.BALTIMORE_CLUB
     )
 
     val fm = FmDrumGenre.entries.filterNot { it == FmDrumGenre.ANY }

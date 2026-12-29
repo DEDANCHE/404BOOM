@@ -14,6 +14,10 @@ object VaVoiceRenderer {
         val checked = vaCancellation(checkCancelled)
         checked()
         if (velocity <= 0 || patch.level <= 0f) { checked(); return ShortArray(SAMPLE_RATE / 10) }
+        if (patch.rhythmModel == VaRhythmModel.TR606) {
+            val f = renderTr606Float(patch, velocity, checked)
+            return ShortArray(f.size) { i -> (f[i].coerceIn(-1f, 1f) * 32767f).roundToInt().toShort() }
+        }
         return DrumSession(patch, velocity, checked).execute()
     }
 
@@ -21,6 +25,9 @@ object VaVoiceRenderer {
         val checked = vaCancellation(checkCancelled)
         checked()
         if (velocity <= 0 || patch.level <= 0f) return FloatArray(SAMPLE_RATE / 10)
+        if (patch.rhythmModel == VaRhythmModel.TR606) {
+            return renderTr606Float(patch, velocity, checked)
+        }
         return FloatRenderCapture.captureNative { DrumSession(patch, velocity, checked, floatOnly = true).execute() }
     }
 
@@ -30,11 +37,52 @@ object VaVoiceRenderer {
         require(frames in 1..8192)
         val checked = vaCancellation(checkCancelled)
         checked()
+        if (patch.rhythmModel == VaRhythmModel.TR606) {
+            val full = renderTr606Float(patch, velocity, checked)
+            return if (full.size <= frames) full else full.copyOf(frames)
+        }
         return OfflineFloatAdmission.run {
             FloatRenderCapture.captureNative {
                 DrumSession(patch, velocity, checked, floatOnly = true, frameLimit = frames).execute()
             }
         }
+    }
+
+    private fun renderTr606Float(
+        patch: DrumPatch,
+        velocity: Int,
+        checkCancelled: () -> Unit
+    ): FloatArray {
+        val voiceId = Math.floorMod(patch.seed - 60600, Tr606Hardware.VOICE_COUNT)
+        val info = requireNotNull(Tr606Hardware.info(Tr606Hardware.FIRST_ID + voiceId))
+        val pitchSemis = if (info.nominalHz > 0f && patch.pitchHz > 0f) {
+            (12.0 * ln((patch.pitchHz / info.nominalHz).toDouble()) / ln(2.0)).toFloat().coerceIn(-12f, 12f)
+        } else 0f
+        val decayScale = if (info.nominalDecayMs > 0f) {
+            (patch.decayMs / info.nominalDecayMs).coerceIn(0.10f, 1.80f)
+        } else 1.0f
+        val vPatch = VintageDrumPatch(
+            presetId = Tr606Hardware.FIRST_ID + voiceId,
+            machineId = Tr606Hardware.MACHINE,
+            pitchSemitones = pitchSemis,
+            decayScale = decayScale,
+            level = patch.level.coerceIn(0f, 1f),
+            characterA = (patch.drive * 1.15f).coerceIn(0f, 1f),
+            characterB = (patch.noise * 1.15f).coerceIn(0f, 1f),
+            seed = patch.seed
+        )
+        val audio = Tr606Hardware.render(voiceId, vPatch, SAMPLE_RATE, checkCancelled)
+        if (patch.toneHz.isFinite() && patch.toneHz in 120f..14000f) {
+            val cutoff = patch.toneHz.toDouble().coerceIn(120.0, SAMPLE_RATE * 0.44)
+            val alpha = (1.0 - exp(-TWO_PI * cutoff / SAMPLE_RATE)).toFloat()
+            var lp = 0f
+            for (i in audio.indices) {
+                lp += alpha * (audio[i] - lp)
+                audio[i] = lp
+            }
+        }
+        VintageDacDsp.applyVelocityInPlace(audio, SAMPLE_RATE, velocity)
+        return audio
     }
 
     private class DrumSession(

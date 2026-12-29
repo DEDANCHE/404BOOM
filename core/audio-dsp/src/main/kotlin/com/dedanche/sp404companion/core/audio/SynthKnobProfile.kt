@@ -717,7 +717,6 @@ object SynthKnobBank {
             DrumulatorSynthBank.contains(pid) -> "CRUSH" to "BRIGHT"
             Sp12SynthBank.contains(pid) -> "BITS" to "SSMLPF"
             Tr505SynthBank.contains(pid) -> "VCA" to "HPF"
-            Tr606SynthBank.contains(pid) -> "ACCENT" to "SNAPPY"
             Tr626SynthBank.contains(pid) -> "BITS" to "LPF"
             Tr707SynthBank.contains(pid) -> "VCA" to "HPF"
             Tr727SynthBank.contains(pid) -> "VCA" to "BRIGHT"

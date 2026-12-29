@@ -24,9 +24,10 @@ object SampleSlicer {
         private val base = cleanName(name)
         val count get() = slots.size
         init {
-            require(count in 1..16 && slots.sorted() == (0 until edges.lastIndex).toList())
-            require(edges.first() >= 0 && edges.last() <= audio.totalFrames)
-            require(edges.zipWithNext().all { (a, b) -> b - a >= 64 })
+            val availableFrames = minOf(audio.totalFrames, audio.pcmData.size / audio.channels.coerceAtLeast(1))
+            require(edges.size >= 2 && count in 1..16 && slots.sorted() == (0 until edges.lastIndex).toList())
+            require(edges.first() >= 0 && edges.last() <= availableFrames)
+            require(edges.zipWithNext().all { (a, b) -> b.toLong() - a >= 64L })
         }
 
         fun markersCsv(bpm: Int): String = buildString {

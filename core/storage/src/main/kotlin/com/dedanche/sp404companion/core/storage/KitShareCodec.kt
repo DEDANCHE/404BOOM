@@ -4,10 +4,9 @@ import com.dedanche.sp404companion.core.audio.AdditiveDrumGenre
 import com.dedanche.sp404companion.core.audio.AsianPercGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumSynth
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
-import com.dedanche.sp404companion.core.audio.GrooveTempo
+import com.dedanche.sp404companion.core.audio.TempoLimits
 import com.dedanche.sp404companion.core.audio.HybridDrumGenre
 import com.dedanche.sp404companion.core.audio.KitPad
-import com.dedanche.sp404companion.core.audio.KitShaper
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.audio.MalletGenre
 import com.dedanche.sp404companion.core.audio.MasterColorMode
@@ -142,7 +141,7 @@ object KitShareCodec {
         val cleanSeed = seedHex.replace("|", "").replace("\r", "").replace("\n", "").trim()
         val keyName = Sub808Synth.noteName(rootNote)
         val maskHex = "%04X".format(Locale.ROOT, lockMask)
-        return "$PREFIX|$cleanEngine|$cleanGenre|$keyName|${scale.name}|${GrooveTempo.clamp(bpm)}|$cleanSeed|$maskHex|${shaping.dynamics.name}|${shaping.tailLimit.name}|${shaping.masterColor.name}"
+        return "$PREFIX|$cleanEngine|$cleanGenre|$keyName|${scale.name}|${TempoLimits.clamp(bpm)}|$cleanSeed|$maskHex|${shaping.dynamics.name}|${shaping.tailLimit.name}|${shaping.masterColor.name}"
     }
 
     fun decode(raw: String): DecodedKitShareCode? {
@@ -166,7 +165,7 @@ object KitShareCodec {
         if (!exact && engineTag == "CHP") return null
         val rootNote = parseKeyName(parts[3]) ?: 36
         val scale = runCatching { MusicalScale.valueOf(parts[4]) }.getOrElse { MusicalScale.NATURAL_MINOR }
-        val bpm = parts[5].toIntOrNull()?.let(GrooveTempo::clamp) ?: 120
+        val bpm = parts[5].toIntOrNull()?.let(TempoLimits::clamp) ?: 120
         val rawSeed = parts[6].uppercase(Locale.ROOT).removePrefix("0X").filter { it in '0'..'9' || it in 'A'..'F' }
         val seedHex = if (rawSeed.isEmpty()) "0404" else rawSeed.take(4).padStart(4, '0')
         val parsedLockMask = parts.getOrNull(7)?.toIntOrNull(16)

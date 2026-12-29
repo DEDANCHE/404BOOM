@@ -26,7 +26,7 @@ dependencies {
     implementation(project(":shared-ui"))
     implementation(project(":core:audio-dsp"))
     implementation(project(":core:storage"))
-    implementation(project(":core:sequencer"))
+    implementation(project(":core:live-audio"))
     implementation(project(":core:trxs"))
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)

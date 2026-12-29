@@ -34,12 +34,11 @@ internal fun RememberSliceEdits(s: SlicerSession, audio: DecodedAudio?) {
             }
         }.getOrElse {
             s.saveFailed = true
-            return@LaunchedEffect
+            null
         }
         if (csv != null && s.snapshot() == initial && s.bpm == initialTempo && !s.draggingMarker && !s.analysing) {
             runCatching { s.importCuts(csv, audio.sampleRate) }.onFailure {
                 s.saveFailed = true
-                return@LaunchedEffect
             }
         }
         snapshotFlow {

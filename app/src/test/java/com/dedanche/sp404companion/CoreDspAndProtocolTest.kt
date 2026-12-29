@@ -4,7 +4,6 @@ import com.dedanche.sp404companion.core.audio.AdditiveDrumGenre
 import com.dedanche.sp404companion.core.audio.AdditiveDrumPatch
 import com.dedanche.sp404companion.core.audio.AdditiveDrumSynth
 import com.dedanche.sp404companion.core.audio.AdditiveSpectralMode
-import com.dedanche.sp404companion.core.audio.AsciiGrooveSequencer
 import com.dedanche.sp404companion.core.audio.AudioDecoder
 import com.dedanche.sp404companion.core.audio.ChipDrumGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumPatch
@@ -20,7 +19,6 @@ import com.dedanche.sp404companion.core.audio.FmDrumGenre
 import com.dedanche.sp404companion.core.audio.FmDrumPatch
 import com.dedanche.sp404companion.core.audio.FmDrumSynth
 import com.dedanche.sp404companion.core.audio.FmOperatorWaveform
-import com.dedanche.sp404companion.core.audio.GroovePreset
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.KitFlavor
 import com.dedanche.sp404companion.core.audio.KitGenerator
@@ -180,20 +178,6 @@ class CoreDspAndProtocolTest {
         ByteBuffer.wrap(reply7D).order(ByteOrder.LITTLE_ENDIAN).putInt(bankWordOffset, 1)
         assertTrue(Sp404UsbProtocol.isBankProtectedIn7D(reply7D, 2))
         assertFalse(Sp404UsbProtocol.isBankProtectedIn7D(reply7D, 1))
-    }
-
-    @Test
-    fun grooveSequencerMidiExportUsesExpectedSwingOffsetAndFormat0Header() {
-        val pattern = AsciiGrooveSequencer.patternForPreset(GroovePreset.BOOM_BAP)
-        assertNotNull(pattern)
-        val midi = AsciiGrooveSequencer.exportPatternToMidi(pattern!!, bpm = 92, swingOverride = 60)
-        assertTrue(midi.size > 22)
-        assertEquals("MThd", String(midi, 0, 4, Charsets.US_ASCII))
-        assertEquals("MTrk", String(midi, 14, 4, Charsets.US_ASCII))
-        val header = ByteBuffer.wrap(midi).order(ByteOrder.BIG_ENDIAN)
-        assertEquals(0, header.getShort(8).toInt())   // Format 0
-        assertEquals(1, header.getShort(10).toInt())  // 1 track
-        assertEquals(480, header.getShort(12).toInt()) // 480 PPQ
     }
 
     @Test
@@ -833,15 +817,6 @@ class CoreDspAndProtocolTest {
             assertEquals(DrumVoice.SHAKER, k[13].additivePatch?.voice)
             assertEquals(DrumVoice.PERC, k[14].additivePatch?.voice)
             assertEquals(DrumVoice.CYMBAL, k[15].additivePatch?.voice)
-        }
-
-        // Verify non-808 drum grooves avoid Ghost Snare (Pad 12) on Beat 1 downbeat (step 0)
-        for (preset in listOf(
-            GroovePreset.TRAP_DRILL, GroovePreset.BOOM_BAP, GroovePreset.FOUR_FLOOR,
-            GroovePreset.UKG_2STEP, GroovePreset.DNB_BREAK, GroovePreset.AFRO_DEMBOW, GroovePreset.DANCEHALL_90S
-        )) {
-            val pat = AsciiGrooveSequencer.patternForPreset(preset)!!
-            assertFalse("$preset beat-1 should not trigger ghost snare pad 12", 12 in pat.steps[0])
         }
     }
 

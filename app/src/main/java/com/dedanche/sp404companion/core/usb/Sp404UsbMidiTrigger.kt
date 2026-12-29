@@ -9,7 +9,6 @@ import android.media.midi.MidiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import com.dedanche.sp404companion.core.audio.GrooveTempo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -55,17 +54,8 @@ class Sp404UsbMidiTrigger(
     private val openLock = Any()
     private val sendLock = Any()
     private val soundingNotes = mutableSetOf<Int>()
-    private val stopMessage = byteArrayOf(0xFC.toByte())
-    private var clockStarted = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private val activeNoteJobs = ConcurrentHashMap<Int, Job>()
-
-    @Volatile
-    private var midiClockJob: Job? = null
-    private val clockSession = Mutex()
-
-    @Volatile
-    private var clockBpm: Int = 120
 
     private data class QueuedCc(val generation: Long, val bytes: ByteArray)
 
@@ -168,87 +158,6 @@ class Sp404UsbMidiTrigger(
         val ch = 15
         val noteKey = (ch shl 8) or clampedNote
         triggerNoteOnChannel(channel = ch, note = clampedNote, velocity = vel, noteKey = noteKey, gateMs = 140L)
-    }
-
-    @Synchronized
-    override fun startMidiClock(bpm: Int) {
-        if (closed) return
-        clockBpm = GrooveTempo.clamp(bpm)
-        if (midiClockJob?.isActive == true) return
-        if (inputPort == null) ensureConnected()
-        midiClockJob = scope.launch(Dispatchers.IO) {
-            clockSession.withLock {
-                var port = inputPort
-                if (port == null) {
-                    for (attempt in 0 until 12) {
-                        delay(25)
-                        port = inputPort
-                        if (port != null || !isOpening) break
-                    }
-                }
-                val startMsg = byteArrayOf(0xFA.toByte())
-                val clockMsg = byteArrayOf(0xF8.toByte())
-                var startedPort: MidiInputPort? = null
-                var nextTickNs = System.nanoTime()
-                try {
-                    while (isActive) {
-                        val activePort = inputPort
-                        if (activePort != null) {
-                            val sent = runCatching {
-                                synchronized(sendLock) {
-                                    if (inputPort === activePort) {
-                                        if (startedPort !== activePort) {
-                                            clockStarted = true
-                                            activePort.send(startMsg, 0, 1)
-                                            startedPort = activePort
-                                        }
-                                        activePort.send(clockMsg, 0, 1)
-                                    }
-                                }
-                            }.isSuccess
-                            if (!sent) {
-                                startedPort = null
-                                resetPort(activePort, reconnect = true)
-                            }
-                        }
-                        val curBpm = GrooveTempo.clamp(clockBpm)
-                        val intervalNs = 60_000_000_000L / (curBpm * 24L)
-                        nextTickNs += intervalNs
-                        val remainingNs = nextTickNs - System.nanoTime()
-                        if (remainingNs > 1_200_000L) {
-                            delay(remainingNs / 1_000_000L)
-                        } else if (remainingNs < -intervalNs * 4L) {
-                            // Reset phase if thread stalled to prevent burst catch-up
-                            nextTickNs = System.nanoTime()
-                        } else {
-                            delay(1L)
-                        }
-                    }
-                } finally {
-                    val activePort = inputPort
-                    if (activePort != null) {
-                        runCatching {
-                            synchronized(sendLock) {
-                                if (inputPort === activePort && startedPort === activePort && clockStarted) {
-                                    activePort.send(stopMessage, 0, stopMessage.size)
-                                    clockStarted = false
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    override fun updateMidiClockBpm(bpm: Int) {
-        clockBpm = GrooveTempo.clamp(bpm)
-    }
-
-    @Synchronized
-    override fun stopMidiClock() {
-        midiClockJob?.cancel()
-        midiClockJob = null
     }
 
     override fun triggerPad(padIndex: Int, bankIndex: Int, velocity: Int, presentationNs: Long) {
@@ -429,10 +338,8 @@ class Sp404UsbMidiTrigger(
                 portOpening = null
                 val port = inputPort
                 if (port != null) {
-                    if (clockStarted) runCatching { port.send(stopMessage, 0, stopMessage.size) }
                     for (noteKey in soundingNotes.toList()) runCatching { sendNoteOff(port, noteKey) }
                 }
-                clockStarted = false
                 soundingNotes.clear()
                 inputPort = null
                 runCatching { port?.close() }
@@ -447,7 +354,6 @@ class Sp404UsbMidiTrigger(
     /** Disconnects active USB MIDI port/clock without permanently shutting down this trigger instance. */
     @Synchronized
     override fun disconnect() {
-        stopMidiClock()
         synchronized(activeNoteJobs) {
             activeNoteJobs.values.forEach { it.cancel() }
             activeNoteJobs.clear()

@@ -51,7 +51,13 @@ internal enum class HybridVoicing(
     SOUL(15, HybridDrumGenre.NEO_SOUL, .81f, -9f,
         HybridDecay(49, 38, 38, 30, 101, 77, 202), .26, 13.5, 1.45, .97, .035),
     BIG(16, HybridDrumGenre.BIG_BEAT, 1.04f, -4.5f,
-        HybridDecay(54, 51, 46, 30, 110, 85, 242, rim = 42), .64, 10.4, 1.72, 2.20, .14);
+        HybridDecay(54, 51, 46, 30, 110, 85, 242, rim = 42), .64, 10.4, 1.72, 2.20, .14),
+    BAILE(17, HybridDrumGenre.BAILE_FUNK, 1.14f, -5.5f,
+        HybridDecay(58, 30, 29, 19, 86, 62, 138, rim = 21), .52, 6.8, 1.66, 2.75, .19),
+    SHATTA(18, HybridDrumGenre.SHATTA_BOUYON, 1.10f, -6.0f,
+        HybridDecay(46, 27, 28, 18, 78, 54, 124, rim = 18), .44, 6.0, 1.54, 2.40, .14),
+    RAGE(19, HybridDrumGenre.PLUGGNB_RAGE, 1.22f, -5.0f,
+        HybridDecay(62, 25, 27, 17, 94, 50, 152, rim = 19), .68, 5.4, 1.92, 3.15, .21);
 
     fun shape(p: HybridDrumPatch, slot: Int, tempo: Int, pairSeed: Int): HybridDrumPatch {
         // Independent random stream keeps the other slots stable during a partial reroll.
@@ -107,6 +113,9 @@ internal enum class HybridVoicing(
                 DRILL -> .84f
                 SOUL -> .75f
                 BIG -> 1.08f
+                BAILE -> .74f
+                SHATTA -> .68f
+                RAGE -> .64f
             }
             DrumVoice.CLAP -> .86f
             else -> p.noiseDecayRatio
@@ -165,6 +174,9 @@ internal enum class HybridVoicing(
                 PHONK -> leather.copy(pitchEnvSemis = 5.2f, attackMix = .42f, grit = base.grit)
                 HOODTRAP -> leather.copy(pitchEnvSemis = 6.0f, attackMix = .50f, grit = base.grit)
                 DRILL -> leather.copy(pitchEnvSemis = 5.4f, attackMix = .46f, toneHz = base.toneHz * 0.92f, grit = base.grit)
+                BAILE -> leather.copy(pitchEnvSemis = 6.2f, attackMix = .54f, grit = maxOf(base.grit, .46f), noiseMix = .30f)
+                SHATTA -> leather.copy(pitchEnvSemis = 5.6f, attackMix = .50f, combMix = .18f, grit = base.grit)
+                RAGE -> leather.copy(pitchEnvSemis = 6.8f, attackMix = .56f, transientMode = HybridTransientMode.FM_2OP, fmRatio = 3.89f, fmIndex = 4.2f, grit = maxOf(base.grit, .52f))
             }.validated()
         }
         // Give the chopped hit a different oscillator and articulation per family.
@@ -192,6 +204,9 @@ internal enum class HybridVoicing(
                 PHONK -> base.copy(grit = .67f, pitchEnvSemis = 7f)
                 HOODTRAP -> base.copy(bodyMode = HybridBodyMode.MODAL_COMB, fmRatio = 2.91f, fmIndex = 4.6f, grit = .54f)
                 DRILL -> base.copy(bodyMode = HybridBodyMode.MODAL_COMB, fmRatio = 3.47f, fmIndex = 5.2f, grit = .58f)
+                BAILE -> base.copy(bodyMode = HybridBodyMode.MODAL_COMB, fmRatio = 2.41f, fmIndex = 4.8f, combMix = .58f, grit = .56f)
+                SHATTA -> base.copy(bodyMode = HybridBodyMode.VA_TRI, transientMode = HybridTransientMode.HP_CLICK, fmIndex = 4.0f, grit = .48f)
+                RAGE -> base.copy(bodyMode = HybridBodyMode.VA_SAW, transientMode = HybridTransientMode.CHIRP_ZAP, fmRatio = 4.63f, fmIndex = 5.4f, filterEnvSemi = 18f, grit = .68f)
             }.validated()
         }
         val kick = p.voice == DrumVoice.KICK
@@ -211,6 +226,28 @@ internal enum class HybridVoicing(
                 p.voice == DrumVoice.RIMSHOT -> base.copy(fmRatio = 3.3f, fmIndex = 4.7f, combMix = .42f, attackMix = .74f)
                 p.voice == DrumVoice.CLAP -> base.copy(toneHz = 3950f, noiseMix = .93f, attackMix = .52f)
                 else -> base.copy(grit = maxOf(.40f, base.grit))
+            }
+            BAILE -> when {
+                kick -> base.copy(bodyMode = HybridBodyMode.VA_TRI, pitchEnvSemis = 29f, pitchEnvMs = 11f,
+                    toneHz = 2900f * vary(.12f), attackMix = .66f, grit = maxOf(base.grit, .48f), noiseMix = .11f)
+                p.voice == DrumVoice.RIMSHOT -> base.copy(bodyMode = HybridBodyMode.MODAL_COMB, fmRatio = 2.61f, fmIndex = 4.4f, combMix = .48f, attackMix = .70f)
+                p.voice == DrumVoice.CLAP -> base.copy(toneHz = 3400f, attackMix = .48f, grit = maxOf(base.grit, .44f))
+                else -> base.copy(grit = maxOf(.32f, base.grit))
+            }
+            SHATTA -> when {
+                kick -> base.copy(bodyMode = HybridBodyMode.VA_SINE, pitchEnvSemis = 25f, pitchEnvMs = 10f,
+                    toneHz = 2400f * vary(.10f), attackMix = .60f, grit = maxOf(base.grit, .38f), noiseMix = .08f)
+                p.voice == DrumVoice.RIMSHOT -> base.copy(bodyMode = HybridBodyMode.MODAL_COMB, baseHz = 440f * vary(.1f),
+                    modalQ = 30f, combMix = .38f, attackMix = .66f)
+                p.voice == DrumVoice.CLAP -> base.copy(toneHz = 3800f, attackMix = .46f, grit = maxOf(base.grit, .42f))
+                else -> base.copy(noiseMix = base.noiseMix * .95f)
+            }
+            RAGE -> when {
+                kick -> base.copy(bodyMode = HybridBodyMode.VA_TRI, transientMode = HybridTransientMode.SUB_FOLD,
+                    pitchEnvSemis = 31f, pitchEnvMs = 12f, toneHz = 3200f * vary(.12f), attackMix = .72f, grit = maxOf(base.grit, .64f), noiseMix = .12f)
+                p.voice == DrumVoice.RIMSHOT -> base.copy(transientMode = HybridTransientMode.FM_2OP, fmRatio = 3.84f, fmIndex = 5.2f, attackMix = .72f)
+                p.voice == DrumVoice.CLAP -> base.copy(toneHz = 4400f, attackMix = .56f, grit = maxOf(base.grit, .54f))
+                else -> base.copy(grit = maxOf(.42f, base.grit))
             }
             BOOM -> if (kick) boomKick(base, rng, pairSeed, slot) else base
             GRIME -> when {

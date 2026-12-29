@@ -265,6 +265,7 @@ internal object DrumReferences {
         FmDrumGenre.UK_GARAGE -> uk_garage[voice]
         FmDrumGenre.DUB_TECHNO -> dub_techno[voice]
         FmDrumGenre.AMAPIANO_LOG -> amapiano_log[voice]
+        FmDrumGenre.IDM_GLITCH, FmDrumGenre.HYPERPOP, FmDrumGenre.FOOTWORK_JUKE -> null
         FmDrumGenre.ANY -> null
     }
 }

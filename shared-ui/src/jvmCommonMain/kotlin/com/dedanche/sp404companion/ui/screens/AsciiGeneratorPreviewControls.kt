@@ -50,37 +50,12 @@ fun AsciiGeneratorPreviewControls(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (showPadTweakBar) {
-            Text(
-                text = if (state.isGroovePlaying) "[■]" else "[▶]",
-                color = if (state.isGroovePlaying) contrastOnFill(effectiveAccent, effectiveBg) else effectiveAccent,
-                fontFamily = FontFamily.Monospace,
-                fontSize = chipFont,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .heightIn(min = chipMinH)
-                    .background(if (state.isGroovePlaying) effectiveAccent else effectiveBg)
-                    .border(1.dp, effectiveAccent)
-                    .clickable {
-                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        viewModel.toggleGroovePlay()
-                    }
-                    .padding(horizontal = chipPadH, vertical = chipPadV)
-            )
-        }
         AsciiOledPeakMeter(
             peakBars = viewModel.previewPeakBars,
             fg = effectiveFg,
             accent = effectiveAccent,
-            groovePlaying = state.isGroovePlaying,
             expanded = showPadTweakBar,
-            modifier = if (showPadTweakBar) Modifier.width(if (isDesktopPlatform) 88.dp else 58.dp) else Modifier,
-            onToggleGroove = if (showPadTweakBar) {
-                {
-                    if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    viewModel.toggleGroovePlay()
-                }
-            } else null
+            modifier = if (showPadTweakBar) Modifier.width(if (isDesktopPlatform) 88.dp else 58.dp) else Modifier
         )
         if (showPadTweakBar && !state.isExporting) {
             Row(
