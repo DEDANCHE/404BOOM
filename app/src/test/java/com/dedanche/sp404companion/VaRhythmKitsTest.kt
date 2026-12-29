@@ -22,7 +22,7 @@ class VaRhythmKitsTest {
         val variants = KitFlavor.entries.filter { it.baseStyle != null }
         val standalone = setOf(KitFlavor.BELE, KitFlavor.GWO_KA)
         assertEquals(legacy.toSet() - standalone, variants.mapNotNull { it.baseStyle }.toSet())
-        assertEquals(32, variants.size)
+        assertEquals(35, variants.size)
 
         for (variant in variants) {
             assertEquals(variant.baseStyle?.suggestedBpm(), variant.suggestedBpm())

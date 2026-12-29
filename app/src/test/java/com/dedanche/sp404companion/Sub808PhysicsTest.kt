@@ -203,7 +203,7 @@ class Sub808PhysicsTest {
     }
 
     @Test fun curatedPoolLowOctaveSubProtectRisersGroovesAndSmartKnobsWorkCleanly() {
-        assertEquals(16, CuratedGenreSets.sub808.size)
+        assertEquals(19, CuratedGenreSets.sub808.size)
         assertTrue(CuratedGenreSets.sub808.containsAll(listOf(
             Sub808Genre.ACID_303, Sub808Genre.DETROIT_REESE, Sub808Genre.ELECTRO_808,
             Sub808Genre.TECHNO_RUMBLE, Sub808Genre.UK_GARAGE
