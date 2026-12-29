@@ -211,23 +211,24 @@ object VaRhythmKits {
     ), choke)
 
     // Iconic Simmons SDS-V hexagonal analog drum synth kit in canonical [VA] slot layout.
-    // Musical Hex Tom rack: High A3 (220 Hz) -> Mid E3 (165 Hz) -> Low A2 (110 Hz) -> Floor D2 (73.4 Hz).
+    // SDS5 reference measurements and render targets: docs/sdsv-calibration.md.
+    // Shared tuning preserves the four tom intervals.
     private val sdsv = listOf(
-        sdsPad("Hex Sub Kick", KICK, 46f, 235f, 980f, sweep = 0.82f, noise = 0.14f, noiseDecayMs = 22f, res = 2.2f, fEnv = 28f, filterDecayMs = 36f, pitchDecayMs = 30f, click = 0.58f, choke = ChokeGroups.BASS),
+        sdsPad("Hex Sub Kick", KICK, 65f, 95f, 2050f, sweep = 0.64f, noise = 0.32f, noiseDecayMs = 24f, res = 2.2f, fEnv = 28f, filterDecayMs = 36f, pitchDecayMs = 29f, click = 0.75f, choke = ChokeGroups.BASS),
         sdsPad("Hex Laser Zap", PERC, 290f, 165f, 3800f, sweep = 0.98f, noise = 0.16f, noiseDecayMs = 45f, res = 3.8f, fEnv = 40f, filterDecayMs = 68f, pitchDecayMs = 48f, click = 0.68f, percMode = PercMode.AGOGO),
-        sdsPad("Hex Bass Drum", KICK, 56f, 148f, 1320f, sweep = 0.88f, noise = 0.18f, noiseDecayMs = 18f, res = 2.6f, fEnv = 32f, filterDecayMs = 28f, pitchDecayMs = 22f, click = 0.76f, choke = ChokeGroups.BASS),
-        sdsPad("Hex Snare", SNARE, 182f, 58f, 5600f, sweep = 0.52f, noise = 0.86f, noiseDecayMs = 142f, res = 2.4f, fEnv = 26f, filterDecayMs = 58f, pitchDecayMs = 18f, click = 0.66f, snappy = 0.76f),
-        sdsPad("Hex Closed Hat", CLOSED_HAT, 390f, 32f, 12800f, sweep = 0.06f, noise = 0.66f, noiseDecayMs = 34f, res = 1.9f, fEnv = 14f, filterDecayMs = 26f, click = 0.18f, choke = ChokeGroups.HATS),
-        sdsPad("Hex Tight Hat", CLOSED_HAT, 430f, 18f, 14200f, sweep = 0.04f, noise = 0.60f, noiseDecayMs = 18f, res = 2.1f, fEnv = 16f, filterDecayMs = 18f, click = 0.22f, choke = ChokeGroups.HATS),
-        sdsPad("Hex Open Hat", OPEN_HAT, 390f, 195f, 13600f, sweep = 0.06f, noise = 0.72f, noiseDecayMs = 210f, res = 1.7f, fEnv = 12f, filterDecayMs = 65f, click = 0.16f, choke = ChokeGroups.HATS),
-        sdsPad("Hex Rim Clack", RIMSHOT, 415f, 44f, 5400f, sweep = 0.36f, noise = 0.26f, noiseDecayMs = 24f, res = 2.6f, fEnv = 22f, filterDecayMs = 24f, pitchDecayMs = 14f, click = 0.78f),
+        sdsPad("Hex Bass Drum", KICK, 93f, 62f, 2750f, sweep = 0.47f, noise = 0.35f, noiseDecayMs = 18f, res = 2.6f, fEnv = 32f, filterDecayMs = 28f, pitchDecayMs = 19f, click = 0.84f, choke = ChokeGroups.BASS),
+        sdsPad("Hex Snare", SNARE, 184f, 80f, 3390f, sweep = 0.72f, noise = 0.66f, noiseDecayMs = 85f, res = 1.55f, fEnv = 15f, filterDecayMs = 32f, pitchDecayMs = 27f, click = 0.66f, snappy = 0.76f),
+        sdsPad("Hex Closed Hat", CLOSED_HAT, 390f, 20f, 10700f, sweep = 0.06f, noise = 0.66f, noiseDecayMs = 22f, res = 1.9f, fEnv = 14f, filterDecayMs = 26f, click = 0.18f, choke = ChokeGroups.HATS),
+        sdsPad("Hex Tight Hat", CLOSED_HAT, 430f, 8f, 11000f, sweep = 0.04f, noise = 0.60f, noiseDecayMs = 8f, res = 2.1f, fEnv = 16f, filterDecayMs = 18f, click = 0.22f, choke = ChokeGroups.HATS),
+        sdsPad("Hex Open Hat", OPEN_HAT, 580f, 332f, 11500f, sweep = 0.06f, noise = 0.72f, noiseDecayMs = 350f, res = 1.7f, fEnv = 12f, filterDecayMs = 65f, click = 0.16f, choke = ChokeGroups.HATS),
+        sdsPad("Hex Rim Clack", RIMSHOT, 2480f, 9f, 4700f, sweep = 0.14f, noise = 0.18f, noiseDecayMs = 9f, res = 1.6f, fEnv = 8f, filterDecayMs = 24f, pitchDecayMs = 14f, click = 0.78f),
         sdsPad("Hex Clap", CLAP, 340f, 96f, 6800f, sweep = 0.08f, noise = 0.94f, noiseDecayMs = 112f, res = 2.3f, fEnv = 18f, filterDecayMs = 52f, click = 0.32f),
-        sdsPad("Hex Low Tom", TOM, 110f, 245f, 1950f, sweep = 0.86f, noise = 0.24f, noiseDecayMs = 64f, res = 2.7f, fEnv = 32f, filterDecayMs = 56f, pitchDecayMs = 30f, click = 0.68f),
-        sdsPad("Hex High Tom", TOM, 220f, 185f, 2950f, sweep = 0.90f, noise = 0.26f, noiseDecayMs = 48f, res = 3.0f, fEnv = 34f, filterDecayMs = 44f, pitchDecayMs = 24f, click = 0.72f),
+        sdsPad("Hex Low Tom", TOM, 116f, 171f, 2820f, sweep = 0.62f, noise = 0.42f, noiseDecayMs = 67f, res = 2.7f, fEnv = 32f, filterDecayMs = 56f, pitchDecayMs = 30f, click = 0.68f),
+        sdsPad("Hex High Tom", TOM, 232f, 138f, 3700f, sweep = 0.56f, noise = 0.43f, noiseDecayMs = 47f, res = 3.0f, fEnv = 34f, filterDecayMs = 44f, pitchDecayMs = 24f, click = 0.72f),
         sdsPad("Hex Cowbell", COWBELL, 560f, 135f, 7600f, sweep = 0.18f, noise = 0.08f, noiseDecayMs = 22f, res = 2.2f, fEnv = 16f, filterDecayMs = 35f, click = 0.42f),
-        sdsPad("Hex Tight Snare", SNARE, 214f, 44f, 7200f, sweep = 0.56f, noise = 0.80f, noiseDecayMs = 88f, res = 2.7f, fEnv = 28f, filterDecayMs = 40f, pitchDecayMs = 14f, click = 0.72f, snappy = 0.68f, level = 0.76f),
-        sdsPad("Hex Mid Tom", TOM, 165f, 215f, 2450f, sweep = 0.88f, noise = 0.25f, noiseDecayMs = 56f, res = 2.8f, fEnv = 33f, filterDecayMs = 50f, pitchDecayMs = 27f, click = 0.70f),
-        sdsPad("Hex Floor Tom", TOM, 73.4f, 295f, 1550f, sweep = 0.84f, noise = 0.20f, noiseDecayMs = 74f, res = 2.5f, fEnv = 30f, filterDecayMs = 64f, pitchDecayMs = 34f, click = 0.64f),
+        sdsPad("Hex Tight Snare", SNARE, 220f, 71f, 3860f, sweep = 0.69f, noise = 0.61f, noiseDecayMs = 68f, res = 1.6f, fEnv = 16f, filterDecayMs = 23f, pitchDecayMs = 23f, click = 0.72f, snappy = 0.68f, level = 0.76f),
+        sdsPad("Hex Mid Tom", TOM, 174f, 152f, 3260f, sweep = 0.6f, noise = 0.43f, noiseDecayMs = 56f, res = 2.8f, fEnv = 33f, filterDecayMs = 50f, pitchDecayMs = 27f, click = 0.70f),
+        sdsPad("Hex Floor Tom", TOM, 77.4f, 207f, 2450f, sweep = 0.64f, noise = 0.41f, noiseDecayMs = 77f, res = 2.5f, fEnv = 30f, filterDecayMs = 64f, pitchDecayMs = 34f, click = 0.64f),
         sdsPad("Hex Crash", CYMBAL, 4300f, 460f, 13200f, sweep = 0.04f, noise = 0.74f, noiseDecayMs = 480f, res = 1.6f, fEnv = 12f, filterDecayMs = 95f, click = 0.20f)
     ).mapIndexed { index, pad -> pad.copy(patch = pad.patch.copy(seed = 50500 + index).validated()) }
 
@@ -288,12 +289,13 @@ object VaRhythmKits {
                 driveChar = DriveCharacter.TAPE_WARMTH
             }
             KitFlavor.SDSV_INDUSTRIAL -> {
-                decayScale = if (center.voice == KICK) 0.88f else 0.96f
+                // Compensate for wavefold gain on quiet tails without flattening the attack.
+                decayScale = if (center.voice == KICK) .82f else .78f
                 noiseDecayScale = 1.08f
                 pitchScale = if (center.voice == TOM) 0.92f else 1.0f
-                driveBoost = 0.40f
+                driveBoost = if (center.voice == TOM || center.voice == SNARE) .26f else .33f
                 resBoost = 1.3f
-                toneScale = 1.30f
+                toneScale = if (center.voice == SNARE) 1.05f else 1.30f
                 clickBoost = 0.18f
                 fEnvBoost = 8f
                 pitchDecayScale = 0.90f
@@ -339,6 +341,11 @@ object VaRhythmKits {
             noise = (center.noise + noiseBoost).coerceIn(0f, 1f),
             snareSnappy = (center.snareSnappy + snappyBoost).coerceIn(0f, 1f),
             attackMs = attackOverride.coerceIn(0.1f, 30f),
+            transientPunch = when {
+                flavor == KitFlavor.SDSV_INDUSTRIAL && center.voice in setOf(TOM, KICK, SNARE, PERC, CLAP) -> .58f
+                center.voice == KICK -> .26f
+                else -> center.transientPunch
+            },
             drive = (center.drive + driveBoost).coerceIn(0f, 1f),
             resonance = (center.resonance + resBoost).coerceIn(0.5f, 8f),
             toneHz = (center.toneHz * toneScale).coerceIn(400f, 18000f),
@@ -369,7 +376,8 @@ object VaRhythmKits {
         val sharedTomScale = sharedPitchScale(DrumVoice.TOM, flavor, random)
         val sharedCongaScale = sharedPitchScale(DrumVoice.PERC, flavor, random)
         val sdsTomScale = if (flavor.rhythmModel == VaRhythmModel.SDSV) random.nextDouble(0.96, 1.04).toFloat() else 1f
-        val pads = pads(flavor).mapIndexed { index, pad ->
+        val prepared = ArrayList<KitPad>(16)
+        pads(flavor).forEachIndexed { index, pad ->
             checkCancelled()
             val patch = when {
                 flavor.rhythmModel == VaRhythmModel.SDSV -> voiceSdsV(pad.patch, flavor, random, sdsTomScale)
@@ -383,7 +391,9 @@ object VaRhythmKits {
                     voicePatch(pad.patch, flavor, random, fixedScale, index)
                 }
             }
-            KitPad(index, pad.name, ShortArray(0), pad.choke, drumPatch = patch)
+            val candidate = KitPad(index, pad.name, ShortArray(0), pad.choke, drumPatch = patch)
+            prepared += if (!flavor.isFixedPreset && SynthesisRenderProfile.current.expressive)
+                candidate.separateStrike(prepared) else candidate
         }
         val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
             checkCancelled()
@@ -391,7 +401,7 @@ object VaRhythmKits {
                 pad.copy(pcm = DrumSynth.render(checkNotNull(pad.drumPatch), checkCancelled = checkCancelled))
             } else pad
         }
-        return if (activePadIndices.size >= 4) AudioRenderWorkers.mapIndexed(pads, renderPad) else pads.mapIndexed(renderPad)
+        return if (activePadIndices.size >= 4) AudioRenderWorkers.mapIndexed(prepared, renderPad) else prepared.mapIndexed(renderPad)
     }
 
     fun randomPatch(voice: DrumVoice, flavor: KitFlavor, random: Random): DrumPatch {
@@ -558,7 +568,20 @@ object VaRhythmKits {
             clickLevel = click,
             seed = random.nextInt()
         ).validated()
-        return if (SynthesisRenderProfile.current.expressive) patch.varyVaStrike(slot) else patch
+        if (!SynthesisRenderProfile.current.expressive) return patch
+        val voiced = patch.varyVaStrike(slot)
+        if (style == null) return voiced
+        // Residual duration correction after machine and genre voicing, never on factory banks.
+        val duration = when (center.voice) {
+            KICK -> if (tr909) .96f else .90f
+            OPEN_HAT -> if (tr909) 1f else .91f
+            RIMSHOT, SHAKER -> if (tr909) 1.04f else 1.10f
+            CLAP -> if (tr909) .95f else 1f
+            CLOSED_HAT -> if (tr909) 1.05f else 1f
+            else -> 1f
+        }
+        return voiced.copy(decayMs = voiced.decayMs * duration,
+            noiseDecayMs = voiced.noiseDecayMs * duration).validated()
     }
 
     private fun Random.between(min: Double, max: Double): Float = nextDouble(min, max).toFloat()

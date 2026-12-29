@@ -159,6 +159,7 @@ fun AsciiGeneratorTweakPanel(
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.redoSelectedPadEdit()
                         },
+                        onCycleMutationTarget = { viewModel.cycleMutationTarget() },
                         onCycleMutateIntensity = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleMutateIntensity()

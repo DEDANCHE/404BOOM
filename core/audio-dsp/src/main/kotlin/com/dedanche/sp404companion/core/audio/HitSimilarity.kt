@@ -2,6 +2,25 @@ package com.dedanche.sp404companion.core.audio
 
 import kotlin.math.abs
 
+/** Resolve close pairs in pad order before dispatch. Never change pitch, RNG or choke assignment. */
+internal fun KitPad.separateStrike(previous: List<KitPad>): KitPad {
+    if (previous.none { similarHit(it) }) return this
+    for (length in floatArrayOf(.80f, 1.24f, .66f)) {
+        val tone = if (length < 1f) 1.12f else .89f
+        val candidate = when {
+            drumPatch != null -> copy(drumPatch = drumPatch.copy(
+                decayMs = drumPatch.decayMs * length, noiseDecayMs = drumPatch.noiseDecayMs * length,
+                toneHz = drumPatch.toneHz * tone).validated())
+            fmPatch != null -> copy(fmPatch = fmPatch.copy(
+                decayMs = fmPatch.decayMs * length, noiseDecayMs = fmPatch.noiseDecayMs * length,
+                toneHz = fmPatch.toneHz * tone).validated())
+            else -> return this
+        }
+        if (previous.none { candidate.similarHit(it) }) return candidate
+    }
+    return this
+}
+
 /** Compare recipes before rendering. Keep deliberate ghost/lead and open/closed pairs distinct. */
 internal fun KitPad.similarHit(other: KitPad): Boolean {
     if (voice != other.voice || articulation != other.articulation) return false

@@ -90,6 +90,7 @@ fun AsciiPadTweakBar(
     onUndoPad: () -> Unit = {},
     onRedoPad: () -> Unit = {},
     onCycleMutateIntensity: () -> Unit = {},
+    onCycleMutationTarget: () -> Unit = {},
     onSaveBankSnapshot: (Boolean) -> Unit = {},
     onToggleBankAB: () -> Unit = {},
     onCycleAddMode: () -> Unit = {},
@@ -599,6 +600,7 @@ fun AsciiPadTweakBar(
                 onClick = onToggleMuteGroup,
                 fill = if (canTweak && isChoke) accent else Color.Transparent
             )
+            PadTimbreControl("[${state.mutationTarget.name}]", accent, dim, canTweak, onCycleMutationTarget)
             PadTimbreControl("[MUTATE]", if (canTweak) fg else disabledColor,
                 if (canTweak) dim else disabledColor, canTweak, onMutatePad)
             if (!state.isPadsTab) {

@@ -1388,17 +1388,24 @@ object FmKitGenerator {
         pads: List<KitPad>, activePadIndices: Set<Int>, renderVersion: Int, checked: () -> Unit,
         genre: FmDrumGenre, hatAnchor: FmDrumPatch, ghostIndex: Int
     ): List<KitPad> {
-        val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
+        val prepared = ArrayList<KitPad>(pads.size)
+        for (pad in pads) {
             checked()
             val source = requireNotNull(pad.fmPatch)
             val patch = if (renderVersion == 0) source else source
                 .refinedVoicing(pad.padIndex == ghostIndex, hatAnchor)
                 .calibrateFm(genre, pad.padIndex)
-            val pcm = if (pad.padIndex in activePadIndices) FmDrumSynth.render(patch, checkCancelled = checked) else pad.pcm
-            pad.copy(fmPatch = patch, pcm = pcm)
+            val candidate = pad.copy(fmPatch = patch)
+            prepared += if (renderVersion != 0 && !patch.ghost && SynthesisRenderProfile.current.expressive)
+                candidate.separateStrike(prepared) else candidate
         }
-        val activeCount = pads.count { it.padIndex in activePadIndices }
-        val result = if (activeCount >= 4) AudioRenderWorkers.mapIndexed(pads, renderPad) else pads.mapIndexed(renderPad)
+        val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
+            checked()
+            if (pad.padIndex in activePadIndices) pad.copy(pcm =
+                FmDrumSynth.render(requireNotNull(pad.fmPatch), checkCancelled = checked)) else pad
+        }
+        val activeCount = prepared.count { it.padIndex in activePadIndices }
+        val result = if (activeCount >= 4) AudioRenderWorkers.mapIndexed(prepared, renderPad) else prepared.mapIndexed(renderPad)
         checked()
         return result
     }

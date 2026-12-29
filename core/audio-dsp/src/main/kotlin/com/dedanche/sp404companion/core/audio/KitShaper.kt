@@ -351,7 +351,7 @@ object KitShaper {
         checkCancelled: () -> Unit = {}
     ): KitPad {
         val recipe = pad.renderRecipe
-        if (pad.malletPatch != null && recipe != null) {
+        if (recipe != null && !usesStoredAudio(pad) && pad.vintageDrumPatch == null) {
             checkCancelled()
             return shapePreviewPad(pad, recipe, checkCancelled, previewStandardRate = recipe.interactive)
         }

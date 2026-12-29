@@ -187,6 +187,20 @@ fun RandomPadGeneratorViewModel.toggleBankAB() {
 }
 
 /** Cycles mutate intensity: SUBTLE (1 pass) -> MEDIUM (2 passes) -> WILD (3 passes). */
+fun RandomPadGeneratorViewModel.cycleMutationTarget() {
+    _state.update { state ->
+        val pad = state.activePads.getOrNull(state.selectedPadIndex)?.kitPad ?: return@update state
+        val choices = PadMutation.targets(pad, state.canUndoSelectedPad)
+        val next = choices[(choices.indexOf(state.mutationTarget) + 1) % choices.size]
+        val hint = when (next) {
+            MutationTarget.RESTORE -> "RESTORE ORIGINAL ON NEXT MUTATE"
+            MutationTarget.MORPH -> "MORPH TOWARD ORIGINAL • 25 / 50 / 75%"
+            else -> "MUTATE • ${next.name}"
+        }
+        state.copy(mutationMode = next, mutationHistoryKey = state.activeUndoKey, statusMessage = hint)
+    }
+}
+
 fun RandomPadGeneratorViewModel.cycleMutateIntensity() {
     _state.update { st ->
         val next = st.mutateIntensity.next()
@@ -1106,6 +1120,33 @@ fun RandomPadGeneratorViewModel.mutateSelectedPad() {
         val rng = Random(System.nanoTime())
         val checkCancel: () -> Unit = { ensureActive() }
         val passes = snap.mutateIntensity.passes
+        val target = snap.mutationTarget
+        if (slot.kitPad.vintageDrumPatch != null) {
+            _state.update { it.copy(statusMessage = "OLD KITS ARE FIXED HARDWARE BANKS") }
+            return@launch
+        }
+        if (target != MutationTarget.ALL) {
+            val original = if (target == MutationTarget.MORPH || target == MutationTarget.RESTORE)
+                padHistory.comparePair(tab, collectorBankIdx, padIdx, slot.kitPad)?.first else null
+            val edit = PadMutation.edit(slot.kitPad, target, passes, rng, original)
+            if (edit == null) {
+                _state.update { it.copy(statusMessage = "${target.name} UNAVAILABLE • SELECT ALL OR ANOTHER TARGET") }
+                return@launch
+            }
+            val result = if (target == MutationTarget.RESTORE) edit else KitShaper.shapeEditedPad(
+                edit, snap.dynamicsMode, snap.tailLimitMode, (padIdx + 1) * 7919, snap.masterColorMode,
+                previewStandardRate = true, checkCancelled = checkCancel
+            )
+            ensureActive()
+            withContext(Dispatchers.Main.immediate) {
+                if (commitSinglePadEdit(tab, collectorBankIdx, padIdx, slot, result, "${target.name} • PAD ${padIdx + 1}")) {
+                    if (target == MutationTarget.RESTORE) _state.update { it.copy(mutationMode = MutationTarget.ALL, mutationHistoryKey = null) }
+                    previewPlayer.playPad(result)
+                    persistAsync()
+                }
+            }
+            return@launch
+        }
         var workingPad = slot.kitPad
         var newSeed = 0
         repeat(passes) {

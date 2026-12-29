@@ -633,14 +633,15 @@ object PadTweakEngine {
                     val nextDriveChar = orig.driveCharacter
                     val nextClick = orig.clickType
                     val p = orig.copy(
-                        pitchHz = orig.pitchHz * drift(0.92, 1.08),
+                        pitchHz = if (orig.voice == DrumVoice.TOM && orig.rhythmModel != null)
+                            orig.pitchHz else orig.pitchHz * drift(0.92, 1.08),
                         decayMs = orig.decayMs * drift(0.84, 1.18),
                         noiseDecayMs = if (orig.noiseDecayMs > 0f) orig.noiseDecayMs * drift(0.84, 1.18) else 0f,
                         sweep = orig.sweep + delta(0.11),
                         toneHz = orig.toneHz * drift(0.84, 1.18),
                         resonance = orig.resonance * drift(0.86, 1.16),
                         filterEnvSemi = orig.filterEnvSemi + rng.nextDouble(-5.0, 5.0).toFloat(),
-                        bridgeMix = orig.bridgeMix + delta(0.12),
+                        bridgeMix = if (orig.rhythmModel == VaRhythmModel.SDSV) 0f else orig.bridgeMix + delta(0.12),
                         noiseColorQ = (orig.noiseColorQ + delta(0.45)).coerceIn(0f, 6f),
                         drive = orig.drive + delta(0.10),
                         driveCharacter = nextDriveChar,

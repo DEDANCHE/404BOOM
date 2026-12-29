@@ -1,7 +1,5 @@
 package com.dedanche.sp404companion.core.audio
 
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.min
@@ -17,7 +15,8 @@ object SampleSlicer {
     class Plan(
         private val audio: DecodedAudio, name: String, marks: List<Int>,
         reversed: Set<Int>, order: List<Int>, private val color: MasterColorMode,
-        private val group: Int, private val pitch: Float
+        private val group: Int, private val pitch: Float,
+        private val normalizeSlices: Boolean = true
     ) {
         private val edges = marks.toList()
         private val backwards = reversed.toSet()
@@ -30,11 +29,19 @@ object SampleSlicer {
             require(edges.zipWithNext().all { (a, b) -> b - a >= 64 })
         }
 
+        fun markersCsv(bpm: Int): String = buildString {
+            appendLine("pad,source_slice,start_frame,end_frame_exclusive,rate_hz,reverse,bpm,normalize,pitch_st,limit_frames")
+            slots.forEachIndexed { index, source ->
+                appendLine(listOf(index + 1, source + 1, edges[source], edges[source + 1], audio.sampleRate,
+                    source in backwards, bpm, normalizeSlices, pitch, audio.sampleRate * 8).joinToString(","))
+            }
+        }
+
         fun render(slot: Int, checkCancelled: () -> Unit): KitPad {
             val source = slots[slot]
             val pad = sliceIntoPads(audio, base, markers = listOf(edges[source], edges[source + 1]),
                 pitchSemitones = pitch, colorMode = color, chokeGroup = group,
-                reversedPads = if (source in backwards) setOf(0) else emptySet(),
+                reversedPads = if (source in backwards) setOf(0) else emptySet(), normalizeSlices = normalizeSlices,
                 checkCancelled = checkCancelled).single()
             val label = if (count == 1) base else "%s_%02d".format(Locale.ROOT, base, slot + 1)
             return pad.copy(padIndex = slot, name = label)
@@ -127,8 +134,9 @@ object SampleSlicer {
         }
 
         val chosen = if (peaks.size > maxSlices) {
-            peaks.sortedByDescending { it.strength }
-                .take(maxSlices)
+            // Keep the first strike even when there are more than sixteen louder accents.
+            (listOf(peaks.first()) + peaks.drop(1).sortedByDescending { it.strength }
+                .take(maxSlices - 1))
                 .sortedBy { it.hopIdx }
         } else {
             peaks
@@ -172,12 +180,14 @@ object SampleSlicer {
             ChopMode.TRANSIENT_AUTO -> {
                 val spacing = (decoded.sampleRate * 0.065).roundToInt()
                 val bands = if (focus == "MULTI") listOf("KICK", "SNARE", "HIGH") else listOf(focus)
+                // The detector only retains frame indices, so all six stereo scans can share one buffer.
+                val signal = FloatArray(totalFrames)
                 val channelOnsets = bands.flatMap { band -> (0 until ch).flatMap { channel ->
                     checkCancelled()
                     var hasSignal = false
                     var low = 0f
                     var upper = 0f
-                    val signal = FloatArray(totalFrames) { frame ->
+                    for (frame in signal.indices) {
                         if (frame % 4096 == 0) checkCancelled()
                         val sample = high?.get(frame * ch + channel) ?: (decoded.pcmData[frame * ch + channel] / 32768.0f)
                         low += .025f * (sample - low)
@@ -189,7 +199,7 @@ object SampleSlicer {
                             else -> sample
                         }
                         if (abs(filtered) > 1e-5f) hasSignal = true
-                        filtered
+                        signal[frame] = filtered
                     }
                     if (hasSignal) detectTransientFrames(signal, decoded.sampleRate, sensitivity, maxSliceCount, checkCancelled).toList()
                     else emptyList()
@@ -197,13 +207,15 @@ object SampleSlicer {
                 val onsets = mutableListOf<Int>()
                 val scored = channelOnsets.distinct().map { frame ->
                     var peak = 0f
-                    val end = min(totalFrames - 1, frame + 64)
+                    // Candidates are pre-rolled ~2.5 ms, then snapped by up to another 2.5 ms.
+                    val end = min(totalFrames - 1, frame + decoded.sampleRate / 100)
                     for (k in frame..end) {
                         val amp = frameAmplitude(decoded.pcmData, high, ch, k)
                         if (amp > peak) peak = amp
                     }
                     frame to peak
                 }.sortedByDescending { it.second }
+                scored.minOfOrNull { it.first }?.let { onsets.add(it) }
                 for ((frame, _) in scored) {
                     if (onsets.size == maxSliceCount) break
                     if (onsets.none { abs(frame - it) < spacing }) onsets.add(frame)
@@ -235,6 +247,7 @@ object SampleSlicer {
         reversedPads: Set<Int> = emptySet(),
         order: List<Int> = emptyList(),
         collectorBudgetBytes: Long? = null,
+        normalizeSlices: Boolean = true,
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
         require(decoded.channels in 1..2 && decoded.sampleRate == DrumSynth.SAMPLE_RATE) { "Invalid import audio format" }
@@ -306,8 +319,8 @@ object SampleSlicer {
                 } else slice
                 val pitchedFrames = pitched.size / ch
                 val framesPerMs = (decoded.sampleRate / 1000).coerceAtLeast(1)
-                val fadeIn = min(framesPerMs * 2, pitchedFrames / 8)
-                val fadeOut = min(framesPerMs * 8, pitchedFrames / 3)
+                val fadeIn = fadeFrames(pitchedFrames, framesPerMs, true)
+                val fadeOut = fadeFrames(pitchedFrames, framesPerMs, false)
                 for (f in 0 until pitchedFrames) {
                     if (f % 4096 == 0) checkCancelled()
                     val gain = minOf(1f, if (fadeIn == 0) 1f else f.toFloat() / fadeIn,
@@ -323,7 +336,7 @@ object SampleSlicer {
                     else -> MasterColorProcessor.processFloat(pitched, colorMode, decoded.sampleRate, checkCancelled)
                 }
                 checkCancelled()
-                val normalized = KitHeadroom.matchHeadroomFloat(colored, -14f, checkCancelled = checkCancelled)
+                val normalized = if (normalizeSlices) KitHeadroom.matchHeadroomFloat(colored, -14f, checkCancelled = checkCancelled) else colored
                 for (i in normalized.indices) {
                     if (i % 4096 == 0) checkCancelled()
                     normalized[i] = if (normalized[i].isFinite()) normalized[i].coerceIn(-1f, 1f) else 0f
@@ -352,14 +365,13 @@ object SampleSlicer {
             val maxPitchedShorts = maxPadFrames * ch
             val pitched = if (rawPitched.size > maxPitchedShorts) rawPitched.copyOf(maxPitchedShorts) else rawPitched
             val pitchedFrames = pitched.size / ch
-            // De-click 2 ms fade-in & 8 ms fade-out after pitch-shift and 8 s cap (matches float path)
-            applyMicroFades(pitched, ch, fadeInFrames = min(96, pitchedFrames / 8), fadeOutFrames = min(384, pitchedFrames / 3))
+            val framesPerMs = decoded.sampleRate / 1000
+            applyMicroFades(pitched, ch, fadeFrames(pitchedFrames, framesPerMs, true),
+                fadeFrames(pitchedFrames, framesPerMs, false))
 
-            val colored = KitHeadroom.matchHeadroom(
-                MasterColorProcessor.processInterleaved(pitched, ch, colorMode, decoded.sampleRate, checkCancelled),
-                -14.0f,
-                checkCancelled = checkCancelled
-            )
+            val processed = MasterColorProcessor.processInterleaved(pitched, ch, colorMode, decoded.sampleRate, checkCancelled)
+            val colored = if (normalizeSlices) KitHeadroom.matchHeadroom(processed, -14f,
+                checkCancelled = checkCancelled) else processed
 
             val monoOut: ShortArray
             val stereoOut: ShortArray?
@@ -446,6 +458,10 @@ object SampleSlicer {
         }
         return totalFrames
     }
+
+    private fun fadeFrames(frames: Int, framesPerMs: Int, attack: Boolean): Int =
+        if (attack) min(framesPerMs * 2, frames / 100).coerceAtLeast(1)
+        else min(framesPerMs * 8, frames / 12).coerceAtLeast(1)
 
     private fun applyMicroFades(pcm: ShortArray, channels: Int, fadeInFrames: Int, fadeOutFrames: Int) {
         val totalFrames = pcm.size / channels

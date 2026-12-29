@@ -101,7 +101,7 @@ internal fun SlicerExportPopup(
                         endCue()
                         val currentAudio = audio ?: return@SliceKey
                         val plan = SampleSlicer.Plan(currentAudio, "CUE", s.marks,
-                            s.reversedPads, s.order.take(s.count), MasterColorMode.CLEAN, 1, 0f)
+                            s.reversedPads, s.order.take(s.count), MasterColorMode.CLEAN, 1, 0f, s.normalizeSlices)
                         val slot = safeCueSlot
                         val two = stereo
                         cueJob = popupScope.launch {

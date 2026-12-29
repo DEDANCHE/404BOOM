@@ -234,6 +234,9 @@ object Sp404LocalZipBuilder {
             zip.putNextEntry(ZipEntry("README.txt"))
             zip.write(kitReadme(bank, "SLICER", bpm, labels, formats, stereo).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
+            zip.putNextEntry(ZipEntry("SLICES.csv"))
+            zip.write(plan.markersCsv(bpm).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
         }
     }
 

@@ -616,10 +616,20 @@ object AdditiveKitGenerator {
             checked()
             val source = requireNotNull(pad.additivePatch).validated()
             val calibrated = material?.voice(source, pad.padIndex, prepared) ?: source
-            prepared.add(pad.copy(additivePatch = calibrated))
+            // Reference banks describe the resonating material, not the kick and snare envelopes.
+            val factor = if (material == null || calibrated.voice !in resonatingVoices) 1f else when (targetGenre) {
+                AdditiveDrumGenre.WOOD_MALLET_SPEC, AdditiveDrumGenre.CRYSTAL_GLASS -> .91f
+                AdditiveDrumGenre.COMB_TECHNO, AdditiveDrumGenre.DUB_CHORD_PARTIAL -> 1f
+                AdditiveDrumGenre.UDU_CLAY, AdditiveDrumGenre.ANGKLUNG_BAMBOO, AdditiveDrumGenre.HANDPAN_STEEL -> 1.04f
+                else -> 1.10f
+            }
+            val voiced = if (factor == 1f) calibrated else calibrated.copy(decayMs = calibrated.decayMs * factor).validated()
+            prepared.add(pad.copy(additivePatch = voiced))
         }
         return renderBank(prepared, activePadIndices, checked)
     }
+
+    private val resonatingVoices = setOf(DrumVoice.TOM, DrumVoice.PERC, DrumVoice.COWBELL, DrumVoice.CYMBAL)
 
     private fun renderBank(pads: List<KitPad>, active: Set<Int>, checked: () -> Unit): List<KitPad> =
         renderPreparedBank(pads, active, checked) { pad ->

@@ -819,7 +819,8 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
     reversedPads: Set<Int> = emptySet(),
     order: List<Int> = emptyList(),
     tempo: Int? = null,
-    chopToGroove: Boolean = false
+    chopToGroove: Boolean = false,
+    normalizeSlices: Boolean = true
 ) {
     val request = _state.value
     if (sampleChopJob?.isActive == true || request.isExporting) return
@@ -841,7 +842,7 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
     val estBpm = tempo?.toFloat() ?: request.importedEstimatedBpm
     if (export != null && export.requestUsb == null) {
         val plan = runCatching {
-            SampleSlicer.Plan(decoded, name, requireNotNull(markers), reversedPads, order, colorMode, chokeGroup, pitchSemitones)
+            SampleSlicer.Plan(decoded, name, requireNotNull(markers), reversedPads, order, colorMode, chokeGroup, pitchSemitones, normalizeSlices)
         }.getOrElse {
             _state.update { state -> state.copy(statusMessage = "INVALID SLICE GRID") }
             return
@@ -876,7 +877,7 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
                     colorMode = colorMode,
                     chokeGroup = chokeGroup,
                     markers = markers,
-                    reversedPads = reversedPads, order = order,
+                    reversedPads = reversedPads, order = order, normalizeSlices = normalizeSlices,
                     collectorBudgetBytes = collectorPcmAvailable(_state.value),
                     checkCancelled = chopContext::ensureActive
                 )

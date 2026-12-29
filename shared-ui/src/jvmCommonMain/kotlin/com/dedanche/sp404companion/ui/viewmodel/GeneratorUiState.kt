@@ -254,7 +254,7 @@ enum class MixtapeTemplate(val label: String, val defaultBpm: Int) {
 
 enum class MutateIntensity(val label: String, val passes: Int) {
     SUBTLE("SUBTLE", 1),
-    MEDIUM("MEDIUM", 2),
+    MEDIUM("NORMAL", 2),
     WILD("WILD", 3);
 
     fun next(): MutateIntensity = entries[(ordinal + 1) % entries.size]
@@ -435,6 +435,8 @@ data class GeneratorUiState(
     val bankSnapshotTabsB: Set<Int> = emptySet(),
     val bankSnapshotActiveB: Set<Int> = emptySet(),
     val mutateIntensity: MutateIntensity = MutateIntensity.SUBTLE,
+    val mutationMode: MutationTarget = MutationTarget.ALL,
+    val mutationHistoryKey: PadUndoKey? = null,
     val lastMidiCcReadout: String? = null,
     val audition: GrooveAudition? = null,
     // In-memory last dropped slot index per collector bank
@@ -456,7 +458,14 @@ data class GeneratorUiState(
     val sampleChopError: String? = null,
     val unlockDeferredBankKeys: Set<String> = emptySet()
 ) {
-    private val activeUndoKey: PadUndoKey
+    val mutationTarget: MutationTarget
+        get() = when (mutationMode) {
+            MutationTarget.RESTORE, MutationTarget.MORPH ->
+                if (mutationHistoryKey == activeUndoKey && canUndoSelectedPad) mutationMode else MutationTarget.ALL
+            else -> mutationMode
+        }
+
+    internal val activeUndoKey: PadUndoKey
         get() = PadUndoKey(
             tab = activeTab,
             collectorBankIndex = if (activeTab == 20) activeCollectorBankIndex else -1,

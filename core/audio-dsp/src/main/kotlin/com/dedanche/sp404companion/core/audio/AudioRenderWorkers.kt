@@ -33,10 +33,12 @@ object AudioRenderWorkers {
     fun <T, R> mapIndexed(items: List<T>, maxParallelism: Int, transform: (Int, T) -> R): List<R> {
         require(maxParallelism > 0)
         // Avoid waiting for batch admission while holding the offline memory lock.
+        // A single knob edit must not queue behind a whole bank. Serial work needs no pool permit.
         if (inWorker.get() == true || OfflineFloatAdmission.isHeldByCurrentThread()) return items.mapIndexed { i, item ->
             if (Thread.currentThread().isInterrupted) throw CancellationException("Render interrupted")
             transform(i, item)
         }
+        if (items.size < 4 || maxParallelism == 1) return mapAdmitted(items, 1, transform)
         try { admission.acquire() } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
             throw CancellationException("Render interrupted")
@@ -78,7 +80,15 @@ object AudioRenderWorkers {
         val rate = OfflineRenderRate.current
         val profile = SynthesisRenderProfile.current
         val preview = OfflineRenderRate.isInteractivePreview
-        val stripes = minOf(workerCount, maxParallelism, items.size / 2)
+        val heapMiB = Runtime.getRuntime().maxMemory() / (1024L * 1024L)
+        val memoryLimit = when {
+            heapMiB <= 256 -> 2
+            heapMiB <= 512 -> 3
+            heapMiB <= 1024 -> 5
+            else -> workerCount
+        }
+        val cpuLimit = (cores - if (preview) 2 else 1).coerceAtLeast(2)
+        val stripes = minOf(workerCount, maxParallelism, items.size / 2, memoryLimit, cpuLimit)
         // Give each worker its first pad, then let idle workers pick up the next one.
         val nextIndex = AtomicInteger(stripes)
         val result = arrayOfNulls<Any>(items.size)

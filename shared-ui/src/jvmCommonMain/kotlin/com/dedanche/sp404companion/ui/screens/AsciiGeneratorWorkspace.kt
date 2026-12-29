@@ -33,6 +33,7 @@ import com.dedanche.sp404companion.ui.viewmodel.EngineTab
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
 import com.dedanche.sp404companion.ui.viewmodel.cycleMutateIntensity
+import com.dedanche.sp404companion.ui.viewmodel.cycleMutationTarget
 import com.dedanche.sp404companion.ui.viewmodel.isEmptyCollectorSlot
 import com.dedanche.sp404companion.ui.viewmodel.redoSelectedPadEdit
 import com.dedanche.sp404companion.ui.viewmodel.setSelectedPadKnob
@@ -524,6 +525,15 @@ private fun AndroidPadQuickBar(
                         if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         viewModel.redoSelectedPadEdit()
                     }
+                    .padding(horizontal = 5.dp, vertical = 7.dp)
+            )
+            Text(
+                text = state.mutationTarget.name,
+                color = if (canEdit) accent else dim.copy(alpha = .45f),
+                fontFamily = FontFamily.Monospace, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, softWrap = false,
+                modifier = Modifier.heightIn(min = 32.dp).border(1.dp, dim)
+                    .clickable(enabled = canEdit, role = Role.Button) { viewModel.cycleMutationTarget() }
                     .padding(horizontal = 5.dp, vertical = 7.dp)
             )
             Text(

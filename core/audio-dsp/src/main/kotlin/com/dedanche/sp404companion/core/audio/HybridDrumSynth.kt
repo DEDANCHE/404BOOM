@@ -1020,7 +1020,15 @@ object HybridDrumSynth {
             }
             val shaped = style.shape(raw, idx, bpm, pairSeed)
             var patch = if (SynthesisRenderProfile.current.expressive) {
-                val hit = shaped.articulate(style, idx, pairSeed)
+                val strike = shaped.articulate(style, idx, pairSeed)
+                // Leave the short bass/snare envelope and tuned log drums under style control.
+                val sustain = when (strike.voice) {
+                    DrumVoice.TOM -> if (target == HybridDrumGenre.AMAPIANO_SHATTA) 1f else 1.095f
+                    DrumVoice.CYMBAL -> 1.09f
+                    DrumVoice.OPEN_HAT, DrumVoice.SHAKER -> 1.045f
+                    else -> 1f
+                }
+                val hit = if (sustain == 1f) strike else strike.copy(decayMs = strike.decayMs * sustain).validated()
                 // Family voicing keeps the final say on the tempo-dependent Boom Bap limits.
                 family.voice(if (varyStrikes) hit.varyHybridStrike(idx, style) else hit, idx)
             } else shaped
@@ -1029,7 +1037,7 @@ object HybridDrumSynth {
                 patch = patch.copy(decayMs = patch.decayMs * .76f, toneHz = patch.toneHz * 1.17f,
                     attackMix = patch.attackMix * .84f).validated()
             }
-            selected += candidate.copy(pcm = ShortArray(0), hybridPatch = patch)
+            selected += if (candidate.hybridPatch === patch) candidate else candidate.copy(hybridPatch = patch)
         }
         val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
             checkCancelled()

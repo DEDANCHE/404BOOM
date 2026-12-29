@@ -71,6 +71,7 @@ class SlicerSession(val frames: Int) {
     var order by mutableStateOf(List(16) { it })
     var full by mutableStateOf(false)
     var swapping by mutableStateOf(false)
+    var normalizeSlices by mutableStateOf(true)
     var bpm by mutableIntStateOf(120)
     var triplet by mutableStateOf(false)
     var spectral by mutableStateOf(true)
@@ -201,7 +202,7 @@ class SlicerSession(val frames: Int) {
 }
 
 internal data class CueKey(
-    val start: Int, val end: Int, val reverse: Boolean
+    val start: Int, val end: Int, val reverse: Boolean, val normalize: Boolean = true
 )
 
 internal data class CachedCue(val pcm: ShortArray, val channels: Int)

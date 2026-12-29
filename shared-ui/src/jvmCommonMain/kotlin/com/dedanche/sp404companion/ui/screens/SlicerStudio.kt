@@ -103,7 +103,7 @@ internal fun SlicerStudio(
         audition?.cancel()
         error = null
         val bounds = listOf(first, end)
-        val key = CueKey(first, end, reverse)
+        val key = CueKey(first, end, reverse, s.normalizeSlices)
         fun play(pcm: ShortArray, channels: Int) {
             if (pcm.isEmpty()) {
                 stop()
@@ -162,7 +162,7 @@ internal fun SlicerStudio(
                     val ctx = coroutineContext
                     vm.sampleChopLock.withLock {
                         val pad = SampleSlicer.sliceIntoPads(audio, "CUE", markers = bounds,
-                            reversedPads = if (reverse) setOf(0) else emptySet(),
+                            reversedPads = if (reverse) setOf(0) else emptySet(), normalizeSlices = key.normalize,
                             checkCancelled = ctx::ensureActive).single()
                         val stereo = pad.stereoPcm
                         CachedCue(stereo ?: pad.pcm, if (stereo != null) 2 else 1)
@@ -194,7 +194,7 @@ internal fun SlicerStudio(
         stop()
         vm.commitChoppedSampleToCollectorImpl(ChopMode.SINGLE_PAD, s.sensitivity / 100f,
             0f, MasterColorMode.CLEAN, 1, false, s.marks.toList(), export, s.reversedPads.toSet(),
-            s.order.take(s.count), s.bpm, groove)
+            s.order.take(s.count), s.bpm, groove, s.normalizeSlices)
     }
     SideEffect {
         s.stopPreview = { stop() }
@@ -221,6 +221,14 @@ internal fun SlicerStudio(
             onUsb = onUsb,
             onRender = { render(it) }
         )
+    }
+
+    @Composable fun SliceLevel() {
+        SliceKey(if (s.normalizeSlices) "LEVEL / NORMALIZE EACH" else "LEVEL / KEEP SOURCE",
+            accent, bg, ready, s.normalizeSlices, Modifier.fillMaxWidth()) {
+            stop()
+            s.normalizeSlices = !s.normalizeSlices
+        }
     }
 
     fun detect(focus: String = "ALL") {
@@ -659,6 +667,7 @@ internal fun SlicerStudio(
                         }
                     }
                     Adjust("SENS", s.sensitivity, 0, 100, 5, 50, "%") { s.sensitivity = it }
+                    SliceLevel()
                     SliceLabel("BEAT GRID", accent, 11, true)
                     Adjust("BPM", s.bpm, 30, 300, 1, 120, "") { s.bpm = it }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -969,6 +978,7 @@ internal fun SlicerStudio(
                     }
                     SliceKey("MULTIBAND  /  LOW + MID + HIGH", accent, bg, ready, modifier = Modifier.fillMaxWidth()) { detect("MULTI") }
                 }
+                SliceLevel()
                 ChopTools()
                 Spacer(Modifier.height(4.dp))
                 if (focused) Text(state.statusMessage, color = fg, fontSize = 12.sp)

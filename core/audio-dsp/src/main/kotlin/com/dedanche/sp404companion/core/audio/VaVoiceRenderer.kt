@@ -102,6 +102,7 @@ object VaVoiceRenderer {
         val isRim = patch.voice == DrumVoice.RIMSHOT
         val isClap = patch.voice == DrumVoice.CLAP
         val isSnare = patch.voice == DrumVoice.SNARE
+        val sdsGateMix = if (isSdsV && isSnare) smoothSpectralTransition((noiseDecay - .085) / .055) else 0.0
         val is808Maracas = is808 && patch.voice == DrumVoice.SHAKER
         val is808Clave = is808 && patch.voice == DrumVoice.PERC && patch.percMode == PercMode.WOODBLOCK
         val oversample = if (!OfflineRenderRate.isInteractivePreview && patch.driveCharacter == DriveCharacter.WAVEFOLD && drive > 0.55) 4 else 2
@@ -896,7 +897,7 @@ object VaVoiceRenderer {
                         val s1 = vaPulse(cowbellPulsePhase1, inc1, 0.52)
                         val ring = s0 * s1 * 0.28
                         val env = cowbellFastEnv * 0.38 + mainDecayEnv * 0.62
-                        val mix = FastDspMath.fastTanh((s0 * 0.55 + s1 * 0.50 + ring) * env * 1.22)
+                        val mix = FastDspMath.fastTanh((s0 * 0.55 + (s1 * 0.50 + ring) * (1.0 - bellDamping * (1.0 - cowbellFastEnv))) * env * 1.22)
                         return cowbellBpf?.processBandPass(mix)?.let { mix * 0.35 + it * 0.95 } ?: mix
                     }
                     if (is808 && cowbellBpf != null) {
@@ -1203,8 +1204,9 @@ object VaVoiceRenderer {
                 val noisePart: Double
                 when {
                     isSnare -> {
-                        val gatedNoiseEnv = if (noiseDecay >= 0.11) {
-                            FastDspMath.fastTanh(noiseDecayEnv * 1.68) / FastDspMath.fastTanh(1.68)
+                        val gatedNoiseEnv = if (sdsGateMix > 0.0) {
+                            val gated = FastDspMath.fastTanh(noiseDecayEnv * 1.68) / FastDspMath.fastTanh(1.68)
+                            noiseDecayEnv + sdsGateMix * (gated - noiseDecayEnv)
                         } else noiseDecayEnv
                         tonalRaw = tonal * (0.94 - 0.32 * snappy) * envelope
                         noisePart = cemNoise * noiseMix * gatedNoiseEnv * (0.58 + 0.62 * snappy)

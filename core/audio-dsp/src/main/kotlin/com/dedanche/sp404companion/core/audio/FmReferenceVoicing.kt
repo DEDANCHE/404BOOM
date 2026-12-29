@@ -46,7 +46,14 @@ internal fun FmDrumPatch.calibrateFm(genre: FmDrumGenre, slot: Int): FmDrumPatch
         voice == DrumVoice.KICK -> .105f
         else -> .14f
     }
-    val length = (1f + pull * (anchor - 1f)) * (1f + spread * v.length)
+    val correction = when {
+        ring || ghost || style == null || ref.count < 4 -> 1f
+        voice == DrumVoice.SNARE || voice == DrumVoice.CLOSED_HAT -> 1.065f
+        voice == DrumVoice.RIMSHOT || voice == DrumVoice.COWBELL -> .86f
+        voice == DrumVoice.SHAKER -> 1f
+        else -> .91f
+    }
+    val length = (1f + pull * (anchor - 1f)) * (1f + spread * v.length) * correction
     val body = decayMs * length
     val noise = when {
         noiseDecayMs <= 0f -> 0f // inherited carrier time
