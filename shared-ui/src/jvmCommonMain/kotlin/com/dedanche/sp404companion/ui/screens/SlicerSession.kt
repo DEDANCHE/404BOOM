@@ -45,6 +45,7 @@ class SlicerSession(val frames: Int) {
         }
         return best
     }
+    var saveFailed by mutableStateOf(false)
     var analysing by mutableStateOf(false)
     var draggingMarker by mutableStateOf(false)
     var focusRevision by mutableIntStateOf(0)

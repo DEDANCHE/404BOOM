@@ -46,7 +46,19 @@ internal fun FmDrumPatch.calibrateFm(genre: FmDrumGenre, slot: Int): FmDrumPatch
         voice == DrumVoice.KICK -> .105f
         else -> .14f
     }
-    val correction = when {
+    // Preserve pre-adjustment duration where the reference distance increased.
+    val preserveLength = (genre == FmDrumGenre.DANCEHALL_90S && voice == DrumVoice.CLOSED_HAT) ||
+        (genre == FmDrumGenre.DANCEHALL_90S && voice == DrumVoice.CYMBAL) ||
+        (genre == FmDrumGenre.DX_80S_ELECTRO && voice == DrumVoice.CLOSED_HAT) ||
+        (genre == FmDrumGenre.EFM_MINIMAL && voice == DrumVoice.CLAP) ||
+        (genre == FmDrumGenre.FS1R_FORMANT && voice == DrumVoice.CLOSED_HAT) ||
+        (genre == FmDrumGenre.FS1R_FORMANT && voice == DrumVoice.TOM) ||
+        (genre == FmDrumGenre.GABBER_DIST_FM && voice == DrumVoice.SNARE) ||
+        (genre == FmDrumGenre.LOFI_TX81Z && voice == DrumVoice.SNARE) ||
+        (genre == FmDrumGenre.NEW_JACK_SWING && voice == DrumVoice.CLOSED_HAT) ||
+        (genre == FmDrumGenre.UK_GARAGE && voice == DrumVoice.TOM) ||
+        (genre == FmDrumGenre.VOLCA_METALLIC && voice == DrumVoice.KICK)
+    val correction = if (preserveLength) 1f else when {
         ring || ghost || style == null || ref.count < 4 -> 1f
         voice == DrumVoice.SNARE || voice == DrumVoice.CLOSED_HAT -> 1.065f
         voice == DrumVoice.RIMSHOT || voice == DrumVoice.COWBELL -> .86f

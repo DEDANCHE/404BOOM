@@ -127,6 +127,7 @@ fun AsciiGeneratorScreen(
             bpm = state.importedEstimatedBpm?.toInt()?.coerceIn(30, 300) ?: 120
         }
     }
+    RememberSliceEdits(studio, state.importedSampleAudio)
     val haptics = LocalHapticFeedback.current
     val theme = if (isDesktopPlatform && state.asciiTheme == AsciiTheme.PRISM) {
         AsciiTheme.TR8S_MACHINE

@@ -83,6 +83,7 @@ object VaVoiceRenderer {
         val cutoff = (patch.toneHz * driftCutoff.toFloat()).bounded(8000f, minTone, 18000f) *
             (1.0 - patch.velocityTone.bounded(0f, 0f, 1f) * (1.0 - dynamic) * 0.85) *
             (1.0 + 0.10 * accentAmt)
+        val toneNorm = ((cutoff - 3000.0) / 14000.0).coerceIn(0.0, 1.0)
         val drive = patch.drive.bounded(0f, 0f, 1f).toDouble()
         val attackSeconds = patch.attackMs.bounded(0.8f, 0.1f, 30f) / 1000.0 *
             (1.0 + patch.velocityAttack.bounded(0f, 0f, 1f) * (1.0 - dynamic) * 8.0)
@@ -102,6 +103,7 @@ object VaVoiceRenderer {
         val isRim = patch.voice == DrumVoice.RIMSHOT
         val isClap = patch.voice == DrumVoice.CLAP
         val isSnare = patch.voice == DrumVoice.SNARE
+        val gateDenominator = if (isSdsV && isSnare) FastDspMath.fastTanh(1.68) else 1.0
         val sdsGateMix = if (isSdsV && isSnare) smoothSpectralTransition((noiseDecay - .085) / .055) else 0.0
         val is808Maracas = is808 && patch.voice == DrumVoice.SHAKER
         val is808Clave = is808 && patch.voice == DrumVoice.PERC && patch.percMode == PercMode.WOODBLOCK
@@ -143,7 +145,7 @@ object VaVoiceRenderer {
         ).apply {
             outputHeadroom = 0.90
             // Decimation can overshoot on the calibrated TR-909 transients and high-Q SDS-V sweeps.
-            limitOutputPeak = calibrated909 || isSdsV
+            limitOutputPeak = is808 || is909 || isSdsV
             if (patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM) limitVintageColorToTonalBand()
         }
 
@@ -615,7 +617,6 @@ object VaVoiceRenderer {
                 lowNoise += highPassAlpha * (white - lowNoise)
                 val highNoise = white - lowNoise
 
-                val toneNorm = ((cutoff - 3000.0) / 14000.0).coerceIn(0.0, 1.0)
                 val tonal = metal909?.process() ?: metal808?.process(oscPitch, envelope, cymbalFastEnv, toneNorm)
                     ?: stepTonal(t, white, highNoise)
                 val haloOutput = stepNoiseFilterAndHalo(t, envelope, tonal, white, highNoise)
@@ -1205,7 +1206,7 @@ object VaVoiceRenderer {
                 when {
                     isSnare -> {
                         val gatedNoiseEnv = if (sdsGateMix > 0.0) {
-                            val gated = FastDspMath.fastTanh(noiseDecayEnv * 1.68) / FastDspMath.fastTanh(1.68)
+                            val gated = FastDspMath.fastTanh(noiseDecayEnv * 1.68) / gateDenominator
                             noiseDecayEnv + sdsGateMix * (gated - noiseDecayEnv)
                         } else noiseDecayEnv
                         tonalRaw = tonal * (0.94 - 0.32 * snappy) * envelope

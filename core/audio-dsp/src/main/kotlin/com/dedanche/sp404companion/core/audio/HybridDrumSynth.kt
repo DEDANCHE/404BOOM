@@ -1022,7 +1022,11 @@ object HybridDrumSynth {
             var patch = if (SynthesisRenderProfile.current.expressive) {
                 val strike = shaped.articulate(style, idx, pairSeed)
                 // Leave the short bass/snare envelope and tuned log drums under style control.
-                val sustain = when (strike.voice) {
+                // Preserve pre-adjustment duration where the reference distance increased.
+                val preserveLength = (target == HybridDrumGenre.BIG_BEAT && strike.voice == DrumVoice.OPEN_HAT) ||
+                    (target == HybridDrumGenre.BOOM_BAP_NY && strike.voice == DrumVoice.CYMBAL) ||
+                    (target == HybridDrumGenre.JUNGLE_BREAK && strike.voice == DrumVoice.CYMBAL)
+                val sustain = if (preserveLength) 1f else when (strike.voice) {
                     DrumVoice.TOM -> if (target == HybridDrumGenre.AMAPIANO_SHATTA) 1f else 1.095f
                     DrumVoice.CYMBAL -> 1.09f
                     DrumVoice.OPEN_HAT, DrumVoice.SHAKER -> 1.045f

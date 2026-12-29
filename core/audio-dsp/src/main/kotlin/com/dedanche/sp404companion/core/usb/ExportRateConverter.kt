@@ -40,7 +40,16 @@ object ExportRateConverter {
             for (ch in 0 until channels) {
                 output[(frame * 2) * channels + ch] = safe(input[frame * channels + ch]).toFloat()
                 var sum = 0.0
-                if (steep) {
+                if (steep && frame >= radius - 1 && frame < frames - radius) {
+                    // Interior FIR windows have no edge extension. Walk both sides in lockstep.
+                    var left = (frame - radius + 1) * channels + ch
+                    var right = (frame + radius) * channels + ch
+                    for (i in 0 until radius) {
+                        sum += (safe(input[left]) + safe(input[right])) * weights[i]
+                        left += channels
+                        right -= channels
+                    }
+                } else if (steep) {
                     for (i in 0 until radius) {
                         val left = (frame + i - radius + 1).coerceAtLeast(0)
                         val right = frame + minOf(radius - i, frames - 1 - frame)

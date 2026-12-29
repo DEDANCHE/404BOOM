@@ -4,8 +4,14 @@ import kotlin.random.Random
 // Standalone JVM probe. Measurements cover the raw generators before kit processing.
 fun main(args: Array<String>) {
     System.setOut(java.io.PrintStream(System.out, true, Charsets.UTF_8))
-    val seed = args.firstOrNull()?.toInt() ?: 404
-    println("engine,genre,pad,voice,t95_ms,attack10_pct,peak,kit_ms,rail_samples,edge,hash,seed")
+    val first = args.firstOrNull()?.toInt() ?: 404
+    val runs = args.getOrNull(1)?.toInt() ?: 1
+    require(runs in 1..100)
+    println("engine,genre,pad,voice,t95_ms,attack10_pct,peak,kit_ms,rail_samples,edge,hash,seed,first_pcm,last_pcm")
+    repeat(runs) { pass -> measureBanks(first + pass) }
+}
+
+private fun measureBanks(seed: Int) {
     fun measure(engine: String, genre: String, render: (Random) -> List<KitPad>) {
         val start = System.nanoTime()
         val pads = render(Random(seed))
@@ -30,7 +36,7 @@ fun main(args: Array<String>) {
             val role = pad.voice?.name ?: pad.malletPatch?.instrument?.name ?: pad.name.replace(',', ' ')
             val rails = x.count { kotlin.math.abs(it.toInt()) >= 32767 }
             val edge = if (x.isEmpty()) 0 else maxOf(kotlin.math.abs(x.first().toInt()), kotlin.math.abs(x.last().toInt()))
-            println("$engine,$genre,${pad.padIndex+1},$role,${end/48.0},${attack*100/energy.coerceAtLeast(1.0)},$peak,$ms,$rails,$edge,${x.contentHashCode()},$seed")
+            println("$engine,$genre,${pad.padIndex+1},$role,${end/48.0},${attack*100/energy.coerceAtLeast(1.0)},$peak,$ms,$rails,$edge,${x.contentHashCode()},$seed,${x.firstOrNull() ?: 0},${x.lastOrNull() ?: 0}")
         }
     }
     for (g in KitFlavor.entries.filter { it.rhythmModel != VaRhythmModel.VA })

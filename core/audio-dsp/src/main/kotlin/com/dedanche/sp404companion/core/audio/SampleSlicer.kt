@@ -99,7 +99,7 @@ object SampleSlicer {
         val sens = sensitivity.coerceIn(0.05f, 0.95f)
         val thresholdMult = 2.6f - sens * 1.45f // ~1.22 (sensitive) .. ~2.53 (strict)
         val noiseFloor = maxFlux * (0.08f - sens * 0.05f).coerceAtLeast(0.015f)
-        val minSpacingHops = (0.065 * sampleRate / hop).roundToInt().coerceAtLeast(2) // >= 65 ms
+        val minSpacingHops = (minimumSpacing(sens) * sampleRate / hop).roundToInt().coerceAtLeast(2)
         val avgWindow = 16 // ~80 ms
 
         data class Candidate(val hopIdx: Int, val strength: Float)
@@ -151,6 +151,10 @@ object SampleSlicer {
         return result.distinct().sorted().toIntArray()
     }
 
+    // The upper sensitivity range admits fast sixteenth notes and flams.
+    private fun minimumSpacing(sensitivity: Float) =
+        .065 - .030 * ((sensitivity.coerceIn(.5f, .95f) - .5f) / .45f)
+
     fun detectBoundaries(
         decoded: DecodedAudio,
         mode: ChopMode = ChopMode.TRANSIENT_AUTO,
@@ -178,7 +182,7 @@ object SampleSlicer {
             ChopMode.EQUAL_8 -> equalGridBoundaries(totalFrames, min(8, maxSliceCount))
             ChopMode.EQUAL_16 -> equalGridBoundaries(totalFrames, min(16, maxSliceCount))
             ChopMode.TRANSIENT_AUTO -> {
-                val spacing = (decoded.sampleRate * 0.065).roundToInt()
+                val spacing = (decoded.sampleRate * minimumSpacing(sensitivity)).roundToInt()
                 val bands = if (focus == "MULTI") listOf("KICK", "SNARE", "HIGH") else listOf(focus)
                 // The detector only retains frame indices, so all six stereo scans can share one buffer.
                 val signal = FloatArray(totalFrames)
@@ -206,14 +210,19 @@ object SampleSlicer {
                 } }
                 val onsets = mutableListOf<Int>()
                 val scored = channelOnsets.distinct().map { frame ->
-                    var peak = 0f
-                    // Candidates are pre-rolled ~2.5 ms, then snapped by up to another 2.5 ms.
-                    val end = min(totalFrames - 1, frame + decoded.sampleRate / 100)
-                    for (k in frame..end) {
-                        val amp = frameAmplitude(decoded.pcmData, high, ch, k)
-                        if (amp > peak) peak = amp
+                    // Favor sustained energy rises over a single noisy sample.
+                    val window = decoded.sampleRate / 80
+                    fun energy(start: Int, end: Int): Double {
+                        var sum = 0.0
+                        for (k in start until end) {
+                            val x = frameAmplitude(decoded.pcmData, high, ch, k)
+                            sum += x * x
+                        }
+                        return sum / (end - start).coerceAtLeast(1)
                     }
-                    frame to peak
+                    val prior = energy(maxOf(0, frame - window), frame)
+                    val attack = energy(frame, min(totalFrames, frame + window))
+                    frame to (attack - .65 * min(prior, attack))
                 }.sortedByDescending { it.second }
                 scored.minOfOrNull { it.first }?.let { onsets.add(it) }
                 for ((frame, _) in scored) {

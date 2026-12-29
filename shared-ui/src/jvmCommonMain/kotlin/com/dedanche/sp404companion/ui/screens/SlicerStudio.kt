@@ -224,6 +224,7 @@ internal fun SlicerStudio(
     }
 
     @Composable fun SliceLevel() {
+        SliceTools(s, audio, ready, accent, bg, { stop() }) { error = it }
         SliceKey(if (s.normalizeSlices) "LEVEL / NORMALIZE EACH" else "LEVEL / KEEP SOURCE",
             accent, bg, ready, s.normalizeSlices, Modifier.fillMaxWidth()) {
             stop()

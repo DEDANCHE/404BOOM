@@ -572,6 +572,16 @@ object VaRhythmKits {
         val voiced = patch.varyVaStrike(slot)
         if (style == null) return voiced
         // Residual duration correction after machine and genre voicing, never on factory banks.
+        // Preserve pre-adjustment duration where the reference distance increased.
+        val preserveLength = (flavor == KitFlavor.TR808_AFROBEATS && center.voice == DrumVoice.OPEN_HAT) ||
+            (flavor == KitFlavor.TR808_BOOM_BAP && center.voice == DrumVoice.OPEN_HAT) ||
+            (flavor == KitFlavor.TR808_ELECTRO_808 && center.voice == DrumVoice.SHAKER) ||
+            (flavor == KitFlavor.TR808_NEO_SOUL && center.voice == DrumVoice.OPEN_HAT) ||
+            (flavor == KitFlavor.TR909_BREAKS && center.voice == DrumVoice.KICK) ||
+            (flavor == KitFlavor.TR909_DISCO_BOOGIE && center.voice == DrumVoice.CLAP) ||
+            (flavor == KitFlavor.TR909_INDUSTRIAL_EBM && center.voice == DrumVoice.CLAP) ||
+            (flavor == KitFlavor.TR909_JERSEY_CLUB && center.voice == DrumVoice.CLOSED_HAT)
+        if (preserveLength) return voiced
         val duration = when (center.voice) {
             KICK -> if (tr909) .96f else .90f
             OPEN_HAT -> if (tr909) 1f else .91f

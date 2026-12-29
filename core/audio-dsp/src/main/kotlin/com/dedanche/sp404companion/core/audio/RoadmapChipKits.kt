@@ -61,6 +61,7 @@ internal fun finishStandaloneChipRender(
 ): ShortArray {
     val master = ExportRateConverter.halfRate(internalPcm, 1)
     checkCancelled()
+    var peak = 0f
     // Remove asymmetric pulse DC bias (e.g. 12.5%/25% duty cycles) across all standalone register chips.
     if (master.isNotEmpty()) {
         val dcAlpha = kotlin.math.exp(-2.0 * kotlin.math.PI * 22.0 / STANDALONE_MASTER_RATE)
@@ -73,12 +74,8 @@ internal fun finishStandaloneChipRender(
             dcPrevX = x
             dcPrevY = y
             master[i] = y.toFloat()
+            peak = maxOf(peak, abs(master[i]))
         }
-    }
-    var peak = 0f
-    for (i in master.indices) {
-        if ((i and 1023) == 0) checkCancelled()
-        peak = maxOf(peak, abs(master[i]))
     }
     if (peak > 0.86f) {
         val scale = 0.86f / peak
@@ -91,6 +88,18 @@ internal fun finishStandaloneChipRender(
         master
     } else {
         ExportRateConverter.halfRate(master, 1)
+    }
+    // Decimation can introduce new peaks. Apply one gain to preserve register dynamics.
+    if (output !== master && peak > .65f) {
+        var maximum = .999f
+        for (i in output.indices) {
+            if ((i and 4095) == 0) checkCancelled()
+            maximum = maxOf(maximum, abs(output[i]))
+        }
+        if (maximum > .999f) {
+            val trim = .999f / maximum
+            for (i in output.indices) output[i] *= trim
+        }
     }
     if (output.isNotEmpty()) {
         val fadeFrames = minOf(output.size / 2, outputRate / 200)

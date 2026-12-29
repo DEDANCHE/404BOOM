@@ -365,9 +365,9 @@ object SynthAudioCommon {
 
             erLpState += erDampAlpha * (high - erLpState)
             erBuf[erIdx] = erLpState
-            val t1 = erBuf[(erIdx - erTap1 + erLen) % erLen]
-            val t2 = erBuf[(erIdx - erTap2 + erLen) % erLen]
-            val t3 = erBuf[(erIdx - erTap3 + erLen) % erLen]
+            val t1 = erBuf[if (erIdx >= erTap1) erIdx - erTap1 else erIdx - erTap1 + erLen]
+            val t2 = erBuf[if (erIdx >= erTap2) erIdx - erTap2 else erIdx - erTap2 + erLen]
+            val t3 = erBuf[if (erIdx >= erTap3) erIdx - erTap3 else erIdx - erTap3 + erLen]
             erIdx = if (erIdx + 1 >= erLen) 0 else erIdx + 1
 
             val roomL = (t1 * 0.55 - t2 * 0.35 + t3 * 0.25) * roomMix
