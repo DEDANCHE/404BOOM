@@ -591,52 +591,13 @@ fun RandomPadGeneratorViewModel.cleanCollectorBanks(
         if (eligible.isEmpty()) {
             return@update if (statusOverride == null) current else current.copy(statusMessage = statusOverride)
         }
-        val originalBanks = current.collectorBanks.ifEmpty { listOf(emptyCollectorBank()) }
-        val updatedBanks = originalBanks.mapIndexed { idx, bank ->
-            if (idx in eligible) emptyCollectorBank() else bank
-        }.toMutableList()
-
-        while (updatedBanks.size > 1 && updatedBanks.last().all { it.isFreeCollectorSlot() }) {
-            updatedBanks.removeAt(updatedBanks.lastIndex)
-        }
-
-        // Preserve queued BatchBankEntry snapshots (deep-copied PCM) while clearing stale bank index refs.
-        val nextQueue = current.batchQueue.mapValues { (_, entry) ->
-            val srcIdx = entry.sourceCollectorBankIndex
-            if (srcIdx != null && (srcIdx in eligible || srcIdx > updatedBanks.lastIndex)) {
-                entry.copy(sourceCollectorBankIndex = null)
-            } else {
-                entry
-            }
-        }.toSortedMap()
-
-        val nextActive = current.activeCollectorBankIndex.coerceIn(0, updatedBanks.lastIndex)
-        clearedBanks = eligible
-        droppedSnapshotKeys = buildSet {
-            for (idx in eligible) if (idx >= 0) add(1000 + idx)
-            for (idx in (updatedBanks.lastIndex + 1)..originalBanks.lastIndex) add(1000 + idx)
-        }
-        val nextDropped = current.lastDroppedCollectorSlots.filterKeys { it !in eligible && it <= updatedBanks.lastIndex }
-        current.copy(
-            collectorBanks = updatedBanks,
-            activeCollectorBankIndex = nextActive,
-            lastDroppedCollectorSlots = nextDropped,
-            batchQueue = nextQueue,
-            bankSnapshotTabsA = current.bankSnapshotTabsA - droppedSnapshotKeys,
-            bankSnapshotTabsB = current.bankSnapshotTabsB - droppedSnapshotKeys,
-            bankSnapshotActiveB = current.bankSnapshotActiveB - droppedSnapshotKeys,
-            statusMessage = statusOverride ?: current.statusMessage
-        )
+        val outcome = CollectorBankStore.compactClearedBanks(current, eligible, statusOverride)
+        clearedBanks = outcome.clearedBanks
+        droppedSnapshotKeys = outcome.droppedSnapshotKeys
+        outcome.state
     }
-    if (droppedSnapshotKeys.isNotEmpty()) {
-        synchronized(padUndoLock) {
-            droppedSnapshotKeys.forEach { key ->
-                bankSnapshots.remove(key)
-                bankAbShowingB.remove(key)
-            }
-        }
-    }
-    clearedBanks.forEach { bankIdx -> clearPadUndoForTab(20, bankIdx) }
+    padHistory.removeBankSnapshots(droppedSnapshotKeys)
+    clearedBanks.forEach { bankIdx -> clearPadUndoForTab(EngineTab.COLLECTOR_TAB_ID, bankIdx) }
     persistAsync()
 }
 

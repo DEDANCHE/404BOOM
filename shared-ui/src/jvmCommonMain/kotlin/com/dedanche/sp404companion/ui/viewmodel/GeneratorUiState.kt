@@ -473,7 +473,9 @@ data class GeneratorUiState(
         get() = activeUndoKey in padAbOriginalKeys
 
     val activeBankSnapshotKey: Int
-        get() = if (activeTab == 20) 1000 + activeCollectorBankIndex.coerceAtLeast(0) else activeTab
+        get() = if (activeTab == EngineTab.COLLECTOR_TAB_ID) {
+            CollectorBankStore.snapshotKeyForBank(activeCollectorBankIndex)
+        } else activeTab
 
     val hasBankSnapshotA: Boolean
         get() = activeBankSnapshotKey in bankSnapshotTabsA
@@ -568,93 +570,25 @@ data class GeneratorUiState(
     }
     val activeBpm: Int
         get() = activeChop?.bpm ?: grooveBpmOverride ?: when (activeTab) {
-            1 -> resolved808Genre.suggestedBpm()
-            2 -> resolvedFmGenre.suggestedBpm()
-            3 -> resolvedHybridGenre.suggestedBpm()
-            4 -> resolvedChipGenre.suggestedBpm()
-            5 -> resolvedAdditiveGenre.suggestedBpm()
-            7 -> resolvedPercGenre.suggestedBpm()
-            DrumHitBank.BASS_DRUM.tab -> DrumHitBank.BPM
-            DrumHitBank.SNARE_DRUM.tab -> DrumHitBank.BPM
-            DrumHitBank.COWBELL.tab -> DrumHitBank.BPM
-            DrumHitBank.HI_HAT.tab -> DrumHitBank.BPM
-            DrumHitBank.HANDCLAP.tab -> DrumHitBank.BPM
-            12 -> resolvedMembraneGenre.suggestedBpm()
-            17 -> resolvedAfricanPercGenre.suggestedBpm()
-            18 -> resolvedAsianPercGenre.suggestedBpm()
-            MalletBarSynth.TAB -> resolvedMalletGenre.suggestedBpm()
-            VintageDrumSynth.TAB -> resolvedVintageDrumGenre.suggestedBpm()
-            20 -> 120
-            else -> resolvedDrumGenre.suggestedBpm()
+            EngineTab.COLLECTOR_TAB_ID -> 120
+            else -> (EngineTab.fromTabId(activeTab) ?: EngineTab.VA).suggestedBpm(this)
         }
 
     val isEngineTab: Boolean get() = activeTab in RandomPadGeneratorViewModel.VALID_ENGINE_TABS
 
     fun padsForTab(tab: Int): List<PadSlotUi> = when (tab) {
-        1 -> sub808Pads
-        2 -> fmPads
-        3 -> modalPads
-        4 -> chipPads
-        5 -> additivePads
-        7 -> percPads
-        DrumHitBank.BASS_DRUM.tab -> bassDrumPads
-        DrumHitBank.SNARE_DRUM.tab -> snareDrumPads
-        DrumHitBank.COWBELL.tab -> cowbellAgogoPads
-        DrumHitBank.HI_HAT.tab -> hiHatPads
-        DrumHitBank.HANDCLAP.tab -> handclapPads
-        12 -> membranePads
-        17 -> africanPercPads
-        18 -> asianPercPads
-        MalletBarSynth.TAB -> malletPads
-        VintageDrumSynth.TAB -> vintageDrumPads
-        20 -> currentCollectorBank
+        EngineTab.COLLECTOR_TAB_ID -> currentCollectorBank
         EngineTab.TR_XS_TAB_ID, EngineTab.SLICER_TAB_ID -> emptyList()
-        else -> drumPads
+        else -> (EngineTab.fromTabId(tab) ?: EngineTab.VA).padsIn(this)
     }
 
     val activePads: List<PadSlotUi>
         get() = padsForTab(activeTab)
     val canPrevActive: Boolean
-        get() = when (activeTab) {
-            1 -> canPrev808Kit
-            2 -> canPrevFmKit
-            3 -> canPrevModalKit
-            4 -> canPrevChipKit
-            5 -> canPrevAdditiveKit
-            7 -> canPrevPercKit
-            DrumHitBank.BASS_DRUM.tab -> canPrevBassDrumKit
-            DrumHitBank.SNARE_DRUM.tab -> canPrevSnareDrumKit
-            DrumHitBank.COWBELL.tab -> canPrevCowbellAgogoKit
-            DrumHitBank.HI_HAT.tab -> canPrevHiHatKit
-            DrumHitBank.HANDCLAP.tab -> canPrevHandclapKit
-            12 -> canPrevMembraneKit
-            17 -> canPrevAfricanPercKit
-            18 -> canPrevAsianPercKit
-            MalletBarSynth.TAB -> canPrevMalletKit
-            VintageDrumSynth.TAB -> canPrevVintageDrumKit
-            20 -> false
-            else -> canPrevDrumKit
-        }
+        get() = if (activeTab == EngineTab.COLLECTOR_TAB_ID) false
+        else (EngineTab.fromTabId(activeTab) ?: EngineTab.VA).canPrevIn(this)
     val canNextActive: Boolean
-        get() = when (activeTab) {
-            1 -> canNext808Kit
-            2 -> canNextFmKit
-            3 -> canNextModalKit
-            4 -> canNextChipKit
-            5 -> canNextAdditiveKit
-            7 -> canNextPercKit
-            DrumHitBank.BASS_DRUM.tab -> canNextBassDrumKit
-            DrumHitBank.SNARE_DRUM.tab -> canNextSnareDrumKit
-            DrumHitBank.COWBELL.tab -> canNextCowbellAgogoKit
-            DrumHitBank.HI_HAT.tab -> canNextHiHatKit
-            DrumHitBank.HANDCLAP.tab -> canNextHandclapKit
-            12 -> canNextMembraneKit
-            17 -> canNextAfricanPercKit
-            18 -> canNextAsianPercKit
-            MalletBarSynth.TAB -> canNextMalletKit
-            VintageDrumSynth.TAB -> canNextVintageDrumKit
-            20 -> false
-            else -> canNextDrumKit
-        }
+        get() = if (activeTab == EngineTab.COLLECTOR_TAB_ID) false
+        else (EngineTab.fromTabId(activeTab) ?: EngineTab.VA).canNextIn(this)
 }
 

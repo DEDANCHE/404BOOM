@@ -19,32 +19,12 @@ private const val MAX_PAD_UNDO_DEPTH = 10
 fun RandomPadGeneratorViewModel.clearPadUndoForTab(
     tab: Int, collectorBankIdx: Int? = null, padIdx: Int? = null, replaced: Set<Int>? = null
 ) {
-    val matches: (PadUndoKey) -> Boolean = { k ->
-        k.tab == tab &&
-            (collectorBankIdx == null || k.collectorBankIndex == collectorBankIdx) &&
-            (padIdx == null || k.padIndex == padIdx) &&
-            (replaced == null || k.padIndex in replaced)
-    }
-    val snapshot = synchronized(padUndoLock) {
-        val removedOrig = padUndoOriginals.keys.removeAll(matches)
-        val removedStack = padUndoStacks.keys.removeAll(matches)
-        val removedRedo = padRedoStacks.keys.removeAll(matches)
-        val removedAb = padAbEdited.keys.removeAll(matches)
-        if (removedOrig || removedStack || removedRedo || removedAb) {
-            Triple(
-                (padUndoOriginals.keys + padUndoStacks.keys).toSet(),
-                padRedoStacks.keys.toSet(),
-                padAbEdited.keys.toSet()
-            )
-        } else {
-            null
-        }
-    } ?: return
+    val snapshot = padHistory.clearForTab(tab, collectorBankIdx, padIdx, replaced) ?: return
     _state.update {
         it.copy(
-            padUndoKeys = snapshot.first,
-            padRedoKeys = snapshot.second,
-            padAbOriginalKeys = snapshot.third
+            padUndoKeys = snapshot.undoKeys,
+            padRedoKeys = snapshot.redoKeys,
+            padAbOriginalKeys = snapshot.abKeys
         )
     }
 }
@@ -54,91 +34,47 @@ fun RandomPadGeneratorViewModel.toggleSelectedPadAB() {
     val snap = _state.value
     if (!isPadGridTab(snap.activeTab)) return
     val tab = snap.activeTab
-    val collectorBankIdx = if (tab == 20) snap.activeCollectorBankIndex else -1
+    val collectorBankIdx = if (tab == EngineTab.COLLECTOR_TAB_ID) snap.activeCollectorBankIndex else -1
     val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
-    val key = PadUndoKey(tab, collectorBankIdx, padIdx)
     val currentSlot = snap.activePads.getOrNull(padIdx) ?: return
     tweakJob?.cancel()
-    val (targetPad, msg, abKeysSnapshot, prevAbEntry) = synchronized(padUndoLock) {
-        val orig = padUndoOriginals[key] ?: return
-        val currentlyComparingA = key in padAbEdited
-        if (currentlyComparingA) {
-            val removed = padAbEdited.remove(key) ?: return
-            Quad(removed, "A/B [B: EDITED] PAD %02d".format(Locale.ROOT, padIdx + 1), padAbEdited.keys.toSet(), removed)
-        } else {
-            val saved = currentSlot.kitPad.deepCopyAudio()
-            padAbEdited[key] = saved
-            Quad(orig.deepCopyAudio(), "A/B [A: ORIGINAL] PAD %02d".format(Locale.ROOT, padIdx + 1), padAbEdited.keys.toSet(), null)
-        }
-    }
+    val plan = padHistory.prepareAbToggle(tab, collectorBankIdx, padIdx, currentSlot.kitPad) ?: return
     val applied = commitSinglePadEdit(
-        tab, collectorBankIdx, padIdx, currentSlot, targetPad, msg,
+        tab, collectorBankIdx, padIdx, currentSlot, plan.targetPad, plan.message,
         recordUndo = false,
-        padAbKeysOverride = abKeysSnapshot
+        padAbKeysOverride = plan.abKeys
     )
     if (applied) {
-        previewPlayer.playPad(targetPad)
+        previewPlayer.playPad(plan.targetPad)
     } else {
-        synchronized(padUndoLock) {
-            if (prevAbEntry != null) padAbEdited[key] = prevAbEntry else padAbEdited.remove(key)
-        }
+        padHistory.rollbackAbToggle(plan)
     }
 }
-
-private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
 /** Restores the selected pad to its previous snapshot (multi-level stack, up to 10 steps) and pushes current to Redo. */
 fun RandomPadGeneratorViewModel.undoSelectedPadEdit() {
     val snap = _state.value
     if (!isPadGridTab(snap.activeTab)) return
     val tab = snap.activeTab
-    val collectorBankIdx = if (tab == 20) snap.activeCollectorBankIndex else -1
+    val collectorBankIdx = if (tab == EngineTab.COLLECTOR_TAB_ID) snap.activeCollectorBankIndex else -1
     val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
-    val key = PadUndoKey(tab, collectorBankIdx, padIdx)
     val currentSlot = snap.activePads.getOrNull(padIdx) ?: return
     tweakJob?.cancel()
-    val (prevPad, prevOrig, prevAb, undoSnapshot, redoSnapshot, abSnapshot) = synchronized(padUndoLock) {
-        val stack = padUndoStacks[key]
-        val popped = if (stack != null && stack.isNotEmpty()) stack.removeLast() else null
-        val orig = padUndoOriginals[key]
-        val target = popped ?: orig ?: return
-        if (stack != null && stack.isEmpty()) {
-            padUndoStacks.remove(key)
-            padUndoOriginals.remove(key)
-        } else if (popped == null) {
-            padUndoOriginals.remove(key)
-        }
-        val redoStack = padRedoStacks.getOrPut(key) { ArrayDeque() }
-        if (redoStack.size >= MAX_PAD_UNDO_DEPTH) redoStack.removeFirst()
-        redoStack.addLast(currentSlot.kitPad.deepCopyAudio())
-        val removedAb = padAbEdited.remove(key)
-        Sextuple(
-            target, orig, removedAb,
-            (padUndoOriginals.keys + padUndoStacks.keys).toSet(),
-            padRedoStacks.keys.toSet(),
-            padAbEdited.keys.toSet()
-        )
-    }
-    val restored = prevPad.deepCopyAudio()
+    val plan = padHistory.prepareUndo(tab, collectorBankIdx, padIdx, currentSlot.kitPad) ?: return
+    val restored = plan.targetPad.deepCopyAudio()
     val msg = "UNDO PAD %02d: %s".format(Locale.ROOT, padIdx + 1, restored.name.uppercase(Locale.ROOT))
     val applied = commitSinglePadEdit(
         tab, collectorBankIdx, padIdx, currentSlot, restored, msg,
         recordUndo = false,
-        padUndoKeysOverride = undoSnapshot,
-        padAbKeysOverride = abSnapshot
+        padUndoKeysOverride = plan.keys.undoKeys,
+        padAbKeysOverride = plan.keys.abKeys
     )
     if (applied) {
-        _state.update { it.copy(padRedoKeys = redoSnapshot) }
+        _state.update { it.copy(padRedoKeys = plan.keys.redoKeys) }
         previewPlayer.playPad(restored)
         persistAsync()
     } else {
-        synchronized(padUndoLock) {
-            padRedoStacks[key]?.let { rs -> if (rs.isNotEmpty()) rs.removeLast(); if (rs.isEmpty()) padRedoStacks.remove(key) }
-            val stack = padUndoStacks.getOrPut(key) { ArrayDeque() }
-            stack.addLast(prevPad)
-            if (prevOrig != null) padUndoOriginals[key] = prevOrig
-            if (prevAb != null) padAbEdited[key] = prevAb
-        }
+        padHistory.rollbackUndo(plan)
     }
 }
 
@@ -147,64 +83,34 @@ fun RandomPadGeneratorViewModel.redoSelectedPadEdit() {
     val snap = _state.value
     if (!isPadGridTab(snap.activeTab)) return
     val tab = snap.activeTab
-    val collectorBankIdx = if (tab == 20) snap.activeCollectorBankIndex else -1
+    val collectorBankIdx = if (tab == EngineTab.COLLECTOR_TAB_ID) snap.activeCollectorBankIndex else -1
     val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
-    val key = PadUndoKey(tab, collectorBankIdx, padIdx)
     val currentSlot = snap.activePads.getOrNull(padIdx) ?: return
     tweakJob?.cancel()
-    val (redoTarget, undoSnapshot, redoSnapshot, abSnapshot) = synchronized(padUndoLock) {
-        val redoStack = padRedoStacks[key] ?: return
-        if (redoStack.isEmpty()) return
-        val nextPad = redoStack.removeLast()
-        if (redoStack.isEmpty()) padRedoStacks.remove(key)
-        val undoStack = padUndoStacks.getOrPut(key) { ArrayDeque() }
-        if (undoStack.size >= MAX_PAD_UNDO_DEPTH) undoStack.removeFirst()
-        undoStack.addLast(currentSlot.kitPad.deepCopyAudio())
-        if (key !in padUndoOriginals) padUndoOriginals[key] = currentSlot.kitPad.deepCopyAudio()
-        padAbEdited.remove(key)
-        Quad(
-            nextPad,
-            (padUndoOriginals.keys + padUndoStacks.keys).toSet(),
-            padRedoStacks.keys.toSet(),
-            padAbEdited.keys.toSet()
-        )
-    }
-    val restored = redoTarget.deepCopyAudio()
+    val plan = padHistory.prepareRedo(tab, collectorBankIdx, padIdx, currentSlot.kitPad) ?: return
+    val restored = plan.targetPad.deepCopyAudio()
     val msg = "REDO PAD %02d: %s".format(Locale.ROOT, padIdx + 1, restored.name.uppercase(Locale.ROOT))
     val applied = commitSinglePadEdit(
         tab, collectorBankIdx, padIdx, currentSlot, restored, msg,
         recordUndo = false,
-        padUndoKeysOverride = undoSnapshot,
-        padAbKeysOverride = abSnapshot
+        padUndoKeysOverride = plan.keys.undoKeys,
+        padAbKeysOverride = plan.keys.abKeys
     )
     if (applied) {
-        _state.update { it.copy(padRedoKeys = redoSnapshot) }
+        _state.update { it.copy(padRedoKeys = plan.keys.redoKeys) }
         previewPlayer.playPad(restored)
         persistAsync()
     } else {
-        synchronized(padUndoLock) {
-            padUndoStacks[key]?.let { us -> if (us.isNotEmpty()) us.removeLast(); if (us.isEmpty()) padUndoStacks.remove(key) }
-            val redoStack = padRedoStacks.getOrPut(key) { ArrayDeque() }
-            redoStack.addLast(redoTarget)
-        }
+        padHistory.rollbackRedo(plan)
     }
 }
-
-private data class Sextuple<A, B, C, D, E, F>(
-    val a: A, val b: B, val c: C, val d: D, val e: E, val f: F
-)
 
 /** Saves the active tab's 16 pads into whole-bank Snapshot A or B. */
 fun RandomPadGeneratorViewModel.saveBankSnapshot(isSlotB: Boolean) {
     val snap = _state.value
     if (!isPadGridTab(snap.activeTab)) return
-    val tab = snap.activeTab
     val key = snap.activeBankSnapshotKey
-    val copy = snap.activePads.map { it.copy(kitPad = it.kitPad.deepCopyAudio()) }
-    synchronized(padUndoLock) {
-        val (a, b) = bankSnapshots[key] ?: (null to null)
-        bankSnapshots[key] = if (isSlotB) a to copy else copy to b
-    }
+    padHistory.saveBankSnapshot(key, isSlotB, snap.activePads)
     val slotLabel = if (isSlotB) "B" else "A"
     _state.update {
         it.copy(
@@ -221,22 +127,19 @@ fun RandomPadGeneratorViewModel.recallBankSnapshot(isSlotB: Boolean): Boolean {
     if (snap.isExporting || !isPadGridTab(snap.activeTab)) return false
     val tab = snap.activeTab
     val key = snap.activeBankSnapshotKey
-    if (tab == 20) {
+    if (tab == EngineTab.COLLECTOR_TAB_ID) {
         collectorGrowthError()?.let { msg ->
             _state.update { it.copy(statusMessage = msg) }
             return false
         }
     }
-    val target = synchronized(padUndoLock) {
-        val pair = bankSnapshots[key] ?: return@synchronized null
-        if (isSlotB) pair.second else pair.first
-    } ?: run {
+    val target = padHistory.getBankSnapshot(key, isSlotB) ?: run {
         val slotLabel = if (isSlotB) "B" else "A"
         _state.update { it.copy(statusMessage = "BANK SNAPSHOT [$slotLabel] EMPTY") }
         return false
     }
     if (tab == 3 && !acceptsBankPads(tab, target)) return false
-    if (tab == 20 && target.any { it.collectorRecovery != null || it.collectorMemoryDeferred }) {
+    if (tab == EngineTab.COLLECTOR_TAB_ID && CollectorBankStore.hasProtectedOrDeferred(target)) {
         _state.update { it.copy(statusMessage = "ERR: PROTECTED OR DEFERRED COLLECTOR PAD") }
         return false
     }
@@ -252,48 +155,26 @@ fun RandomPadGeneratorViewModel.recallBankSnapshot(isSlotB: Boolean): Boolean {
         if (st.isExporting || st.activeTab != tab || st.activeBankSnapshotKey != key) return@update st
         val nextActiveB = if (isSlotB) st.bankSnapshotActiveB + key else st.bankSnapshotActiveB - key
         val base = st.copy(bankSnapshotActiveB = nextActiveB)
-        val next = when (tab) {
-            0 -> base.copy(drumPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            1 -> base.copy(sub808Pads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            2 -> base.copy(fmPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            3 -> base.copy(modalPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            4 -> base.copy(chipPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            5 -> base.copy(additivePads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            7 -> base.copy(percPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            DrumHitBank.BASS_DRUM.tab -> base.copy(bassDrumPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            DrumHitBank.SNARE_DRUM.tab -> base.copy(snareDrumPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            DrumHitBank.COWBELL.tab -> base.copy(cowbellAgogoPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            DrumHitBank.HI_HAT.tab -> base.copy(hiHatPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            DrumHitBank.HANDCLAP.tab -> base.copy(handclapPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            12 -> base.copy(membranePads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            17 -> base.copy(africanPercPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            18 -> base.copy(asianPercPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            MalletBarSynth.TAB -> base.copy(malletPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            VintageDrumSynth.TAB -> base.copy(vintageDrumPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
-            20 -> {
-                val banks = base.collectorBanks.toMutableList()
-                val idx = base.activeCollectorBankIndex.coerceIn(0, banks.lastIndex.coerceAtLeast(0))
-                if (idx !in banks.indices) return@update st
-                if (banks[idx].any { it.collectorRecovery != null || it.collectorMemoryDeferred }) {
-                    return@update st.copy(statusMessage = "ERR: PROTECTED OR DEFERRED COLLECTOR PAD")
-                }
-                banks[idx] = restored
-                val candidate = base.withCollectorAudio(banks, "RECALLED BANK [$slotLabel]")
-                if (candidate.collectorBanks === base.collectorBanks) {
-                    return@update st.copy(statusMessage = candidate.statusMessage)
-                }
-                appliedCollectorIdx = idx
-                candidate
-            }
-            else -> return@update st
+        if (tab == EngineTab.COLLECTOR_TAB_ID) {
+            val outcome = CollectorBankStore.applyBankRecall(
+                original = st,
+                withPendingFlag = base,
+                restored = restored,
+                slotLabel = slotLabel,
+                applyCollectorAudio = { targetState, banks, msg -> targetState.withCollectorAudio(banks, msg) }
+            )
+            applied = outcome.applied
+            appliedCollectorIdx = outcome.bankIndex
+            outcome.state
+        } else {
+            applied = true
+            base.withEnginePads(tab, restored, "RECALLED BANK [$slotLabel]")
         }
-        applied = true
-        next
     }
     if (!applied) return false
-    if (tab == 20) clearPadUndoForTab(tab, appliedCollectorIdx) else clearPadUndoForTab(tab)
-    synchronized(padUndoLock) { bankAbShowingB[key] = isSlotB }
-    if (tab != 20) updateHistoryForTab(tab, restored)
+    if (tab == EngineTab.COLLECTOR_TAB_ID) clearPadUndoForTab(tab, appliedCollectorIdx) else clearPadUndoForTab(tab)
+    padHistory.setBankShowingB(key, isSlotB)
+    if (tab != EngineTab.COLLECTOR_TAB_ID) updateHistoryForTab(tab, restored)
     persistAsync()
     return true
 }
@@ -301,14 +182,7 @@ fun RandomPadGeneratorViewModel.recallBankSnapshot(isSlotB: Boolean): Boolean {
 /** Toggles between whole-bank Snapshot A and Snapshot B on the active tab (recalling the sole slot if only one exists). */
 fun RandomPadGeneratorViewModel.toggleBankAB() {
     val key = _state.value.activeBankSnapshotKey
-    val nextIsB = synchronized(padUndoLock) {
-        val pair = bankSnapshots[key] ?: return@synchronized !(bankAbShowingB[key] ?: false)
-        when {
-            pair.first != null && pair.second == null -> false
-            pair.first == null && pair.second != null -> true
-            else -> !(bankAbShowingB[key] ?: false)
-        }
-    }
+    val nextIsB = padHistory.nextBankAbIsB(key)
     recallBankSnapshot(nextIsB)
 }
 
@@ -379,32 +253,15 @@ private fun RandomPadGeneratorViewModel.commitSinglePadEdit(
         val updatedPads = curPads.toMutableList().apply {
             this[padIdx] = this[padIdx].copy(kitPad = newPad)
         }
-        val next = when (tab) {
-            1 -> st.copy(sub808Pads = updatedPads, statusMessage = statusMessage)
-            2 -> st.copy(fmPads = updatedPads, statusMessage = statusMessage)
-            3 -> st.copy(modalPads = updatedPads, statusMessage = statusMessage)
-            4 -> st.copy(chipPads = updatedPads, statusMessage = statusMessage)
-            5 -> st.copy(additivePads = updatedPads, statusMessage = statusMessage)
-            7 -> st.copy(percPads = updatedPads, statusMessage = statusMessage)
-            DrumHitBank.BASS_DRUM.tab -> st.copy(bassDrumPads = updatedPads, statusMessage = statusMessage)
-            DrumHitBank.SNARE_DRUM.tab -> st.copy(snareDrumPads = updatedPads, statusMessage = statusMessage)
-            DrumHitBank.COWBELL.tab -> st.copy(cowbellAgogoPads = updatedPads, statusMessage = statusMessage)
-            DrumHitBank.HI_HAT.tab -> st.copy(hiHatPads = updatedPads, statusMessage = statusMessage)
-            DrumHitBank.HANDCLAP.tab -> st.copy(handclapPads = updatedPads, statusMessage = statusMessage)
-            12 -> st.copy(membranePads = updatedPads, statusMessage = statusMessage)
-            17 -> st.copy(africanPercPads = updatedPads, statusMessage = statusMessage)
-            18 -> st.copy(asianPercPads = updatedPads, statusMessage = statusMessage)
-            MalletBarSynth.TAB -> st.copy(malletPads = updatedPads, statusMessage = statusMessage)
-            VintageDrumSynth.TAB -> st.copy(vintageDrumPads = updatedPads, statusMessage = statusMessage)
-            20 -> {
-                val banks = st.collectorBanks.toMutableList()
-                if (collectorBankIdx !in banks.indices) return@update st
-                banks[collectorBankIdx] = updatedPads
-                val candidate = st.withCollectorAudio(banks, statusMessage)
-                if (candidate.collectorBanks === st.collectorBanks) return@update candidate
-                candidate
-            }
-            else -> st.copy(drumPads = updatedPads, statusMessage = statusMessage)
+        val next = if (tab == EngineTab.COLLECTOR_TAB_ID) {
+            val banks = st.collectorBanks.toMutableList()
+            if (collectorBankIdx !in banks.indices) return@update st
+            banks[collectorBankIdx] = updatedPads
+            val candidate = st.withCollectorAudio(banks, statusMessage)
+            if (candidate.collectorBanks === st.collectorBanks) return@update candidate
+            candidate
+        } else {
+            st.withEnginePads(tab, updatedPads, statusMessage)
         }.let { updated ->
             if (padUndoKeysOverride != null || padAbKeysOverride != null) {
                 updated.copy(
@@ -416,35 +273,18 @@ private fun RandomPadGeneratorViewModel.commitSinglePadEdit(
             }
         }
         applied = true
-        if (tab != 20) updatedListForHistory = updatedPads
+        if (tab != EngineTab.COLLECTOR_TAB_ID) updatedListForHistory = updatedPads
         next
     }
     if (applied && recordUndo) {
         val prev = previousPadForUndo
         if (prev != null && prev.pcm.isNotEmpty()) {
-            val undoBankIdx = if (tab == 20) collectorBankIdx else -1
-            val key = PadUndoKey(tab, undoBankIdx, padIdx)
-            val (undoKeys, redoKeys, abKeys) = synchronized(padUndoLock) {
-                val copy = prev.deepCopyAudio()
-                if (key !in padUndoOriginals) {
-                    padUndoOriginals[key] = copy
-                }
-                val stack = padUndoStacks.getOrPut(key) { ArrayDeque() }
-                if (stack.size >= MAX_PAD_UNDO_DEPTH) stack.removeFirst()
-                stack.addLast(copy)
-                padRedoStacks.remove(key)
-                padAbEdited.remove(key)
-                Triple(
-                    (padUndoOriginals.keys + padUndoStacks.keys).toSet(),
-                    padRedoStacks.keys.toSet(),
-                    padAbEdited.keys.toSet()
-                )
-            }
+            val keys = padHistory.recordEdit(tab, collectorBankIdx, padIdx, prev)
             _state.update {
                 it.copy(
-                    padUndoKeys = undoKeys,
-                    padRedoKeys = redoKeys,
-                    padAbOriginalKeys = abKeys
+                    padUndoKeys = keys.undoKeys,
+                    padRedoKeys = keys.redoKeys,
+                    padAbOriginalKeys = keys.abKeys
                 )
             }
         }

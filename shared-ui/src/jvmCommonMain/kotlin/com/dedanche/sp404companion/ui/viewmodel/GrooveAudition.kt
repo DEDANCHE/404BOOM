@@ -10,11 +10,8 @@ class GrooveAudition(private val source: KitPad, private val temporary: KitPad) 
 internal fun RandomPadGeneratorViewModel.comparePair(state: GeneratorUiState): Pair<KitPad, KitPad>? {
     val index = state.selectedPadIndex
     val current = state.activePads.getOrNull(index)?.kitPad ?: return null
-    val key = PadUndoKey(state.activeTab, if (state.isPadsTab) state.activeCollectorBankIndex else -1, index)
-    return synchronized(padUndoLock) {
-        val original = padUndoOriginals[key] ?: return null
-        original to (padAbEdited[key] ?: current)
-    }
+    val bankIdx = if (state.isPadsTab) state.activeCollectorBankIndex else -1
+    return padHistory.comparePair(state.activeTab, bankIdx, index, current)
 }
 
 internal fun RandomPadGeneratorViewModel.audition(source: KitPad, replacement: KitPad?) {

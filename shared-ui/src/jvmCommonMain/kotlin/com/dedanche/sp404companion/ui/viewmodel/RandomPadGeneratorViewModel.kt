@@ -229,8 +229,7 @@ class RandomPadGeneratorViewModel(
     }
 
     private fun isTuningRerollTab(tab: Int): Boolean =
-        tab in VALID_ENGINE_TABS &&
-            tab != VintageDrumSynth.TAB
+        EngineTab.fromTabId(tab)?.supportsTuningReroll == true
 
     var tabRestoreWaitJob: Job? = null
     val reshapeJobs = mutableMapOf<Int, Job>()
@@ -1232,26 +1231,9 @@ class RandomPadGeneratorViewModel(
         return started
     }
 
-    fun padsForTab(st: GeneratorUiState, tab: Int, collectorBankIdx: Int = st.activeCollectorBankIndex): List<PadSlotUi> = when (tab) {
-        1 -> st.sub808Pads
-        2 -> st.fmPads
-        3 -> st.modalPads
-        4 -> st.chipPads
-        5 -> st.additivePads
-        7 -> st.percPads
-        DrumHitBank.BASS_DRUM.tab -> st.bassDrumPads
-        DrumHitBank.SNARE_DRUM.tab -> st.snareDrumPads
-        DrumHitBank.COWBELL.tab -> st.cowbellAgogoPads
-        DrumHitBank.HI_HAT.tab -> st.hiHatPads
-        DrumHitBank.HANDCLAP.tab -> st.handclapPads
-        12 -> st.membranePads
-        17 -> st.africanPercPads
-        18 -> st.asianPercPads
-        MalletBarSynth.TAB -> st.malletPads
-        VintageDrumSynth.TAB -> st.vintageDrumPads
-        20 -> st.collectorBanks.getOrNull(collectorBankIdx) ?: emptyList()
-        else -> st.drumPads
-    }
+    fun padsForTab(st: GeneratorUiState, tab: Int, collectorBankIdx: Int = st.activeCollectorBankIndex): List<PadSlotUi> =
+        if (tab == EngineTab.COLLECTOR_TAB_ID) st.collectorBanks.getOrNull(collectorBankIdx) ?: emptyList()
+        else (EngineTab.fromTabId(tab) ?: EngineTab.VA).padsIn(st)
 
     fun updateHistoryForTab(tab: Int, pads: List<PadSlotUi>) {
         if (tab == 20) return
@@ -1276,13 +1258,7 @@ class RandomPadGeneratorViewModel(
         }
     }
 
-    val padUndoLock = Any()
-    val padUndoOriginals = HashMap<PadUndoKey, KitPad>()
-    val padUndoStacks = HashMap<PadUndoKey, ArrayDeque<KitPad>>()
-    val padRedoStacks = HashMap<PadUndoKey, ArrayDeque<KitPad>>()
-    val padAbEdited = HashMap<PadUndoKey, KitPad>()
-    val bankSnapshots = HashMap<Int, Pair<List<PadSlotUi>?, List<PadSlotUi>?>>()
-    var bankAbShowingB = HashMap<Int, Boolean>()
+    internal val padHistory = PadHistoryStore()
 
 
     // === DELEGATED ROLLING, VAULT, EXPORT, COLLECTOR & GROOVE API ===

@@ -85,50 +85,15 @@ fun RandomPadGeneratorViewModel.replaceAllTabPads(tab: Int, pads: List<PadSlotUi
     cancelRollForTab(tab)
     tweakJob?.cancel()
     clearPadUndoForTab(tab)
-    if (tab != 20) when (tab) {
-        1 -> sub808History.updateCurrentPads(pads)
-        2 -> fmHistory.updateCurrentPads(pads)
-        3 -> modalHistory.updateCurrentPads(pads)
-        4 -> chipHistory.updateCurrentPads(pads)
-        5 -> additiveHistory.updateCurrentPads(pads)
-        7 -> percHistory.updateCurrentPads(pads)
-        DrumHitBank.BASS_DRUM.tab -> bassDrumHistory.updateCurrentPads(pads)
-        DrumHitBank.SNARE_DRUM.tab -> snareDrumHistory.updateCurrentPads(pads)
-        DrumHitBank.COWBELL.tab -> cowbellAgogoHistory.updateCurrentPads(pads)
-        DrumHitBank.HI_HAT.tab -> hiHatHistory.updateCurrentPads(pads)
-        DrumHitBank.HANDCLAP.tab -> handclapHistory.updateCurrentPads(pads)
-        12 -> membraneHistory.updateCurrentPads(pads)
-        17 -> africanPercHistory.updateCurrentPads(pads)
-        18 -> asianPercHistory.updateCurrentPads(pads)
-        MalletBarSynth.TAB -> malletHistory.updateCurrentPads(pads)
-        VintageDrumSynth.TAB -> vintageDrumHistory.updateCurrentPads(pads)
-        else -> drumHistory.updateCurrentPads(pads)
-    }
+    if (tab != EngineTab.COLLECTOR_TAB_ID) updateHistoryForTab(tab, pads)
     _state.update { cur ->
-        when (tab) {
-            1 -> cur.copy(sub808Pads = pads, statusMessage = msg)
-            2 -> cur.copy(fmPads = pads, statusMessage = msg)
-            3 -> cur.copy(modalPads = pads, statusMessage = msg)
-            4 -> cur.copy(chipPads = pads, statusMessage = msg)
-            5 -> cur.copy(additivePads = pads, statusMessage = msg)
-            7 -> cur.copy(percPads = pads, statusMessage = msg)
-            DrumHitBank.BASS_DRUM.tab -> cur.copy(bassDrumPads = pads, statusMessage = msg)
-            DrumHitBank.SNARE_DRUM.tab -> cur.copy(snareDrumPads = pads, statusMessage = msg)
-            DrumHitBank.COWBELL.tab -> cur.copy(cowbellAgogoPads = pads, statusMessage = msg)
-            DrumHitBank.HI_HAT.tab -> cur.copy(hiHatPads = pads, statusMessage = msg)
-            DrumHitBank.HANDCLAP.tab -> cur.copy(handclapPads = pads, statusMessage = msg)
-            12 -> cur.copy(membranePads = pads, statusMessage = msg)
-            17 -> cur.copy(africanPercPads = pads, statusMessage = msg)
-            18 -> cur.copy(asianPercPads = pads, statusMessage = msg)
-            MalletBarSynth.TAB -> cur.copy(malletPads = pads, statusMessage = msg)
-            VintageDrumSynth.TAB -> cur.copy(vintageDrumPads = pads, statusMessage = msg)
-            20 -> {
-                val banks = cur.collectorBanks.toMutableList()
-                val idx = cur.activeCollectorBankIndex.coerceIn(0, (banks.size - 1).coerceAtLeast(0))
-                if (idx < banks.size) banks[idx] = pads
-                cur.withCollectorAudio(banks, msg)
-            }
-            else -> cur.copy(drumPads = pads, statusMessage = msg)
+        if (tab == EngineTab.COLLECTOR_TAB_ID) {
+            val banks = cur.collectorBanks.toMutableList()
+            val idx = cur.activeCollectorBankIndex.coerceIn(0, (banks.size - 1).coerceAtLeast(0))
+            if (idx < banks.size) banks[idx] = pads
+            cur.withCollectorAudio(banks, msg)
+        } else {
+            cur.withEnginePads(tab, pads, msg)
         }
     }
     persistAsync()
