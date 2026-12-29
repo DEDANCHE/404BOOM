@@ -285,6 +285,8 @@ object SynthAudioCommon {
             else -> panTable[pad.padIndex and 15] * if (worldPercussion) 0.25 else 1.0
         }
         val clap = pad.hybridPatch?.takeIf { it.voice == DrumVoice.CLAP && SynthesisRenderProfile.current.expressive }
+        val hybMetal = pad.hybridPatch?.voice in setOf(DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL)
+        val hybSnarePerc = pad.hybridPatch?.voice in setOf(DrumVoice.SNARE, DrumVoice.RIMSHOT, DrumVoice.PERC)
         val fmWide = pad.fmPatch?.let { fm ->
             fm.chordSemitones.size >= 2 ||
                 fm.algorithm == FmAlgorithm.DUAL_CARRIER_1_2 ||
@@ -296,6 +298,8 @@ object SynthAudioCommon {
         val width = when {
             isLowAnchor -> 0.0
             clap != null -> .17 + .105 * clap.stroke + .09 * clap.roughness
+            hybMetal -> 0.38
+            hybSnarePerc -> 0.26
             fmMetal -> 0.44
             fmWide -> 0.42
             else -> if (worldPercussion) 0.12 else 0.32

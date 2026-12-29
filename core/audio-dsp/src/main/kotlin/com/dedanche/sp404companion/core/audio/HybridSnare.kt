@@ -85,11 +85,12 @@ internal class HybridSnareWires(toneHz: Double, rate: Int, velocity: Double, ten
     private var contact = 1.0
     private var rise = 0.0
 
-    fun process(noise: Double, filtered: Double): Double {
+    fun process(noise: Double, filtered: Double, bodySignal: Double = 0.0): Double {
         val lower = buzz.processBandPass(noise)
         rise += (1.0 - rise) * riseStep
         val bright = filtered * (.71 + .54 * contact * hardness)
         contact *= contactStep
-        return (bright + .69 * lower) * rise
+        val headMod = 1.0 + 0.22 * kotlin.math.abs(bodySignal).coerceAtMost(1.0)
+        return (bright + .69 * lower) * rise * headMod
     }
 }

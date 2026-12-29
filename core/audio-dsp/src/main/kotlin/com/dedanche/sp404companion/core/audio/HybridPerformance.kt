@@ -135,7 +135,7 @@ internal class TomHeads(p: HybridDrumPatch, rate: Int) {
 /** Rate-independent random contacts plus a slow surface envelope. */
 internal class SurfaceNoise(p: HybridDrumPatch, private val rate: Int, decay: Double) {
     private val rng = FastAudioRng(p.seed.toLong() xor 0x475241494EL)
-    private val stride = rate / 96000
+    private val stride = (rate / 96000).coerceAtLeast(1)
     private val interval = stride * (720 - (600 * p.density).toInt())
     private val probability = (120.0 + 2400.0 * p.density * p.density) / 96000.0
     private val fall = exp(-1.0 / (rate * (.00045 + .0013 * (1.0 - p.roughness))))

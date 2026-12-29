@@ -16,13 +16,16 @@ enum class HybridBodyMode {
     VA_SINE,
     VA_TRI,
     VA_SAW,
-    MODAL_COMB
+    MODAL_COMB,
+    SUB_FOLD
 }
 
 /** Layer 2 transient / attack synthesis mode for `[HYB]`. */
 enum class HybridTransientMode {
     FM_2OP,
-    HP_CLICK
+    HP_CLICK,
+    NOISE_SNAP,
+    CHIRP_ZAP
 }
 
 /** Layer 3 noise / texture generator mode for `[HYB]`. */
@@ -117,7 +120,8 @@ data class HybridDrumPatch(
     val stroke: Int = 0,
     val density: Float = .5f,
     val roughness: Float = .5f,
-    val familySeed: Int = 0
+    val familySeed: Int = 0,
+    val filterEnvSemi: Float = 0f
 ) {
     val strokes: List<String> get() = when (voice) {
         DrumVoice.CYMBAL -> listOf("BOW", "BELL", "EDGE", "CRASH")
@@ -154,7 +158,8 @@ data class HybridDrumPatch(
         microDelayMs = if (microDelayMs.isFinite()) microDelayMs.coerceIn(0f, 18f) else 0f,
         grit = if (grit.isFinite()) grit.coerceIn(0f, 1f) else 0.22f,
         sampleRateReductionHz = if (sampleRateReductionHz.isFinite()) sampleRateReductionHz.coerceIn(10000f, 48000f) else 26040f,
-        level = if (level.isFinite()) level.coerceIn(0f, 1f) else 0.88f
+        level = if (level.isFinite()) level.coerceIn(0f, 1f) else 0.88f,
+        filterEnvSemi = if (filterEnvSemi.isFinite()) filterEnvSemi.coerceIn(-36f, 48f) else 0f
     )
 }
 

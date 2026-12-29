@@ -310,12 +310,19 @@ object SynthKnobBank {
                 spec("hyb.noise", "NOISE", 0f, 100f, "%"),
                 spec("hyb.grit", "GRIT", 0f, 100f, "%")
             )
+            DrumVoice.CLAP -> listOf(
+                spec("hyb.micro", "MICRO", 0f, 18f, "ms"),
+                spec("hyb.noise", "NOISE", 0f, 100f, "%"),
+                spec("hyb.fenv", "F.ENV", -36f, 48f, "st", bipolar = true),
+                spec("hyb.q", "RES Q", 0.5f, 6.5f, "Q"),
+                spec("hyb.grit", "GRIT", 0f, 100f, "%")
+            )
             DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL, DrumVoice.SHAKER -> listOf(
                 spec("hyb.noise", "NOISE", 0f, 100f, "%"),
                 if (p.transientMode == HybridTransientMode.FM_2OP && p.fmIndex > 0f)
                     spec("hyb.fmrat", "FM RAT", 0.5f, 9.5f, "")
                 else spec("hyb.body", "BODY", 0f, 100f, "%"),
-                spec("hyb.atk", "ATK", 0f, 100f, "%"),
+                spec("hyb.fenv", "F.ENV", -36f, 48f, "st", bipolar = true),
                 spec("hyb.q", "RES Q", 0.5f, 6.5f, "Q"),
                 spec("hyb.grit", "GRIT", 0f, 100f, "%")
             )
@@ -810,6 +817,9 @@ object SynthKnobBank {
                 "hyb.noise" -> p.noiseMix * 100f
                 "hyb.q" -> p.filterQ
                 "hyb.grit" -> p.grit * 100f
+                "hyb.fenv" -> p.filterEnvSemi
+                "hyb.micro" -> p.microDelayMs
+                "hyb.clock" -> p.sampleRateReductionHz
                 else -> 0f
             }
         }
@@ -1154,9 +1164,12 @@ object SynthKnobBank {
                 "hyb.noise" -> p.copy(noiseMix = (value / 100f).coerceIn(0f, 1f))
                 "hyb.q" -> p.copy(filterQ = value.coerceIn(0.5f, 6.5f))
                 "hyb.grit" -> p.copy(grit = (value / 100f).coerceIn(0f, 1f))
+                "hyb.fenv" -> p.copy(filterEnvSemi = value.coerceIn(-36f, 48f))
+                "hyb.micro" -> p.copy(microDelayMs = value.coerceIn(0f, 18f))
+                "hyb.clock" -> p.copy(sampleRateReductionHz = value.coerceIn(10000f, 48000f))
                 else -> return pad
             }.validated()
-            return pad.copy(hybridPatch = q, pcm = ShortArray(0), preserveRenderedAudio = false)
+            return pad.copy(hybridPatch = q, pcm = ShortArray(0), stereoPcm = null, preserveRenderedAudio = false)
         }
         pad.modalPatch?.let { p ->
             val q = when (specId) {

@@ -502,10 +502,13 @@ fun AsciiPadTweakBar(
                         HybridBodyMode.VA_TRI -> "TRI"
                         HybridBodyMode.VA_SAW -> "SAW"
                         HybridBodyMode.MODAL_COMB -> "MOD"
+                        HybridBodyMode.SUB_FOLD -> "FLD"
                     }
                     val atkTag = when (hyb.transientMode) {
                         HybridTransientMode.FM_2OP -> "FM2"
                         HybridTransientMode.HP_CLICK -> "CLK"
+                        HybridTransientMode.NOISE_SNAP -> "SNP"
+                        HybridTransientMode.CHIRP_ZAP -> "ZAP"
                     }
                     val noiseTag = hyb.noiseMode.tag
                     hyb.strokes.getOrNull(hyb.stroke)?.let { label ->
@@ -520,6 +523,11 @@ fun AsciiPadTweakBar(
                     PadTimbreControl("[ATK: $atkTag]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.TRANSIENT) })
                     PadTimbreControl("[NOISE: $noiseTag]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.NOISE) })
                     PadTimbreControl("[FLT: ${hyb.filterMode.name}]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.FILTER) })
+                    val fEnvSt = hyb.filterEnvSemi.roundToInt()
+                    val fEnvLabel = if (fEnvSt > 0) "+${fEnvSt}st" else "${fEnvSt}st"
+                    PadTimbreControl("[FENV $fEnvLabel]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.FILTER_ENV) })
+                    val clkK = (hyb.sampleRateReductionHz / 1000f).roundToInt()
+                    PadTimbreControl("[CLK ${clkK}K]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.CLOCK) })
                     PadTimbreControl("[DENS ${(hyb.density * 100).roundToInt()}%]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.DENSITY) })
                     PadTimbreControl("[ROUGH ${(hyb.roughness * 100).roundToInt()}%]", fg, dim, canTweak, onClick = { onCycleHybrid(HybridCycleTarget.ROUGHNESS) })
                 }

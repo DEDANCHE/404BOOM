@@ -123,6 +123,16 @@ class SynthKnobProfileTest {
         val modalPeak = modalOnly.maxOf { kotlin.math.abs(it.toInt()) }
         assertTrue("MODAL_COMB body alone is audible (peak=$modalPeak)", modalPeak > 400)
 
+        for (p in listOf(
+            HybridDrumPatch(voice = DrumVoice.KICK, baseHz = 52f, decayMs = 240f, toneHz = 1800f, bodyMode = HybridBodyMode.SUB_FOLD, grit = 0.5f, seed = 11),
+            HybridDrumPatch(voice = DrumVoice.SNARE, baseHz = 190f, decayMs = 160f, toneHz = 3600f, transientMode = HybridTransientMode.NOISE_SNAP, attackMix = 0.8f, seed = 12),
+            HybridDrumPatch(voice = DrumVoice.PERC, baseHz = 320f, decayMs = 140f, toneHz = 4200f, transientMode = HybridTransientMode.CHIRP_ZAP, filterEnvSemi = 18f, attackMix = 0.8f, seed = 13)
+        )) {
+            val out = HybridDrumSynth.renderFloat(p)
+            assertTrue("New HYB mode finite", out.all { it.isFinite() })
+            assertTrue("New HYB mode non-silent", out.any { kotlin.math.abs(it) > 0.01f })
+        }
+
         val kickPad = padWith(
             hybridPatch = HybridDrumPatch(
                 voice = DrumVoice.KICK,

@@ -79,7 +79,7 @@ object PadTweakEngine {
                     8 -> p.copy(filterQ = (p.filterQ + amount * 0.5f).coerceIn(0.5f, 6.5f))
                     else -> p
                 }
-                kp.copy(hybridPatch = q, pcm = ShortArray(0))
+                kp.copy(hybridPatch = q, pcm = ShortArray(0), stereoPcm = null)
             }
             kp.modalPatch != null -> {
                 val p = kp.modalPatch ?: return kp
@@ -367,7 +367,7 @@ object PadTweakEngine {
                         attackMix = (h.attackMix + punchDelta * 0.5f).coerceIn(0f, 1f),
                         filterQ = (h.filterQ + resDelta * 1.2f).coerceIn(0.5f, 6.5f)
                     )
-                    kp.copy(hybridPatch = p, pcm = ShortArray(0))
+                    kp.copy(hybridPatch = p, pcm = ShortArray(0), stereoPcm = null)
                 }
                 modalPatch != null -> {
                     val nominalMidi = (69.0 + 12.0 * kotlin.math.log2(modalPatch.fundamentalHz / 440.0)).roundToInt()
@@ -746,7 +746,7 @@ object PadTweakEngine {
                         microDelayMs = (h.microDelayMs + (rng.nextFloat() - 0.5f) * 4f).coerceIn(0f, 18f),
                         seed = newSeed
                     )
-                    kp.copy(hybridPatch = p, pcm = ShortArray(0))
+                    kp.copy(hybridPatch = p, pcm = ShortArray(0), stereoPcm = null)
                 }
                 modalPatch != null -> {
                     val orig = modalPatch

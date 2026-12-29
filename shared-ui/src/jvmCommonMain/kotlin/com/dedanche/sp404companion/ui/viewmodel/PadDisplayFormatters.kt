@@ -103,10 +103,13 @@ fun KitPad.telemetrySummary(): String {
             HybridBodyMode.VA_TRI -> "TRI"
             HybridBodyMode.VA_SAW -> "SAW"
             HybridBodyMode.MODAL_COMB -> "MOD"
+            HybridBodyMode.SUB_FOLD -> "FLD"
         }
         val trTag = when (hybridPatch.transientMode) {
             HybridTransientMode.FM_2OP -> "FM2"
             HybridTransientMode.HP_CLICK -> "CLK"
+            HybridTransientMode.NOISE_SNAP -> "SNP"
+            HybridTransientMode.CHIRP_ZAP -> "ZAP"
         }
         "%s/%s | %dHZ | %dMS | %.1fK".format(
             Locale.ROOT,

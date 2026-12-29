@@ -754,6 +754,8 @@ enum class HybridCycleTarget {
     TRANSIENT,
     NOISE,
     FILTER,
+    FILTER_ENV,
+    CLOCK,
     STROKE,
     WIRE,
     DEPTH,
@@ -795,6 +797,7 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadHybrid(target: HybridCycleTarget
                 HybridBodyMode.VA_TRI -> "TRI"
                 HybridBodyMode.VA_SAW -> "SAW"
                 HybridBodyMode.MODAL_COMB -> "MOD"
+                HybridBodyMode.SUB_FOLD -> "FLD"
             }
             p.copy(bodyMode = next).validated() to "HYB BODY -> $tag"
         }
@@ -804,6 +807,8 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadHybrid(target: HybridCycleTarget
             val tag = when (next) {
                 HybridTransientMode.FM_2OP -> "FM2"
                 HybridTransientMode.HP_CLICK -> "CLK"
+                HybridTransientMode.NOISE_SNAP -> "SNP"
+                HybridTransientMode.CHIRP_ZAP -> "ZAP"
             }
             p.copy(transientMode = next).validated() to "HYB ATK -> $tag"
         }
@@ -818,8 +823,21 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadHybrid(target: HybridCycleTarget
             val next = modes[(modes.indexOf(p.filterMode) + 1) % modes.size]
             p.copy(filterMode = next).validated() to "HYB FLT -> ${next.name}"
         }
+        HybridCycleTarget.FILTER_ENV -> {
+            val presets = floatArrayOf(0f, 12f, 24f, 36f, -12f, -24f)
+            val idx = presets.indexOfFirst { kotlin.math.abs(it - p.filterEnvSemi) < 1f }
+            val next = presets[(idx + 1) % presets.size]
+            val label = if (next > 0f) "+${next.toInt()}st" else "${next.toInt()}st"
+            p.copy(filterEnvSemi = next).validated() to "HYB FENV -> $label"
+        }
+        HybridCycleTarget.CLOCK -> {
+            val presets = floatArrayOf(48000f, 32000f, 26040f, 20000f, 14000f)
+            val idx = presets.indexOfFirst { kotlin.math.abs(it - p.sampleRateReductionHz) < 1000f }
+            val next = presets[(idx + 1) % presets.size]
+            p.copy(sampleRateReductionHz = next).validated() to "HYB CLK -> ${(next / 1000f).toInt()}K"
+        }
     }
-    kp.copy(hybridPatch = nextPatch, pcm = ShortArray(0), preserveRenderedAudio = false) to label
+    kp.copy(hybridPatch = nextPatch, pcm = ShortArray(0), stereoPcm = null, preserveRenderedAudio = false) to label
 }
 
 /** Cycles [AdditiveSpectralMode] on the selected pad if it uses `[ADD]`. */

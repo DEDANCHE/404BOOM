@@ -136,6 +136,7 @@ object PadPatchStorage {
             if (!hyb.has("roughness")) hyb.addProperty("roughness", 0.5f)
             if (!hyb.has("stroke")) hyb.addProperty("stroke", 0)
             if (!hyb.has("familySeed")) hyb.addProperty("familySeed", 0)
+            if (!hyb.has("filterEnvSemi")) hyb.addProperty("filterEnvSemi", 0f)
         }
         if (type == MembraneDrumPatch::class.java) {
             val mem = tree.asJsonObject

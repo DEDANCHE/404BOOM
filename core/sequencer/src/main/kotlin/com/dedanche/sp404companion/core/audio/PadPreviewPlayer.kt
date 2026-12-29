@@ -350,10 +350,12 @@ class PadPreviewPlayer(
         val key = pad?.let { sampleKey(it, renderedOnly) } ?: PcmCacheKey(pcm, sampleRate, stereo = channels == 2)
         val fmPatch = key.patch as? FmDrumPatch
         val vaPatch = key.patch as? DrumPatch
+        val hybPatch = key.patch as? HybridDrumPatch
         val malletPatch = key.patch as? MalletBarPatch
         val layers = prepared[key]
         val fm = layers as? FmPreviewSample
         val va = layers as? VaPreviewSample
+        val hyb = layers as? HybridPreviewSample
         val mallet = layers as? MalletPreviewSample
         val cached = cache[key]
         if (pad != null && layers == null && cached?.hasPreparedAttacks != true) {
@@ -395,9 +397,10 @@ class PadPreviewPlayer(
             )
             fmPatch != null -> NativeAudio.loadFm(handle, loadPcm, fm?.attacks, fm?.frames ?: 0, key.hat, key.expressive, key.strike)
             vaPatch != null -> NativeAudio.loadFm(handle, loadPcm, va?.attacks, va?.frames ?: 0, key.hat, key.expressive, key.strike)
+            hybPatch != null -> NativeAudio.loadFm(handle, loadPcm, hyb?.attacks, hyb?.frames ?: 0, key.hat, key.expressive, key.strike)
             else -> loadPlain()
         }
-        if (id == 0L && (mallet != null || fm != null || va != null)) {
+        if (id == 0L && (mallet != null || fm != null || va != null || hyb != null)) {
             if (cached != null) return cached.id
             loadedWithAttacks = false
             bytes = baseBytes
@@ -419,7 +422,7 @@ class PadPreviewPlayer(
     private fun sampleKey(pad: KitPad, renderedOnly: Boolean = false): PcmCacheKey {
         val stereo = pad.sequenceStereoPcm()
         val patch = if (stereo == null && !renderedOnly) {
-            MalletPreviewSample.patch(pad) ?: FmPreviewSample.patch(pad) ?: VaPreviewSample.patch(pad)
+            MalletPreviewSample.patch(pad) ?: FmPreviewSample.patch(pad) ?: VaPreviewSample.patch(pad) ?: HybridPreviewSample.patch(pad)
         } else null
         return PcmCacheKey(stereo ?: pad.pcm, DrumSynth.SAMPLE_RATE, patch, pad.renderRecipe.takeIf { patch != null },
             stereo = stereo != null, hat = pad.hatPriority(), expressive = pad.expressiveStrikes(), strike = pad.strikeFamily())
@@ -467,6 +470,7 @@ class PadPreviewPlayer(
                         is MalletBarPatch -> MalletPreviewSample.build(pad) { ensureActive() }
                         is FmDrumPatch -> FmPreviewSample.build(pad) { ensureActive() }
                         is DrumPatch -> VaPreviewSample.build(pad) { ensureActive() }
+                        is HybridDrumPatch -> HybridPreviewSample.build(pad) { ensureActive() }
                         else -> null
                     }
                 }
@@ -674,6 +678,7 @@ class PadPreviewPlayer(
                     is MalletBarPatch -> MalletPreviewSample.extraFrames(key.pcm.size, patch)
                     is FmDrumPatch -> FmPreviewSample.attackFrames(key.pcm.size) * FmPreviewSample.VARIANTS
                     is DrumPatch -> VaPreviewSample.attackFrames(key.pcm.size) * VaPreviewSample.VARIANTS
+                    is HybridDrumPatch -> HybridPreviewSample.attackFrames(key.pcm.size) * HybridPreviewSample.VARIANTS
                     else -> 0
                 }
                 (key.pcm.size + extra) * 4L
