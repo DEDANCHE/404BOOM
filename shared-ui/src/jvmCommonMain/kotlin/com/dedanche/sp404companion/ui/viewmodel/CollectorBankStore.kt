@@ -2,13 +2,13 @@ package com.dedanche.sp404companion.ui.viewmodel
 
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
 
-internal data class CollectorRecallOutcome(
+data class CollectorRecallOutcome(
     val state: GeneratorUiState,
     val applied: Boolean,
     val bankIndex: Int = -1
 )
 
-internal data class CollectorCleanOutcome(
+data class CollectorCleanOutcome(
     val state: GeneratorUiState,
     val clearedBanks: Set<Int>,
     val droppedSnapshotKeys: Set<Int>
@@ -18,7 +18,7 @@ internal data class CollectorCleanOutcome(
  * Stateless policy helpers for collector bank `[PADS]` snapshot keys, recall guards,
  * and compaction/snapshot pruning.
  */
-internal object CollectorBankStore {
+object CollectorBankStore {
     const val SNAPSHOT_KEY_BASE = 1000
 
     fun snapshotKeyForBank(bankIndex: Int): Int = SNAPSHOT_KEY_BASE + bankIndex.coerceAtLeast(0)

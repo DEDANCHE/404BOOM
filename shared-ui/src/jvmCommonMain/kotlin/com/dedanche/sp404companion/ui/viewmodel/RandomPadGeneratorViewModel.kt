@@ -133,23 +133,58 @@ class RandomPadGeneratorViewModel(
     var lastMidiCcUndoKey: String? = null
     var lastMidiCcUndoAtMs: Long = 0L
 
-    var drumRollJob: Job? = null
-    var sub808RollJob: Job? = null
-    var fmRollJob: Job? = null
-    var modalRollJob: Job? = null
-    var chipRollJob: Job? = null
-    var additiveRollJob: Job? = null
-    var percRollJob: Job? = null
-    var bassDrumRollJob: Job? = null
-    var snareDrumRollJob: Job? = null
-    var cowbellAgogoRollJob: Job? = null
-    var hiHatRollJob: Job? = null
-    var handclapRollJob: Job? = null
-    var membraneRollJob: Job? = null
-    var africanPercRollJob: Job? = null
-    var asianPercRollJob: Job? = null
-    var malletRollJob: Job? = null
-    var vintageDrumRollJob: Job? = null
+    private val rollJobs = java.util.EnumMap<EngineTab, Job>(EngineTab::class.java)
+    var drumRollJob: Job?
+        get() = rollJobs[EngineTab.VA]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.VA) else rollJobs[EngineTab.VA] = value }
+    var sub808RollJob: Job?
+        get() = rollJobs[EngineTab.SUB808]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.SUB808) else rollJobs[EngineTab.SUB808] = value }
+    var fmRollJob: Job?
+        get() = rollJobs[EngineTab.FM]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.FM) else rollJobs[EngineTab.FM] = value }
+    var modalRollJob: Job?
+        get() = rollJobs[EngineTab.HYB]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.HYB) else rollJobs[EngineTab.HYB] = value }
+    var chipRollJob: Job?
+        get() = rollJobs[EngineTab.CHP]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.CHP) else rollJobs[EngineTab.CHP] = value }
+    var additiveRollJob: Job?
+        get() = rollJobs[EngineTab.ADD]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.ADD) else rollJobs[EngineTab.ADD] = value }
+    var percRollJob: Job?
+        get() = rollJobs[EngineTab.LAT]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.LAT) else rollJobs[EngineTab.LAT] = value }
+    var bassDrumRollJob: Job?
+        get() = rollJobs[EngineTab.BD]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.BD) else rollJobs[EngineTab.BD] = value }
+    var snareDrumRollJob: Job?
+        get() = rollJobs[EngineTab.SN]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.SN) else rollJobs[EngineTab.SN] = value }
+    var cowbellAgogoRollJob: Job?
+        get() = rollJobs[EngineTab.CB]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.CB) else rollJobs[EngineTab.CB] = value }
+    var hiHatRollJob: Job?
+        get() = rollJobs[EngineTab.HH]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.HH) else rollJobs[EngineTab.HH] = value }
+    var handclapRollJob: Job?
+        get() = rollJobs[EngineTab.HC]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.HC) else rollJobs[EngineTab.HC] = value }
+    var membraneRollJob: Job?
+        get() = rollJobs[EngineTab.PRC]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.PRC) else rollJobs[EngineTab.PRC] = value }
+    var africanPercRollJob: Job?
+        get() = rollJobs[EngineTab.AFR]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.AFR) else rollJobs[EngineTab.AFR] = value }
+    var asianPercRollJob: Job?
+        get() = rollJobs[EngineTab.ASI]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.ASI) else rollJobs[EngineTab.ASI] = value }
+    var malletRollJob: Job?
+        get() = rollJobs[EngineTab.MLT]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.MLT) else rollJobs[EngineTab.MLT] = value }
+    var vintageDrumRollJob: Job?
+        get() = rollJobs[EngineTab.OLD]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.OLD) else rollJobs[EngineTab.OLD] = value }
     var grooveJob: Job? = null
     var tweakJob: Job? = null
     var vaultLoadJob: Job? = null
@@ -207,25 +242,7 @@ class RandomPadGeneratorViewModel(
     fun cancelRollForTab(tab: Int) {
         rollGenerations.computeIfAbsent(tab) { java.util.concurrent.atomic.AtomicLong(0L) }.incrementAndGet()
         reshapeJobs.remove(tab)?.cancel()
-        when (tab) {
-            1 -> sub808RollJob?.cancel()
-            2 -> fmRollJob?.cancel()
-            3 -> modalRollJob?.cancel()
-            4 -> chipRollJob?.cancel()
-            5 -> additiveRollJob?.cancel()
-            7 -> percRollJob?.cancel()
-            DrumHitBank.BASS_DRUM.tab -> bassDrumRollJob?.cancel()
-            DrumHitBank.SNARE_DRUM.tab -> snareDrumRollJob?.cancel()
-            DrumHitBank.COWBELL.tab -> cowbellAgogoRollJob?.cancel()
-            DrumHitBank.HI_HAT.tab -> hiHatRollJob?.cancel()
-            DrumHitBank.HANDCLAP.tab -> handclapRollJob?.cancel()
-            12 -> membraneRollJob?.cancel()
-            17 -> africanPercRollJob?.cancel()
-            18 -> asianPercRollJob?.cancel()
-            MalletBarSynth.TAB -> malletRollJob?.cancel()
-            VintageDrumSynth.TAB -> vintageDrumRollJob?.cancel()
-            else -> drumRollJob?.cancel()
-        }
+        rollJobs.remove(EngineTab.fromTabId(tab) ?: EngineTab.VA)?.cancel()
     }
 
     private fun isTuningRerollTab(tab: Int): Boolean =
@@ -271,6 +288,29 @@ class RandomPadGeneratorViewModel(
     val asianPercHistory = EngineHistory<AsianPercGenre>(MAX_HISTORY)
     val malletHistory = EngineHistory<MalletGenre>(MAX_HISTORY)
     val vintageDrumHistory = EngineHistory<VintageDrumGenre>(MAX_HISTORY)
+    private val histories: java.util.EnumMap<EngineTab, EngineHistory<*>> =
+        java.util.EnumMap<EngineTab, EngineHistory<*>>(EngineTab::class.java).apply {
+            put(EngineTab.VA, drumHistory)
+            put(EngineTab.SUB808, sub808History)
+            put(EngineTab.FM, fmHistory)
+            put(EngineTab.HYB, modalHistory)
+            put(EngineTab.CHP, chipHistory)
+            put(EngineTab.ADD, additiveHistory)
+            put(EngineTab.LAT, percHistory)
+            put(EngineTab.BD, bassDrumHistory)
+            put(EngineTab.SN, snareDrumHistory)
+            put(EngineTab.CB, cowbellAgogoHistory)
+            put(EngineTab.HH, hiHatHistory)
+            put(EngineTab.HC, handclapHistory)
+            put(EngineTab.PRC, membraneHistory)
+            put(EngineTab.AFR, africanPercHistory)
+            put(EngineTab.ASI, asianPercHistory)
+            put(EngineTab.MLT, malletHistory)
+            put(EngineTab.OLD, vintageDrumHistory)
+        }
+
+    internal fun historyForTab(tab: Int): EngineHistory<*> =
+        histories.getValue(EngineTab.fromTabId(tab) ?: EngineTab.VA)
 
     data class UsbPermissionRequest(
         val device: UsbSamplerDevice,
@@ -1236,26 +1276,8 @@ class RandomPadGeneratorViewModel(
         else (EngineTab.fromTabId(tab) ?: EngineTab.VA).padsIn(st)
 
     fun updateHistoryForTab(tab: Int, pads: List<PadSlotUi>) {
-        if (tab == 20) return
-        when (tab) {
-            1 -> sub808History.updateCurrentPads(pads)
-            2 -> fmHistory.updateCurrentPads(pads)
-            3 -> modalHistory.updateCurrentPads(pads)
-            4 -> chipHistory.updateCurrentPads(pads)
-            5 -> additiveHistory.updateCurrentPads(pads)
-            7 -> percHistory.updateCurrentPads(pads)
-            DrumHitBank.BASS_DRUM.tab -> bassDrumHistory.updateCurrentPads(pads)
-            DrumHitBank.SNARE_DRUM.tab -> snareDrumHistory.updateCurrentPads(pads)
-            DrumHitBank.COWBELL.tab -> cowbellAgogoHistory.updateCurrentPads(pads)
-            DrumHitBank.HI_HAT.tab -> hiHatHistory.updateCurrentPads(pads)
-            DrumHitBank.HANDCLAP.tab -> handclapHistory.updateCurrentPads(pads)
-            12 -> membraneHistory.updateCurrentPads(pads)
-            17 -> africanPercHistory.updateCurrentPads(pads)
-            18 -> asianPercHistory.updateCurrentPads(pads)
-            MalletBarSynth.TAB -> malletHistory.updateCurrentPads(pads)
-            VintageDrumSynth.TAB -> vintageDrumHistory.updateCurrentPads(pads)
-            else -> drumHistory.updateCurrentPads(pads)
-        }
+        if (tab == EngineTab.COLLECTOR_TAB_ID) return
+        histories[EngineTab.fromTabId(tab) ?: EngineTab.VA]?.updateCurrentPads(pads)
     }
 
     internal val padHistory = PadHistoryStore()

@@ -100,7 +100,7 @@ internal fun SlicerExportPopup(
                     SliceKey("CUE  ${safeCueSlot + 1}", accent, bg, ready, modifier = Modifier.weight(1.6f)) {
                         endCue()
                         val currentAudio = audio ?: return@SliceKey
-                        val plan = SampleSlicer.Plan(currentAudio, "CUE", s.marks, s.mixes,
+                        val plan = SampleSlicer.Plan(currentAudio, "CUE", s.marks,
                             s.reversedPads, s.order.take(s.count), MasterColorMode.CLEAN, 1, 0f)
                         val slot = safeCueSlot
                         val two = stereo

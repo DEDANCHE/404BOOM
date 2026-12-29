@@ -124,13 +124,13 @@ class SlicerTest {
         val bounds = listOf(0, 1600, 3200, 4800)
         val order = listOf(2, 0, 1)
         val plan = SampleSlicer.Plan(
-            source, "plan", bounds, List(3) { SliceMix() },
+            source, "plan", bounds,
             reversed = setOf(2), order = order, color = MasterColorMode.CLEAN,
             group = 5, pitch = 0f
         )
         val direct = SampleSlicer.sliceIntoPads(
             source, "plan", markers = bounds, reversedPads = setOf(2),
-            mixes = List(3) { SliceMix() }, chokeGroup = 5, order = order
+            chokeGroup = 5, order = order
         )
         assertEquals(3, plan.count)
         for (slot in 0 until plan.count) {
@@ -139,27 +139,5 @@ class SlicerTest {
             assertEquals(5, rendered.muteGroup)
             assertArrayEquals(direct[slot].stereoPcm, rendered.stereoPcm)
         }
-    }
-
-    @Test fun monoSliceWithPanUpmixesToStereoWithRightBalance() {
-        val monoSource = DecodedAudio(
-            ShortArray(4800) { ((it % 64 - 32) * 700).toShort() },
-            1, 48000, 4800, 100, floatArrayOf()
-        )
-        val pad = SampleSlicer.sliceIntoPads(
-            monoSource, "mono", markers = listOf(0, 2400),
-            mixes = listOf(SliceMix(pan = 60))
-        ).single()
-        val stereo = requireNotNull(pad.stereoPcm)
-        assertEquals(4800, stereo.size)
-        var leftEnergy = 0.0
-        var rightEnergy = 0.0
-        for (i in 0 until 2400) {
-            val l = stereo[i * 2].toDouble()
-            val r = stereo[i * 2 + 1].toDouble()
-            leftEnergy += l * l
-            rightEnergy += r * r
-        }
-        assertTrue("Expected right channel louder than left ($rightEnergy vs $leftEnergy)", rightEnergy > leftEnergy)
     }
 }

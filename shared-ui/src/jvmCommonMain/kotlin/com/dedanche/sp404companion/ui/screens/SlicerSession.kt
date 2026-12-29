@@ -4,7 +4,7 @@ import androidx.compose.runtime.*
 import com.dedanche.sp404companion.core.audio.*
 import kotlin.math.*
 
-internal class SlicerSession(val frames: Int) {
+class SlicerSession(val frames: Int) {
     private fun gridBetween(count: Int, first: Int, end: Int): List<Int> {
         val length = end - first
         val n = min(count, length / 64)
@@ -68,7 +68,6 @@ internal class SlicerSession(val frames: Int) {
             zoom = next
         }
     }
-    val mixes = List(16) { SliceMix() }
     var order by mutableStateOf(List(16) { it })
     var full by mutableStateOf(false)
     var swapping by mutableStateOf(false)

@@ -3,13 +3,13 @@ package com.dedanche.sp404companion.ui.viewmodel
 import com.dedanche.sp404companion.core.audio.KitPad
 import java.util.Locale
 
-internal data class PadHistoryKeys(
+data class PadHistoryKeys(
     val undoKeys: Set<PadUndoKey>,
     val redoKeys: Set<PadUndoKey>,
     val abKeys: Set<PadUndoKey>
 )
 
-internal data class AbTogglePlan(
+data class AbTogglePlan(
     val key: PadUndoKey,
     val targetPad: KitPad,
     val message: String,
@@ -17,7 +17,7 @@ internal data class AbTogglePlan(
     val previousAbEntry: KitPad?
 )
 
-internal data class UndoPlan(
+data class UndoPlan(
     val key: PadUndoKey,
     val targetPad: KitPad,
     val previousOriginal: KitPad?,
@@ -25,7 +25,7 @@ internal data class UndoPlan(
     val keys: PadHistoryKeys
 )
 
-internal data class RedoPlan(
+data class RedoPlan(
     val key: PadUndoKey,
     val targetPad: KitPad,
     val keys: PadHistoryKeys
@@ -35,7 +35,7 @@ internal data class RedoPlan(
  * Single thread-safe owner for per-pad Undo/Redo/A-B stacks and whole-bank A/B snapshots.
  * Always normalizes [PadUndoKey.collectorBankIndex] to `-1` for non-collector tabs.
  */
-internal class PadHistoryStore(private val maxUndoDepth: Int = 10) {
+class PadHistoryStore(private val maxUndoDepth: Int = 10) {
     private val lock = Any()
     private val padUndoOriginals = HashMap<PadUndoKey, KitPad>()
     private val padUndoStacks = HashMap<PadUndoKey, ArrayDeque<KitPad>>()

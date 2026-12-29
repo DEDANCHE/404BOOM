@@ -51,25 +51,7 @@ fun RandomPadGeneratorViewModel.morphWithPrevHistoryImpl() {
     val tab = current.activeTab
     val basePads = current.activePads
     if (tab !in VALID_ENGINE_TABS || basePads.size != 16) return
-    val prevPads = when (tab) {
-        1 -> sub808History.prevPads()
-        2 -> fmHistory.prevPads()
-        3 -> modalHistory.prevPads()
-        4 -> chipHistory.prevPads()
-        5 -> additiveHistory.prevPads()
-        7 -> percHistory.prevPads()
-        DrumHitBank.BASS_DRUM.tab -> bassDrumHistory.prevPads()
-        DrumHitBank.SNARE_DRUM.tab -> snareDrumHistory.prevPads()
-        DrumHitBank.COWBELL.tab -> cowbellAgogoHistory.prevPads()
-        DrumHitBank.HI_HAT.tab -> hiHatHistory.prevPads()
-        DrumHitBank.HANDCLAP.tab -> handclapHistory.prevPads()
-        12 -> membraneHistory.prevPads()
-        17 -> africanPercHistory.prevPads()
-        18 -> asianPercHistory.prevPads()
-        MalletBarSynth.TAB -> malletHistory.prevPads()
-        VintageDrumSynth.TAB -> vintageDrumHistory.prevPads()
-        else -> drumHistory.prevPads()
-    } ?: return
+    val prevPads = historyForTab(tab).prevPads() ?: return
     val morphed = (0 until 16).map { idx ->
         val srcSlot = if (idx < 4) basePads[idx] else prevPads[idx]
         srcSlot.copy(index = idx, kitPad = srcSlot.kitPad.copy(padIndex = idx))

@@ -162,7 +162,7 @@ internal fun SlicerStudio(
                     val ctx = coroutineContext
                     vm.sampleChopLock.withLock {
                         val pad = SampleSlicer.sliceIntoPads(audio, "CUE", markers = bounds,
-                            reversedPads = if (reverse) setOf(0) else emptySet(), mixes = listOf(s.mixes[i]),
+                            reversedPads = if (reverse) setOf(0) else emptySet(),
                             checkCancelled = ctx::ensureActive).single()
                         val stereo = pad.stereoPcm
                         CachedCue(stereo ?: pad.pcm, if (stereo != null) 2 else 1)
@@ -194,7 +194,7 @@ internal fun SlicerStudio(
         stop()
         vm.commitChoppedSampleToCollectorImpl(ChopMode.SINGLE_PAD, s.sensitivity / 100f,
             0f, MasterColorMode.CLEAN, 1, false, s.marks.toList(), export, s.reversedPads.toSet(),
-            s.mixes, s.order.take(s.count), s.bpm, groove)
+            s.order.take(s.count), s.bpm, groove)
     }
     SideEffect {
         s.stopPreview = { stop() }

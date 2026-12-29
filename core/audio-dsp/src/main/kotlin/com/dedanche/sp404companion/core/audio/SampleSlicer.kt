@@ -9,24 +9,17 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sqrt
 
-data class SliceMix(
-    val pitch: Int = 0, val gain: Int = 0, val pan: Int = 0,
-    val attack: Int = 2, val release: Int = 8, val normalize: Boolean = true,
-    val mode: String = "SHOT", val stretch: Int = 100
-)
-
 /**
  * Slices and resamples imported audio ([DecodedAudio]) into SP-404MKII-ready [KitPad] slots.
  */
 object SampleSlicer {
     /** All positions refer to the original audio, even after a pad swap. */
     class Plan(
-        private val audio: DecodedAudio, name: String, marks: List<Int>, mixes: List<SliceMix>,
+        private val audio: DecodedAudio, name: String, marks: List<Int>,
         reversed: Set<Int>, order: List<Int>, private val color: MasterColorMode,
         private val group: Int, private val pitch: Float
     ) {
         private val edges = marks.toList()
-        private val settings = mixes.toList()
         private val backwards = reversed.toSet()
         private val slots = order.ifEmpty { (0 until edges.lastIndex).toList() }.toList()
         private val base = cleanName(name)
@@ -42,7 +35,7 @@ object SampleSlicer {
             val pad = sliceIntoPads(audio, base, markers = listOf(edges[source], edges[source + 1]),
                 pitchSemitones = pitch, colorMode = color, chokeGroup = group,
                 reversedPads = if (source in backwards) setOf(0) else emptySet(),
-                mixes = listOfNotNull(settings.getOrNull(source)), checkCancelled = checkCancelled).single()
+                checkCancelled = checkCancelled).single()
             val label = if (count == 1) base else "%s_%02d".format(Locale.ROOT, base, slot + 1)
             return pad.copy(padIndex = slot, name = label)
         }
@@ -240,7 +233,6 @@ object SampleSlicer {
         maxPads: Int = 16,
         markers: List<Int>? = null,
         reversedPads: Set<Int> = emptySet(),
-        mixes: List<SliceMix> = emptyList(),
         order: List<Int> = emptyList(),
         collectorBudgetBytes: Long? = null,
         checkCancelled: () -> Unit = {}
@@ -277,23 +269,21 @@ object SampleSlicer {
                 val (start, end) = boundaries[source]
                 val span = (end - start).toLong().coerceIn(0L, limit)
                 if (span < 64L) return@sumOf 0L
-                val mix = mixes.getOrNull(source)
-                val floating = high != null || mix != null
-                val semi = mix?.pitch?.toFloat() ?: pitchSemitones
+                val floating = high != null
+                val semi = pitchSemitones
                 val frames = when {
                     !semi.isFinite() || abs(semi) < .05f -> span
                     floating -> span * decoded.sampleRate / pitchRate(semi, decoded.sampleRate)
                     else -> (span / Math.pow(2.0, semi.coerceIn(-48f, 48f) / 12.0)).roundToLong()
                 }.coerceIn(1L, limit)
-                val channels = if (ch == 2 || (mix?.pan ?: 0) != 0) 3 else 1
-                stretchedFrames(frames.toInt(), mix?.stretch ?: 100, maxPadFrames).toLong() * channels * (if (floating) 6 else 2)
+                val channels = if (ch == 2) 3 else 1
+                frames * channels * (if (floating) 6 else 2)
             }
             require(bytes <= collectorBudgetBytes) { "PADS LIMIT • SHORTEN SLICES, FREE A BANK OR SAVE ZIP" }
         }
         return slots.mapNotNull { source ->
             val (rawStart, rawEnd) = boundaries[source]
             checkCancelled()
-            val mix = mixes.getOrNull(source)
             val reverse = source in reversedPads
             val left = rawStart.coerceIn(0, totalFrames - 1)
             val right = rawEnd.coerceIn(left + 1, totalFrames)
@@ -303,23 +293,21 @@ object SampleSlicer {
             val sliceFrames = end - start
             if (sliceFrames < 64) return@mapNotNull null
 
-            if (high != null || mix != null) {
-                val semitones = mix?.pitch?.toFloat() ?: pitchSemitones
-                fun read(i: Int) = high?.get(i) ?: (decoded.pcmData[i] / 32768f)
-                val slice = if (!reverse) FloatArray(sliceFrames * ch) { read(start * ch + it) } else {
+            if (high != null) {
+                val semitones = pitchSemitones
+                val slice = if (!reverse) FloatArray(sliceFrames * ch) { high[start * ch + it] } else {
                     val result = FloatArray(sliceFrames * ch)
-                    copyBackwards(start, end, ch, checkCancelled) { dst, src -> result[dst] = read(src) }
+                    copyBackwards(start, end, ch, checkCancelled) { dst, src -> result[dst] = high[src] }
                     result
                 }
-                val shifted = if (semitones.isFinite() && abs(semitones) >= 0.05f) {
+                val pitched = if (semitones.isFinite() && abs(semitones) >= 0.05f) {
                     val rate = pitchRate(semitones, decoded.sampleRate)
                     WavFileDecoder.resampleFloat(slice, ch, rate, decoded.sampleRate, checkCancelled, maxOutputFrames = maxPadFrames)
                 } else slice
-                val pitched = stretchAudio(shifted, ch, mix?.stretch ?: 100, maxPadFrames, checkCancelled)
                 val pitchedFrames = pitched.size / ch
                 val framesPerMs = (decoded.sampleRate / 1000).coerceAtLeast(1)
-                val fadeIn = mix?.let { min(it.attack.coerceAtLeast(0) * framesPerMs, pitchedFrames / 2) } ?: min(framesPerMs * 2, pitchedFrames / 8)
-                val fadeOut = mix?.let { min(it.release.coerceAtLeast(0) * framesPerMs, pitchedFrames / 2) } ?: min(framesPerMs * 8, pitchedFrames / 3)
+                val fadeIn = min(framesPerMs * 2, pitchedFrames / 8)
+                val fadeOut = min(framesPerMs * 8, pitchedFrames / 3)
                 for (f in 0 until pitchedFrames) {
                     if (f % 4096 == 0) checkCancelled()
                     val gain = minOf(1f, if (fadeIn == 0) 1f else f.toFloat() / fadeIn,
@@ -335,36 +323,13 @@ object SampleSlicer {
                     else -> MasterColorProcessor.processFloat(pitched, colorMode, decoded.sampleRate, checkCancelled)
                 }
                 checkCancelled()
-                val normalized = if (mix?.normalize == false) colored else KitHeadroom.matchHeadroomFloat(colored, -14f, checkCancelled = checkCancelled)
-                val level = Math.pow(10.0, (mix?.gain ?: 0) / 20.0).toFloat()
-                val balance = ((mix?.pan ?: 0) / 100f).coerceIn(-1f, 1f)
-                val leftGain = min(1f, 1f - balance)
-                val rightGain = min(1f, 1f + balance)
-                val upmixMonoPan = ch == 1 && mix != null && mix.pan != 0
-                val stereoFloat: FloatArray?
-                val mono: FloatArray
-                if (upmixMonoPan) {
-                    val stereo = FloatArray(normalized.size * 2)
-                    mono = FloatArray(normalized.size)
-                    for (i in normalized.indices) {
-                        if (i % 4096 == 0) checkCancelled()
-                        val s = if (normalized[i].isFinite()) (normalized[i] * level).coerceIn(-1f, 1f) else 0f
-                        val l = (s * leftGain).coerceIn(-1f, 1f)
-                        val r = (s * rightGain).coerceIn(-1f, 1f)
-                        stereo[i * 2] = l
-                        stereo[i * 2 + 1] = r
-                        mono[i] = (l + r) * 0.5f
-                    }
-                    stereoFloat = stereo
-                } else {
-                    for (i in normalized.indices) {
-                        if (i % 4096 == 0) checkCancelled()
-                        val panGain = if (ch == 1) 1f else if (i % 2 == 0) leftGain else rightGain
-                        normalized[i] = if (normalized[i].isFinite()) (normalized[i] * level * panGain).coerceIn(-1f, 1f) else 0f
-                    }
-                    stereoFloat = if (ch == 2) normalized else null
-                    mono = if (ch == 2) FloatArray(normalized.size / 2) { (normalized[it * 2] + normalized[it * 2 + 1]) * 0.5f } else normalized
+                val normalized = KitHeadroom.matchHeadroomFloat(colored, -14f, checkCancelled = checkCancelled)
+                for (i in normalized.indices) {
+                    if (i % 4096 == 0) checkCancelled()
+                    normalized[i] = if (normalized[i].isFinite()) normalized[i].coerceIn(-1f, 1f) else 0f
                 }
+                val stereoFloat = if (ch == 2) normalized else null
+                val mono = if (ch == 2) FloatArray(normalized.size / 2) { (normalized[it * 2] + normalized[it * 2 + 1]) * 0.5f } else normalized
                 fun quantize(a: FloatArray) = ShortArray(a.size) { (a[it] * 32768f).roundToInt().coerceIn(-32768, 32767).toShort() }
                 val idx = outIdx++
                 val name = if (boundaries.size == 1) cleanBase else "%s_%02d".format(Locale.ROOT, cleanBase, idx + 1)
@@ -420,49 +385,6 @@ object SampleSlicer {
                 muteGroup = chokeGroup.coerceIn(0, 10)
             )
         }
-    }
-
-    private fun stretchedFrames(n: Int, percent: Int, maxPadFrames: Int = 384000) =
-        ((n.toLong() * percent.coerceIn(50, 200) + 50) / 100).coerceIn(1L, maxPadFrames.toLong()).toInt()
-
-    // Waveform-similarity overlap-add. Both channels follow the same analysis position.
-    private fun stretchAudio(src: FloatArray, ch: Int, percent: Int, maxPadFrames: Int, check: () -> Unit): FloatArray {
-        val n = src.size / ch
-        val size = stretchedFrames(n, percent, maxPadFrames)
-        if (n == size || n == 0) return src
-        val hop = minOf(480, n / 4, size / 3)
-        if (hop < 4) return FloatArray(size * ch) { src[it % src.size] }
-        val out = FloatArray(size * ch)
-        src.copyInto(out, endIndex = 2 * hop * ch)
-        var pos = hop
-        while (pos + hop < size) {
-            check()
-            val length = minOf(2 * hop, size - pos)
-            val center = (pos.toLong() * n / size).toInt().coerceAtMost(n - length)
-            var best = center
-            var cost = Double.MAX_VALUE
-            val radius = minOf(144, hop / 2)
-            for (candidate in maxOf(0, center - radius)..minOf(n - length, center + radius) step 2) {
-                var score = abs(candidate - center) * 1e-6
-                for (j in 0 until hop step 6) for (c in 0 until ch) {
-                    val d = out[(pos + j) * ch + c] - src[(candidate + j) * ch + c]
-                    score += d * d
-                }
-                if (score < cost) {
-                    best = candidate
-                    cost = score
-                }
-            }
-            for (j in 0 until length) {
-                val w = min(1f, j.toFloat() / hop)
-                for (c in 0 until ch) {
-                    val k = (pos + j) * ch + c
-                    out[k] += w * (src[(best + j) * ch + c] - out[k])
-                }
-            }
-            pos += hop
-        }
-        return out
     }
 
     // Reverse the frame order while retaining left/right order within every frame.
