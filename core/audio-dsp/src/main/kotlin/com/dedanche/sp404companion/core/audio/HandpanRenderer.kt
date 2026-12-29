@@ -176,7 +176,7 @@ object HandpanRenderer {
         FloatRenderCapture.hintCapacity(frames)
         val out = if (FloatRenderCapture.nativeOnly()) ShortArray(0) else OfflineFloatAdmission.shorts(frames)
         val post = PostChainProcessor(p.drive.toDouble(), p.driveCharacter, p.vintageMode, p.filter, rate, 2).apply {
-            outputHeadroom = 0.64
+            outputHeadroom = 0.80
             limitOutputPeak = true
         }
         val registerGain = 10.0.pow(regNorm * (0.40 + 1.10 * (1.0 - vel)) / 20.0)
@@ -201,7 +201,7 @@ object HandpanRenderer {
             val domeOut = (bank.step(excitation) + (coupled?.bar ?: 0.0) * fundMode.gain) * bloom
             val guOut = (cavity.step(excitation) + (coupled?.tube ?: 0.0) * guMode.gain * 2.1) * bloom
             val handOut = hand.step(actionPulse) * (if (dead) 1.32 else 1.0)
-            val raw = domeOut + guOut + handOut + glide.step()
+            val raw = (domeOut + guOut + handOut + glide.step()) * 1.25
 
             val frame = i / 2
             if (post.step(i, tone.process(raw), tail.fade(frame) * p.level * velGain * registerGain)) {

@@ -474,7 +474,7 @@ private fun exportSelectedPadQuickWav(viewModel: RandomPadGeneratorViewModel, qu
         try {
             val samples = baseSamples ?: run {
                 val (stereoFloat, ch) = com.dedanche.sp404companion.core.audio.KitShaper.resolvePadFloatForExport(
-                    pad, exportStereo = true, checkCancelled = {}
+                    pad, listOf(pad), null, exportStereo = true, checkCancelled = {}
                 )
                 if (ch != 2 || stereoFloat.isEmpty()) return@launch
                 ShortArray(stereoFloat.size) { i ->
