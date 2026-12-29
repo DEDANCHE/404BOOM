@@ -276,7 +276,8 @@ object TrDspProcessor {
             }
 
             if (foundFmt && foundData) break
-            val paddedAdvance = chunkSizeU + (chunkSizeU and 1L)
+            val advanceSize = if (chunkName == "data" && chunkSizeU == 0xFFFFFFFFL && ds64DataSize > 0L) ds64DataSize else chunkSizeU
+            val paddedAdvance = advanceSize + (advanceSize and 1L)
             val nextPos = (chunkStart.toLong() + paddedAdvance).coerceAtMost(bb.limit().toLong()).toInt()
             if (nextPos < chunkStart) break
             bb.position(nextPos)

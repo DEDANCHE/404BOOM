@@ -85,7 +85,7 @@ object PadBlender {
             val tF = tRaw
             val bF = bRaw
             val blended = blendMonoFloat(tF, bF, config, checkCancelled = checkCancelled)
-            monoFloat = colorAndLimitChannel(blended, config.colorMode)
+            monoFloat = colorAndLimitChannel(blended, config.colorMode, checkCancelled)
             stereoShorts = null
             stereoFloat = null
         }
@@ -164,9 +164,9 @@ object PadBlender {
         return out
     }
 
-    private fun colorAndLimitChannel(input: FloatArray, colorMode: MasterColorMode): FloatArray {
+    private fun colorAndLimitChannel(input: FloatArray, colorMode: MasterColorMode, checkCancelled: () -> Unit): FloatArray {
         if (input.isEmpty()) return input
-        return limitChannel(MasterColorProcessor.processFloat(input, colorMode, DrumSynth.SAMPLE_RATE))
+        return limitChannel(MasterColorProcessor.processFloat(input, colorMode, DrumSynth.SAMPLE_RATE, checkCancelled))
     }
 
     private fun limitStereoChannels(rawL: FloatArray, rawR: FloatArray): Pair<FloatArray, FloatArray> {

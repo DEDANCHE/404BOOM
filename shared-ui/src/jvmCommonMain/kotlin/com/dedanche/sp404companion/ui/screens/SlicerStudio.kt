@@ -80,6 +80,7 @@ internal class SlicerSession(val frames: Int) {
         return best
     }
     var analysing by mutableStateOf(false)
+    var draggingMarker by mutableStateOf(false)
     var focusRevision by mutableIntStateOf(0)
     var playhead by mutableIntStateOf(-1)
     var cursor by mutableIntStateOf(-1)
@@ -402,16 +403,19 @@ private fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Col
                             fun distance(i: Int) = abs((before[i] - st).toFloat() / sp * size.width - point.x)
                             index = before.indices.minByOrNull { distance(it) }?.takeIf { distance(it) < 24.dp.toPx() } ?: -1
                             draggingMark = index
+                            s.draggingMarker = index >= 0
                         },
                         onDragEnd = {
                             if (index >= 0 && before.size == s.marks.size && s.marks != before) s.edit(s.marks, before)
                             index = -1
                             draggingMark = -1
+                            s.draggingMarker = false
                         },
                         onDragCancel = {
                             if (index >= 0 && before.size == s.marks.size) s.marks = before
                             index = -1
                             draggingMark = -1
+                            s.draggingMarker = false
                         }
                     ) { change, _ ->
                         if (index in s.marks.indices && before.size == s.marks.size) {
@@ -425,6 +429,7 @@ private fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Col
                         s.edit(s.marks, before)
                     }
                     draggingMark = -1
+                    s.draggingMarker = false
                 }
             }) {
             val mid = size.height / 2
@@ -1432,8 +1437,14 @@ internal fun SlicerStudio(
                         MobileTransport()
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             SliceKey("PADS", accent, bg, true, mobileTab == 0, Modifier.weight(1f)) { mobileTab = 0 }
-                            SliceKey("CHOP", accent, bg, true, mobileTab == 1, Modifier.weight(1f)) { mobileTab = 1 }
-                            SliceKey("SEND", accent, bg, true, mobileTab == 2, Modifier.weight(1f)) { mobileTab = 2 }
+                            SliceKey("CHOP", accent, bg, true, mobileTab == 1, Modifier.weight(1f)) {
+                                s.locating = false; s.cursor = -1; s.swapping = false
+                                mobileTab = 1
+                            }
+                            SliceKey("SEND", accent, bg, true, mobileTab == 2, Modifier.weight(1f)) {
+                                s.locating = false; s.cursor = -1; s.swapping = false
+                                mobileTab = 2
+                            }
                         }
                         when (mobileTab) {
                             1 -> MobileChopPanel(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()))

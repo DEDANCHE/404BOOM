@@ -600,6 +600,7 @@ private:
 #ifdef _WIN32
             if (begin >= retryAt) {
                 // Service owns close/join/reopen. Never reopen or join from this thread.
+                opened.store(false, std::memory_order_release);
                 engine.handleStreamError();
                 return;
             }

@@ -280,7 +280,7 @@ fun AsciiGeneratorScreen(
             .onPreviewKeyEvent { event ->
                 if (slicing && !hasOpenModal && event.type == KeyEventType.KeyDown) {
                     if ((event.isCtrlPressed || event.isMetaPressed) && event.key == Key.Z) {
-                        if (!studio.analysing && studio.count > 0) {
+                        if (!studio.analysing && !studio.draggingMarker && studio.count > 0) {
                             studio.stopPreview?.invoke()
                             studio.travel(back = !event.isShiftPressed)
                         }

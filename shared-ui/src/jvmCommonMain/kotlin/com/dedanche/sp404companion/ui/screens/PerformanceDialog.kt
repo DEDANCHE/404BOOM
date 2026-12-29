@@ -37,7 +37,8 @@ internal fun PerformanceDialog(
     val editScope = rememberCoroutineScope()
     var rendering by remember { mutableStateOf(false) }
     fun contour(recipe: PadRenderRecipe) {
-        if (rendering || state.activePads[index].isLocked || recipe == pad.renderRecipe) return
+        val expectedSlot = state.activePads.getOrNull(index) ?: return
+        if (rendering || expectedSlot.isLocked || recipe == pad.renderRecipe) return
         rendering = true
         editScope.launch {
             try {
@@ -48,10 +49,13 @@ internal fun PerformanceDialog(
                 val live = vm.state.value
                 if (state.activeTab != live.activeTab || live.activePads.getOrNull(index)?.kitPad !== pad ||
                     live.activePads[index].isLocked || live.isExporting) return@launch
-                val slots = live.activePads.toMutableList()
-                slots[index] = slots[index].copy(kitPad = result)
-                vm.replaceAllTabPads(live.activeTab, slots, "CONTOUR • PAD ${index + 1}")
-                vm.previewPlayer.playPad(result, live.activeTab * 16 + index)
+                if (vm.commitPadContourEdit(
+                        live.activeTab, live.activeCollectorBankIndex, index,
+                        expectedSlot, result, "CONTOUR • PAD ${index + 1}"
+                    )
+                ) {
+                    vm.previewPlayer.playPad(result, live.activeTab * 16 + index)
+                }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { vm.setStatusMessage("PAD CONTOUR FAILED") }
             finally { rendering = false }

@@ -551,7 +551,9 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                             val pid = padIds[i]
                             val slot = kit.slots[i]
                             if (!slot.isUserSample || slot.audio == null) {
-                                toneIds.add(slot.romToneId ?: KitData.DEFAULT_ROM_TONE_IDS[pid] ?: 27)
+                                val defaultRom = KitData.DEFAULT_ROM_TONE_IDS[pid] ?: 27
+                                val romId = slot.romToneId?.takeIf { it in 0 until KitData.USER_TONE_BASE } ?: defaultRom
+                                toneIds.add(romId)
                                 continue
                             }
 

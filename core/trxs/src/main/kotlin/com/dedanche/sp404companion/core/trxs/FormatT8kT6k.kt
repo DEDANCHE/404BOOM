@@ -800,38 +800,47 @@ object FormatT8kT6k {
     }
 
     fun exportSdCardZip(kit: KitData, outputStream: OutputStream, includeWavs: Boolean = true) {
-        val zip = ZipOutputStream(outputStream)
-        val machineDir = if (kit.machine == MachineType.TR_6S) "TR-6S" else "TR-8S"
-        val safeKitName = kit.name.trim().replace(Regex("[^a-zA-Z0-9_]+"), "_").trim('_').ifEmpty { "USER_KIT" }
-        val kitPrefix = "ROLAND/$machineDir/KIT"
-        val samplePrefix = "ROLAND/$machineDir/SAMPLE"
-
-        val kitBytes = serializeKit(kit)
-        zip.putNextEntry(ZipEntry("$kitPrefix/$safeKitName${kit.extension}"))
-        zip.write(kitBytes)
-        zip.closeEntry()
-
-        val manifest = generateCompanionManifest(kit)
-        zip.putNextEntry(ZipEntry("$kitPrefix/$safeKitName.txt"))
-        zip.write(manifest.toByteArray(StandardCharsets.US_ASCII))
-        zip.closeEntry()
-
-        if (includeWavs) {
-            for (i in 0 until kit.padCount) {
-                val slot = kit.slots.getOrNull(i) ?: continue
-                val slotAudio = slot.audio
-                if (slot.isUserSample && slotAudio != null) {
-                    val safeSampleName = slot.name.trim().replace(Regex("[^a-zA-Z0-9_]+"), "_").trim('_').ifEmpty { slot.padId }
-                    val filename = String.format(java.util.Locale.ROOT, "%02d_%s_%s.wav", i + 1, slot.padId, safeSampleName)
-                    val wavBytes = encodeWavBytes(slotAudio, slot.sampleRate, slot.channels)
-                    zip.putNextEntry(ZipEntry("$samplePrefix/$filename"))
-                    zip.write(wavBytes)
-                    zip.closeEntry()
-                }
+        val nonClosingOutput = object : java.io.FilterOutputStream(outputStream) {
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                out.write(b, off, len)
+            }
+            override fun close() {
+                out.flush()
             }
         }
-        zip.finish()
-        zip.flush()
+        ZipOutputStream(nonClosingOutput).use { zip ->
+            val machineDir = if (kit.machine == MachineType.TR_6S) "TR-6S" else "TR-8S"
+            val safeKitName = kit.name.trim().replace(Regex("[^a-zA-Z0-9_]+"), "_").trim('_').ifEmpty { "USER_KIT" }
+            val kitPrefix = "ROLAND/$machineDir/KIT"
+            val samplePrefix = "ROLAND/$machineDir/SAMPLE"
+
+            val kitBytes = serializeKit(kit)
+            zip.putNextEntry(ZipEntry("$kitPrefix/$safeKitName${kit.extension}"))
+            zip.write(kitBytes)
+            zip.closeEntry()
+
+            val manifest = generateCompanionManifest(kit)
+            zip.putNextEntry(ZipEntry("$kitPrefix/$safeKitName.txt"))
+            zip.write(manifest.toByteArray(StandardCharsets.US_ASCII))
+            zip.closeEntry()
+
+            if (includeWavs) {
+                for (i in 0 until kit.padCount) {
+                    val slot = kit.slots.getOrNull(i) ?: continue
+                    val slotAudio = slot.audio
+                    if (slot.isUserSample && slotAudio != null) {
+                        val safeSampleName = slot.name.trim().replace(Regex("[^a-zA-Z0-9_]+"), "_").trim('_').ifEmpty { slot.padId }
+                        val filename = String.format(java.util.Locale.ROOT, "%02d_%s_%s.wav", i + 1, slot.padId, safeSampleName)
+                        val wavBytes = encodeWavBytes(slotAudio, slot.sampleRate, slot.channels)
+                        zip.putNextEntry(ZipEntry("$samplePrefix/$filename"))
+                        zip.write(wavBytes)
+                        zip.closeEntry()
+                    }
+                }
+            }
+            zip.finish()
+            zip.flush()
+        }
     }
 
     fun parseKitFromBody(kitBody: ByteArray, machine: MachineType): KitData {

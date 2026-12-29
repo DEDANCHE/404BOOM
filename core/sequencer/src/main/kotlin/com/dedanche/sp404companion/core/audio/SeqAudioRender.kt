@@ -315,8 +315,9 @@ object SeqAudioRender {
                         ((frames - 1 - frameIndex).coerceAtLeast(0).toFloat() / fadeOutFrames)
                     } else 1f
                     val value = samples.get(sample) * fade
-                    if (pcm16) wav.putShort((value.coerceIn(-1f, 1f) * 32767f).roundToInt().toShort())
-                    else wav.putFloat(value)
+                    val safe = if (value.isFinite()) value else 0f
+                    if (pcm16) wav.putShort((safe.coerceIn(-1f, 1f) * 32767f).roundToInt().toShort())
+                    else wav.putFloat(safe)
                 }
                 output.write(wav.array(), 0, wav.position())
             }

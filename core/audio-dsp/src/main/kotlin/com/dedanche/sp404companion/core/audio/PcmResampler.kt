@@ -24,7 +24,11 @@ object PcmResampler {
         input: ShortArray, channels: Int, sourceFrames: Int, targetFrames: Int, ratio: Double,
         checkCancelled: () -> Unit
     ): ShortArray {
-        require(channels > 0 && sourceFrames > 0 && targetFrames > 0 && ratio.isFinite() && ratio > 0.0 && input.size >= sourceFrames * channels)
+        require(
+            channels > 0 && sourceFrames > 0 && targetFrames > 0 && ratio.isFinite() && ratio > 0.0 &&
+                sourceFrames.toLong() * channels <= input.size.toLong() &&
+                targetFrames.toLong() * channels <= Int.MAX_VALUE.toLong()
+        )
         val design = RateConversionKernel(ratio, maxRadius = 256)
         val radius = design.radius
         val phases = 256

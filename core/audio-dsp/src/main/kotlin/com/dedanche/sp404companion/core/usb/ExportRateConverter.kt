@@ -85,7 +85,8 @@ object ExportRateConverter {
             }
         }
         decimateFloat(input, channels, checkCancelled) { index, sample ->
-            output[index] = (sample.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+            val safe = if (sample.isFinite()) sample.coerceIn(-1f, 1f) else 0f
+            output[index] = (safe * 32767f).toInt().toShort()
         }
         return output
     }

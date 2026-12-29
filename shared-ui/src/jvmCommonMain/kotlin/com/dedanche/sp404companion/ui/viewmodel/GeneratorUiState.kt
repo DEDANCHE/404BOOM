@@ -473,7 +473,7 @@ data class GeneratorUiState(
         get() = activeUndoKey in padAbOriginalKeys
 
     val activeBankSnapshotKey: Int
-        get() = if (activeTab == 20) 1000 + activeCollectorBankIndex.coerceIn(0, 9) else activeTab
+        get() = if (activeTab == 20) 1000 + activeCollectorBankIndex.coerceAtLeast(0) else activeTab
 
     val hasBankSnapshotA: Boolean
         get() = activeBankSnapshotKey in bankSnapshotTabsA

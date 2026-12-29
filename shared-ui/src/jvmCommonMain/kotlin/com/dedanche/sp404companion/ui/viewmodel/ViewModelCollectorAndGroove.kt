@@ -574,8 +574,10 @@ fun RandomPadGeneratorViewModel.cleanCollectorBanks(
     if (bankIndices.isEmpty()) return
     tweakJob?.cancel()
     var clearedBanks: Set<Int> = emptySet()
+    var droppedSnapshotKeys: Set<Int> = emptySet()
     _state.update { current ->
         clearedBanks = emptySet()
+        droppedSnapshotKeys = emptySet()
         val eligible = if (exported == null) bankIndices else exported.mapNotNull { (index, pads) ->
             val bank = current.collectorBanks.getOrNull(index)
             index.takeIf {
@@ -589,7 +591,8 @@ fun RandomPadGeneratorViewModel.cleanCollectorBanks(
         if (eligible.isEmpty()) {
             return@update if (statusOverride == null) current else current.copy(statusMessage = statusOverride)
         }
-        val updatedBanks = current.collectorBanks.ifEmpty { listOf(emptyCollectorBank()) }.mapIndexed { idx, bank ->
+        val originalBanks = current.collectorBanks.ifEmpty { listOf(emptyCollectorBank()) }
+        val updatedBanks = originalBanks.mapIndexed { idx, bank ->
             if (idx in eligible) emptyCollectorBank() else bank
         }.toMutableList()
 
@@ -609,14 +612,29 @@ fun RandomPadGeneratorViewModel.cleanCollectorBanks(
 
         val nextActive = current.activeCollectorBankIndex.coerceIn(0, updatedBanks.lastIndex)
         clearedBanks = eligible
+        droppedSnapshotKeys = buildSet {
+            for (idx in eligible) if (idx >= 0) add(1000 + idx)
+            for (idx in (updatedBanks.lastIndex + 1)..originalBanks.lastIndex) add(1000 + idx)
+        }
         val nextDropped = current.lastDroppedCollectorSlots.filterKeys { it !in eligible && it <= updatedBanks.lastIndex }
         current.copy(
             collectorBanks = updatedBanks,
             activeCollectorBankIndex = nextActive,
             lastDroppedCollectorSlots = nextDropped,
             batchQueue = nextQueue,
+            bankSnapshotTabsA = current.bankSnapshotTabsA - droppedSnapshotKeys,
+            bankSnapshotTabsB = current.bankSnapshotTabsB - droppedSnapshotKeys,
+            bankSnapshotActiveB = current.bankSnapshotActiveB - droppedSnapshotKeys,
             statusMessage = statusOverride ?: current.statusMessage
         )
+    }
+    if (droppedSnapshotKeys.isNotEmpty()) {
+        synchronized(padUndoLock) {
+            droppedSnapshotKeys.forEach { key ->
+                bankSnapshots.remove(key)
+                bankAbShowingB.remove(key)
+            }
+        }
     }
     clearedBanks.forEach { bankIdx -> clearPadUndoForTab(20, bankIdx) }
     persistAsync()

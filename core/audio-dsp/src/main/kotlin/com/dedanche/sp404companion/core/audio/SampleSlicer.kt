@@ -335,7 +335,7 @@ object SampleSlicer {
                     else -> MasterColorProcessor.processFloat(pitched, colorMode, decoded.sampleRate, checkCancelled)
                 }
                 checkCancelled()
-                val normalized = if (mix?.normalize == false) colored else KitHeadroom.matchHeadroomFloat(colored, -14f)
+                val normalized = if (mix?.normalize == false) colored else KitHeadroom.matchHeadroomFloat(colored, -14f, checkCancelled = checkCancelled)
                 val level = Math.pow(10.0, (mix?.gain ?: 0) / 20.0).toFloat()
                 val balance = ((mix?.pan ?: 0) / 100f).coerceIn(-1f, 1f)
                 val leftGain = min(1f, 1f - balance)

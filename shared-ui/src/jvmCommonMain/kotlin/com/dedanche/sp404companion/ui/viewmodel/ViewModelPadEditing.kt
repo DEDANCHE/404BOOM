@@ -218,9 +218,15 @@ fun RandomPadGeneratorViewModel.saveBankSnapshot(isSlotB: Boolean) {
 /** Recalls whole-bank Snapshot A or B onto the active tab. */
 fun RandomPadGeneratorViewModel.recallBankSnapshot(isSlotB: Boolean): Boolean {
     val snap = _state.value
-    if (!isPadGridTab(snap.activeTab)) return false
+    if (snap.isExporting || !isPadGridTab(snap.activeTab)) return false
     val tab = snap.activeTab
     val key = snap.activeBankSnapshotKey
+    if (tab == 20) {
+        collectorGrowthError()?.let { msg ->
+            _state.update { it.copy(statusMessage = msg) }
+            return false
+        }
+    }
     val target = synchronized(padUndoLock) {
         val pair = bankSnapshots[key] ?: return@synchronized null
         if (isSlotB) pair.second else pair.first
@@ -230,37 +236,23 @@ fun RandomPadGeneratorViewModel.recallBankSnapshot(isSlotB: Boolean): Boolean {
         return false
     }
     if (tab == 3 && !acceptsBankPads(tab, target)) return false
-    if (tab == 20) {
-        if (target.any { it.collectorRecovery != null || it.collectorMemoryDeferred }) {
-            _state.update { it.copy(statusMessage = "ERR: PROTECTED OR DEFERRED COLLECTOR PAD") }
-            return false
-        }
-        val banks = snap.collectorBanks.toMutableList()
-        val idx = snap.activeCollectorBankIndex.coerceIn(0, banks.lastIndex.coerceAtLeast(0))
-        if (idx !in banks.indices) return false
-        if (banks[idx].any { it.collectorRecovery != null || it.collectorMemoryDeferred }) {
-            _state.update { it.copy(statusMessage = "ERR: PROTECTED OR DEFERRED COLLECTOR PAD") }
-            return false
-        }
-        banks[idx] = target
-        val totalBytes = banks.sumOf { b ->
-            b.sumOf { com.dedanche.sp404companion.core.storage.LocalKitStorage.collectorPadPcmBytes(it.kitPad) }
-        }
-        if (totalBytes > com.dedanche.sp404companion.core.storage.LocalKitStorage.COLLECTOR_PCM_LIMIT_BYTES) {
-            _state.update { it.copy(statusMessage = "ERR: COLLECTOR MEMORY LIMIT (48 MiB)") }
-            return false
-        }
+    if (tab == 20 && target.any { it.collectorRecovery != null || it.collectorMemoryDeferred }) {
+        _state.update { it.copy(statusMessage = "ERR: PROTECTED OR DEFERRED COLLECTOR PAD") }
+        return false
     }
     cancelRollForTab(tab)
     tweakJob?.cancel()
-    if (tab == 20) clearPadUndoForTab(tab, snap.activeCollectorBankIndex) else clearPadUndoForTab(tab)
     val restored = target.map { it.copy(kitPad = it.kitPad.deepCopyAudio()) }
-    synchronized(padUndoLock) { bankAbShowingB[key] = isSlotB }
     val slotLabel = if (isSlotB) "B" else "A"
+    var applied = false
+    var appliedCollectorIdx = -1
     _state.update { st ->
+        applied = false
+        appliedCollectorIdx = -1
+        if (st.isExporting || st.activeTab != tab || st.activeBankSnapshotKey != key) return@update st
         val nextActiveB = if (isSlotB) st.bankSnapshotActiveB + key else st.bankSnapshotActiveB - key
         val base = st.copy(bankSnapshotActiveB = nextActiveB)
-        when (tab) {
+        val next = when (tab) {
             0 -> base.copy(drumPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
             1 -> base.copy(sub808Pads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
             2 -> base.copy(fmPads = restored, statusMessage = "RECALLED BANK [$slotLabel]")
@@ -281,12 +273,24 @@ fun RandomPadGeneratorViewModel.recallBankSnapshot(isSlotB: Boolean): Boolean {
             20 -> {
                 val banks = base.collectorBanks.toMutableList()
                 val idx = base.activeCollectorBankIndex.coerceIn(0, banks.lastIndex.coerceAtLeast(0))
-                if (idx in banks.indices) banks[idx] = restored
-                base.copy(collectorBanks = banks, statusMessage = "RECALLED BANK [$slotLabel]")
+                if (idx !in banks.indices) return@update st
+                if (banks[idx].any { it.collectorRecovery != null || it.collectorMemoryDeferred }) {
+                    return@update st.copy(statusMessage = "ERR: PROTECTED OR DEFERRED COLLECTOR PAD")
+                }
+                banks[idx] = restored
+                val candidate = base.withCollectorAudio(banks, "RECALLED BANK [$slotLabel]")
+                if (candidate.collectorBanks === base.collectorBanks) return@update candidate
+                appliedCollectorIdx = idx
+                candidate
             }
-            else -> base
+            else -> return@update st
         }
+        applied = true
+        next
     }
+    if (!applied) return false
+    if (tab == 20) clearPadUndoForTab(tab, appliedCollectorIdx) else clearPadUndoForTab(tab)
+    synchronized(padUndoLock) { bankAbShowingB[key] = isSlotB }
     if (tab != 20) updateHistoryForTab(tab, restored)
     persistAsync()
     return true
@@ -320,6 +324,20 @@ fun RandomPadGeneratorViewModel.recordLastExportBank(bank: Char) {
     if (_state.value.lastExportBank == bank) return
     _state.update { it.copy(lastExportBank = bank) }
     persistAsync()
+}
+
+/** Atomically commits a single-pad contour edit while preserving Undo/Redo/A-B state for other pads. */
+fun RandomPadGeneratorViewModel.commitPadContourEdit(
+    tab: Int,
+    collectorBankIdx: Int,
+    padIdx: Int,
+    expectedSlot: PadSlotUi,
+    newPad: KitPad,
+    statusMessage: String
+): Boolean {
+    val applied = commitSinglePadEdit(tab, collectorBankIdx, padIdx, expectedSlot, newPad, statusMessage)
+    if (applied) persistAsync()
+    return applied
 }
 
 /**
