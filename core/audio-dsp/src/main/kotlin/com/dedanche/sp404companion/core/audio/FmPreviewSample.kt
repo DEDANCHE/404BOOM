@@ -55,6 +55,7 @@ class FmPreviewSample private constructor(
                 val colored = SynthesisRenderProfile.at(recipe.profile) {
                     val raw = FmVoiceRenderer.renderPreviewAttack(strike, velocity, frames + PREVIEW_ATTACK_LOOKAHEAD, rate, checkCancelled)
                     val polished = KitShaper.applyVoiceSpectralPolishFloat(raw, pad, rate, checkCancelled, inPlace = true)
+                    KitShaper.contour(polished, pad, recipe, rate, checkCancelled)
                     val master = MasterColorProcessor.processFloat(polished, recipe.masterColor, rate, checkCancelled, inPlace = true)
                     ExportRateConverter.halfRate(master, 1, checkCancelled)
                 }

@@ -22,7 +22,8 @@ class SlicerSession(val frames: Int) {
         if (audio == null || target == 0 || target == frames) return target
         val radius = if (!manual) audio.sampleRate / 400 else minOf(audio.sampleRate / 400, frames / zoom / 32)
         val lo = maxOf(1, first, target - radius)
-        val hi = minOf(frames - 1, last, target + radius)
+        // Keep automatically detected boundaries on or before the transient.
+        val hi = minOf(frames - 1, last, if (manual) target + radius else target)
         var best = target
         var bestScore = Float.POSITIVE_INFINITY
         fun sample(index: Int) = audio.pcmFloat?.getOrNull(index) ?: (audio.pcmData[index] / 32768f)
@@ -40,7 +41,7 @@ class SlicerSession(val frames: Int) {
             }
             // Quiet stereo boundaries can beat a steep crossing in one channel.
             val score = peak + jump * .24f + (audio.channels - crossings) * .018f +
-                abs(f - target) * .001f + if (!manual && f > target) .04f else 0f
+                abs(f - target) * .001f
             if (score < bestScore) {
                 best = f
                 bestScore = score
@@ -49,9 +50,11 @@ class SlicerSession(val frames: Int) {
         return best
     }
     var saveFailed by mutableStateOf(false)
+    var saveConflict by mutableStateOf(false)
     var retryWrite by mutableIntStateOf(0)
     var writeFailed by mutableStateOf(false)
     var analysing by mutableStateOf(false)
+    var analysisRevision = 0L
     var dragIndex by mutableIntStateOf(-1)
     var auditionDrag by mutableStateOf(false)
     var draggingMarker by mutableStateOf(false)
@@ -73,19 +76,96 @@ class SlicerSession(val frames: Int) {
         cursor = frame.coerceIn(marks.first(), marks.last() - 1)
         selected = marks.indexOfLast { it <= cursor }
     }
-    fun canCut() = count in 1..15 && cursor >= marks[selected] + 64 && cursor <= marks[selected + 1] - 64
+    fun canCut() = count > 0 && padCount < 16 && cursor >= marks[selected] + 64 && cursor <= marks[selected + 1] - 64
     var selected by mutableIntStateOf(0)
+    var groupMode by mutableStateOf(false)
+    var group by mutableStateOf<Set<Int>>(emptySet())
+    fun endGroup() {
+        groupMode = false
+        group = emptySet()
+    }
+    fun selectPad(index: Int) {
+        if (index !in 0 until count || !groupMode) return
+        group = if (index in group) group - index else group + index
+        selected = index
+        cursor = -1
+    }
+    fun fitHeight(audio: DecodedAudio) {
+        if (selected !in 0 until count || audio.channels !in 1..2) return
+        val a = marks[selected] * audio.channels
+        val b = minOf(marks[selected + 1] * audio.channels, audio.pcmData.size)
+        val stride = ((b - a) / (8192 * audio.channels)).coerceAtLeast(1) * audio.channels
+        var peak = 0
+        for (i in a until b step stride) {
+            peak = maxOf(peak, abs(audio.pcmData[i].toInt()))
+            if (audio.channels == 2 && i + 1 < b) peak = maxOf(peak, abs(audio.pcmData[i + 1].toInt()))
+        }
+        waveGain = when {
+            peak == 0 -> 1
+            peak <= 3686 -> 8
+            peak <= 7372 -> 4
+            peak <= 14745 -> 2
+            else -> 1
+        }
+    }
+    var matchPreview by mutableStateOf(false)
+    var detectedHits by mutableStateOf<List<Int>>(emptyList())
+    fun focusSlice(index: Int) {
+        if (index !in 0 until count || draggingMarker || analysing) return
+        selected = index
+        val width = marks[index + 1] - marks[index]
+        val fit = (frames.toLong() * 9 / (10L * width.coerceAtLeast(1))).toInt().coerceIn(1, maxZoom)
+        zoom = Integer.highestOneBit(fit)
+        cursor = -1
+        zoomAnchor = (marks[index] + width / 2) to .5f
+        focusRevision++
+    }
+    var waveGain by mutableIntStateOf(1)
+    fun cycleWaveGain() { waveGain = if (waveGain >= 8) 1 else waveGain * 2 }
     var zoom by mutableIntStateOf(1)
-    val maxZoom = Integer.highestOneBit((frames / 4).coerceAtLeast(1))
+    val maxZoom = Integer.highestOneBit(frames.coerceAtLeast(1))
     var zoomAnchor by mutableStateOf<Pair<Int, Float>?>(null)
     fun magnify(inward: Boolean, anchor: Pair<Int, Float>? = null) {
-        val next = (if (inward) zoom * 2 else zoom / 2).coerceIn(1, maxZoom)
+        val next = if (inward) minOf(zoom.toLong() * 2, maxZoom.toLong()).toInt()
+            else maxOf(1, zoom / 2)
         if (next != zoom) {
             zoomAnchor = anchor ?: cursor.takeIf { it >= 0 }?.let { it to .5f }
             zoom = next
         }
     }
     var order by mutableStateOf(List(16) { it })
+    val padCount get() = order.indexOfFirst { it >= count }.let { if (it < 0) 16 else it }
+    val assigned get() = order.take(padCount)
+    var preferredSlot by mutableIntStateOf(-1)
+    val selectedSlot get() = if (preferredSlot in 0 until padCount && order[preferredSlot] == selected)
+        preferredSlot else order.indexOf(selected)
+    fun fitAttack(rate: Int) {
+        if (selected !in 0 until count || draggingMarker || analysing) return
+        val point = cursor.takeIf { it in marks[selected] until marks[selected + 1] } ?: marks[selected]
+        zoom = Integer.highestOneBit((frames / (rate / 8).coerceAtLeast(1)).coerceIn(1, maxZoom))
+        zoomAnchor = point to .20f
+        focusRevision++
+    }
+    fun padded(sources: List<Int>, slices: Int = count) = (sources + (slices until 16)).take(16)
+    fun duplicate() {
+        if (selected !in 0 until count || padCount >= 16) return
+        if (edit(marks, nextOrder = padded(assigned + selected))) preferredSlot = padCount - 1
+    }
+    fun dropCopy() {
+        val pads = assigned.toMutableList()
+        if (pads.count { it == selected } <= 1) return
+        pads.removeAt(selectedSlot)
+        edit(marks, nextOrder = padded(pads))
+    }
+    fun shiftGroup(direction: Int) {
+        if (!groupMode || group.isEmpty() || direction !in listOf(-1, 1)) return
+        val pads = assigned.toMutableList()
+        if (pads.isEmpty() || (if (direction < 0) pads.first() else pads.last()) in group) return
+        for (i in if (direction < 0) pads.indices else pads.indices.reversed()) {
+            if (pads[i] in group) java.util.Collections.swap(pads, i, i + direction)
+        }
+        edit(marks, nextOrder = padded(pads))
+    }
     var full by mutableStateOf(false)
     var swapping by mutableStateOf(false)
     var normalizeSlices by mutableStateOf(true)
@@ -102,15 +182,21 @@ class SlicerSession(val frames: Int) {
     }
     var spectral by mutableStateOf(true)
     fun swap(a: Int, b: Int) {
-        if (a == b || a !in 0 until count || b !in 0 until count) return
+        if (a == b || a !in 0 until padCount || b !in 0 until padCount) return
         checkpoint()
         order = order.toMutableList().apply { set(a, order[b]); set(b, order[a]) }
     }
-    fun beatGrid(unit: Int, rate: Int) {
+    fun beatGrid(unit: Int, rate: Int, audio: DecodedAudio? = null) {
         if (marks.size < 2 || unit <= 0 || rate <= 0 || bpm <= 0) return
-        val step = gridStep(unit, rate)
+        val nominal = gridStep(unit, rate)
         val start = marks.first()
         val end = frames
+        val follow = snapUnit == -1 && audio != null
+        // Distribute small tempo drift across complete beats only in SNAP ATTACK.
+        val beats = (end - start) / nominal
+        val whole = beats.roundToInt()
+        val step = if (follow && whole in 2..16 && (triplet || whole % 2 == 0) &&
+            abs(beats - whole) <= minOf(.25, .025 * whole)) (end - start).toDouble() / whole else nominal
         val cuts = mutableListOf(start)
         for (i in 1..16) {
             val frame = start + gridOffset(i, step)
@@ -119,6 +205,14 @@ class SlicerSession(val frames: Int) {
             cuts.add(frame)
         }
         if (cuts.size < 17 && end - cuts.last() >= 64) cuts.add(end)
+        if (follow && audio != null) {
+            for (i in 1 until cuts.lastIndex) {
+                val lo = cuts[i - 1] + 64
+                val hi = cuts[i + 1] - 64
+                val onset = nearAttack(audio, cuts[i], lo, hi, grid = true)
+                if (onset != cuts[i]) cuts[i] = snapFrame(audio, onset, lo, onset, manual = false)
+            }
+        }
         replaceGrid(cuts)
     }
     var sensitivity by mutableIntStateOf(50)
@@ -141,8 +235,11 @@ class SlicerSession(val frames: Int) {
     }
     fun toggleReverse() {
         if (selected !in 0 until count) return
-        val next = if (selected in reversedPads) reversedPads - selected else reversedPads + selected
-        edit(marks, directions = next)
+        val targets = if (groupMode) group else setOf(selected)
+        if (targets.isEmpty()) return
+        val next = reversedPads.toMutableSet()
+        for (i in targets) if (i in 0 until count && !next.add(i)) next.remove(i)
+        edit(marks, directions = next.toSet())
     }
     val undo = mutableStateListOf<Edit>()
     val redo = mutableStateListOf<Edit>()
@@ -154,6 +251,7 @@ class SlicerSession(val frames: Int) {
         if (to.size >= 48) to.removeAt(0)
         to.add(snapshot())
         val previous = from.removeAt(from.lastIndex)
+        endGroup()
         cursor = -1
         marks = previous.marks
         order = previous.order
@@ -173,11 +271,18 @@ class SlicerSession(val frames: Int) {
         directions: Set<Int> = reversedPads,
         nextOrder: List<Int> = order
     ): Boolean {
+        if (nextOrder.size != 16 || values.size !in 2..17) return false
+        val sources = values.lastIndex
+        val used = nextOrder.takeWhile { it < sources }
+        if (used.toSet() != (0 until sources).toSet() || nextOrder != padded(used, sources)) return false
         if ((values == before && directions == reversedPads && nextOrder == order) ||
-            values.size !in 2..17 || values.first() < 0 || values.last() > frames ||
+            values.first() < 0 || values.last() > frames ||
             values.zipWithNext().any { (a, b) -> b - a < 64 }) return false
         checkpoint(before)
-        if (before != values) cursor = -1
+        if (before != values) {
+            cursor = -1
+            endGroup()
+        }
         reversedPads = directions
         order = nextOrder
         marks = values
@@ -190,6 +295,7 @@ class SlicerSession(val frames: Int) {
         if (hasEdits && values.size in 2..17 && values.first() >= 0 && values.last() <= frames &&
             values.zipWithNext().all { (a, b) -> b - a >= 64 }) {
             checkpoint()
+            endGroup()
             marks = values
             cursor = -1
             reversedPads = emptySet()
@@ -199,20 +305,26 @@ class SlicerSession(val frames: Int) {
         zoomAnchor = null
         zoom = 1
     }
+    fun cutFrame(audio: DecodedAudio?, frame: Int, low: Int, high: Int): Int {
+        val target = frame.coerceIn(low, high)
+        val attack = if (snapUnit == -1 && audio != null) nearAttack(audio, target, low, high) else target
+        return snapFrame(audio, attack, low, if (attack != target) attack else high)
+    }
+
     fun split(frame: Int, audio: DecodedAudio? = null) {
         val at = marks.indexOfFirst { it > frame }
-        if (count >= 16 || at <= 0 || frame - marks[at - 1] < 64 || marks[at] - frame < 64) return
-        val cut = snapFrame(audio, frame, marks[at - 1] + 64, marks[at] - 64)
+        if (padCount >= 16 || at <= 0 || frame - marks[at - 1] < 64 || marks[at] - frame < 64) return
+        val low = marks[at - 1] + 64
+        val high = marks[at] - 64
+        val cut = cutFrame(audio, frame, low, high)
         // Both children inherit their parent's direction. Later slices keep their sound.
         val next = buildSet<Int> {
             for (i in reversedPads) add(if (i >= at) i + 1 else i)
             if (at - 1 in reversedPads) add(at)
         }
-        val nextOrder = order.take(15).flatMap { when {
-            it == at - 1 -> listOf(it, at)
-            it >= at -> listOf(it + 1)
-            else -> listOf(it)
-        } }
+        val moved = assigned.map { if (it >= at) it + 1 else it }.toMutableList()
+        moved.add(moved.indexOf(at - 1) + 1, at)
+        val nextOrder = padded(moved, count + 1)
         if (!edit(marks.toMutableList().apply { add(at, cut) }, directions = next, nextOrder = nextOrder)) return
         // Keep the side just auditioned with CUE selected after cutting.
         selected = if (at - 1 in next) at - 1 else at
@@ -229,24 +341,27 @@ class SlicerSession(val frames: Int) {
             if (selected in reversedPads) add(boundary - 1)
         }
         val removed = if (selected == boundary) boundary - 1 else boundary
-        val nextOrder = order.filter { it != removed }.map { if (it > removed) it - 1 else it } + 15
+        val nextOrder = padded(assigned.filter { it != removed }.map { if (it > removed) it - 1 else it }, count - 1)
         if (!edit(marks.toMutableList().apply { removeAt(boundary) }, directions = next, nextOrder = nextOrder)) return
         if (point >= 0) locate(point)
     }
     // Compare adjacent half-millisecond blocks. Never sum opposite-phase channels.
-    private fun nearAttack(audio: DecodedAudio, target: Int, low: Int, high: Int): Int {
+    private fun nearAttack(audio: DecodedAudio, target: Int, low: Int, high: Int, grid: Boolean = false): Int {
         val width = (audio.sampleRate / 2000).coerceAtLeast(1)
-        val radius = minOf(audio.sampleRate / 80, frames / zoom / 12)
+        val strengthSetting = sensitivity.coerceIn(0, 100) / 100f
+        val reach = (audio.sampleRate * (.005f + .015f * strengthSetting)).roundToInt()
+        val radius = if (grid) minOf(reach, (high - low) / 5) else minOf(reach, frames / zoom / 12)
         if (radius < width) return target
         var best = target
-        var strength = .012f
+        var strength = .021f - .018f * strengthSetting
         var previous = 0f
         val from = maxOf(low, target - radius)
         val end = minOf(high, target + radius, audio.totalFrames - width)
         for (f in from..end step width) {
             var peak = 0f
             for (j in f * audio.channels until (f + width) * audio.channels) {
-                peak = maxOf(peak, abs(audio.pcmData[j].toInt()) / 32768f)
+                val sample = audio.pcmFloat?.getOrNull(j) ?: (audio.pcmData[j] / 32768f)
+                if (sample.isFinite()) peak = maxOf(peak, abs(sample))
             }
             val score = (peak - previous * 1.7f) * (1f - .5f * abs(f - target) / radius)
             if (f > from && score > strength) {
@@ -277,29 +392,55 @@ class SlicerSession(val frames: Int) {
                 }
             }
         }
-        val attack = if (snapUnit == -1 && audio != null && index in 1 until count)
-            nearAttack(audio, target, low, high) else target
-        val adjusted = snapFrame(audio, attack, low, if (attack != target) attack else high)
+        val adjusted = if (index in 1 until count) cutFrame(audio, target, low, high)
+            else snapFrame(audio, target, low, high)
         if (adjusted == marks[index]) return marks
         return marks.toMutableList().apply { set(index, adjusted) }
     }
 }
 
 internal data class CueKey(
-    val start: Int, val end: Int, val reverse: Boolean, val normalize: Boolean = true
+    val start: Int, val end: Int, val reverse: Boolean, val normalize: Boolean = true, val match: Boolean = false
 )
 
 internal data class CachedCue(val pcm: ShortArray, val channels: Int)
 
 /** Main-thread cache. Store only playable PCM, never the temporary float buffers. */
+// Preview-only RMS compensation, limited to +6 dB and the available PCM headroom.
+internal fun CachedCue.levelPreview(check: () -> Unit): CachedCue {
+    if (pcm.isEmpty()) return this
+    var energy = 0.0
+    var peak = 0
+    for (i in pcm.indices) {
+        if ((i and 4095) == 0) check()
+        val x = pcm[i].toInt()
+        energy += (x * x).toDouble()
+        peak = maxOf(peak, abs(x))
+    }
+    if (peak < 32) return this
+    val gain = minOf(3276.8 / sqrt(energy / pcm.size), 32767.0 / peak, 1.995)
+    return CachedCue(ShortArray(pcm.size) { i ->
+        if ((i and 4095) == 0) check()
+        (pcm[i] * gain).roundToInt().coerceIn(-32768, 32767).toShort()
+    }, channels)
+}
+
 internal class CueCache {
+    fun clear() { entries.clear(); samples = 0 }
     private val entries = LinkedHashMap<CueKey, CachedCue>(16, .75f, true)
     private var samples = 0
 
     operator fun get(key: CueKey) = entries[key]
 
     fun put(key: CueKey, cue: CachedCue) {
-        val budget = 1024 * 1024 // 2 MiB of PCM16
+        val runtime = Runtime.getRuntime()
+        val free = runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory()
+        if (free < 24L * 1024 * 1024) {
+            clear()
+            return
+        }
+        val budget = if (free < 64L * 1024 * 1024) 256 * 1024 else 1024 * 1024
+        if (samples > budget) clear()
         if (cue.pcm.isEmpty() || cue.pcm.size > budget) return
         samples -= entries.remove(key)?.pcm?.size ?: 0
         while (entries.size >= 64 || samples + cue.pcm.size > budget) {

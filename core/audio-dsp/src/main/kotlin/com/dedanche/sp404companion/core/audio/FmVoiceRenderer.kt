@@ -212,7 +212,10 @@ object FmVoiceRenderer {
         require(rate == SAMPLE_RATE || rate == OfflineRenderRate.HIGH)
         val checked = fmCancellation(checkCancelled)
         checked()
-        return OfflineFloatAdmission.run { renderModern(patch.validated(), velocity, rate, checked, frames) }
+        val validated = patch.validated()
+        // The prefix length is expressed in 48 kHz frames even for the HD master.
+        if (velocity <= 0 || validated.level <= 0f) return FloatArray(frames * (rate / SAMPLE_RATE))
+        return OfflineFloatAdmission.run { renderModern(validated, velocity, rate, checked, frames) }
     }
 
     private fun renderModern(
@@ -363,7 +366,12 @@ object FmVoiceRenderer {
         } else if (explicitTransBoost > 0.0) {
             explicitTransBoost * (0.35 + 0.65 * dynamic)
         } else if (patch.voice == DrumVoice.KICK || patch.voice == DrumVoice.TOM || patch.voice == DrumVoice.RIMSHOT) {
-            0.22 * dynamic
+            if (!patch.refined || !SynthesisRenderProfile.current.expressive) .22 * dynamic
+            else when (patch.voice) {
+                DrumVoice.RIMSHOT -> .25 * dynamic
+                DrumVoice.TOM -> .18 * dynamic
+                else -> .22 * dynamic
+            }
         } else 0.0
 
         val topDecay = when (patch.algorithm) {
@@ -1182,8 +1190,11 @@ object FmVoiceRenderer {
                             bEnv[b] = 1.0
                             if (b == 3) noiseEnv = 1.0
                         }
-                        bursts += bEnv[b] * 0.72
-                        bEnv[b] *= clapBurstStep
+                        // Drop the exponential tail below -180 dB before it can become subnormal.
+                        if (bEnv[b] > 1e-9) {
+                            bursts += bEnv[b] * 0.72
+                            bEnv[b] *= clapBurstStep
+                        }
                     }
                 }
                 val tailFollow = if (t >= bStart[3]) 0.55 * noiseEnv else 0.0

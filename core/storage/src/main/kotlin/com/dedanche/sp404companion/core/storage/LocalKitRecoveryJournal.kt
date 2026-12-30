@@ -26,12 +26,45 @@ class LocalKitRecoveryJournal(
 
     fun hasRecoveryArchive(): Boolean = recoveryArchives()?.isNotEmpty() == true
 
-    fun loadPreviousManifestForSave(): JSONObject {
+    private val lastGood = File(filesDir, "sp404_ascii_previous.json")
+
+    private fun readable(file: File): JSONObject? = runCatching {
+        if (!file.isFile || file.length() !in 2L..(16L * 1024 * 1024)) return null
+        JSONObject(file.readText(Charsets.UTF_8))
+    }.getOrNull()
+
+    private fun hasMainAudio(names: Set<String>) = names.all { name ->
+        name.endsWith("_stereo.pcm") || File(kitDir, name).let { pcm ->
+            val bytes = pcm.length()
+            bytes > 0L && bytes % 2L == 0L && pcm.isFile
+        }
+    }
+
+    private fun restorable(json: JSONObject) = json.has("collectorBanks") &&
+        readManifestAudioReferences(json)?.let(::hasMainAudio) == true
+
+    var openedRevision: String? = null
+        private set
+
+    fun startupManifest(): JSONObject? {
+        val current = readable(stateFile)
+        // Track the disk generation even if the UI falls back to the previous kit.
+        openedRevision = current?.optString("sessionRevision").orEmpty()
+        if (current != null && restorable(current)) return current
+        // Keep the partial restore path if neither complete generation survives.
+        return readable(lastGood)?.takeIf(::restorable) ?: current
+    }
+
+    fun loadPreviousManifestForSave(expectedRevision: String? = null): JSONObject {
+        check(stateFile.length() <= 16L * 1024 * 1024) { "Session manifest too large to back up safely" }
         val contents = if (stateFile.exists()) stateFile.readBytes() else null
         val manifest = try {
             contents?.let { JSONObject(it.toString(Charsets.UTF_8)) } ?: JSONObject()
         } catch (_: JSONException) {
             null
+        }
+        check(expectedRevision == null || manifest?.optString("sessionRevision").orEmpty() == expectedRevision) {
+            "Session changed in another window"
         }
         val references = manifest?.let(::readManifestAudioReferences)
         val archived = archivedAudioFiles()
@@ -53,7 +86,12 @@ class LocalKitRecoveryJournal(
         if (references == null || recoveryAudio.isNotEmpty()) {
             archiveSessionManifest(contents ?: ByteArray(0), recoveryAudio.sorted())
         }
-        return manifest ?: JSONObject()
+        if (contents != null && references != null && manifest?.has("collectorBanks") == true &&
+            hasMainAudio(references)) {
+            PcmStorageIo.writeAtomicBytes(lastGood, contents)
+            return requireNotNull(manifest)
+        }
+        return readable(lastGood)?.takeIf(::restorable) ?: manifest ?: JSONObject()
     }
 
     private fun readManifestAudioReferences(manifest: JSONObject): Set<String>? = runCatching {
@@ -111,7 +149,11 @@ class LocalKitRecoveryJournal(
 
     fun archivedAudioFiles(): Set<String>? {
         val archives = recoveryArchives() ?: return null
+        val protectedFiles = if (lastGood.exists()) {
+            readable(lastGood)?.let(::readManifestAudioReferences) ?: return null
+        } else emptySet()
         return buildSet {
+            addAll(protectedFiles)
             for (archive in archives) {
                 runCatching {
                     val entries = JSONObject(archive.readText(Charsets.UTF_8)).getJSONArray("audioFiles")
@@ -123,7 +165,8 @@ class LocalKitRecoveryJournal(
                     }
                     addAll(parsed)
                 }.onFailure {
-                    warn("Skipping unreadable recovery archive ${archive.name}")
+                    warn("Audio cleanup suspended for unreadable recovery archive ${archive.name}")
+                    return null
                 }
             }
         }

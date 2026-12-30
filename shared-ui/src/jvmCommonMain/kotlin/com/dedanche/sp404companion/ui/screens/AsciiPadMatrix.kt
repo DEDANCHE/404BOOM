@@ -352,6 +352,7 @@ private fun AsciiPadCell(
     AsciiPadFace(
         modifier = modifier.onGloballyPositioned { coords -> padPosInRoot = coords.positionInRoot() },
         number = PAD_NUMBERS[idx],
+        waveform = if (isEmptySlot || slot?.collectorMemoryDeferred == true) null else slot?.kitPad?.pcm,
         label = when {
             slot?.collectorMemoryDeferred == true -> "[ON DISK]"
             isEmptySlot -> "[EMPTY]"
@@ -476,7 +477,8 @@ fun AsciiPadFace(
     onMutatePad: (() -> Unit)? = null,
     onRerollPad: (() -> Unit)? = null,
     onOpenPadTweak: (() -> Unit)? = null,
-    input: Modifier
+    input: Modifier,
+    waveform: ShortArray? = null
 ) {
     val tr = LocalTrManagerSurface.current
     val border = when {
@@ -516,6 +518,20 @@ fun AsciiPadFace(
         else -> dim
     }
     val keyboardKey = PAD_KEY_LABELS.getOrNull((number.toIntOrNull()?.minus(1) ?: -1))
+    // A thumbnail has a fixed sampling budget, even for long imported pads.
+    val silhouette = remember(waveform) {
+        waveform?.takeIf { it.isNotEmpty() }?.let { pcm ->
+            FloatArray(48) { i ->
+                val from = (i.toLong() * pcm.size / 48).toInt()
+                val end = maxOf(from + 1, ((i + 1L) * pcm.size / 48).toInt())
+                var peak = 0
+                for (n in from until end step ((end - from + 15) / 16)) {
+                    peak = maxOf(peak, abs(pcm[n].toInt()))
+                }
+                peak / 32768f
+            }
+        }
+    }
     val padShape = RoundedCornerShape(if (tr != null) 6.dp else if (isDesktopPlatform) 10.dp else 7.dp)
     Box(
         modifier
@@ -531,6 +547,16 @@ fun AsciiPadFace(
                         topLeft = Offset(0f, 0f),
                         size = Size(size.width, stripeH)
                     )
+                }
+                if (silhouette != null && size.height >= 48.dp.toPx()) {
+                    val ink = (if (lit) litText else padPrimary).copy(alpha = if (editing) .46f else .30f)
+                    val mid = size.height * if (isDesktopPlatform && !compact) .66f else .45f
+                    val stride = size.width * .84f / silhouette.size
+                    for (i in silhouette.indices) {
+                        val x = size.width * .08f + (i + .5f) * stride
+                        val half = silhouette[i] * size.height * .105f
+                        if (half > .2f) drawLine(ink, Offset(x, mid - half), Offset(x, mid + half), stride * .78f)
+                    }
                 }
                 if (!empty && velocity > 0) {
                     val height = 3.dp.toPx()

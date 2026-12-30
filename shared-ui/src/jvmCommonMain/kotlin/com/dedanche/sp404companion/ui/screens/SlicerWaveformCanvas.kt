@@ -57,15 +57,23 @@ internal fun SliceKey(text: String, ink: Color, base: Color, enabled: Boolean = 
         tr != null -> tr.control
         else -> lerp(base, ink, .08f)
     }
-    val face = Brush.verticalGradient(listOf(
-        if (tr != null && !active) tr.controlHover else fill,
-        if (tr != null && !active) tr.panelLow else fill))
+    val face = remember(tr, active, fill) {
+        Brush.verticalGradient(listOf(
+            if (tr != null && !active) tr.controlHover else fill,
+            if (tr != null && !active) tr.panelLow else fill))
+    }
     Box(modifier.heightIn(min = if (isDesktopPlatform) 38.dp else 48.dp)
         .clip(shape).background(face)
         .border(1.dp, if (tr != null && !lit) tr.border else ink.copy(alpha = if (enabled) .48f else .14f), shape)
+        .semantics { selected = lit }
         .clickable(enabled = enabled, role = Role.Button, onClick = action)
         .padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
-        SliceLabel(text, if (!enabled) ink.copy(alpha = .56f) else if (active) contrastOnFill(ink, base) else ink, bold = true)
+        val labelInk = if (!enabled) ink.copy(alpha = .64f) else if (active) contrastOnFill(ink, base) else ink
+        if (isDesktopPlatform && text.length > 10) {
+            DesktopTooltip(text = text) {
+                SliceLabel(text, labelInk, size = if (text.length > 16) 10 else 11, bold = true)
+            }
+        } else SliceLabel(text, labelInk, size = if (text.length > 16) 10 else 11, bold = true)
     }
 }
 
@@ -74,14 +82,17 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                       enabled: Boolean, onImport: () -> Unit, onDemo: () -> Unit, modifier: Modifier) {
     val peaks by produceState(audio?.peaks ?: FloatArray(0), audio?.pcmData) {
         value = audio?.peaks ?: FloatArray(0)
-        if (audio != null) value = withContext(Dispatchers.Default) {
-            generateWaveformPeaks(audio.pcmData, audio.channels, 262144)
+        if (audio != null && audio.peaks.size < minOf(262144, audio.totalFrames)) {
+            value = withContext(Dispatchers.Default) {
+                val ctx = coroutineContext
+                generateWaveformPeaks(audio.pcmData, audio.channels, 262144, ctx::ensureActive)
+            }
         }
     }
     val shape = RoundedCornerShape(7.dp)
-    val bands by produceState<List<Color>>(emptyList(), s) {
+    val bands by produceState<List<Color>>(emptyList(), s, audio, s.spectral) {
         value = emptyList()
-        if (audio != null) value = withContext(Dispatchers.Default) {
+        if (audio != null && s.spectral) value = withContext(Dispatchers.Default) {
             val ctx = coroutineContext
             audio.bandColors(ctx::ensureActive)
         }
@@ -105,8 +116,32 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
     var canvasWidthPx by remember { mutableIntStateOf(1) }
     var draggingMark by remember(s) { mutableIntStateOf(-1) }
     val active = s.selected
+    val fades = remember(audio, active, s.marks, s.reversedPads) {
+        if (audio == null || active !in 0 until s.count) null
+        else SampleSlicer.sourceFades(audio, s.marks[active], s.marks[active + 1], active in s.reversedPads)
+    }
     val currentStart = rememberUpdatedState(start)
     val currentSpan = rememberUpdatedState(span)
+    val stereoOverview by produceState<Array<FloatArray>?>(null, audio) {
+        value = null
+        if (audio?.channels == 2) value = withContext(Dispatchers.Default) {
+            val frames = minOf(audio.totalFrames, audio.pcmData.size / 2)
+            val points = minOf(frames, 65536)
+            if (points == 0) return@withContext null
+            val result = Array(2) { FloatArray(points) }
+            for (i in 0 until points) {
+                if ((i and 255) == 0) ensureActive()
+                val a = (i.toLong() * frames / points).toInt()
+                val b = ((i + 1L) * frames / points).toInt()
+                for (f in a until b) {
+                    for (ch in 0..1) {
+                        result[ch][i] = max(result[ch][i], abs(audio.pcmData[f * 2 + ch].toInt()) / 32768f)
+                    }
+                }
+            }
+            result
+        }
+    }
     val zoomedChannelBins = remember(audio, start, span, canvasWidthPx) {
         if (audio == null || s.frames <= 0 || audio.pcmData.isEmpty() || span > 131072 || canvasWidthPx <= 0) null
         else {
@@ -129,12 +164,13 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                         var high = -1f
                         for (frame in a until b) {
                             val index = frame * channels + ch
-                            val sample = (precision?.get(index) ?: (audio.pcmData[index] / 32768f)).coerceIn(-1f, 1f)
+                            val raw = precision?.get(index) ?: (audio.pcmData[index] / 32768f)
+                            val sample = if (raw.isFinite()) raw.coerceIn(-1f, 1f) else 0f
                             low = min(low, sample)
                             high = max(high, sample)
                         }
-                        lows[i] = low
-                        highs[i] = high
+                        lows[i] = if (a < b) low else 0f
+                        highs[i] = if (a < b) high else 0f
                     }
                     Triple(lows, highs, framesA)
                 }
@@ -159,6 +195,11 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                         if (event.type == PointerEventType.Scroll && point.scrollDelta.y != 0f) {
                             zoomAt(point.position.x, point.scrollDelta.y < 0f)
                             point.consume()
+                        } else if (event.type == PointerEventType.Scroll && s.zoom > 1 && point.scrollDelta.x != 0f) {
+                            val delta = (point.scrollDelta.x * currentSpan.value / 8f).roundToInt()
+                            start = (currentStart.value.toLong() + delta)
+                                .coerceIn(0L, (s.frames - currentSpan.value).coerceAtLeast(0).toLong()).toInt()
+                            point.consume()
                         } else if (event.changes.count { it.pressed } >= 2) {
                             pinch *= event.calculateZoom()
                             val center = event.calculateCentroid()
@@ -171,7 +212,7 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                     }
                 }
             }
-            .pointerInput(s, enabled, start, span, s.count, s.locating) {
+            .pointerInput(s, enabled, start, span, s.padCount, s.locating) {
                 if (!enabled) return@pointerInput
                 fun frame(x: Float) = start + (x / size.width.coerceAtLeast(1) * span).roundToInt()
                 if (s.locating) {
@@ -179,7 +220,7 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                     return@pointerInput
                 }
                 detectTapGestures(
-                    onDoubleTap = if (s.count < 16) ({ point -> s.split(frame(point.x), audio) }) else null,
+                    onDoubleTap = if (s.padCount < 16) ({ point -> s.split(frame(point.x), audio) }) else null,
                     onTap = { tap ->
                         val i = s.marks.indexOfLast { it <= frame(tap.x) }
                         if (i in 0 until s.count) s.cue?.invoke(i)
@@ -244,11 +285,12 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                 drawLine(fg.copy(if (i % 4 == 0) .22f else .09f), Offset(pos, 0f), Offset(pos, size.height))
             }
             drawLine(fg.copy(.3f), Offset(0f, mid), Offset(size.width, mid))
-            if (s.count < 1) return@Canvas
+            if (active !in 0 until s.count) return@Canvas
             val left = x(s.marks[active]).coerceIn(0f, size.width)
             val right = x(s.marks[active + 1]).coerceIn(0f, size.width)
             drawRect(accent.copy(.19f), Offset(left, 0f), Size(right - left, size.height))
             val data = peaks
+            val displayGain = s.waveGain.toFloat()
             val width = size.width.toInt().coerceAtLeast(1)
             if (audio != null && zoomedChannelBins != null) {
                 // At high magnification use memoized signed sample bins instead of recomputing every frame.
@@ -262,16 +304,31 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                     val points = lows.size
                     for (i in 0 until points) {
                         val a = framesA[i]
-                        val px = x(a)
+                        val px = if (points == 1) size.width * .5f else x(a)
                         val baseInk = waveInk(a, px in left..right)
                         val ink = if (ch == 1) lerp(baseInk, fg, .24f) else baseInk
-                        val top = Offset(px, center - highs[i] * lane * .47f)
-                        val bottom = Offset(px, center - lows[i] * lane * .47f)
+                        val top = Offset(px, center - (highs[i] * displayGain).coerceIn(-1f, 1f) * lane * .47f)
+                        val bottom = Offset(px, center - (lows[i] * displayGain).coerceIn(-1f, 1f) * lane * .47f)
                         if (framesA[i + 1] - a > 1) drawLine(ink, top, bottom, 1.3f)
                         val point = (top + bottom) * .5f
                         previous?.let { drawLine(ink, it, point, 1.35f) }
                         if (width / span >= 5) drawCircle(ink, 1.8f, point)
                         previous = point
+                    }
+                }
+            } else if (stereoOverview != null) {
+                val lanes = requireNotNull(stereoOverview)
+                for (ch in lanes.indices) {
+                    val peaks = lanes[ch]
+                    val center = size.height * (ch + .5f) / 2
+                    for (px in 0 until width) {
+                        val a = ((start + span.toDouble() * px / width) * peaks.size / s.frames).toInt().coerceIn(0, peaks.lastIndex)
+                        val b = ((start + span.toDouble() * (px + 1) / width) * peaks.size / s.frames).toInt().coerceIn(a + 1, peaks.size)
+                        var amp = 0f
+                        for (j in a until b) amp = max(amp, peaks[j])
+                        val h = size.height * .235f * (amp * displayGain).coerceIn(0f, 1f)
+                        val ink = waveInk(start + (span.toLong() * px / width).toInt(), px.toFloat() in left..right)
+                        drawLine(ink, Offset(px.toFloat(), center - h), Offset(px.toFloat(), center + h), 1.2f)
                     }
                 }
             } else if (data.isNotEmpty()) for (px in 0 until width) {
@@ -280,9 +337,28 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                 val b = bin(px + 1).coerceIn(a + 1, data.size)
                 var amp = 0f
                 for (j in a until b) amp = max(amp, data[j])
-                val h = mid * amp.coerceIn(0f, 1f)
+                val h = mid * (amp * displayGain).coerceIn(0f, 1f)
                 val color = waveInk(start + (span.toLong() * px / width).toInt(), px.toFloat() in left..right)
                 drawLine(color, Offset(px.toFloat(), mid - h), Offset(px.toFloat(), mid + h), 1.2f)
+            }
+            if (audio != null && fades != null) {
+                val a = s.marks[active]
+                val b = s.marks[active + 1]
+                val length = minOf(b - a, audio.sampleRate * 8)
+                val first = if (active in s.reversedPads) b - length else a
+                fun ramp(frame: Int, delta: Int) {
+                    val edge = x(frame)
+                    val inner = x(frame + delta)
+                    if (abs(inner - edge) < 2f || max(edge, inner) < 0 || min(edge, inner) > size.width) return
+                    val ink = lerp(accent, Color.White, .42f)
+                    val from = min(edge, inner).coerceIn(0f, size.width)
+                    val to = max(edge, inner).coerceIn(0f, size.width)
+                    drawRect(ink.copy(alpha = .12f), Offset(from, 0f), Size(to - from, size.height))
+                    drawLine(ink, Offset(edge, mid), Offset(inner, 0f), 1.5.dp.toPx())
+                    drawLine(ink, Offset(edge, mid), Offset(inner, size.height), 1.5.dp.toPx())
+                }
+                ramp(first, fades.first)
+                ramp(first + length, -fades.second)
             }
             // The main waveform stays in source time so handles still match the original audio.
             for (i in s.reversedPads) {
@@ -316,7 +392,7 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                 drawCircle(fg, 4.dp.toPx(), Offset(pos, mid))
             }
         }
-        if (zoomedChannelBins?.size == 2) {
+        if (zoomedChannelBins?.size == 2 || stereoOverview != null) {
             Column(Modifier.fillMaxHeight().padding(start = 4.dp)) {
                 for (label in listOf("L", "R")) {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
@@ -344,7 +420,7 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                     val leftPx = a.coerceIn(0f, canvasWidthPx.toFloat())
                     val rightPx = b.coerceIn(0f, canvasWidthPx.toFloat())
                     if (rightPx - leftPx > 24f) {
-                        val slotNum = s.order.indexOf(i) + 1
+                        val slotNum = (if (i == s.selected) s.selectedSlot else s.order.indexOf(i)) + 1
                         if (slotNum > 0) {
                             Text(
                                 slotNum.toString().padStart(2, '0'),

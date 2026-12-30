@@ -65,7 +65,9 @@ internal object ChipKitVoicing {
                 p.voice == DrumVoice.TOM -> shared
                 else -> 1f
             }
-            val duration = p.decayMs * correction * shared * (1f + variation * if (hat) .08f else .045f)
+            // Correlate the envelope of paired register hats, leaving oscillator clocks alone.
+            val stroke = if (hat) .72f * variation + .28f * ((shared - 1f) / .023f) else variation
+            val duration = p.decayMs * correction * shared * (1f + stroke * if (hat) .08f else .045f)
             val scale = if (hat && sustain > 1f) 1f / sustain else sustain
             val draft = p.copy(
                 decayMs = duration * scale,

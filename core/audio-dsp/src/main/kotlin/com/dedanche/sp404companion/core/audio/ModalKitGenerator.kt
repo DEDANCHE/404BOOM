@@ -51,8 +51,7 @@ object ModalKitGenerator {
                 DrumVoice.COWBELL, DrumVoice.RIMSHOT -> random.nextDouble(420.0, 640.0).toFloat()
                 DrumVoice.CYMBAL -> random.nextDouble(480.0, 860.0).toFloat()
                 DrumVoice.SHAKER -> random.nextDouble(680.0, 1180.0).toFloat()
-                DrumVoice.TOM, DrumVoice.PERC -> base.fundamentalHz
-                else -> base.fundamentalHz
+                DrumVoice.KICK, DrumVoice.TOM, DrumVoice.PERC -> base.fundamentalHz
             }
             return base.copy(
                 voice = voice,
@@ -362,7 +361,7 @@ object ModalKitGenerator {
             resonanceQ = random.nextDouble(22.0, 50.0).toFloat(),
             damping = if (isWoodShaker) random.nextDouble(0.38, 0.56).toFloat() else random.nextDouble(0.20, 0.36).toFloat(),
             malletHardness = random.nextDouble(0.60, 0.90).toFloat(),
-            wireMix = if (isWoodShaker) random.nextDouble(0.56, 0.74).toFloat() else random.nextDouble(0.56, 0.74).toFloat(),
+            wireMix = random.nextDouble(0.56, 0.74).toFloat(),
             wireDecayMs = random.nextDouble(38.0, 58.0).toFloat(),
             wireHpHz = if (isWoodShaker) 5400f else 6200f,
             toneHz = if (targetGenre == ModalDrumGenre.ACOUSTIC_JAZZ_KIT) random.nextDouble(9800.0, 14000.0).toFloat() else random.nextDouble(12500.0, 17400.0).toFloat(),

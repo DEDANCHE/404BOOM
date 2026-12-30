@@ -118,9 +118,11 @@ internal object MalletCalibration {
             p.instrument.usesWoodDecay() -> .048f
             else -> .034f
         }
-        val contact = brightness + v.contact + gesture.force * contactSpread
+        // Short struck bars: median E10 29%, E50 85%. Keep the measured register tuning.
+        val dryBar = p.instrument.usesWoodDecay() && !muted && !mbira
+        val contact = brightness + v.contact + gesture.force * contactSpread + if (dryBar) .014f else 0f
         return p.copy(
-            decayMs = p.decayMs * scale,
+            decayMs = p.decayMs * scale * if (dryBar) .975f else 1f,
             malletHardness = p.malletHardness + contact,
             strikePosition = p.strikePosition + gesture.texture * (if (muted) .006f else .018f),
             toneHz = p.toneHz * (1f + contact * 1.25f),

@@ -51,7 +51,7 @@ object WavFileDecoder {
         // Read the declared RIFF container into one buffer, ignoring bytes beyond it.
         val bytes = OfflineFloatAdmission.bytes(declared.toInt())
         header.copyInto(bytes)
-        require(fill(bytes, header.size) && completeRiff(bytes)) { "Incomplete WAV file" }
+        require(fill(bytes, header.size) && completeRiff(bytes, checkCancelled)) { "Incomplete WAV file" }
         return bytes
     }
 
@@ -161,13 +161,20 @@ object WavFileDecoder {
         return output
     }
 
-    fun completeRiff(bytes: ByteArray): Boolean {
+    fun completeRiff(bytes: ByteArray): Boolean = completeRiff(bytes) {}
+
+    private fun completeRiff(bytes: ByteArray, checkCancelled: () -> Unit): Boolean {
         if (bytes.size < 12) return false
+        if (String(bytes, 0, 4, Charsets.US_ASCII) != "RIFF" ||
+            String(bytes, 8, 4, Charsets.US_ASCII) != "WAVE") return false
         val header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         val limit = (header.getInt(4).toLong() and 0xFFFFFFFFL) + 8
         if (limit !in 12L..bytes.size.toLong()) return false
         var offset = 12L
+        var chunks = 0
         while (offset + 8 <= limit) {
+            if (chunks >= 65536) return false
+            if ((chunks++ and 127) == 0) checkCancelled()
             val size = header.getInt(offset.toInt() + 4).toLong() and 0xFFFFFFFFL
             val end = offset + 8 + size
             if (end > limit) return false
@@ -203,6 +210,7 @@ object WavFileDecoder {
         // Validate the entire RIFF in the same pass that reads the format.
         var chunks = 0
         while (pos.toLong() + 8 <= riffEnd) {
+            if (chunks >= 65536) return null
             if (chunks++ % 128 == 0) checkCancelled()
             val chunkId = buf.getInt(pos)
             val chunkSizeU32 = buf.getInt(pos + 4).toLong() and 0xFFFFFFFFL
@@ -213,7 +221,11 @@ object WavFileDecoder {
             val safeSize = chunkSizeU32.toInt()
 
             if (chunkId == 0x20746D66) { // "fmt " in little-endian order
-                if (safeSize < 16 || audioFormat != -1) return null
+                if (safeSize < 16 || safeSize == 17 || audioFormat != -1) return null
+                if (safeSize >= 18) {
+                    val extra = buf.getShort(chunkDataStart + 16).toInt() and 0xFFFF
+                    if (extra > safeSize - 18) return null
+                }
                 blockAlign = buf.getShort(chunkDataStart + 12).toInt() and 0xFFFF
                 var fmt = buf.getShort(chunkDataStart).toInt() and 0xFFFF
                 channels = buf.getShort(chunkDataStart + 2).toInt() and 0xFFFF
@@ -268,7 +280,8 @@ object WavFileDecoder {
             if (i % 4096 == 0) checkCancelled()
             val offset = dataOffset + i * bytesPerSample
             when {
-                audioFormat == 3 -> buf.getFloat(offset).let { if (it.isFinite()) it else 0f }
+                // Preserve float headroom while bounding hostile magnitudes before resampling.
+                audioFormat == 3 -> buf.getFloat(offset).let { if (it.isFinite()) it.coerceIn(-32f, 32f) else 0f }
                 bitsPerSample == 8 -> ((bytes[offset].toInt() and 255) - 128) / 128f
                 bitsPerSample == 16 -> buf.getShort(offset) / 32768f
                 bitsPerSample == 24 -> {

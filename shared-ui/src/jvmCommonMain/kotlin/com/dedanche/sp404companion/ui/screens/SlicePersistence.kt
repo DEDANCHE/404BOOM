@@ -4,8 +4,41 @@ import androidx.compose.runtime.*
 import com.dedanche.sp404companion.core.audio.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.zip.CRC32
+
+private fun File.readGrid(): String? {
+    if (!exists()) return null
+    require(length() in 1L..8192L)
+    return readText()
+}
+
+private class GridConflict : Exception()
+private val gridIo = Mutex()
+
+// Serialize compare-and-replace across windows and processes. Never overwrite a newer grid.
+private fun File.installGrid(temp: File, previous: String?) {
+    val directory = requireNotNull(parentFile)
+    java.io.RandomAccessFile(File(directory, ".cuts.lock"), "rw").use { guard ->
+        guard.channel.lock().use {
+            if (readGrid() != previous) throw GridConflict()
+            try {
+                java.nio.file.Files.move(temp.toPath(), toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                val backup = File(directory, "$name.bak")
+                if (exists()) java.nio.file.Files.copy(toPath(), backup.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                java.nio.file.Files.move(temp.toPath(), toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                backup.delete()
+            }
+        }
+    }
+}
 
 // Store edit decisions only. Reopening the same decoded PCM restores the arrangement.
 @Composable
@@ -28,16 +61,36 @@ internal fun RememberSliceEdits(s: SlicerSession, audio: DecodedAudio?) {
                 }
                 checksum.update(bytes, 0, count * 2)
             }
-            File(File(root, "slicer"), "${audio.channels}-${audio.totalFrames}-${checksum.value}.csv")
+            File(File(root, "slicer"), "${audio.sampleRate}-${audio.channels}-${audio.totalFrames}-${checksum.value}.csv")
         }
         val csv = withContext(Dispatchers.IO) {
             runCatching {
-                if (!file.exists()) null else {
-                    require(file.length() in 1L..8192L)
-                    file.readText()
+                gridIo.withLock {
+                    val backup = File(file.parentFile, "${file.name}.bak")
+                    if (!file.exists() && backup.isFile) {
+                        java.nio.file.Files.move(backup.toPath(), file.toPath())
+                    }
+                    val legacy = File(file.parentFile, file.name.substringAfter('-'))
+                    if (!file.exists() && legacy.isFile) {
+                        val old = legacy.readGrid()
+                        val rate = old?.lineSequence()?.firstOrNull { it.firstOrNull()?.isDigit() == true }
+                            ?.split(',')?.getOrNull(4)?.toIntOrNull()
+                        if (rate == audio.sampleRate) {
+                            val temp = File.createTempFile("legacy", ".tmp", requireNotNull(file.parentFile))
+                            try {
+                                temp.writeText(requireNotNull(old))
+                                ensureActive()
+                                file.installGrid(temp, null)
+                            } finally {
+                                temp.delete()
+                            }
+                        }
+                    }
+                    file.readGrid()
                 }
             }
         }.getOrElse {
+            if (it is CancellationException) throw it
             s.saveFailed = true
             return@LaunchedEffect
         }
@@ -67,16 +120,16 @@ internal fun RememberSliceEdits(s: SlicerSession, audio: DecodedAudio?) {
         var lastSaved = csv
         snapshotFlow {
             if (s.draggingMarker || s.count == 0 || s.marks.zipWithNext().any { (a,b) -> b-a < 64 } ||
-                s.order.take(s.count).sorted() != (0 until s.count).toList()) null else
+                s.assigned.distinct().sorted() != (0 until s.count).toList()) null else
                 s.retryWrite to ("#grid,${s.swing},${s.snapUnit},${s.triplet}\n" +
-                SampleSlicer.Plan(audio, "EDIT", s.marks, s.reversedPads, s.order.take(s.count),
+                SampleSlicer.Plan(audio, "EDIT", s.marks, s.reversedPads, s.assigned,
                     MasterColorMode.CLEAN, 1, 0f, s.normalizeSlices).markersCsv(s.bpm))
         }.filterNotNull().conflate().collect { (_, value) ->
             if (value == lastSaved) {
                 s.writeFailed = false
                 return@collect
             }
-            val saved = withContext(Dispatchers.IO) {
+            val failure = withContext(Dispatchers.IO) {
                 runCatching {
                     val dir = requireNotNull(file.parentFile)
                     check(dir.isDirectory || dir.mkdirs())
@@ -86,22 +139,19 @@ internal fun RememberSliceEdits(s: SlicerSession, audio: DecodedAudio?) {
                             out.write(value.toByteArray(Charsets.UTF_8))
                             out.fd.sync()
                         }
-                        ensureActive()
-                        try {
-                            java.nio.file.Files.move(temp.toPath(), file.toPath(),
-                                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-                        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-                            java.nio.file.Files.move(temp.toPath(), file.toPath(),
-                                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                        gridIo.withLock {
+                            ensureActive()
+                            file.installGrid(temp, lastSaved)
                         }
                     } finally {
                         temp.delete()
                     }
-                }.isSuccess
+                }.exceptionOrNull()
             }
-            if (saved) lastSaved = value
-            s.writeFailed = !saved
+            if (failure is CancellationException) throw failure
+            if (failure == null) lastSaved = value
+            s.saveConflict = failure is GridConflict
+            s.writeFailed = failure != null && !s.saveConflict
         }
     }
 }

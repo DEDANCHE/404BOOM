@@ -2,6 +2,145 @@ package com.dedanche.sp404companion.core.audio
 
 import kotlin.random.Random
 
+// Median T90 in ms and first-50-ms energy centroid in Hz. See docs/hyb-reference-touch.md.
+// Rows follow kick, snare, closed hat, open hat, tom, clap, cymbal.
+private enum class StrikeReference(val ms: IntArray, val hz: IntArray) {
+    BOOM(intArrayOf(105, 45, 47, 181, 126, 62, 197), intArrayOf(132, 1256, 6497, 6431, 370, 2361, 6332)),
+    TRAP(intArrayOf(109, 54, 26, 179, 118, 53, 255), intArrayOf(134, 2859, 9229, 7986, 372, 2925, 6433)),
+    BRAZIL(intArrayOf(159, 45, 25, 204, 118, 62, 308), intArrayOf(155, 2740, 7814, 7089, 307, 2661, 7938)),
+    MEMPHIS(intArrayOf(86, 47, 39, 223, 121, 52, 285), intArrayOf(140, 1797, 7808, 6798, 283, 2754, 7433)),
+    AFRO(intArrayOf(61, 31, 32, 208, 122, 46, 0), intArrayOf(122, 1591, 7511, 7120, 282, 2481, 0)),
+    HIPHOP(intArrayOf(102, 52, 33, 197, 112, 62, 212), intArrayOf(158, 1752, 8164, 8735, 313, 2870, 5929)),
+    DANCE(intArrayOf(68, 44, 23, 0, 92, 41, 0), intArrayOf(129, 1569, 7956, 0, 237, 2312, 0)),
+    REGGAETON(intArrayOf(97, 51, 32, 113, 0, 49, 194), intArrayOf(369, 1337, 8081, 10220, 0, 2760, 6977)),
+    MACHINE(intArrayOf(0, 0, 31, 0, 114, 56, 356), intArrayOf(0, 0, 7648, 0, 241, 1932, 6131))
+}
+
+private fun HybridVoicing.referenceFor(index: Int): StrikeReference = when (this) {
+        HybridVoicing.BOOM, HybridVoicing.JAZZ, HybridVoicing.SOUL -> StrikeReference.BOOM
+        HybridVoicing.DRILL, HybridVoicing.HOODTRAP, HybridVoicing.RAGE -> StrikeReference.TRAP
+        HybridVoicing.IDM, HybridVoicing.DETROIT, HybridVoicing.EBM, HybridVoicing.DUB ->
+            if (StrikeReference.MACHINE.ms[index] > 0) StrikeReference.MACHINE else StrikeReference.TRAP
+        HybridVoicing.BAILE -> StrikeReference.BRAZIL
+        HybridVoicing.PHONK, HybridVoicing.GRIME -> StrikeReference.MEMPHIS
+        HybridVoicing.AMA -> StrikeReference.AFRO
+        HybridVoicing.SHATTA -> if (StrikeReference.DANCE.ms[index] > 0) StrikeReference.DANCE else StrikeReference.REGGAETON
+        HybridVoicing.DUST, HybridVoicing.UKG, HybridVoicing.JUNGLE,
+        HybridVoicing.BIG -> StrikeReference.HIPHOP
+    }
+
+fun shareHybridReference(a: HybridDrumGenre, b: HybridDrumGenre): Boolean {
+    val left = HybridVoicing.entries.firstOrNull { it.genre == a } ?: return false
+    val right = HybridVoicing.entries.firstOrNull { it.genre == b } ?: return false
+    // Compare the snare and closed-hat banks so machine fallbacks stay distinct.
+    return left.referenceFor(1) == right.referenceFor(1) && left.referenceFor(2) == right.referenceFor(2)
+}
+
+internal fun HybridVoicing.referenceTouch(p: HybridDrumPatch, slot: Int, vary: Boolean): HybridDrumPatch {
+    val index = when (p.voice) {
+        DrumVoice.KICK -> 0
+        DrumVoice.SNARE -> 1
+        DrumVoice.CLOSED_HAT -> 2
+        DrumVoice.OPEN_HAT -> 3
+        DrumVoice.TOM -> if (p.stroke == 3 || slot == 1) return p else 4
+        DrumVoice.CLAP -> 5
+        DrumVoice.CYMBAL -> 6
+        else -> return p
+    }
+    val ref = referenceFor(index)
+    if (ref.ms[index] == 0) return p
+    // Compare to the midpoint of two contrasting banks, never equate a T90 to a decay constant.
+    val duration = 2f * ref.ms[index] / (StrikeReference.BOOM.ms[index] + StrikeReference.TRAP.ms[index])
+    val color = 2f * ref.hz[index] / (StrikeReference.BOOM.hz[index] + StrikeReference.TRAP.hz[index])
+    val shortBody = index <= 1
+    val time = (1f + .18f * (duration - 1f)).coerceIn(.93f, if (shortBody) 1f else 1.055f)
+    val tone = (1f + .22f * (color - 1f)).coerceIn(.91f, 1.075f)
+    // Separate deterministic streams for contact and damping without advancing the kit RNG.
+    val bits = (p.seed xor (slot * 0x45d9f3b) xor (id shl 17)) * 0x119de1f3
+    val contact = if (vary) ((bits ushr 24) - 127.5f) / 127.5f else 0f
+    val damping = if (vary) ((bits ushr 12) and 255).toFloat() / 255f else 0f
+    // Residual energy at -20 dB: closed hats 96 ms (Boom), 48 ms (Trap), 44 ms (Baile).
+    val tail = when {
+        index == 2 && (ref == StrikeReference.TRAP || ref == StrikeReference.BRAZIL) -> .94f
+        index == 1 && this == HybridVoicing.BOOM -> .93f
+        index == 4 && p.stroke == 2 -> .96f
+        else -> 1f
+    }
+    val front = when {
+        index == 1 && this == HybridVoicing.BOOM -> 1.045f
+        index == 2 && tail < 1f -> 1.035f
+        index == 6 && p.stroke == 1 -> 1.04f
+        index == 6 && p.stroke == 3 -> .96f
+        else -> 1f
+    }
+    // Reserve a little headroom on harder contacts. Leave intentional drive and soft hits alone.
+    // The short-window crest of closed hats rises from 15.2 dB (Boom) to
+    // 17.5 dB (Trap). Limit random contact changes on the sharper material.
+    val contactSpread = when {
+        index == 2 && ref == StrikeReference.TRAP -> .035f
+        index == 2 && ref == StrikeReference.BRAZIL -> .045f
+        index == 5 && ref == StrikeReference.BRAZIL -> .052f
+        else -> .065f
+    }
+    // Measured spectral evolution (docs/genre-evolution.csv). A brightening
+    // snare can keep some wire after the strike without extending the shell.
+    val wireSlope = if (index != 1) 1f else when (ref) {
+        StrikeReference.AFRO -> 2443f / 1504f
+        StrikeReference.DANCE -> 1790f / 1301f
+        StrikeReference.REGGAETON -> 1739f / 1169f
+        StrikeReference.MEMPHIS -> 2433f / 1170f
+        StrikeReference.HIPHOP -> 2631f / 1589f
+        else -> 1f
+    }
+    val wireShift = ((wireSlope - 1f) * .045f).coerceIn(0f, .05f)
+    val excitation = front * (1f + contactSpread * contact)
+    // Only nudge the noise band, never force the oscillator to a spectral peak.
+    val band = when (index) {
+        2 -> when (ref) {
+            StrikeReference.BOOM -> 4780f
+            StrikeReference.TRAP -> 7390f
+            StrikeReference.BRAZIL -> 7220f
+            StrikeReference.MACHINE -> 7040f
+            else -> null
+        }
+        3 -> when (ref) {
+            StrikeReference.BOOM -> 5300f
+            StrikeReference.TRAP -> 7220f
+            StrikeReference.BRAZIL -> 6660f
+            else -> null
+        }
+        else -> null
+    }
+    val resonance = if (band == null) 1f else 1f + .08f *
+        (band / p.toneHz.coerceAtLeast(1f) - 1f).coerceIn(-.4f, .4f)
+    // Peak-relative RMS over 80 ms. Apply only a fraction of measured differences
+    // and attenuate only. Retain the original driven profiles and velocity curves.
+    val dense = when (ref) {
+        StrikeReference.TRAP -> when (index) { 0 -> 1.1f; 1 -> .6f; 4 -> .9f; 6 -> 2.7f; else -> 0f }
+        StrikeReference.BRAZIL -> when (index) { 0 -> 2.1f; 4 -> 3.1f; 5 -> 4.5f; else -> 0f }
+        StrikeReference.BOOM -> if (index == 2) 2.5f else 0f
+        StrikeReference.MACHINE -> when (index) { 2 -> 1.3f; 4 -> 1.2f; 6 -> 1.9f; else -> 0f }
+        else -> 0f
+    }
+    val trim = if (drive >= 2.0 || this == HybridVoicing.DUST) 1f
+        else (1f - .012f * dense) / (1f + .24f * p.attackMix * (excitation - 1f).coerceAtLeast(0f))
+    return p.copy(
+        level = p.level * trim,
+        decayMs = p.decayMs * time * (1f - .04f * damping),
+        toneHz = p.toneHz * tone * resonance * (1f + .025f * contact) *
+            when {
+                index == 1 && ref == StrikeReference.BOOM -> .96f
+                index == 2 && ref == StrikeReference.TRAP -> 1.035f
+                index == 4 && ref == StrikeReference.BRAZIL -> .97f
+                else -> 1f
+            },
+        attackMix = p.attackMix * excitation,
+        noiseDecayRatio = p.noiseDecayRatio * tail * (1f - .05f * damping) * (1f + wireShift),
+        noiseMix = p.noiseMix * (1f - .5f * wireShift) *
+            (if (this == HybridVoicing.BOOM && index == 1) .93f else 1f)
+    ).validated()
+}
+
 /** Resolve the room and materials once per roll. Only the resulting patch is persisted.
  * No global EQ, clipping detector, post-render mutation or extra synthesis pass. */
 internal class HybridFamily(shellSeed: Int, private val plateSeed: Int, bpm: Int, private val style: HybridVoicing) {
@@ -14,7 +153,8 @@ internal class HybridFamily(shellSeed: Int, private val plateSeed: Int, bpm: Int
     // Brazilian one-shots and the two remaining proxies are documented in docs/hyb-calibration.md.
     private class Front(val kick: Float, val snare: Float, val closed: Float, val open: Float)
     private val front = when (style.genre) {
-        HybridDrumGenre.BOOM_BAP_NY -> Front(7f, 22f, 24.3f, 9.1f)
+        // Blend 25% of the second E10 survey into the earlier style anchors.
+        HybridDrumGenre.BOOM_BAP_NY -> Front(7f, 24.5f, 25.475f, 8.825f)
         HybridDrumGenre.SP1200_GRIME -> Front(13.9f, 30.1f, 53.8f, 7.1f)
         HybridDrumGenre.DUSTY_LOFI -> Front(8.1f, 34.8f, 37.8f, 4.7f)
         HybridDrumGenre.JAZZ_HOP -> Front(4.5f, 18.5f, 40.3f, 6.6f)
@@ -31,11 +171,11 @@ internal class HybridFamily(shellSeed: Int, private val plateSeed: Int, bpm: Int
         HybridDrumGenre.NEO_SOUL -> Front(10.8f, 29f, 31.6f, 5.4f)
         HybridDrumGenre.BIG_BEAT -> Front(9.8f, 26.3f, 37f, 10.4f)
         // Bank medians carry equal weight even when one pack contains hundreds of kicks.
-        HybridDrumGenre.BAILE_FUNK -> Front(7.16f, 23.22f, 50.14f, 12.32f)
+        HybridDrumGenre.BAILE_FUNK -> Front(7.12f, 22.165f, 49.855f, 11.24f)
         // For BD/SD, blend 25% of the measured DRUMS proxies with the style estimate.
         HybridDrumGenre.SHATTA_BOUYON -> Front(9.365f, 30.73f, 45f, 7.25f)
-        HybridDrumGenre.PLUGGNB_RAGE -> Front(9.965f, 33.04f, 52.5f, 7.3f)
-        else -> null
+        HybridDrumGenre.PLUGGNB_RAGE -> Front(9.974f, 29.78f, 53.375f, 7.725f)
+        HybridDrumGenre.ANY -> null
     }
 
     private fun contactBalance(p: HybridDrumPatch): HybridDrumPatch {
@@ -55,18 +195,21 @@ internal class HybridFamily(shellSeed: Int, private val plateSeed: Int, bpm: Int
 
     fun voice(input: HybridDrumPatch, slot: Int): HybridDrumPatch {
         val p = contactBalance(if (style == HybridVoicing.BOOM) input.boom(slot) else input)
-        val metal = p.voice == DrumVoice.CYMBAL || p.voice == DrumVoice.CLOSED_HAT || p.voice == DrumVoice.OPEN_HAT
+        val pairedHat = p.voice == DrumVoice.CLOSED_HAT || p.voice == DrumVoice.OPEN_HAT
+        val metal = p.voice == DrumVoice.CYMBAL || pairedHat
         // One attack balance per kit. Keep paired metal and both toms correlated.
         val pressure = when (p.voice) {
-            DrumVoice.KICK -> shell * .12f
-            DrumVoice.SNARE -> if (slot == 10) -.08f else -shell * .10f
+            DrumVoice.KICK -> shell * .12f + if (slot == 0) .02f else -.025f
+            DrumVoice.SNARE -> if (slot == 10) -.08f else -shell * .10f + .03f * damping
             DrumVoice.TOM -> shell * .14f
             DrumVoice.CLAP -> -shell * .08f
             else -> if (metal) alloy * .10f else 0f
         }
         val skin = p.voice == DrumVoice.TOM || p.voice == DrumVoice.SNARE || p.voice == DrumVoice.KICK
         // No additional envelope or spectral changes on driven and clocked voices.
-        if (style.drive >= 2.0 || style == HybridVoicing.DUST) return p
+        if (style.drive >= 2.0 || style == HybridVoicing.DUST) {
+            return if (pairedHat && p.familySeed != plateSeed) p.copy(familySeed = plateSeed) else p
+        }
         val color = if (metal) alloy else shell
         val contact = when (p.voice) {
             DrumVoice.KICK -> 1.05f
@@ -76,13 +219,13 @@ internal class HybridFamily(shellSeed: Int, private val plateSeed: Int, bpm: Int
             else -> if (metal) .94f else 1f
         }
         // Keep the stick short while allowing the membrane and metal to ring independently.
-        // Scale the spread of measured T95 values, not the envelope itself.
+        // T90 interquartile ranges in strike-evolution.csv inform the spread only.
         val spread = if (style != HybridVoicing.BOOM) .10f else when (p.voice) {
             DrumVoice.KICK -> .11f
             DrumVoice.SNARE -> .10f
             DrumVoice.CLAP -> .14f
-            DrumVoice.CLOSED_HAT -> .13f
-            DrumVoice.OPEN_HAT -> .12f
+            DrumVoice.CLOSED_HAT -> .11f
+            DrumVoice.OPEN_HAT -> .15f
             DrumVoice.RIMSHOT -> .15f
             DrumVoice.TOM -> .18f
             DrumVoice.CYMBAL -> .20f

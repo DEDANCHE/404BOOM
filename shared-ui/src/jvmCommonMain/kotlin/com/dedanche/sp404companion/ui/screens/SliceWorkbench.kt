@@ -57,8 +57,13 @@ internal fun SlicerSession.importCuts(csv: String, rate: Int, applyCuts: Boolean
     val ids = (1..rows.size).toList()
     require(rows.all { it.size == 10 && it[4].toInt() == rate && it[5] in listOf("true","false") &&
         it[8].toFloat() == 0f && it[9].toInt() == rate * 8 })
-    require(rows.map { it[0].toInt() }.sorted() == ids && rows.map { it[1].toInt() }.sorted() == ids)
-    val bySource = rows.sortedBy { it[1].toInt() }
+    require(rows.map { it[0].toInt() }.sorted() == ids)
+    val grouped = rows.groupBy { it[1].toInt() }.toSortedMap()
+    require(grouped.keys.toList() == (1..grouped.size).toList())
+    val bySource = grouped.values.map { copies ->
+        require(copies.all { it.drop(1) == copies.first().drop(1) })
+        copies.first()
+    }
     val edges = bySource.map { it[2].toInt() } + bySource.last()[3].toInt()
     require(edges.all { it in 0..frames } && bySource.indices.all {
         edges[it+1] == bySource[it][3].toInt() && edges[it+1] - edges[it] >= 64
@@ -68,7 +73,7 @@ internal fun SlicerSession.importCuts(csv: String, rate: Int, applyCuts: Boolean
     val normalize = rows.map { it[7].toBooleanStrict() }.distinct().single()
     if (!applyCuts) return
     val backwards = bySource.indices.filter { bySource[it][5].toBoolean() }.toSet()
-    val slots = rows.sortedBy { it[0].toInt() }.map { it[1].toInt()-1 } + (rows.size until 16)
+    val slots = padded(rows.sortedBy { it[0].toInt() }.map { it[1].toInt()-1 }, bySource.size)
     if (!edit(edges, directions = backwards, nextOrder = slots) &&
         (bpm != tempo || normalizeSlices != normalize)) checkpoint()
     bpm = tempo
@@ -85,14 +90,29 @@ internal fun SliceTools(s: SlicerSession, audio: DecodedAudio?, ready: Boolean, 
                         stop: () -> Unit, report: (String) -> Unit) {
     if (audio == null || s.count == 0) return
     val scope = rememberCoroutineScope()
-    if (s.saveFailed) SliceLabel("SESSION UNREADABLE · SAVE PAUSED", ink, 10, true)
+    if (s.saveConflict || s.saveFailed || s.writeFailed) {
+        @Suppress("DEPRECATION")
+        val rescue = androidx.compose.ui.platform.LocalClipboardManager.current
+        var copied by remember(s.marks, s.order, s.reversedPads, s.bpm, s.normalizeSlices) { mutableStateOf(false) }
+        SliceKey(if (copied) "CUTS COPIED" else "COPY CUTS CSV", ink, bg, ready && !s.draggingMarker,
+            modifier = Modifier.fillMaxWidth()) {
+            runCatching {
+                val csv = SampleSlicer.Plan(audio, "EDIT", s.marks, s.reversedPads, s.assigned,
+                    MasterColorMode.CLEAN, 1, 0f, s.normalizeSlices).markersCsv(s.bpm)
+                rescue.setText(androidx.compose.ui.text.AnnotatedString(csv))
+                copied = true
+            }.onFailure { report("COPY FAILED") }
+        }
+    }
+    if (s.saveConflict) SliceLabel("SESSION CHANGED · REOPEN SAMPLE", ink, 10, true)
+    else if (s.saveFailed) SliceLabel("SESSION UNREADABLE · SAVE PAUSED", ink, 10, true)
     else if (s.writeFailed) SliceKey("SAVE FAILED · RETRY", ink, bg, ready, modifier = Modifier.fillMaxWidth()) {
         s.retryWrite++
     }
     if (s.draggingMarker) return
     SliceKey(if (s.auditionDrag) "SCRUB ON" else "SCRUB OFF", ink, bg, ready, s.auditionDrag,
         Modifier.fillMaxWidth()) { s.auditionDrag = !s.auditionDrag }
-    if (s.zoom > 1 || s.locating) {
+    if (s.selected in 0 until s.count) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             for (edge in 0..1) for (delta in listOf(-1, 1)) {
                 val index = s.selected + edge
@@ -110,6 +130,8 @@ internal fun SliceTools(s: SlicerSession, audio: DecodedAudio?, ready: Boolean, 
     val reverse = s.reversedPads
     var measured by remember(audio, region, reverse) { mutableStateOf<List<SliceFeature>?>(null) }
     LaunchedEffect(audio, region, reverse) {
+        // Coalesce rapid single-frame nudges before scanning the kit.
+        delay(90)
         measured = withContext(Dispatchers.Default) {
             (0 until region.lastIndex).map {
                 ensureActive()
@@ -134,9 +156,9 @@ internal fun SliceTools(s: SlicerSession, audio: DecodedAudio?, ready: Boolean, 
         SliceKey("SORT", ink, bg, ready, modifier = Modifier.weight(1f)) {
             stop()
             val families = listOf("KICK","SNARE","HAT","OTHER","QUIET")
-            val sorted = s.order.take(s.count).sortedWith(compareBy<Int> { families.indexOf(features[it].family) }
+            val sorted = s.assigned.sortedWith(compareBy<Int> { families.indexOf(features[it].family) }
                 .thenByDescending { features[it].energy })
-            s.edit(s.marks, nextOrder = sorted + (s.count until 16))
+            s.edit(s.marks, nextOrder = s.padded(sorted))
         }
     }
     @Suppress("DEPRECATION")
@@ -178,10 +200,10 @@ internal fun SliceTools(s: SlicerSession, audio: DecodedAudio?, ready: Boolean, 
                         minOf(b, region[i+1]) - maxOf(a, region[i])
                     }!!
                 }
-                val order = s.order.filter { it in survivors }.map { survivors.indexOf(it) }
+                val order = s.assigned.filter { it in survivors }.map { survivors.indexOf(it) }
                 val directions = survivors.indices.filter { survivors[it] in s.reversedPads }.toSet()
                 val focus = survivors.indexOf(s.selected)
-                if (s.edit(cuts, directions = directions, nextOrder = order + (order.size until 16))) {
+                if (s.edit(cuts, directions = directions, nextOrder = s.padded(order, survivors.size))) {
                     s.selected = focus.coerceAtLeast(0)
                     s.focusRevision++
                 }

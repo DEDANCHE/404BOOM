@@ -134,7 +134,10 @@ object MembraneVoiceRenderer {
         private val bloomStep = exp(-1.0 / (renderRate * bloomTau))
         private var bloomEnv = 1.0
         private var clickEnv = 1.0
-        private val clickStep = exp(-1.0 / (renderRate * (.0018 + (1.0 - p.malletHardness) * .0045)))
+        // A soft, broad contact near the centre excites the head for longer.
+        private val contactScale = if (!SynthesisRenderProfile.current.expressive || rim) 1.0 else
+            1.0 + .16 * (1.0 - p.strikeRadius) * (1.0 - p.malletHardness) - .07 * vel * p.strikeRadius
+        private val clickStep = exp(-1.0 / (renderRate * (.0018 + (1.0 - p.malletHardness) * .0045) * contactScale))
         private var wireEnv = 1.0
         private val wireStep = exp(-1.0 / (renderRate * wireTau))
         private var wireLagEnv = 1.0

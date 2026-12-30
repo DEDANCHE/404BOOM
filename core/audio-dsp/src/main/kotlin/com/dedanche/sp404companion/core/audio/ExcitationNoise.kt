@@ -67,7 +67,7 @@ internal class ContactNoise private constructor(
 }
 
 /** A struck bell with a close pair of beating modes and two faster, inharmonic overtones. */
-internal class RideBell(seed: Int, rate: Int, pitch: Double, decay: Double) {
+internal class RideBell(seed: Int, rate: Int, pitch: Double, decay: Double, spread: Boolean = false) {
     private class Mode(frequency: Double, rate: Int, tau: Double, gain: Double) {
         private val pole = exp(-1.0 / (rate * tau))
         private val angle = 2 * PI * frequency / rate
@@ -91,5 +91,14 @@ internal class RideBell(seed: Int, rate: Int, pitch: Double, decay: Double) {
     private val bell = Mode(hz * variation.nextDouble(1.48, 1.61), rate, tau * .50, .46)
     private val edge = Mode(hz * 2.37, rate, tau * .16, .32)
 
-    fun next(): Double = bow.next() + twin.next() + bell.next() + edge.next()
+    private val travelStep = exp(-1.0 / (rate * .0032))
+    private var travel = if (spread) 1.0 else 0.0
+
+    fun next(): Double {
+        if (travel < 1e-5) return bow.next() + twin.next() + bell.next() + edge.next()
+        val wave = travel
+        travel *= travelStep
+        return (bow.next() + twin.next()) * (1.0 - .28 * wave) +
+            bell.next() + edge.next() * (1.0 - .52 * wave)
+    }
 }

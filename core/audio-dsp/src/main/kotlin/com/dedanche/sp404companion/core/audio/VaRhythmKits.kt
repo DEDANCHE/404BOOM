@@ -639,10 +639,13 @@ object VaRhythmKits {
         if (preserveLength) return voiced
         val duration = when (center.voice) {
             KICK -> if (tr909) .96f else .90f
-            OPEN_HAT -> if (tr909) 1f else .91f
+            // Machine T95 medians in docs/machine-envelopes.csv. Small trims only,
+            // since style and circuit have already shaped the envelope.
+            TOM -> if (tr909) 1.04f else 1.01f
+            OPEN_HAT -> if (tr909) .98f else .88f
             RIMSHOT, SHAKER -> if (tr909) 1.04f else 1.10f
             CLAP -> if (tr909) .95f else 1f
-            CLOSED_HAT -> if (tr909) 1.05f else 1f
+            CLOSED_HAT -> if (tr909) 1.03f else 1.01f
             else -> 1f
         }
         return voiced.copy(decayMs = voiced.decayMs * duration,

@@ -281,6 +281,24 @@ fun AsciiGeneratorScreen(
             .focusable()
             .onPreviewKeyEvent { event ->
                 if (slicing && !hasOpenModal && event.type == KeyEventType.KeyDown) {
+                    if (isDesktopPlatform && event.isCtrlPressed && !event.isShiftPressed && !event.isAltPressed &&
+                        !studio.analysing && !studio.draggingMarker && !state.isChoppingSample && studio.count > 0) {
+                        when (event.key) {
+                            Key.D -> { studio.stopPreview?.invoke(); studio.duplicate(); return@onPreviewKeyEvent true }
+                            Key.F -> { studio.fitAttack(state.importedSampleAudio?.sampleRate ?: 48000); return@onPreviewKeyEvent true }
+                            Key.DirectionLeft, Key.DirectionRight -> if (studio.groupMode) {
+                                studio.stopPreview?.invoke()
+                                studio.shiftGroup(if (event.key == Key.DirectionLeft) -1 else 1)
+                                return@onPreviewKeyEvent true
+                            }
+                            else -> Unit
+                        }
+                    }
+                    if (isDesktopPlatform && event.isCtrlPressed && event.isShiftPressed &&
+                        event.key == Key.G && !event.isAltPressed && studio.count > 0) {
+                        studio.cycleWaveGain()
+                        return@onPreviewKeyEvent true
+                    }
                     if ((event.isCtrlPressed || event.isMetaPressed) && event.key == Key.Z) {
                         if (!studio.analysing && !studio.draggingMarker && studio.count > 0) {
                             studio.stopPreview?.invoke()
@@ -310,9 +328,10 @@ fun AsciiGeneratorScreen(
                             else -> 0
                         }
                         if (delta != 0 && !studio.analysing && studio.count > 0) {
-                            val currentSlot = studio.order.indexOf(studio.selected)
+                            val currentSlot = studio.selectedSlot
                             val targetSlot = currentSlot + delta
-                            if (currentSlot >= 0 && targetSlot in 0 until studio.count) {
+                            if (currentSlot >= 0 && targetSlot in 0 until studio.padCount) {
+                                studio.preferredSlot = targetSlot
                                 studio.selected = studio.order[targetSlot]
                                 studio.cursor = -1
                                 studio.zoomAnchor = null

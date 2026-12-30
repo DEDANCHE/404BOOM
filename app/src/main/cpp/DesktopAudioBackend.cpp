@@ -375,6 +375,9 @@ private:
                                         }
                                     }
                                 }
+                            } else if (mixChannels == 2) {
+                                engine.convertI16(convertBuf.data(), reinterpret_cast<int16_t*>(data),
+                                                  static_cast<size_t>(available) * 2);
                             } else {
                                 int16_t* out = reinterpret_cast<int16_t*>(data);
                                 for (UINT32 f = 0; f < available; ++f) {

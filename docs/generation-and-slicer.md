@@ -1,5 +1,23 @@
 # Génération, mutations et Slicer
 
+## Frappes et jeu MIDI
+
+Avec **HYB → ANY**, une nouvelle génération privilégie une famille de caisse claire et de charley différente de la précédente. Le choix explicite d’un genre ou d’une graine reste prioritaire. En mode EXPRESSIVE, le deuxième kick, le ghost snare et le tom aigu tiennent compte de la frappe principale de leur famille. Les charleys ouvert, fermé et à la pédale partagent une partie de leur texture. Cette coordination porte sur les patches générés avant la réintégration des pads verrouillés.
+
+Dans **MIDI · A/B → VELOCITY**, choisir **TOUCH** pour adapter la réponse au type de frappe. Sur les notes intermédiaires, deux frappes successives du même pad sur le même canal alternent légèrement en intensité. La vélocité maximale reste à 127. Les pads OLD, CHP, les basses 808 dédiées et les samples sans modèle conservent une réponse linéaire avec TOUCH. Les quatre courbes précédentes restent disponibles. Un Note On de vélocité zéro ne déclenche ni apprentissage ni frappe.
+
+Le profil **EXPRESSIVE** différencie davantage les gestes de frappe. En mode **DYNAMIC**, les sons étouffés, les frappes à la pédale et les contretemps de shaker sont atténués. Les mutations de durée sont plus progressives pour les kicks, caisses claires et charleys fermés. Dans ADD, les frappes trop proches peuvent être différenciées par leur durée et leur couleur, sans changer l'accordage.
+
+## Suivre une boucle dans le Slicer
+
+À partir de 65 % de sensibilité, le détecteur recherche aussi les attaques qui dépassent brièvement un fond sonore continu. Les impulsions faibles isolées sur un seul bloc sont filtrées sauf après une pause nette. Au zoom maximal, la fenêtre atteint un échantillon. Les zones de fondu sont ombrées quand leur largeur atteint deux pixels. Pendant le déplacement, l’écoute du dernier marqueur se termine sur ce marqueur. L’écoute des autres marqueurs commence au point choisi.
+
+Activer **SNAP ATTACK** avant de choisir une grille de 1/4 à 1/32. Sur une boucle dont la durée est proche d'un nombre entier de pas, le Slicer répartit un écart de tempo de 2,5 % au maximum, limité à un quart de pas. Il recherche ensuite les attaques proches des coupes internes. Sans attaque nette, la coupe reste sur la grille. Choisir **SNAP OFF** pour conserver le tempo saisi. La préécoute au curseur et la découpe utilisent le même point de coupe.
+
+En mode **MULTI**, une attaque détectée à gauche et à droite dans une même bande compte une fois. Les bandes grave, médium et aiguë peuvent chacune contribuer au classement. La molette verticale règle le zoom autour du pointeur et le défilement horizontal déplace la vue agrandie. Sur écran tactile, pincer pour zoomer puis déplacer la fenêtre dans la vue d'ensemble.
+
+Les exports ZIP du Slicer conservent le WAV 16 bits à 44,1 ou 48 kHz. Les positions dans SLICES.csv restent exprimées dans la source à 48 kHz. En cas d'annulation, écarter toute archive partielle laissée par le fournisseur de stockage.
+
 ## Choisir une banque
 
 Dans **ENG1 → VA**, choisir **6X6** pour la TR-606. Classic conserve les mêmes paramètres de départ. Acid, Electro et Industrial font varier les paramètres et la graine de bruit. Les huit commandes sont PITCH, DECAY, TONE, ACCENT, SNAPPY, ATTACK, PUNCH et DAMP.

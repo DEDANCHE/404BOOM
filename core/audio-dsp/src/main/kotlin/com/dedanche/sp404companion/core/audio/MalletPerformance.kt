@@ -21,6 +21,8 @@ internal fun MalletBarPatch.voiceBar(style: MalletGenre, notes: List<Int>, index
         else -> 0f
     }
     val cents = .85f * (stiffness - density) + wear * spread() * 3.2f
+    // A soft mallet averages a wider stretch of the bar and masks small position errors.
+    val contactSpread = (.016f + .012f * wear) * (.8f + .3f * malletHardness)
     fun neighbor(i: Int) = notes.getOrNull(i)?.let { Sub808Synth.noteToHz(it).toFloat() } ?: 0f
     return copy(
         material = MalletMaterial.forStyle(style, instrument),
@@ -31,7 +33,7 @@ internal fun MalletBarPatch.voiceBar(style: MalletGenre, notes: List<Int>, index
         },
         lowerBarHz = neighbor(index - 1), upperBarHz = neighbor(index + 1),
         fundamentalHz = fundamentalHz * 2f.pow(cents / 1200f),
-        strikePosition = strikePosition + spread() * (.016f + .012f * wear),
+        strikePosition = strikePosition + spread() * contactSpread,
         malletHardness = malletHardness + .032f * stiffness - wear * .035f,
         decayMs = decayMs * (1f + .052f * density - .065f * wear),
         woodDamping = woodDamping + .024f * density - .019f * stiffness + wear * .048f,

@@ -69,7 +69,7 @@ object SynthAudioCommon {
     /** Fast linearly interpolated sine for normalized phase in [0.0, 1.0) (~96 dB SNR). */
     fun fastSinNorm(phaseNorm: Double): Double {
         if (!phaseNorm.isFinite()) return 0.0
-        return fastSinUnitPhase(phaseNorm - floor(phaseNorm))
+        return fastSinUnitPhase(if (phaseNorm >= 0.0 && phaseNorm < 1.0) phaseNorm else phaseNorm - floor(phaseNorm))
     }
 
     /** Same interpolation for oscillators whose phase is already in [0, 1). */

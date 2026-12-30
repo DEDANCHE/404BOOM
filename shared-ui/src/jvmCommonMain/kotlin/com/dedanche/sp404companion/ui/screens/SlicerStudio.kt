@@ -56,7 +56,7 @@ internal fun SlicerStudio(
     var audition by remember(s) { mutableStateOf<Job?>(null) }
     var meter by remember(s) { mutableStateOf(0f to 0f) }
     var clipped by remember(s) { mutableStateOf(false) }
-    val activeSlot = s.order.indexOf(s.selected) + 1
+    val activeSlot = s.selectedSlot + 1
     val focused = s.full
     var analysis by remember(s) { mutableStateOf<Job?>(null) }
     var indicator by remember(s) { mutableStateOf<Job?>(null) }
@@ -86,10 +86,11 @@ internal fun SlicerStudio(
             stop()
             snapshotFlow { s.marks.getOrNull(s.dragIndex) }.conflate().collect { frame ->
                 if (frame == null || !s.draggingMarker) return@collect
-                val count = minOf(audio.totalFrames, audio.sampleRate / 10)
+                val endMarker = s.dragIndex == s.count
+                val available = if (endMarker) frame else audio.totalFrames - frame
+                val count = minOf(available, audio.sampleRate / 10)
                 if (count < 64) return@collect
-                val start = (frame - if (s.dragIndex == s.count) count else 0)
-                    .coerceIn(0, audio.totalFrames - count)
+                val start = if (endMarker) frame - count else frame
                 val ch = audio.channels
                 val pcm = audio.pcmData.copyOfRange(start * ch, (start + count) * ch)
                 val ramp = minOf(count / 2, audio.sampleRate / 500)
@@ -99,14 +100,16 @@ internal fun SlicerStudio(
                     pcm[a] = (pcm[a] * i / ramp).toShort()
                     pcm[b] = (pcm[b] * i / ramp).toShort()
                 }
-                vm.previewPlayer.playPcm(pcm, channels = ch, muteGroup = 1)
+                vm.previewPlayer.playPcm(pcm, sampleRate = audio.sampleRate, channels = ch, muteGroup = 1)
                 delay(72)
             }
         }
     }
     DisposableEffect(s, audio) {
         onDispose {
+            s.analysisRevision++
             analysis?.cancel()
+            cues.clear()
             s.analysing = false
             s.trigger = null
             s.cue = null
@@ -116,20 +119,21 @@ internal fun SlicerStudio(
             stop()
         }
     }
-    fun listen(i: Int, repeatFour: Boolean = false, fromCursor: Boolean = false, source: Boolean = false) {
+    fun listen(i: Int, repeatFour: Boolean = false, fromCursor: Boolean = false, source: Boolean = false, compare: Boolean = false) {
         if (!ready || s.draggingMarker || s.showExport || i !in 0 until s.count) return
         val reverse = !source && i in s.reversedPads
         val cursorAtRequest = s.cursor
         val cuePoint = if (fromCursor && s.canCut()) {
-            s.snapFrame(audio, s.cursor, s.marks[i] + 64, s.marks[i + 1] - 64)
+            s.cutFrame(audio, s.cursor, s.marks[i] + 64, s.marks[i + 1] - 64)
         } else cursorAtRequest
         val left = s.marks[i]
         val right = s.marks[i + 1]
-        val margin = if (source) audio.sampleRate / 12 else 0
+        val match = compare && s.matchPreview
+        val margin = if (source && !match) audio.sampleRate / 12 else 0
         val first = if (fromCursor && !reverse) cuePoint else maxOf(0, left - margin)
         val end = if (fromCursor && reverse) cuePoint else minOf(s.frames, right + margin)
         if ((!source && (first < left || end > right)) || end - first < 64) return
-        if (repeatFour || fromCursor) stop()
+        if (repeatFour || fromCursor || compare) stop()
         if (!fromCursor && i != s.selected) s.cursor = -1
         s.selected = i
         if (!fromCursor) {
@@ -139,7 +143,7 @@ internal fun SlicerStudio(
         audition?.cancel()
         error = null
         val bounds = listOf(first, end)
-        val key = CueKey(first, end, reverse, !source && s.normalizeSlices)
+        val key = CueKey(first, end, reverse, !source && s.normalizeSlices, match)
         fun play(pcm: ShortArray, channels: Int) {
             if (pcm.isEmpty()) {
                 stop()
@@ -202,8 +206,9 @@ internal fun SlicerStudio(
                             checkCancelled = ctx::ensureActive).single()
                         val stereo = pad.stereoPcm
                         CachedCue(stereo ?: pad.pcm, if (stereo != null) 2 else 1)
-                    }
+                    }.let { if (key.match) it.levelPreview(ctx::ensureActive) else it }
                 }
+                ensureActive()
                 if (cached == null) cues.put(key, cue)
                 // Repeat complete interleaved frames without scheduling separate UI callbacks.
                 val playback = if (!repeatFour) cue.pcm else withContext(Dispatchers.Default) {
@@ -214,7 +219,8 @@ internal fun SlicerStudio(
                     }
                     loop
                 }
-                val sameCue = !fromCursor || s.cursor == cursorAtRequest
+                ensureActive()
+                val sameCue = (!fromCursor || s.cursor == cursorAtRequest) && (!compare || match == s.matchPreview)
                 if ((source || s.normalizeSlices == key.normalize) && s.selected == i && sameCue &&
                     s.marks.getOrNull(i) == left && s.marks.getOrNull(i + 1) == right &&
                     (source || (i in s.reversedPads) == reverse) && !s.showExport && !s.draggingMarker) {
@@ -231,7 +237,7 @@ internal fun SlicerStudio(
         stop()
         vm.commitChoppedSampleToCollectorImpl(ChopMode.SINGLE_PAD, s.sensitivity / 100f,
             0f, MasterColorMode.CLEAN, 1, false, s.marks.toList(), export, s.reversedPads.toSet(),
-            s.order.take(s.count), s.bpm, s.normalizeSlices)
+            s.assigned, s.bpm, s.normalizeSlices)
     }
     SideEffect {
         s.stopPreview = { stop() }
@@ -240,7 +246,10 @@ internal fun SlicerStudio(
         })
         s.cue = if (s.showExport || !ready) null else ({ index -> listen(index) })
         s.trigger = if (s.showExport || !ready) null else ({ slot ->
-            if (slot in 0 until s.count) listen(s.order[slot])
+            if (slot in 0 until s.padCount) {
+                s.preferredSlot = slot
+                if (s.groupMode) s.selectPad(s.order[slot]) else listen(s.order[slot])
+            }
         })
     }
     if (s.showExport) {
@@ -270,21 +279,26 @@ internal fun SlicerStudio(
     }
 
     fun detect(focus: String = "ALL") {
-        if (!ready || s.analysing || s.draggingMarker || s.showExport) return
+        if (audio == null || !ready || s.analysing || s.draggingMarker || s.showExport) return
         val before = s.snapshot()
         stop()
         s.analysing = true
         error = null
         val sensitivity = s.sensitivity / 100f
-        analysis = scope.launch {
+        val revision = ++s.analysisRevision
+        analysis = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 val detected = withContext(Dispatchers.Default) {
                     val ctx = coroutineContext
                     if (focus == "SILENCE") SampleSlicer.silenceBoundaries(audio, ctx::ensureActive)
-                    else SampleSlicer.detectBoundaries(audio, sensitivity = sensitivity, checkCancelled = ctx::ensureActive, focus = focus)
+                    else SampleSlicer.detectBoundaries(audio, sensitivity = sensitivity, checkCancelled = ctx::ensureActive,
+                        focus = focus, fallbackToGrid = false)
                 }
-                if (focus == "SILENCE" && detected.isEmpty()) error = "NO AUDIBLE REGION"
-                // Very short samples can yield an equal-grid fallback narrower than a playable pad.
+                if (detected.isEmpty()) {
+                    error = if (focus == "SILENCE") "NO AUDIBLE REGION" else "NO ATTACKS · GRID KEPT"
+                    return@launch
+                }
+                // Very short regions may be narrower than a playable pad.
                 val starts = mutableListOf<Int>()
                 for ((frame, _) in detected) {
                     if (frame in 0..(s.frames - 64) && (starts.isEmpty() || frame - starts.last() >= 64)) {
@@ -297,10 +311,11 @@ internal fun SlicerStudio(
                         grid[j] = s.snapFrame(audio, grid[j], grid[j - 1] + 64, grid[j + 1] - 64, manual = false)
                     }
                     s.replaceGrid(grid)
+                    s.detectedHits = if (focus == "SILENCE") emptyList() else starts.toList()
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { error = e.message ?: "ANALYSIS FAILED" }
-            finally { s.analysing = false }
+            finally { if (revision == s.analysisRevision) s.analysing = false }
         }
     }
 
@@ -400,10 +415,10 @@ internal fun SlicerStudio(
             SlicerPadGrid(gridMod) { slot, cell ->
                 val i = s.order[slot]
                 val filled = i < s.count
-                val selected = filled && i == s.selected
+                val selected = filled && (if (s.groupMode) i in s.group else slot == s.selectedSlot)
                 val isPlayingPad = filled && s.playhead >= 0 && s.playhead in s.marks[i] until s.marks[i + 1]
                 val isSwapSource = s.swapping && swapSource == slot
-                val isSwapTarget = s.swapping && swapSource >= 0 && swapTarget == slot && swapTarget != swapSource && slot < s.count
+                val isSwapTarget = s.swapping && swapSource >= 0 && swapTarget == slot && swapTarget != swapSource && slot < s.padCount
                 val reversed = i in s.reversedPads
                 val stripe = if (palette.isEmpty()) accent else palette[i % palette.size]
                 val tint = when {
@@ -431,7 +446,7 @@ internal fun SlicerStudio(
                         else -> .08f
                     })
                 Column(cell.clip(shape)
-                    .background(Brush.verticalGradient(listOf(face, lerp(face, bg, .35f))))
+                    .background(remember(face, bg) { Brush.verticalGradient(listOf(face, lerp(face, bg, .35f))) })
                     .drawBehind {
                         if (tr != null) drawRect(if (filled) stripe else tr.border, size = Size(size.width, 4.dp.toPx()))
                     }
@@ -475,7 +490,7 @@ internal fun SlicerStudio(
                                 val col = slot % 4 + floor((change.position.x + gapPx * 0.5f) / strideX).toInt()
                                 val row = slot / 4 + floor((change.position.y + gapPx * 0.5f) / strideY).toInt()
                                 val candidate = if (col in 0..3 && row in 0..3) row * 4 + col else slot
-                                target = if (candidate in 0 until s.count) candidate else slot
+                                target = if (candidate in 0 until s.padCount) candidate else slot
                                 swapTarget = target
                             }
                         } else awaitEachGesture {
@@ -491,7 +506,7 @@ internal fun SlicerStudio(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = if (largePads) Arrangement.SpaceBetween else Arrangement.Center) {
                     val number = (slot + 1).toString().padStart(2, '0')
-                    val numLabel = if (isPlayingPad) "▶$number" else if (selected && largePads) ">$number" else number
+                    val numLabel = if (isPlayingPad) "▶$number" else if (selected && s.groupMode) "✓$number" else if (selected && largePads) ">$number" else number
                     if (largePads) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             SliceLabel(numLabel, tint, 16, true)
@@ -577,12 +592,101 @@ internal fun SlicerStudio(
 
 
         @Composable fun BeatControls() {
+            if (s.selected in 0 until s.count) {
+                val duration = s.marks[s.selected + 1] - s.marks[s.selected]
+                val copies = s.assigned.count { it == s.selected }
+                SliceLabel("${duration} fr · ${"%.3f".format(java.util.Locale.ROOT, duration * 1000.0 / cappedRate)} ms" +
+                    if (copies > 1) " · ×$copies" else "", fg, 10)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SliceKey("FIT HIT", fg, bg, ready, modifier = Modifier.weight(1f)) { s.fitAttack(cappedRate) }
+                    if (!s.groupMode) {
+                        SliceKey("DUP", fg, bg, ready && s.padCount < 16, modifier = Modifier.weight(.7f)) {
+                            stop()
+                            s.duplicate()
+                        }
+                        if (copies > 1) SliceKey("DROP COPY", fg, bg, ready, modifier = Modifier.weight(1f)) {
+                            stop()
+                            s.dropCopy()
+                        }
+                    } else {
+                        for (d in listOf(-1, 1)) {
+                            val edge = if (d < 0) s.assigned.firstOrNull() else s.assigned.lastOrNull()
+                            SliceKey(if (d < 0) "←" else "→", accent, bg,
+                                ready && s.group.isNotEmpty() && edge != null && edge !in s.group,
+                                modifier = Modifier.weight(.7f)) { stop(); s.shiftGroup(d) }
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                SliceKey(if (s.groupMode) "DONE · ${s.group.size}" else "SELECT", accent, bg, ready,
+                    s.groupMode, Modifier.weight(1f)) {
+                    stop()
+                    if (s.groupMode) s.endGroup() else {
+                        s.swapping = false
+                        s.groupMode = true
+                        s.group = setOf(s.selected)
+                    }
+                }
+                SliceKey("AUTO HEIGHT", fg, bg, ready, modifier = Modifier.weight(1f)) {
+                    if (audio != null) s.fitHeight(audio)
+                }
+            }
+            if (s.groupMode) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SliceKey(if (s.group.size == s.count) "NONE" else "ALL", fg, bg, ready,
+                        modifier = Modifier.weight(1f)) {
+                        s.group = if (s.group.size == s.count) emptySet() else (0 until s.count).toSet()
+                    }
+                    SliceKey("REV ×${s.group.size}", accent, bg, ready && s.group.isNotEmpty(),
+                        modifier = Modifier.weight(1f)) {
+                        stop()
+                        s.toggleReverse()
+                    }
+                }
+            }
+            SliceKey("WAVE HEIGHT ×${s.waveGain}", fg, bg, ready, s.waveGain > 1, Modifier.fillMaxWidth()) {
+                s.cycleWaveGain()
+            }
+            if (s.analysing) {
+                SliceKey("CANCEL ANALYSIS", accent, bg, true, modifier = Modifier.fillMaxWidth()) {
+                    analysis?.cancel()
+                }
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 SliceKey("A SOURCE", fg, bg, ready, modifier = Modifier.weight(1f)) {
-                    listen(s.selected, source = true)
+                    listen(s.selected, source = true, compare = true)
                 }
                 SliceKey("B SLICE", accent, bg, ready, modifier = Modifier.weight(1f)) {
-                    listen(s.selected)
+                    listen(s.selected, compare = true)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                SliceKey("MATCH RMS", accent, bg, ready, s.matchPreview, Modifier.weight(1f)) {
+                    stop()
+                    s.matchPreview = !s.matchPreview
+                }
+                SliceKey("FIT SLICE", fg, bg, ready, modifier = Modifier.weight(1f)) {
+                    stop()
+                    s.focusSlice(s.selected)
+                }
+            }
+            if (s.detectedHits.isNotEmpty() && s.count > 0) {
+                val position = if (s.cursor >= 0) s.cursor else s.marks[s.selected]
+                val hits = s.detectedHits.filter { it >= s.marks.first() && it < s.marks.last() }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (forward in listOf(false, true)) {
+                        val hit = if (forward) hits.firstOrNull { it > position } else hits.lastOrNull { it < position }
+                        SliceKey(if (forward) "NEXT HIT" else "PREV HIT", fg, bg, ready && hit != null,
+                            modifier = Modifier.weight(1f)) {
+                            if (hit != null) {
+                                stop()
+                                s.focusSlice(s.marks.indexOfLast { it <= hit })
+                                s.cursor = hit
+                                s.zoomAnchor = hit to .25f
+                            }
+                        }
+                    }
                 }
             }
             SliceKey("SPLIT AT SILENCE", fg, bg, ready, modifier = Modifier.fillMaxWidth()) { detect("SILENCE") }
@@ -603,6 +707,10 @@ internal fun SlicerStudio(
                 }
                 SliceLabel("F0 ${result?.note ?: "—"}", fg, 11, true)
             }
+            val measuredBars = (tempo ?: 0) * s.frames.toDouble() / (240.0 * cappedRate)
+            val loop = if (result != null && result.confidence >= 45 && s.frames <= cappedRate * 45)
+                listOf(1, 2, 4, 8).firstOrNull { abs(measuredBars - it) <= .015 * it } else null
+            if (loop != null) SliceLabel("EST. LOOP · $loop × 4/4 · $tempo BPM", accent, 10, true)
             val bars = s.frames.toDouble() * s.bpm / (240.0 * cappedRate)
             val loopBars = listOf(1, 2, 4, 8).firstOrNull { kotlin.math.abs(bars - it) <= .025 * it }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -611,7 +719,7 @@ internal fun SlicerStudio(
                     s.checkpoint()
                     s.bpm = (s.bpm + 1) / 2
                 }
-                SliceLabel("4/4 · ${loopBars ?: "—"} BAR", fg, 10, true)
+                SliceLabel("4/4 · ${loopBars ?: "—"} ${if (loopBars == 1) "BAR" else "BARS"}", fg, 10, true)
                 SliceKey("BPM ×2", fg, bg, ready && s.bpm <= 150, modifier = Modifier.weight(1f)) {
                     s.checkpoint()
                     s.bpm *= 2
@@ -623,13 +731,13 @@ internal fun SlicerStudio(
                 for (unit in listOf(4, 8, 16, 32)) {
                     SliceKey("1/$unit", fg, bg, ready, modifier = Modifier.weight(1f)) {
                         stop()
-                        s.beatGrid(unit, cappedRate)
+                        s.beatGrid(unit, cappedRate, audio)
                     }
                 }
                 SliceKey("3T", accent, bg, ready, s.triplet, Modifier.weight(.85f)) { s.checkpoint(); s.triplet = !s.triplet }
             }
             val snapLabel = when (s.snapUnit) {
-                -1 -> "SNAP ATTACK"
+                -1 -> "SNAP ATTACK · GRID FOLLOWS HITS"
                 0 -> "SNAP OFF"
                 else -> "SNAP 1/${s.snapUnit}"
             }
@@ -670,7 +778,7 @@ internal fun SlicerStudio(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SliceLabel(if (s.analysing) "…" else "${s.count}/16", accent, 10, true)
+                        SliceLabel(if (s.analysing) "…" else "${s.padCount}/16", accent, 10, true)
                         if (ready) {
                             Text("−", color = if (s.zoom > 1) fg else fg.copy(.35f),
                                 fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold,
@@ -708,10 +816,13 @@ internal fun SlicerStudio(
                     SliceKey("LOOP", fg, bg, ready, modifier = Modifier.weight(1f)) {
                         listen(s.selected, repeatFour = true)
                     }
-                    SliceKey("REV", accent, bg, ready, s.selected in s.reversedPads, Modifier.weight(.9f)) {
+                    SliceKey(if (s.groupMode) "REV ×${s.group.size}" else "REV", accent, bg,
+                        ready && (!s.groupMode || s.group.isNotEmpty()),
+                        if (s.groupMode) s.group.isNotEmpty() && s.group.all { it in s.reversedPads } else s.selected in s.reversedPads,
+                        Modifier.weight(.9f)) {
                         stop()
                         s.toggleReverse()
-                        listen(s.selected)
+                        if (!s.groupMode) listen(s.selected)
                     }
                     SliceKey("UNDO", fg, bg, ready && s.undo.isNotEmpty(), modifier = Modifier.weight(.95f)) {
                         stop()
@@ -741,6 +852,7 @@ internal fun SlicerStudio(
                     }
                     SliceKey("SWAP", accent, bg, ready, s.swapping, Modifier.weight(1f)) {
                         stop()
+                        s.endGroup()
                         s.swapping = !s.swapping
                     }
                     SliceKey("RGB", fg, bg, ready, s.spectral, Modifier.weight(.85f)) { s.spectral = !s.spectral }
@@ -952,10 +1064,13 @@ internal fun SlicerStudio(
                     SliceKey("LOOP ×4", fg, bg, ready, modifier = Modifier.weight(1f)) {
                         listen(s.selected, repeatFour = true)
                     }
-                    SliceKey("REV", accent, bg, ready, s.selected in s.reversedPads, Modifier.weight(.8f)) {
+                    SliceKey(if (s.groupMode) "REV ×${s.group.size}" else "REV", accent, bg,
+                        ready && (!s.groupMode || s.group.isNotEmpty()),
+                        if (s.groupMode) s.group.isNotEmpty() && s.group.all { it in s.reversedPads } else s.selected in s.reversedPads,
+                        Modifier.weight(.8f)) {
                         stop()
                         s.toggleReverse()
-                        listen(s.selected)
+                        if (!s.groupMode) listen(s.selected)
                     }
                     SliceKey("MERGE", fg, bg, ready && s.count >= 2, modifier = Modifier.weight(.9f)) {
                         stop()
@@ -987,7 +1102,7 @@ internal fun SlicerStudio(
                             s.split(s.cursor, audio)
                         }
                     }
-                    SliceLabel(if (s.count == 16) "$readout   /   MERGE TO FREE A PAD" else readout, accent, 10)
+                    SliceLabel(if (s.padCount == 16) "$readout   /   MERGE TO FREE A PAD" else readout, accent, 10)
                 }
             }
         }
@@ -1000,7 +1115,7 @@ internal fun SlicerStudio(
                     } else ""
                     SliceLabel(if (audio == null) "NO SAMPLE" else
                         "${prefix}${audio.durationMs} ms / ${audio.channels}CH / ${audio.sampleRate / 1000} kHz", fg)
-                    SliceLabel(if (s.analysing) "ANALYSING…" else "${s.count} / 16   ×${s.zoom}", accent, bold = true)
+                    SliceLabel(if (s.analysing) "ANALYSING…" else "${s.padCount} / 16   ×${s.zoom}", accent, bold = true)
                 }
                 SliceWave(s, audio, fg, bg, accent, ready, onImport, vm::loadSlicerDemo, Modifier.fillMaxWidth()
                     .height(waveHeight))
@@ -1010,6 +1125,7 @@ internal fun SlicerStudio(
                     SliceKey(if (focused) "EXIT" else "FOCUS", fg, bg, !s.analysing, focused, Modifier.weight(1f)) { s.full = !focused }
                     SliceKey("SWAP", accent, bg, ready, s.swapping, Modifier.weight(1f)) {
                         stop()
+                        s.endGroup()
                         s.swapping = !s.swapping
                     }
                     SliceKey("RGB", fg, bg, ready, s.spectral, Modifier.weight(.8f)) { s.spectral = !s.spectral }
@@ -1027,7 +1143,7 @@ internal fun SlicerStudio(
                 SliceLabel(if (s.swapping) "DRAG A PAD ONTO ANOTHER TO SWAP"
                     else if (s.locating) "TAP OR DRAG TO POSITION  •  CUE THEN CUT"
                     else if (s.count == 0) "IMPORT A SAMPLE OR TRY THE DEMO LOOP"
-                    else if (s.count == 16) "DRAG MARKERS TO TRIM  •  MERGE TO FREE A PAD"
+                    else if (s.padCount == 16) "DRAG MARKERS TO TRIM  •  MERGE TO FREE A PAD"
                     else "DRAG MARKERS TO TRIM  •  DOUBLE TAP TO SPLIT", fg, 10)
             }
         }
@@ -1041,7 +1157,7 @@ internal fun SlicerStudio(
                     Row(Modifier.fillMaxWidth().background(tr?.screen ?: bg, shape).padding(8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween) {
                         SliceLabel(if (audio == null) "NO SAMPLE" else state.importedSampleName.take(22), tr?.signal ?: fg, 12)
-                        SliceLabel("${s.count}/16   •   ${s.bpm} BPM", tr?.signal ?: fg, 12)
+                        SliceLabel("${s.padCount}/16   •   ${s.bpm} BPM", tr?.signal ?: fg, 12)
                     }
                     Transport()
                 }

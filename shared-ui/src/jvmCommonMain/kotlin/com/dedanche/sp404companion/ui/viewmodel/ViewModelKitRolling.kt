@@ -261,7 +261,8 @@ fun RandomPadGeneratorViewModel.rollModalKitImpl(initial: Boolean = false, expli
         val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepareLive(current.selectedHybridGenre, HybridDrumSynth::resolveGenre,
-            current.resolvedHybridGenre, initial, explicitSeed, current.modalSeedHex, modalHistory.recentRolls)
+            current.resolvedHybridGenre, initial, explicitSeed, current.modalSeedHex, modalHistory.recentRolls,
+            similar = ::shareHybridReference)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random

@@ -13,6 +13,11 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#elif defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
 
 namespace boom {
 
@@ -108,6 +113,41 @@ public:
         mixer.render(data, frames, channels);
     }
 
+    static void convertI16(const float* scratch, int16_t* output, size_t total) {
+        size_t i = 0;
+        // Both vector paths silence non-finite lanes before saturating PCM.
+#if defined(__aarch64__) && defined(__ARM_NEON)
+        const auto convert = [](float32x4_t x) {
+            const auto finite = vcltq_u32(vandq_u32(vreinterpretq_u32_f32(x),
+                vdupq_n_u32(0x7fffffffU)), vdupq_n_u32(0x7f800000U));
+            x = vbslq_f32(finite, x, vdupq_n_f32(0.f));
+            x = vmaxq_f32(vdupq_n_f32(-1.f), vminq_f32(x, vdupq_n_f32(1.f)));
+            return vqmovn_s32(vcvtnq_s32_f32(vmulq_n_f32(x, 32767.f)));
+        };
+        for (; i + 8 <= total; i += 8) {
+            vst1q_s16(output + i, vcombine_s16(convert(vld1q_f32(scratch + i)),
+                                              convert(vld1q_f32(scratch + i + 4))));
+        }
+#elif defined(__SSE2__) || defined(_M_X64)
+        const auto convert = [](__m128 x) {
+            const auto bits = _mm_and_si128(_mm_castps_si128(x), _mm_set1_epi32(0x7fffffff));
+            const auto finite = _mm_cmplt_epi32(bits, _mm_set1_epi32(0x7f800000));
+            x = _mm_and_ps(x, _mm_castsi128_ps(finite));
+            x = _mm_max_ps(_mm_set1_ps(-1.f), _mm_min_ps(x, _mm_set1_ps(1.f)));
+            return _mm_cvtps_epi32(_mm_mul_ps(x, _mm_set1_ps(32767.f)));
+        };
+        for (; i + 8 <= total; i += 8) {
+            const auto samples = _mm_packs_epi32(convert(_mm_loadu_ps(scratch + i)),
+                                                 convert(_mm_loadu_ps(scratch + i + 4)));
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(output + i), samples);
+        }
+#endif
+        for (; i < total; i++) {
+            const float clamped = std::isfinite(scratch[i]) ? std::clamp(scratch[i], -1.0f, 1.0f) : 0.0f;
+            output[i] = static_cast<int16_t>(std::lrintf(clamped * 32767.0f));
+        }
+    }
+
     void renderI16Block(int16_t* dst, int32_t frames, int32_t channels) {
         if (!dst || frames <= 0 || channels <= 0 || channels > 8) return;
         constexpr int32_t kChunk = 256;
@@ -117,10 +157,7 @@ public:
             const int32_t step = std::min(kChunk, frames - done);
             mixer.render(scratch, step, channels);
             const int32_t total = step * channels;
-            for (int32_t i = 0; i < total; i++) {
-                const float clamped = std::isfinite(scratch[i]) ? std::clamp(scratch[i], -1.0f, 1.0f) : 0.0f;
-                dst[done * channels + i] = static_cast<int16_t>(std::lrintf(clamped * 32767.0f));
-            }
+            convertI16(scratch, dst + static_cast<size_t>(done) * channels, total);
             done += step;
         }
     }
@@ -138,7 +175,36 @@ public:
         restart.store(true, std::memory_order_release);
     }
 
+    // Control thread only. Require a consistent bias in every window so bass
+    // transients and deliberately asymmetric short hits pass through unchanged.
+    static void centerPreview(std::vector<float>& pcm) {
+        if (pcm.size() < 24000 || std::abs(pcm.front()) < .008f ||
+            std::abs(pcm.back()) < .008f) return;
+        double mean = 0;
+        float low = 1.f, high = -1.f;
+        for (size_t block = 0; block < 8; ++block) {
+            const size_t a = pcm.size() * block / 8;
+            const size_t b = pcm.size() * (block + 1) / 8;
+            double sum = 0;
+            for (size_t i = a; i < b; ++i) sum += pcm[i];
+            const float m = static_cast<float>(sum / (b - a));
+            if (!std::isfinite(m) || std::abs(m) < .008f || std::abs(m) > .12f) return;
+            low = std::min(low, m);
+            high = std::max(high, m);
+            if (high - low > .004f) return;
+            mean += m / 8.0;
+        }
+        const float bias = static_cast<float>(mean);
+        if (std::abs(pcm.front()-bias) >= std::abs(pcm.front()) ||
+            std::abs(pcm.back()-bias) >= std::abs(pcm.back())) return;
+        for (auto& x : pcm) x -= bias;
+    }
+
     uint64_t put(std::unique_ptr<Sample> sample) {
+        if (!sample->attackFrames && !sample->mallet && !sample->fm) {
+            centerPreview(sample->pcm);
+            centerPreview(sample->right);
+        }
         sample->id = nextId++;
         uint64_t id = sample->id;
         samples.emplace(id, std::move(sample));

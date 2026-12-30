@@ -551,7 +551,7 @@ object VaMachineColorProfiles {
         DrumVoice.TOM -> cleanSdsTom
         DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL -> cleanSdsHatCymbal
         DrumVoice.RIMSHOT, DrumVoice.CLAP, DrumVoice.PERC, DrumVoice.COWBELL -> cleanSdsPercRimClap
-        else -> neutral
+        DrumVoice.SHAKER -> neutral
     }
 
     // Clean, continuous analog console voicing profiles (strictly ±2.5 dB Mel EQ, zero envelope hacks or jump thresholds)

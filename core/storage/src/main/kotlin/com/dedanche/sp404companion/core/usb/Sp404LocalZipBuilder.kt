@@ -23,6 +23,19 @@ import java.util.zip.ZipOutputStream
  * Pure-JVM SP-404MKII WAV/ZIP kit packer and manifest builder shared between Android and Desktop.
  */
 object Sp404LocalZipBuilder {
+    private fun ZipOutputStream.writeAudio(bytes: ByteArray, check: () -> Unit = {}) {
+        var offset = 0
+        while (offset < bytes.size) {
+            RenderCancellation.checkpoint(0)
+            check()
+            val length = minOf(65536, bytes.size - offset)
+            write(bytes, offset, length)
+            offset += length
+        }
+        RenderCancellation.checkpoint(0)
+        check()
+    }
+
     fun validateBank(bank: Char, pads: List<KitPad>) {
         require(bank in 'A'..'J' && pads.size in 1..16) { "Invalid SP-404 bank or pad count" }
         require(pads.any { it.pcm.isNotEmpty() }) { "No audio to export" }
@@ -212,7 +225,7 @@ object Sp404LocalZipBuilder {
                         val folder = if (multiFmt) "$baseFolder/${fmt.folderName}" else baseFolder
                         val fileName = formatExportWavName(entry.engineTag, pad, idx, seq++)
                         zip.putNextEntry(ZipEntry("$folder/$fileName"))
-                        zip.write(checkNotNull(wavsByFmt[fmt]))
+                        zip.writeAudio(checkNotNull(wavsByFmt[fmt]))
                         zip.closeEntry()
                     }
                 }
@@ -249,6 +262,13 @@ object Sp404LocalZipBuilder {
                             pad, stereo, allowPcmFallback = true, checkCancelled = checkCancelled))
                         val converted = com.dedanche.sp404companion.core.audio.WavFileDecoder.resampleFloat(
                             pcm, channels, 48000, plan.zipRate, checkCancelled)
+                        // Resampling can reintroduce a small discontinuity at a silent boundary.
+                        if (converted.size >= channels * 2) {
+                            for (c in 0 until channels) {
+                                converted[c] = 0f
+                                converted[converted.size - channels + c] = 0f
+                            }
+                        }
                         val format = WavBitFormat.PCM_16BIT
                         Sp404UsbProtocol.floatPcmToWav(converted, format, plan.zipRate, channels,
                             padDitherSeed(pad.name, i, format, "$bank/SLICER", null))
@@ -256,7 +276,7 @@ object Sp404LocalZipBuilder {
                 }
                 checkCancelled()
                 zip.putNextEntry(ZipEntry(formatExportWavName("SLICER", pad, i, firstSequence + i)))
-                zip.write(wav)
+                zip.writeAudio(wav, checkCancelled)
                 zip.closeEntry()
             }
             zip.putNextEntry(ZipEntry("README.txt"))
@@ -270,6 +290,7 @@ object Sp404LocalZipBuilder {
             zip.putNextEntry(ZipEntry("SLICES.csv"))
             zip.write(plan.markersCsv(bpm).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
+            checkCancelled()
         }
     }
 
@@ -302,7 +323,7 @@ object Sp404LocalZipBuilder {
                     val prefixDir = if (multiFmt) "${fmt.folderName}/" else ""
                     val fileName = formatExportWavName(engineTag, pad, idx, seq++)
                     zip.putNextEntry(ZipEntry("$prefixDir$fileName"))
-                    zip.write(checkNotNull(wavsByFmt[fmt]))
+                    zip.writeAudio(checkNotNull(wavsByFmt[fmt]))
                     zip.closeEntry()
                 }
             }

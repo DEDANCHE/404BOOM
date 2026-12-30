@@ -172,6 +172,9 @@ object ExportDspMastering {
         require(channels in 1..2 && pcm.size % channels == 0)
         val ch = channels
         var rng = (seed.toLong() and 0xFFFFFFFFL).let { if (it == 0L) 0x9E3779B9L else it }
+        // Keep separate dither streams so a silent right channel cannot
+        // change the next left-channel noise sample. Mono retains its seed.
+        val streams = longArrayOf(rng, (rng xor 0xA511E9B3L).let { if (it == 0L) 1L else it })
         val errHist = DoubleArray(ch)
         val silentRun = IntArray(ch) { 64 }
         val shapeCoeff = if (noiseShape) 0.55 else 0.0
@@ -179,18 +182,18 @@ object ExportDspMastering {
         for (i in pcm.indices) {
             RenderCancellation.checkpoint(i)
             val s = safeSample(pcm[i]).coerceIn(-1.0, 1.0)
-            val c = i % ch
+            val c = i and (ch - 1)
             silentRun[c] = if (abs(s) < 1e-6) min(64, silentRun[c] + 1) else 0
             if (s == 0.0 || silentRun[c] == 64) {
                 errHist[c] = 0.0
                 write(i, 0)
                 continue
             }
+            rng = nextRng32(streams[c])
+            val u1 = rng ushr 8
             rng = nextRng32(rng)
-            val u1 = (rng ushr 8).toDouble() / 16777216.0
-            rng = nextRng32(rng)
-            val u2 = (rng ushr 8).toDouble() / 16777216.0
-            val tpdf = u1 - u2 // [-1.0, +1.0) LSB triangular PDF
+            streams[c] = rng
+            val tpdf = (u1 - (rng ushr 8)) / 16777216.0 // triangular, +/- one LSB
 
             val scaled = s * 32768.0 - shapeCoeff * errHist[c]
             val q = kotlin.math.round(scaled + tpdf).coerceIn(-32768.0, 32767.0)

@@ -40,7 +40,10 @@ data class DecodedAudio(
     }
 }
 
-fun generateWaveformPeaks(pcm: ShortArray, channels: Int, targetPoints: Int): FloatArray {
+fun generateWaveformPeaks(pcm: ShortArray, channels: Int, targetPoints: Int): FloatArray =
+    generateWaveformPeaks(pcm, channels, targetPoints) {}
+
+fun generateWaveformPeaks(pcm: ShortArray, channels: Int, targetPoints: Int, checkCancelled: () -> Unit): FloatArray {
     val ch = channels.coerceAtLeast(1)
     val totalFrames = pcm.size / ch
     if (totalFrames <= 0) return OfflineFloatAdmission.floats(0)
@@ -48,6 +51,7 @@ fun generateWaveformPeaks(pcm: ShortArray, channels: Int, targetPoints: Int): Fl
     val peaks = OfflineFloatAdmission.floats(points)
 
     for (p in 0 until points) {
+        if ((p and 255) == 0) checkCancelled()
         val startFrame = (p.toLong() * totalFrames / points).toInt()
         val endFrame = (((p + 1).toLong() * totalFrames / points).toInt()).coerceAtMost(totalFrames)
         var maxVal = 0

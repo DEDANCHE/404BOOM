@@ -167,6 +167,13 @@ object AdditiveVoiceRenderer {
         val formantNarrow = if (effFormantMix > 0.72) (1.0 - (effFormantMix - 0.72) * 1.45).coerceIn(0.55, 1.0) else 1.0
         val formantWidth = (1.45 + tilt * 2.65) * formantNarrow
         val sweepFormantActive = formantSweep != 0.0 && effFormantMix > 0.0
+        // Late closed-hat energy falls faster than open-hat energy in the reference banks.
+        val upperDecaySlope = if (!SynthesisRenderProfile.current.expressive) .19 else when (patch.voice) {
+            DrumVoice.CLOSED_HAT -> .225
+            DrumVoice.OPEN_HAT -> .175
+            DrumVoice.CYMBAL -> if (patch.articulation == VoiceArticulation.RIDE) .17 else .19
+            else -> .19
+        }
         var activeCount = 0
         var energySumSq = 0.0
         val strikePos = (0.14 + (1.0 - effMalletHardness) * 0.28).coerceIn(0.10, 0.45)
@@ -353,7 +360,7 @@ object AdditiveVoiceRenderer {
                     val upperDamp = if (specIdx >= 3) (specIdx - 2) * 0.16 * highDecayExp else 0.0
                     (decaySec / (1.0 + specIdx * 0.26 * highDecayExp + upperDamp)).coerceAtLeast(0.0025)
                 }
-                else -> (decaySec / (1.0 + specIdx * 0.19 * highDecayExp)).coerceAtLeast(0.0025)
+                else -> (decaySec / (1.0 + specIdx * upperDecaySlope * highDecayExp)).coerceAtLeast(0.0025)
             }
             partialDecayStep[activeCount] = exp(-1.0 / (renderRate * pTau))
             if (effBloomSec > 0.0 && specIdx >= 1) {
@@ -621,7 +628,8 @@ object AdditiveVoiceRenderer {
                 val disp = if (hasStrike) (1.0 + partialDispersion[p] * strikeEnv) else 1.0
                 val driftMult = if (partialDriftDepth[p] > 0.0) {
                     partialDriftPhase[p] += partialDriftInc[p] * (pitchUpdateMask + 1)
-                    if (partialDriftPhase[p] >= 1.0) partialDriftPhase[p] -= floor(partialDriftPhase[p])
+                    val drift = partialDriftPhase[p]
+                    if (drift >= 1.0) partialDriftPhase[p] = drift - if (drift < 2.0) 1.0 else floor(drift)
                     1.0 + partialDriftDepth[p] * SynthAudioCommon.fastSinNorm(partialDriftPhase[p])
                 } else 1.0
                 val incRaw = partialBaseInc[p] * cachedPitchRatio * disp * driftMult + partialShiftInc[p]

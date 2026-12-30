@@ -43,6 +43,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -272,7 +274,6 @@ private fun TrRotaryKnobCell(
     }
     val currentOnCommit by rememberUpdatedState(onCommit)
     val currentOnLivePreview by rememberUpdatedState(onLivePreview)
-    val currentDragNorm by rememberUpdatedState(dragNorm)
     val currentModelNorm by rememberUpdatedState(modelNorm)
     val currentSpec by rememberUpdatedState(spec)
     val resetNorm by rememberUpdatedState(resetValue)
@@ -298,11 +299,16 @@ private fun TrRotaryKnobCell(
     val valueFontSize = (knobSize.value * 0.18f).coerceIn(9.5f, 14f).sp
     val labelFontSize = (knobSize.value * 0.155f).coerceIn(9f, 12f).sp
     var keyboardFocus by remember { mutableStateOf(false) }
+    val referenceText = remember(spec, resetValue) { SynthKnobBank.formatNormalized(resetValue, spec) }
+    val changed = abs((if (isDragging) dragNorm else if (pendingNorm.isNaN()) modelNorm else pendingNorm) - resetNorm) > .001f
+    val details = if (changed) "${spec.label} · $displayText · RESET $referenceText" else "${spec.label} · $displayText"
 
     Column(
         modifier = modifier
+            .semantics { stateDescription = details }
             .onPreviewKeyEvent { event ->
-                if (!enabled || isDragging || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (!enabled || isDragging || event.type != KeyEventType.KeyDown ||
+                    event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
                 val delta = when (event.key) {
                     Key.DirectionLeft, Key.DirectionDown -> -1f
                     Key.DirectionRight, Key.DirectionUp -> 1f
@@ -325,8 +331,11 @@ private fun TrRotaryKnobCell(
                 if (!enabled) return@pointerInput
                 var lastPreviewMs = 0L
                 var crossedZeroArmed = true
+                var startX = 0f
+                val fineDistance = 36.dp.toPx()
                 detectVerticalDragGestures(
-                    onDragStart = {
+                    onDragStart = { point ->
+                        startX = point.x
                         val startNorm = if (!pendingNorm.isNaN()) pendingNorm else currentModelNorm
                         dragNorm = startNorm
                         lastPreviewMs = PlatformClock.uptimeMillis()
@@ -334,7 +343,7 @@ private fun TrRotaryKnobCell(
                         isDragging = true
                     },
                     onDragEnd = {
-                        val committed = currentDragNorm
+                        val committed = dragNorm
                         commitBaseline = currentModelNorm
                         pendingNorm = committed
                         commitSeq++
@@ -350,8 +359,10 @@ private fun TrRotaryKnobCell(
                     onVerticalDrag = { change, dragAmount ->
                         change.consume()
                         val prev = dragNorm
-                        val next = (prev - dragAmount / dragRangePx).coerceIn(0f, 1f)
-                        if (abs(next - prev) > 0.0005f) {
+                        // Pull sideways while dragging to progressively slow the vertical adjustment.
+                        val fine = (abs(change.position.x - startX) / fineDistance - .5f).coerceIn(0f, 1f)
+                        val next = (prev - dragAmount / (dragRangePx * (1f + 7f * fine))).coerceIn(0f, 1f)
+                        if (abs(next - prev) > .00001f) {
                             val z = currentZeroNorm
                             if (currentSpec.bipolar && currentHapticsEnabled) {
                                 val nearZero = abs(next - z) <= 0.025f
@@ -417,7 +428,11 @@ private fun TrRotaryKnobCell(
 
             Text(
                 text = displayText,
-                color = if (enabled) valueColor else valueColor.copy(alpha = 0.42f),
+                color = when {
+                    !enabled -> valueColor.copy(alpha = .42f)
+                    changed -> activeColor
+                    else -> valueColor
+                },
                 fontFamily = FontFamily.SansSerif,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = valueFontSize,
@@ -430,9 +445,9 @@ private fun TrRotaryKnobCell(
 
         Spacer(modifier = Modifier.height(if (compact) 0.dp else 1.dp))
 
-        DesktopTooltip(text = "${spec.label} · $displayText") {
+        DesktopTooltip(text = details) {
             Text(
-                text = spec.label,
+                text = if (!isDesktopPlatform && isDragging && changed) "↺ $referenceText" else spec.label,
                 color = if (enabled) labelColor else labelColor.copy(alpha = 0.42f),
                 fontFamily = FontFamily.SansSerif,
                 fontWeight = FontWeight.Bold,

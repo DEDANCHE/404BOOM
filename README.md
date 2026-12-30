@@ -1,5 +1,26 @@
 # 404BOOM
 
+Pad thumbnails are sampled amplitude previews. Pull sideways during a vertical knob drag to slow adjustment progressively, up to 8×. Double-tap or double-click to reset.
+
+### Slicer audition
+
+- **DUP** assigns a linked copy of the selected slice to the next free pad. **DROP COPY** removes the selected copy while keeping at least one pad for each slice. Linked copies share boundaries and reverse settings and export as separate WAV files.
+- **FIT HIT** zooms around the selected attack. In SELECT mode, arrow buttons move selected slices together. Windows shortcuts are Ctrl+D for duplication, Ctrl+F for attack zoom and Ctrl+Left/Right for group movement.
+- The duration readout shows frames and milliseconds. Rotary tooltips show the reset value for modified controls.
+
+- **SELECT** starts a group with the current pad. Tap pads to add or remove them. **REV ×N** flips each selected slice in one undo step. **DONE** returns to audition. **SWAP** lets you drag one pad onto another.
+- **AUTO HEIGHT** chooses a display gain from the selected slice. It samples a bounded number of frames and can miss isolated peaks. Audio gain is unchanged.
+
+- **FIT SLICE** frames the current interval. **PREV HIT** and **NEXT HIT** revisit detected attacks after a successful onset scan. SENS also controls the range and threshold of SNAP ATTACK.
+- **MATCH RMS** compares A SOURCE and B SLICE without the usual source margin. Each preview targets −20 dBFS RMS with at most 6 dB boost and a PCM peak ceiling. Quiet or peaky clips can remain below target. The adjustment never enters a pad or an export.
+- At sufficient zoom, diagonal guides show the source extent of the unpitched edge fades, including reverse and the eight-second pad limit. **EST. LOOP** reports a possible whole 4/4 loop from the detected tempo. This is a duration check, not a guarantee of seamless playback.
+
+In the Slicer beat controls, **WAVE HEIGHT** cycles 1×, 2×, 4× and 8× independently of time zoom. Windows also supports Ctrl+Shift+G. Only the display changes. AUTO/MULTI ranks nearby attacks across frequency bands, and SPLIT AT SILENCE estimates a threshold from quiet sections of the source.
+
+See [HYB reference measurements](docs/hyb-reference-touch.md) for the nine source banks, instrument statistics and mapping to the 19 expressive profiles.
+
+Slicer offers one-frame IN/OUT adjustments at every zoom level. CANCEL ANALYSIS stops boundary detection. If SESSION CHANGED appears, another editor has changed the saved grid. Copy your cuts before reopening the sample to avoid losing unsaved work.
+
 The next version targets Android 1.0.3-ascii and Windows 1.0.3. CI artifact names are
 `404BOOM-android-debug-apk` and `404BOOM-windows-x64-portable`.
 

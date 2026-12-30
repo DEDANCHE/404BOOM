@@ -38,6 +38,8 @@ import java.util.Locale
 
 class LocalKitStorage(private val filesDir: File) {
     companion object {
+        // Serialize storage transactions across windows of the same process.
+        private val ioLock = Any()
         const val COLLECTOR_PCM_LIMIT_BYTES = 48 * 1024 * 1024L
 
         fun collectorPadPcmBytes(pad: KitPad): Long {
@@ -63,7 +65,6 @@ class LocalKitStorage(private val filesDir: File) {
     private val stateFile = File(filesDir, "sp404_ascii_state.json")
     private val kitDir = File(filesDir, "current_kit").apply { mkdirs() }
     private val recoveryJournal = LocalKitRecoveryJournal(filesDir, stateFile, kitDir)
-    private val ioLock = Any()
     private data class SavedPad(
         val file: File,
         val mono: ShortArray,
@@ -73,6 +74,14 @@ class LocalKitStorage(private val filesDir: File) {
         val patch: SavedPatch? = null
     )
     private class SavedPatch(val source: KitPad, val json: String?)
+    private fun SavedPad.filesIntact(): Boolean {
+        fun available(pcm: File, samples: Int, high: Boolean): Boolean =
+            pcm.isFile && pcm.length() == samples * 2L &&
+                (!high || PcmStorageIo.floatFile(pcm).length() == samples * 4L)
+        return available(file, mono.size, monoFloat != null) &&
+            (stereo == null || available(PcmStorageIo.stereoFile(file), stereo.size, stereoFloat != null))
+    }
+
     private val savedPads = mutableMapOf<String, SavedPad>()
     private val unreadableBatch = mutableMapOf<Char, JSONObject>()
     @Volatile private var unreadableBanks = emptySet<Int>()
@@ -91,13 +100,30 @@ class LocalKitStorage(private val filesDir: File) {
         recoveryJournal.hasRecoveryArchive()
     }
 
+    private var loadedRevision: String? = null
+
+    private fun withWriterLock(write: () -> Boolean): Boolean = synchronized(ioLock) {
+        try {
+            java.io.RandomAccessFile(File(filesDir, ".kit.lock"), "rw").use { guard ->
+                val lock = guard.channel.tryLock() ?: return@synchronized false
+                lock.use { write() }
+            }
+        } catch (_: java.io.IOException) {
+            false
+        } catch (_: java.nio.channels.OverlappingFileLockException) {
+            false
+        }
+    }
+
     fun save(state: KitSaveRequest): Boolean {
-        return synchronized(ioLock) {
+        return withWriterLock {
+            val revision = java.util.UUID.randomUUID().toString()
             val nextPads = mutableMapOf<String, SavedPad>()
             val newFiles = mutableListOf<File>()
             var manifestReplaced = false
             val result = runCatching {
-                val previous = recoveryJournal.loadPreviousManifestForSave()
+                // An older window must not publish over another window's newer kit.
+                val previous = recoveryJournal.loadPreviousManifestForSave(loadedRevision)
                 val retainedAudio = mutableSetOf<String>()
                 fun retainAudio(record: JSONObject?) {
                     val file = record?.optString("audioFile").orEmpty()
@@ -183,8 +209,12 @@ class LocalKitStorage(private val filesDir: File) {
                     put("batchExportId", state.batchExportId)
                 }
                 if (newFiles.isNotEmpty()) PcmStorageIo.syncDirectory(kitDir)
-                PcmStorageIo.writeAtomicText(stateFile, root.toString())
+                root.put("sessionRevision", revision)
+                val manifest = root.toString().toByteArray(Charsets.UTF_8)
+                check(manifest.size <= 16 * 1024 * 1024) { "Session manifest too large" }
+                PcmStorageIo.writeAtomicBytes(stateFile, manifest)
                 manifestReplaced = true
+                loadedRevision = revision
                 PcmStorageIo.syncDirectory(filesDir)
                 retainedAudio
             }
@@ -203,12 +233,14 @@ class LocalKitStorage(private val filesDir: File) {
                         PcmStorageIo.floatFile(stereoFile)
                     )
                 }.toSet()
+                val staleBefore = System.currentTimeMillis() - 24L * 60 * 60 * 1000
                 kitDir.listFiles()?.forEach { file ->
                     val basePcmName = if (file.name.endsWith(".f32")) "${file.name.removeSuffix(".f32")}.pcm" else file.name
                     if ((archived != null && recoveryJournal.versionedAudio.matches(file.name) && file !in live &&
                             basePcmName !in retained && basePcmName !in archived) ||
-                        (file.name.startsWith(".audio_") && (file.name.endsWith(".tmp") || file.name.endsWith(".rollback"))) ||
-                        file.name.endsWith(".pcm.tmp")) {
+                        (archived != null && file.isFile && file.lastModified() in 1L..staleBefore &&
+                            ((file.name.startsWith(".audio_") && (file.name.endsWith(".tmp") || file.name.endsWith(".rollback"))) ||
+                            file.name.endsWith(".pcm.tmp")))) {
                         file.delete()
                     }
                 }
@@ -282,7 +314,7 @@ class LocalKitStorage(private val filesDir: File) {
                     cached.mono === pad.pcm &&
                     cached.stereo === pad.stereoPcm &&
                     cached.monoFloat === monoFloat &&
-                    cached.stereoFloat === stereoFloat
+                    cached.stereoFloat === stereoFloat && cached.filesIntact()
                 ) {
                     cached
                 } else {
@@ -328,9 +360,10 @@ class LocalKitStorage(private val filesDir: File) {
     }.getOrNull()
 
     fun loadStartup(): Pair<RestoredAppSnapshot, JSONObject>? = synchronized(ioLock) {
-        if (!stateFile.exists()) return null
         return runCatching {
-            val json = JSONObject(stateFile.readText(Charsets.UTF_8))
+            val json = recoveryJournal.startupManifest()
+            loadedRevision = recoveryJournal.openedRevision
+            if (json == null) return null
             val drumGenre = KitFlavor.fromSaved(
                 json.optString("selectedDrumGenre").ifEmpty { json.optString("selectedGenre") }
             ) ?: KitFlavor.TR808_TRAP_DRILL

@@ -37,8 +37,8 @@ internal fun SlicerExportPopup(
             var usb by remember { mutableStateOf(false) }
             var zipRate by remember { mutableIntStateOf(48000) }
             var stereo by remember { mutableStateOf(state.exportStereo && audio?.channels == 2) }
-            var cueSlot by remember { mutableIntStateOf((activeSlot - 1).coerceIn(0, (s.count - 1).coerceAtLeast(0))) }
-            val safeCueSlot = cueSlot.coerceIn(0, (s.count - 1).coerceAtLeast(0))
+            var cueSlot by remember { mutableIntStateOf((activeSlot - 1).coerceIn(0, (s.padCount - 1).coerceAtLeast(0))) }
+            val safeCueSlot = cueSlot.coerceIn(0, (s.padCount - 1).coerceAtLeast(0))
             val popupScope = rememberCoroutineScope()
             var cueJob by remember { mutableStateOf<Job?>(null) }
             var cueError by remember { mutableStateOf<String?>(null) }
@@ -55,17 +55,17 @@ internal fun SlicerExportPopup(
                 .border(1.5.dp, accent.copy(.7f), popupShape)
                 .verticalScroll(rememberScrollState()).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                SliceLabel("EXPORT   /   ${s.count} SLICES   /   ${s.bpm} BPM", accent, 15, true)
+                SliceLabel("EXPORT   /   ${s.padCount} PADS   /   ${s.bpm} BPM", accent, 15, true)
                 if (state.importedSampleName.isNotBlank()) {
                     SliceLabel(state.importedSampleName.take(28), fg.copy(.75f), 11)
                 }
                 val cappedRate = audio?.sampleRate ?: DrumSynth.SAMPLE_RATE
-                val capped = s.order.take(s.count).mapIndexedNotNull { slot, source ->
+                val capped = s.assigned.mapIndexedNotNull { slot, source ->
                     if (s.capped(source, cappedRate)) slot + 1 else null
                 }
                 if (capped.isNotEmpty()) Text("8 s limit on pads " + capped.joinToString(), color = accent, fontSize = 12.sp)
                 if (s.reversedPads.isNotEmpty()) {
-                    val revSlots = s.reversedPads.map { s.order.indexOf(it) }.filter { it >= 0 }.sorted()
+                    val revSlots = s.assigned.mapIndexedNotNull { slot, source -> slot.takeIf { source in s.reversedPads } }
                     if (revSlots.isNotEmpty()) {
                         Text("REV  " + revSlots.joinToString("  ") { (it + 1).toString().padStart(2, '0') },
                             color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
@@ -107,7 +107,7 @@ internal fun SlicerExportPopup(
                         endCue()
                         val currentAudio = audio ?: return@SliceKey
                         val plan = SampleSlicer.Plan(currentAudio, "CUE", s.marks,
-                            s.reversedPads, s.order.take(s.count), MasterColorMode.CLEAN, 1, 0f, s.normalizeSlices)
+                            s.reversedPads, s.assigned, MasterColorMode.CLEAN, 1, 0f, s.normalizeSlices)
                         val slot = safeCueSlot
                         val two = stereo
                         cueJob = popupScope.launch {
@@ -122,7 +122,7 @@ internal fun SlicerExportPopup(
                             catch (e: Exception) { cueError = e.message ?: "EXPORT CUE FAILED" }
                         }
                     }
-                    SliceKey("+", fg, bg, safeCueSlot < s.count - 1, modifier = Modifier.weight(.6f)) { endCue(); cueSlot = safeCueSlot + 1 }
+                    SliceKey("+", fg, bg, safeCueSlot < s.padCount - 1, modifier = Modifier.weight(.6f)) { endCue(); cueSlot = safeCueSlot + 1 }
                     SliceKey("STOP", fg, bg, modifier = Modifier.weight(1f)) { endCue() }
                 }
                 cueError?.let { Text(it, color = accent, fontSize = 11.sp) }

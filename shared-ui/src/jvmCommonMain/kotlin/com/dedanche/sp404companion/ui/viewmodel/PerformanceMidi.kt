@@ -21,6 +21,7 @@ internal class PerformanceMidi(dir: File, private val scope: CoroutineScope) {
     val message = MutableStateFlow("Notes 36–51  ·  CC 1–8")
     val pedal = IntArray(16)
     val lastDampable = IntArray(16) { -1 }
+    val alternate = BooleanArray(16 * 16)
     var foreground = true
     @Volatile private var saveJob: Job? = null
     private val loadJob: Job
@@ -103,6 +104,7 @@ internal class PerformanceMidi(dir: File, private val scope: CoroutineScope) {
     private fun publish(slot: Int) {
         learn.value = null
         lastDampable.fill(-1)
+        alternate.fill(false)
         pedal.fill(0)
         selection.value = Selection(slot, profiles[slot])
         val snapshot = profiles.copyOf()
@@ -134,6 +136,7 @@ fun RandomPadGeneratorViewModel.receivePerformance(status: Int, key: Int, value:
         val p = active.profile
         val channel = status and 15
         val kind = status and 240
+        if (key !in 0..127 || value !in 0..127 || (kind == 0x90 && value == 0)) return@launch
         val id = channel * 128 + key
         val bank = st.activeBankSnapshotKey
         midi.learn.value?.let { target ->
@@ -157,7 +160,11 @@ fun RandomPadGeneratorViewModel.receivePerformance(status: Int, key: Int, value:
                 val pad = st.activePads.getOrNull(index)?.kitPad ?: return@launch
                 if (pad.pcm.isEmpty()) return@launch
                 val hit = pad
-                previewPlayer.playPad(hit, velocity = p.curve.apply(value))
+                val slot = channel * 16 + index
+                if (slot !in midi.alternate.indices || index !in 0..15) return@launch
+                val velocity = p.curve.forHit(value, hit, midi.alternate[slot])
+                if (p.curve == StrikeCurve.TOUCH) midi.alternate[slot] = !midi.alternate[slot]
+                previewPlayer.playPad(hit, velocity = velocity)
                 if (pad.malletPatch != null || pad.voice == DrumVoice.CYMBAL || pad.voice == DrumVoice.OPEN_HAT) midi.lastDampable[channel] = index
                 if (pad.voice == DrumVoice.OPEN_HAT) p.fadeMs(midi.pedal[channel])?.let { previewPlayer.dampPad(hit, it) }
                 flashPad(index, pad.name)

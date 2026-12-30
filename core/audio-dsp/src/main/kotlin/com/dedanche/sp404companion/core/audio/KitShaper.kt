@@ -335,7 +335,7 @@ object KitShaper {
         if (order.isEmpty()) return pads
         // Consume a velocity for every slot so partial rolls match full rolls.
         val velocities = IntArray(pads.size) { i ->
-            pickVelocityForPad(pads[i].padIndex, dynamics, rng, isMelodic = pads[i].malletPatch != null)
+            pickVelocityForPad(pads[i], dynamics, rng, profile.expressive)
         }
         if (order.size >= 4 && maxParallelism > 1) {
             order.sortByDescending { estimatedRenderCost(pads[it]) }
@@ -489,7 +489,7 @@ object KitShaper {
             return pad.copy(pcm = mono, stereoPcm = pcm.takeIf { channels == 2 }, renderRecipe = recipe)
         }
         val stereo = pad.stereoPcm
-        val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.hybridPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?: pad.vintageDrumPatch?.level ?: pad.sub808Patch?.level ?: 1f
+        val padGain = patchLevel(pad)
         if (stereo != null && stereo.isNotEmpty() && (!hasPatch(pad) || vel == 127)) {
             val rate = DrumSynth.SAMPLE_RATE
             val frames = stereo.size / 2
@@ -627,6 +627,12 @@ object KitShaper {
     // Conservative trims from 200 ms weighted archive medians (docs/fm-old-calibration.md).
     // Apply after the soft limiter so velocity, drive and bright/dark contrasts stay intact.
     // FM has its own voice ceilings. OLD and stored audio bypass this chain.
+    private fun patchLevel(pad: KitPad): Float =
+        pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.hybridPatch?.level ?:
+        pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.membranePatch?.level ?:
+        pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?:
+        pad.vintageDrumPatch?.level ?: pad.sub808Patch?.level ?: 1f
+
     private fun referenceGain(pad: KitPad): Double = when {
         pad.asianPercPatch != null -> .750  // -2.5 dB
         pad.africanPercPatch != null -> .794 // -2 dB
@@ -689,14 +695,31 @@ object KitShaper {
         }
     }
 
-    private fun pickVelocityForPad(padIndex: Int, mode: KitDynamicsMode, rng: Random, isMelodic: Boolean = false): Int = when (mode) {
-        KitDynamicsMode.HARD_127 -> 127
-        KitDynamicsMode.DYNAMIC -> when {
-            isMelodic -> rng.nextInt(96, 125)
-            padIndex == 0 || padIndex == 2 || padIndex == 3 -> rng.nextInt(118, 128)
-            else -> rng.nextInt(85, 115)
+    private fun pickVelocityForPad(pad: KitPad, mode: KitDynamicsMode, rng: Random, expressive: Boolean): Int {
+        val melodic = pad.malletPatch != null
+        val index = pad.padIndex
+        val base = when (mode) {
+            KitDynamicsMode.HARD_127 -> return 127
+            KitDynamicsMode.DYNAMIC -> when {
+                melodic -> rng.nextInt(96, 125)
+                index == 0 || index == 2 || index == 3 -> rng.nextInt(118, 128)
+                else -> rng.nextInt(85, 115)
+            }
+            KitDynamicsMode.WARM -> if (melodic) rng.nextInt(76, 105) else rng.nextInt(70, 101)
         }
-        KitDynamicsMode.WARM -> if (isMelodic) rng.nextInt(76, 105) else rng.nextInt(70, 101)
+        // Keep the original draw sequence for partial rolls and stored recipes.
+        if (!expressive || melodic || pad.chipPatch != null || pad.vintageDrumPatch != null ||
+            pad.drumPatch != null || mode != KitDynamicsMode.DYNAMIC) return base
+        return when (pad.articulation) {
+            VoiceArticulation.PEDAL, VoiceArticulation.MUTED -> base - 14
+            VoiceArticulation.SIDESTICK, VoiceArticulation.BACKWARD -> base - 8
+            VoiceArticulation.SLAP -> minOf(127, base + 6)
+            else -> when (pad.voice) {
+                DrumVoice.SHAKER, DrumVoice.CLOSED_HAT -> minOf(110, base - 4)
+                DrumVoice.CYMBAL, DrumVoice.OPEN_HAT -> minOf(114, base)
+                else -> base
+            }
+        }
     }
 
     private fun scalePcmLinear(pcm: ShortArray, gain: Double): ShortArray {
@@ -858,38 +881,63 @@ object KitShaper {
             pad.drumPatch?.rhythmModel != null) return
         val voice = pad.voice
         val drum = r.ensembleBalance && (voice == DrumVoice.KICK || voice == DrumVoice.TOM || voice == DrumVoice.SNARE)
-        val metal = if (!r.ensembleBalance) 0f else when (voice) {
-            DrumVoice.CLOSED_HAT -> .12f
-            DrumVoice.OPEN_HAT -> .16f
-            DrumVoice.CYMBAL -> .20f
+        val highDamping = if (!r.ensembleBalance) 0f else when (voice) {
+            // Early versus late spectral centroids in docs/strike-evolution.csv.
+            DrumVoice.CLOSED_HAT -> .16f
+            DrumVoice.OPEN_HAT -> .065f
+            DrumVoice.CYMBAL -> if (pad.articulation == VoiceArticulation.RIDE) .08f else .14f
+            DrumVoice.TOM -> .095f
+            DrumVoice.KICK -> .055f
+            DrumVoice.SHAKER -> .045f
             else -> 0f
         }
-        if (!drum && metal == 0f && r.attackDb == 0 && r.bodyDb == 0 && r.tailDb == 0) return
+        if (!drum && highDamping == 0f && r.attackDb == 0 && r.bodyDb == 0 && r.tailDb == 0) return
         fun gain(db: Int) = Math.pow(10.0, db.coerceIn(-12, 6) / 20.0).toFloat()
-        val attack = gain(r.attackDb) * if (drum) 1.035f else 1f
+        val attack = gain(r.attackDb) * if (!drum) 1f else when (voice) {
+            DrumVoice.SNARE -> 1.055f
+            DrumVoice.TOM -> 1.025f
+            else -> 1.035f
+        }
         val body = gain(r.bodyDb)
-        val tail = gain(r.tailDb) * if (drum) .89f else 1f
-        val toBody = 1f / (rate * .014f)
+        val tail = gain(r.tailDb) * if (!drum) 1f else when (voice) {
+            DrumVoice.SNARE -> .85f
+            DrumVoice.TOM -> .94f
+            else -> .89f
+        }
+        val contact = if (!r.ensembleBalance) .014f else when (voice) {
+            DrumVoice.CLOSED_HAT -> .008f
+            DrumVoice.SNARE -> .010f
+            DrumVoice.TOM -> .018f
+            else -> .014f
+        }
+        val toBody = 1f / (rate * contact)
         val toTail = 1f / (rate * .085f)
         val start = rate * .045f
-        val pole = (1.0 - Math.exp(-2.0 * Math.PI * 8500 / rate)).toFloat()
+        val cutoff = if (drum) 3200 else 8500
+        val pole = if (highDamping == 0f) 0f else (1.0 - Math.exp(-2.0 * Math.PI * cutoff / rate)).toFloat()
         var low = 0f
         val steady = (rate * .130f).toInt() + 1
-        val end = if (metal == 0f && tail == 1f) minOf(steady, pcm.size) else pcm.size
+        val end = if (highDamping == 0f && tail == 1f) minOf(steady, pcm.size) else pcm.size
         for (i in 0 until end) {
             if (i % 1024 == 0) check()
-            if (metal == 0f && i >= steady) {
-                pcm[i] *= tail
+            if (i >= steady) {
+                val sample = pcm[i]
+                if (highDamping == 0f) pcm[i] = sample * tail
+                else {
+                    low += pole * (sample - low)
+                    pcm[i] = (sample + (low - sample) * highDamping) * tail
+                }
                 continue
             }
             val a = (1f - i * toBody).coerceAtLeast(0f)
-            val t = ((i - start) * toTail).coerceIn(0f, 1f)
+            val phase = ((i - start) * toTail).coerceIn(0f, 1f)
+            val t = phase * phase * (3f - 2f * phase)
             val x = pcm[i]
             val gain = body + a * (attack - body) + t * (tail - body)
-            if (metal == 0f) pcm[i] = x * gain
+            if (highDamping == 0f) pcm[i] = x * gain
             else {
                 low += pole * (x - low)
-                pcm[i] = (x + (low - x) * metal * (1f - a)) * gain
+                pcm[i] = (x + (low - x) * highDamping * (1f - a)) * gain
             }
         }
     }
@@ -918,7 +966,7 @@ object KitShaper {
         if (recipe == null) {
             val rng = Random(cfg.seed xor 0x5A17)
             for (p in padsInKit) {
-                val drawn = pickVelocityForPad(p.padIndex, cfg.dynamics, rng, isMelodic = p.malletPatch != null)
+                val drawn = pickVelocityForPad(p, cfg.dynamics, rng, SynthesisRenderProfile.current.expressive)
                 if (p.padIndex == pad.padIndex) {
                     vel = drawn
                     break
@@ -954,7 +1002,7 @@ object KitShaper {
         val colored = MasterColorProcessor.processFloat(
             polished, recipe?.masterColor ?: cfg.masterColor, sampleRate, checkCancelled, inPlace = true
         )
-        val padGain = pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.hybridPatch?.level ?: pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.membranePatch?.level ?: pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?: pad.vintageDrumPatch?.level ?: pad.sub808Patch?.level ?: 1f
+        val padGain = patchLevel(pad)
         val balanced = recipe?.referenceBalance ?: (pad.pcm.isEmpty() && SynthesisRenderProfile.current.expressive)
         val trim = if (balanced) referenceGain(pad) else 1.0
         val scaled = KitHeadroom.matchHeadroomFloat(colored, targetRmsDbfs = targetDbfs,

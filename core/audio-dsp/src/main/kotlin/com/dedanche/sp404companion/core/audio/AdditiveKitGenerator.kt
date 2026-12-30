@@ -624,7 +624,8 @@ object AdditiveKitGenerator {
                 else -> 1.10f
             }
             val voiced = if (factor == 1f) calibrated else calibrated.copy(decayMs = calibrated.decayMs * factor).validated()
-            prepared.add(pad.copy(additivePatch = voiced))
+            val candidate = pad.copy(additivePatch = voiced)
+            prepared.add(if (SynthesisRenderProfile.current.expressive) candidate.separateStrike(prepared) else candidate)
         }
         return renderBank(prepared, activePadIndices, checked)
     }

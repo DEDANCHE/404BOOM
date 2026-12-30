@@ -44,7 +44,9 @@ object MalletBarSynth {
         val previous = previewFrames.get()
         previewFrames.set(frames)
         return try {
-            OfflineRenderRate.at(OfflineRenderRate.HIGH) {
+            // Direct previews feed the 48 kHz player without a downsampling pass.
+            val rate = if (directRate.get() == true) OfflineRenderRate.STANDARD else OfflineRenderRate.HIGH
+            OfflineRenderRate.at(rate) {
                 FloatRenderCapture.direct { render(patch, velocity, checkCancelled) }
             }
         } finally {

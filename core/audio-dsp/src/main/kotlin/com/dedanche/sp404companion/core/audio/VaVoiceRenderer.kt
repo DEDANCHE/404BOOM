@@ -37,6 +37,7 @@ object VaVoiceRenderer {
         require(frames in 1..8192)
         val checked = vaCancellation(checkCancelled)
         checked()
+        if (velocity <= 0 || patch.level <= 0f) return FloatArray(frames)
         if (patch.rhythmModel == VaRhythmModel.TR606) {
             return renderTr606Float(patch, velocity, checked, frames)
         }
@@ -112,7 +113,13 @@ object VaVoiceRenderer {
         val drift = patch.analogDrift.bounded(0f, 0f, 1f).toDouble()
         val driftPitch = if (drift > 0.0) 1.0 + driftRng.nextDouble(-0.015, 0.015) * drift else 1.0
         val driftCutoff = if (drift > 0.0) 1.0 + driftRng.nextDouble(-0.02, 0.02) * drift else 1.0
-        val driftDecay = if (drift > 0.0) 1.0 + driftRng.nextDouble(-0.02, 0.02) * drift else 1.0
+        // A shared RC tolerance links cutoff and discharge on uncalibrated voices.
+        val driftDecay = if (drift > 0.0) {
+            val independent = driftRng.nextDouble(-.02, .02) * drift
+            if (patch.rhythmModel == null && SynthesisRenderProfile.current.expressive)
+                1.0 + .72 * independent - .28 * (driftCutoff - 1.0)
+            else 1.0 + independent
+        } else 1.0
         val thermalFreqHz = 3.1 + driftRng.nextUnitDouble() * 2.4
         val thermalPhaseOffset = driftRng.nextUnitDouble() * TWO_PI
         var thermalWalk = 0.0
@@ -757,7 +764,7 @@ object VaVoiceRenderer {
                         PercMode.AGOGO -> if (isSdsV) 36.0 * pitchDecayEnv + 10.0 * kickFastPitchEnv
                             else if (sweep > 0.4f) 22.0 * pitchDecayEnv else 6.0 * pitchDecayEnv
                     }
-                    else -> 0.0
+                    DrumVoice.KICK -> 0.0
                 }
                 (pitch * VaPitchRatio.at(semiDrop) * thermalMult).coerceAtMost(16000.0)
             }
@@ -1234,7 +1241,7 @@ object VaVoiceRenderer {
                     if (customNoiseDecay) noiseDecayEnv else kickTomNoiseEnv
                 DrumVoice.COWBELL, DrumVoice.RIMSHOT, DrumVoice.PERC ->
                     if (customNoiseDecay) noiseDecayEnv else metalNoiseEnv
-                else -> noiseDecayEnv
+                DrumVoice.SNARE -> noiseDecayEnv
             }
 
             val baseNoise = if (hat || isSnare || isClap) highNoise else white

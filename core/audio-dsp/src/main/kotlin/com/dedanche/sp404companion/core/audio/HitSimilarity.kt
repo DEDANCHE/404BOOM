@@ -2,10 +2,12 @@ package com.dedanche.sp404companion.core.audio
 
 import kotlin.math.abs
 
+private val strikeLengths = floatArrayOf(.80f, 1.24f, .66f)
+
 /** Resolve close pairs in pad order before dispatch. Never change pitch, RNG or choke assignment. */
 internal fun KitPad.separateStrike(previous: List<KitPad>): KitPad {
     if (previous.none { similarHit(it) }) return this
-    for (length in floatArrayOf(.80f, 1.24f, .66f)) {
+    for (length in strikeLengths) {
         val tone = if (length < 1f) 1.12f else .89f
         val candidate = when {
             drumPatch != null -> copy(drumPatch = drumPatch.copy(
@@ -14,6 +16,9 @@ internal fun KitPad.separateStrike(previous: List<KitPad>): KitPad {
             fmPatch != null -> copy(fmPatch = fmPatch.copy(
                 decayMs = fmPatch.decayMs * length, noiseDecayMs = fmPatch.noiseDecayMs * length,
                 toneHz = fmPatch.toneHz * tone).validated())
+            additivePatch != null -> copy(additivePatch = additivePatch.copy(
+                decayMs = additivePatch.decayMs * length, noiseDecayMs = additivePatch.noiseDecayMs * length,
+                toneHz = additivePatch.toneHz * tone).validated())
             else -> return this
         }
         if (previous.none { candidate.similarHit(it) }) return candidate

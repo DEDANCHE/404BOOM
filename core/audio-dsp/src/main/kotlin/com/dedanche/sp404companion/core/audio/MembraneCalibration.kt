@@ -359,7 +359,7 @@ object MembraneCalibration {
         MembraneDrumGenre.ROTO_OCTOBAN -> when (role) {
             MembranePadRole.TAIKO_BOOM, MembranePadRole.DEEP_TOM, MembranePadRole.MID_FRAME, MembranePadRole.HIGH_TABLA, MembranePadRole.MALLET_ROLL -> MembraneReference.ROTO_TOM
             MembranePadRole.RIM_CLICK -> MembraneReference.CROSS_STICK
-            else -> null
+            MembranePadRole.SNARE_MEMBRANE -> null
         }
         MembraneDrumGenre.ANY -> null
     }

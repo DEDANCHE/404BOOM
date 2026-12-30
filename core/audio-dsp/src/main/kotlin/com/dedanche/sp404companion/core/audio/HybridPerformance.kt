@@ -28,6 +28,32 @@ private val HybridVoicing.feel: Feel get() = when (this) {
     HybridVoicing.RAGE -> Feel(.76f, .86f, 2, 1, 2)
 }
 
+internal fun HybridDrumPatch.balancePair(slot: Int, earlier: List<KitPad>): HybridDrumPatch {
+    // Match related strokes after genre shaping without retuning notes or drawing RNG.
+    val anchor = when (slot) {
+        1 -> 0
+        5, 6 -> 4
+        9 -> 8
+        10 -> 2
+        else -> return this
+    }
+    val main = earlier.getOrNull(anchor)?.hybridPatch ?: return this
+    return when {
+        slot == 1 && voice == DrumVoice.KICK && main.voice == voice ->
+            copy(decayMs = minOf(decayMs, main.decayMs * .91f))
+        slot == 10 && voice == DrumVoice.SNARE && main.voice == voice ->
+            copy(attackMix = minOf(attackMix, main.attackMix * .76f),
+                combMix = minOf(combMix, main.combMix * .82f))
+        slot == 9 && voice == DrumVoice.TOM && main.voice == voice && baseHz > main.baseHz ->
+            copy(decayMs = minOf(decayMs, main.decayMs * .94f),
+                roughness = roughness * .7f + main.roughness * .3f)
+        slot in 5..6 && main.voice == DrumVoice.CLOSED_HAT ->
+            copy(roughness = roughness * .54f + main.roughness * .46f,
+                density = density * .74f + main.density * .26f)
+        else -> return this
+    }.validated()
+}
+
 internal fun HybridDrumPatch.articulate(style: HybridVoicing, slot: Int, pairSeed: Int): HybridDrumPatch {
     val feel = style.feel
     val random = Random(seed xor 0x484954)
@@ -130,22 +156,31 @@ internal fun HybridDrumPatch.performance(velocity: Int): HybridDrumPatch {
 internal class TomHeads(p: HybridDrumPatch, rate: Int) {
     private val rack = p.stroke == 1
     private val ratio = (if (rack) 1.29 else 1.16) + Random(p.familySeed).nextDouble(-.045, .045)
-    private val coupling = .065 + .18 * p.combMix
-    private val loss = exp(-1.0 / (rate * if (rack) .038 else .060))
+    private val damped = p.stroke == 2
+    private val ratioSquared = ratio * ratio
+    private val coupling = (.065 + .18 * p.combMix) * if (damped) .78 else 1.0
+    private val loss = exp(-1.0 / (rate * when {
+        damped -> .024
+        rack -> .038
+        else -> .060
+    }))
+    // Off-centre rack hits initially excite more of the lower membrane.
+    private val lowerMix = when { damped -> .24; rack -> .41; else -> .38 }
     private var top = 0.0
     private var bottom = 0.0
     private var topSpeed = 1.0
-    private var bottomSpeed = 0.0
+    // The second membrane receives a small sympathetic impulse on off-centre strokes.
+    private var bottomSpeed = if (rack) .065 else if (damped) 0.0 else .028
 
     fun step(phaseStep: Double): Double {
         // Bound the integration step even for extreme pitch sweeps.
         val w = phaseStep.coerceIn(0.0, .48)
         val transfer = coupling * (top - bottom)
         topSpeed -= w * (top + transfer)
-        bottomSpeed = (bottomSpeed - w * (ratio * ratio * bottom - transfer)) * loss
+        bottomSpeed = (bottomSpeed - w * (ratioSquared * bottom - transfer)) * loss
         top += w * topSpeed
         bottom += w * bottomSpeed
-        return .86 * top + .38 * bottom
+        return .86 * top + lowerMix * bottom
     }
 }
 
@@ -166,6 +201,11 @@ internal class SurfaceNoise(p: HybridDrumPatch, private val rate: Int, decay: Do
     private val shaker = p.voice == DrumVoice.SHAKER
     private val back = shaker && p.stroke == 1
     private val grain = p.noiseMode == HybridNoiseMode.GRAIN || shaker
+    private val hat = SynthesisRenderProfile.current.expressive &&
+        (p.voice == DrumVoice.CLOSED_HAT || p.voice == DrumVoice.OPEN_HAT)
+    private val plateRate = if (p.voice == DrumVoice.OPEN_HAT) 510.0 else 910.0
+    private val contactChance = (plateRate / rate) * stride
+    private var contact = 0.0
     private val center = (p.toneHz * .77).coerceIn(900.0, 8300.0)
     private val bands = if (p.noiseMode == HybridNoiseMode.METAL) {
         val ratios = when (p.voice) {
@@ -221,10 +261,16 @@ internal class SurfaceNoise(p: HybridDrumPatch, private val rate: Int, decay: Do
         if (tick % stride == 0) {
             if (tick % interval == 0) target = rng.nextSignedDouble()
             if (grain && rng.nextUnitDouble() < probability) impact = minOf(1.85, impact + rng.nextDouble(.3, 1.2))
+            if (hat && rng.nextUnitDouble() < contactChance * (.36 + .64 * env))
+                contact = minOf(1.0, contact + rng.nextDouble(.25, .92))
         }
         wander += smoothing * (target - wander)
         env *= levelStep
         val variation = 1.0 + depth * (.22 * wander + .12 * (env - .5))
+        if (hat) {
+            contact *= fall
+            return input * variation * (1.0 + depth * .18 * (contact - .3))
+        }
         if (!grain) return input * variation
         impact *= fall
         val stroke = if (back) .15 + 3.2 * (1.0 - env) * env else if (shaker) .40 + .60 * env else 1.0

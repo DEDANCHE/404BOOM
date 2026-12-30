@@ -38,17 +38,42 @@ object PadMutation {
                 original.drumPatch?.rhythmModel != pad.drumPatch?.rhythmModel ||
                 SynthKnobBank.knobsForPad(original) != specs)) return null
         val amount = intensity.coerceIn(1, 3)
+        // Use one gesture direction for envelope controls and preserve material identity.
+        val direction = if (morph || rng.nextBoolean()) 1f else -1f
+        val depth = when (amount) { 1 -> .045f; 2 -> .115f; else -> .21f }
         var result = pad
         for (spec in specs) {
             if (!morph && !matches(spec, target)) continue
             val current = SynthKnobBank.readNormalized(pad, spec)
             val next = if (morph) {
                 val reference = SynthKnobBank.readNormalized(requireNotNull(original), spec)
-                current + (reference - current) * (.25f * amount)
+                val delta = reference - current
+                val blend = when (amount) { 1 -> .20f; 2 -> .50f; else -> .80f }
+                // Reach adjacent discrete choices instead of rounding back to the same knob.
+                val minStep = if (spec.isInt) 1f / (spec.max - spec.min).coerceAtLeast(1f) else 0f
+                val move = minOf(kotlin.math.abs(delta), maxOf(minStep, kotlin.math.abs(delta) * blend))
+                if (delta < 0f) current - move else current + move
             } else {
-                val distance = maxOf((.035f + rng.nextFloat() * .055f) * amount,
-                    if (spec.isInt) 1f / (spec.max - spec.min).coerceAtLeast(1f) else 0f)
-                val step = if (rng.nextBoolean()) distance else -distance
+                val id = spec.id.substringAfterLast('.')
+                val sensitivity = when (id) {
+                    "drive", "fb", "q", "resq", "grit", "res" -> .65f
+                    "decay", "ndec", "damp" -> when (pad.voice) {
+                        DrumVoice.KICK, DrumVoice.SNARE, DrumVoice.CLOSED_HAT -> .58f
+                        DrumVoice.TOM, DrumVoice.RIMSHOT -> .70f
+                        else -> .80f
+                    }
+                    "sweep", "bend", "pdec" -> if (pad.voice == DrumVoice.TOM) .68f else .85f
+                    else -> 1f
+                }
+                val quantum = if (spec.isInt) 1f / (spec.max - spec.min).coerceAtLeast(1f) else 0f
+                val distance = maxOf(depth * sensitivity * (.78f + .44f * rng.nextFloat()), quantum)
+                val sign = when {
+                    target == MutationTarget.TAIL && id == "damp" -> -direction
+                    target == MutationTarget.TAIL || target == MutationTarget.ATTACK -> direction
+                    rng.nextBoolean() -> 1f
+                    else -> -1f
+                }
+                val step = distance * sign
                 if (current + step in 0f..1f) current + step else current - step
             }
             if (kotlin.math.abs(current - next) > .00001f)

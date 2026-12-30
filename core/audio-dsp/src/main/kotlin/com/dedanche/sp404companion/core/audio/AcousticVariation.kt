@@ -3,10 +3,29 @@ package com.dedanche.sp404companion.core.audio
 /** Keep calibration and performance in patch space. No audio analysis in the render loop. */
 private class AcousticStrike(source: AcousticSource, seed: Int, slot: Int) {
     private val v = PadVariation.from(seed, slot)
-    val hit = .76f * v.force + .30f * source.impact
-    val color = .72f * v.brightness + .42f * source.brightness
-    val body = .73f * v.length - .32f * source.damping
-    val grain = .84f * v.texture + .16f * color.coerceIn(-1f, 1f)
+    // Measured E10/E50: wood 44/99, grain 3/81, bells 33/87, skin 30/82.
+    private val wood = source == AcousticSource.CLAVES || source == AcousticSource.WOODBLOCK
+    private val grainOnly = source == AcousticSource.SHAKERS
+    private val bell = source.name.contains("BELL") || source.name.contains("AGOGO")
+    private val onset = when {
+        wood -> .14f
+        grainOnly -> -.18f
+        bell -> .05f
+        else -> 0f
+    }
+    val hit = (.76f * v.force + .30f * source.impact + onset).coerceIn(-1f, 1f)
+    // Pooled references: skin concentrates energy at 150–1000 Hz,
+    // while grain instruments retain substantial energy above 8 kHz.
+    val color = .72f * v.brightness + .42f * source.brightness +
+        when { grainOnly -> .06f; wood -> -.045f; bell -> -.025f; else -> -.015f }
+    val body = .73f * v.length - .32f * source.damping - when {
+        wood -> .23f
+        bell -> .06f
+        grainOnly -> .04f
+        else -> .045f * hit
+    }
+    // Wood and grain crest factors exceed 15 dB. Avoid amplifying their outliers.
+    val grain = (if (wood || grainOnly) .72f else .84f) * v.texture + .16f * color.coerceIn(-1f, 1f)
     private val ms = source.targetDecayMs
     private val pull = .26f * source.confidence
 
@@ -48,7 +67,7 @@ internal fun HandPercPatch.acousticStrike(slot: Int, source: AcousticSource): Ha
     val shaker = body == HandPercBody.SHAKER_GUIRO || body == HandPercBody.PANDEIRO_FRAME
     return copy(
         decayMs = v.decay(decayMs, if (shaker) .22f else .15f),
-        slapSnap = slapSnap + .13f * v.hit,
+        slapSnap = slapSnap + .13f * v.hit - (if (shaker) 0f else .035f * v.body),
         cavityMix = cavityMix + .085f * v.body,
         squeezeSemi = squeezeSemi * (1f + .19f * v.hit),
         beadDensity = if (shaker) beadDensity + .17f * v.grain else beadDensity,
@@ -65,7 +84,7 @@ internal fun AfricanPercPatch.acousticStrike(slot: Int, source: AcousticSource):
         cavityMix = cavityMix + .08f * v.body,
         decayMs = v.decay(decayMs, if (shaker) .21f else .145f),
         pitchBendMs = pitchBendMs * (1f - .16f * v.hit),
-        buzzAmount = buzzAmount * (1f + .22f * v.grain),
+        buzzAmount = buzzAmount * (1f + .22f * v.grain + (if (shaker) 0f else .045f * v.hit)),
         rattleDensity = if (shaker) rattleDensity + .19f * v.grain else rattleDensity,
         cutoffHz = cutoffHz * (1f + .15f * v.color + .05f * v.hit),
         resonanceQ = resonanceQ * (1f + .11f * v.grain)
@@ -82,7 +101,7 @@ internal fun AsianPercPatch.acousticStrike(slot: Int, source: AcousticSource): A
         barrelResonance = if (source == AcousticSource.GHATAM)
             (barrelResonance * (1f + .08f * v.body)).coerceAtLeast(.75f)
         else barrelResonance * (1f + .08f * v.body),
-        brightness = brightness + .10f * v.hit + .05f * v.color,
+        brightness = brightness + (if (supportsOmbak) .065f else .11f) * v.hit + .05f * v.color,
         cutoffHz = cutoffHz * (1f + .14f * v.color),
         resonanceQ = resonanceQ * (1f + .10f * v.grain)
     ).validated()

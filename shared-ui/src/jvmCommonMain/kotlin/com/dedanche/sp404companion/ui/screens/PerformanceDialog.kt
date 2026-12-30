@@ -151,7 +151,7 @@ internal fun PerformanceDialog(
                             }
                         }
                     }
-                    label("VELOCITY")
+                    label(if (profile.curve == StrikeCurve.TOUCH) "VELOCITY · TOUCH / ALTERNATING" else "VELOCITY")
                     keys {
                         StrikeCurve.entries.forEach { curve ->
                             keyButton(curve.name, profile.curve == curve) { midi.update(slot) { it.copy(curve = curve) } }

@@ -1128,7 +1128,13 @@ fun RandomPadGeneratorViewModel.mutateSelectedPad() {
         if (target != MutationTarget.ALL) {
             val original = if (target == MutationTarget.MORPH || target == MutationTarget.RESTORE)
                 padHistory.comparePair(tab, collectorBankIdx, padIdx, slot.kitPad)?.first else null
-            val edit = PadMutation.edit(slot.kitPad, target, passes, rng, original)
+            var candidate = PadMutation.edit(slot.kitPad, target, passes, rng, original)
+            // A rounded/discrete knob can land on the same value. Retry before rendering.
+            if (candidate == null && target != MutationTarget.MORPH && target != MutationTarget.RESTORE) {
+                ensureActive()
+                candidate = PadMutation.edit(slot.kitPad, target, passes, rng, original)
+            }
+            val edit = candidate
             if (edit == null) {
                 _state.update { it.copy(statusMessage = "${target.name} UNAVAILABLE • SELECT ALL OR ANOTHER TARGET") }
                 return@launch
@@ -1150,6 +1156,7 @@ fun RandomPadGeneratorViewModel.mutateSelectedPad() {
         var workingPad = slot.kitPad
         var newSeed = 0
         repeat(passes) { pass ->
+            ensureActive()
             newSeed = (rng.nextLong() and 0x7FFFFFFF).toInt()
             // Choose one HYB articulation on the final pass. Repeated changes
             // could land back on the original stroke during a WILD mutation.

@@ -80,10 +80,12 @@ object AudioRenderWorkers {
         val rate = OfflineRenderRate.current
         val profile = SynthesisRenderProfile.current
         val preview = OfflineRenderRate.isInteractivePreview
-        val heapMiB = Runtime.getRuntime().maxMemory() / (1024L * 1024L)
+        val runtime = Runtime.getRuntime()
+        val heapMiB = runtime.maxMemory() / (1024L * 1024L)
+        val remainingMiB = (runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory()) / (1024L * 1024L)
         val memoryLimit = when {
-            heapMiB <= 256 -> 2
-            heapMiB <= 512 -> 3
+            remainingMiB < 96 || heapMiB <= 256 -> 2
+            remainingMiB < 192 || heapMiB <= 512 -> 3
             heapMiB <= 1024 -> 5
             else -> workerCount
         }

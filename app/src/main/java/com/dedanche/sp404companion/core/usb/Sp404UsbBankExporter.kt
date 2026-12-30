@@ -602,6 +602,17 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
     suspend fun pullProjectSmpBankFromTreeUri(treeUri: Uri, bankChar: Char, maxPcmBytes: Int): PulledSmpBank =
         safFolderExporter.pullProjectSmpBankFromTreeUri(treeUri, bankChar, maxPcmBytes)
 
+    private fun validateTransfer(bank: Char, pads: List<KitPad>, stereo: Boolean) {
+        require(pads.size == 16) { "Expected 16 pads, got ${pads.size}" }
+        Sp404LocalZipBuilder.validateBank(bank, pads)
+        val frameBytes = if (stereo) 4L else 2L
+        pads.forEachIndexed { index, pad ->
+            require(pad.pcm.size * frameBytes + Sp404UsbProtocol.SMP_HEADER_LEN <= Int.MAX_VALUE) {
+                "Bank $bank pad ${index + 1} exceeds transfer capacity"
+            }
+        }
+    }
+
     suspend fun exportBank(
         device: UsbDevice,
         projectNum1Based: Int,
@@ -618,8 +629,7 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
     ): Result<Unit> {
         require(projectNum1Based in 1..16) { "Invalid SP-404 project: $projectNum1Based" }
         require(targetBank in 'A'..'J') { "Invalid bank: $targetBank" }
-        require(pads.size == 16) { "Expected 16 pads, got ${pads.size}" }
-        com.dedanche.sp404companion.core.usb.Sp404LocalZipBuilder.validateBank(targetBank, pads)
+        validateTransfer(targetBank, pads, exportStereo)
         require(mode != UsbExportTarget.LOCAL_SD_ZIP) { "Use exportLocalZip for offline ZIP export" }
 
         return withSp404Session(device, recoverFlashCleanup = mode == UsbExportTarget.DIRECT_BANK) { session ->
@@ -664,10 +674,7 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
     ): Result<Unit> {
         require(projectNum1Based in 1..16) { "Invalid SP-404 project: $projectNum1Based" }
         require(entries.isNotEmpty()) { "Batch queue is empty" }
-        entries.forEach { com.dedanche.sp404companion.core.usb.Sp404LocalZipBuilder.validateBank(it.bankChar, it.pads) }
-        require(entries.all { entry ->
-            entry.bankChar in 'A'..'J' && entry.pads.size == 16 && entry.pads.any { it.pcm.isNotEmpty() }
-        }) { "Invalid batch entry" }
+        entries.forEach { validateTransfer(it.bankChar, it.pads, exportStereo) }
         require(mode != UsbExportTarget.LOCAL_SD_ZIP) { "Use exportBatchLocalZip for offline ZIP export" }
         require(entries.map { it.bankChar }.toSet().size == entries.size) { "Duplicate destination banks" }
         val totalPads = entries.size * 16

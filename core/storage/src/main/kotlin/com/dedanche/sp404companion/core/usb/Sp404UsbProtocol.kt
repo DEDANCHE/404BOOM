@@ -363,8 +363,10 @@ object Sp404UsbProtocol {
     }
 
     fun pcmToBigEndianBytes(pcm: ShortArray): ByteArray {
+        require(pcm.size <= Int.MAX_VALUE / 2) { "PCM exceeds USB buffer capacity" }
         val out = ByteArray(pcm.size * 2)
         for (i in pcm.indices) {
+            RenderCancellation.checkpoint(i)
             val s = pcm[i].toInt()
             out[i * 2] = ((s shr 8) and 0xFF).toByte()
             out[i * 2 + 1] = (s and 0xFF).toByte()
@@ -427,6 +429,16 @@ object Sp404UsbProtocol {
         return buf
     }
 
+    private fun finishWav(buf: ByteBuffer, format: WavBitFormat, samples: Int): ByteArray {
+        val padding = (samples and 1) * ((format.bitsPerSample / 8) and 1)
+        check(buf.remaining() == padding && buf.getInt(4) == buf.capacity() - 8) {
+            "Incomplete WAV payload"
+        }
+        if (padding != 0) buf.put(0.toByte())
+        RenderCancellation.checkpoint(0)
+        return buf.array()
+    }
+
     fun pcmToWav(
         pcm: ShortArray,
         format: WavBitFormat = WavBitFormat.PCM_16BIT,
@@ -458,7 +470,7 @@ object Sp404UsbProtocol {
                 }
             }
         }
-        buf.array()
+        finishWav(buf, format, pcm.size)
     }
 
     fun floatPcmToWav(
@@ -490,12 +502,14 @@ object Sp404UsbProtocol {
                 ExportDspMastering.writeDithered24BitToBuffer(mastered, buf, channels = ch, seed = ditherSeed)
             }
             WavBitFormat.FLOAT_32BIT -> {
-                for (s in mastered) {
+                for (i in mastered.indices) {
+                    RenderCancellation.checkpoint(i)
+                    val s = mastered[i]
                     buf.putFloat(if (s.isFinite()) s else 0.0f)
                 }
             }
         }
-        buf.array()
+        finishWav(buf, format, mastered.size)
     }
 
     fun padMetadataWriteStatusOrNull(reply: ByteArray, padLo: Byte, padHi: Byte): Int? =

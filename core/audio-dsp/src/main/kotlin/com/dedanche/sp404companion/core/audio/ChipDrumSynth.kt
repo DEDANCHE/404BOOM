@@ -488,7 +488,7 @@ object ChipDrumSynth {
         val pcm = FloatRenderCapture.shadow(tail.maxFrames)
         var frames = tail.maxFrames
 
-        val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec, baseHz)
+        val voiceRefinement = VoiceRefinement(patch.voice, patch.articulation, patch.seed, renderRate, decaySec, baseHz, spreadRide = false)
         val dt = 1.0 / renderRate
         val decayStep = exp(-dt / decaySec.coerceAtLeast(1e-5))
         val pitchStep = exp(-dt / pitchDecaySec.coerceAtLeast(1e-5))

@@ -85,6 +85,8 @@ internal class HybridSnareWires(toneHz: Double, rate: Int, velocity: Double, ten
     private val contactStep = exp(-1.0 / (rate * (.011 - .007 * offset)))
     private val riseStep = 1.0 - exp(-1.0 / (rate * .00068))
     private val hardness = .42 + .58 * velocity
+    private val follow = 1.0 - exp(-1.0 / (rate * .0014))
+    private var headPressure = 0.0
     private var contact = 1.0
     private var rise = 0.0
 
@@ -93,7 +95,8 @@ internal class HybridSnareWires(toneHz: Double, rate: Int, velocity: Double, ten
         rise += (1.0 - rise) * riseStep
         val bright = filtered * (.71 + .54 * contact * hardness)
         contact *= contactStep
-        val headMod = 1.0 + 0.22 * kotlin.math.abs(bodySignal).coerceAtMost(1.0)
+        headPressure += follow * (kotlin.math.abs(bodySignal).coerceAtMost(1.0) - headPressure)
+        val headMod = 1.0 + .22 * headPressure
         return (bright + .69 * lower) * rise * headMod
     }
 }

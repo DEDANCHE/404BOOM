@@ -172,7 +172,7 @@ class PostChainProcessor(
             upperDriven = wavefoldAdaa?.process(input, drive)
                 ?: saturator.process(input)
         }
-        val driven = cleanSub + upperDriven
+        val driven = (cleanSub + upperDriven).let { if (it.isFinite()) it else 0.0 }
 
         val quantized = if (vintageActive) {
             val quantTarget = upperDriven
@@ -226,8 +226,9 @@ class PostChainProcessor(
             driven
         }
 
-        val dc = quantized - lastDcIn + dcCoeff * lastDcOut
-        lastDcIn = quantized
+        val safeQuantized = if (quantized.isFinite()) quantized else 0.0
+        val dc = (safeQuantized - lastDcIn + dcCoeff * lastDcOut).let { if (it.isFinite()) it else 0.0 }
+        lastDcIn = safeQuantized
         lastDcOut = dc
 
         // The safety nonlinearity must precede decimation, including envelope/gain boosts.
@@ -279,6 +280,7 @@ class PostChainProcessor(
         }
         if (emitted) {
             outputSample *= outputHeadroom
+            if (!outputSample.isFinite()) outputSample = 0.0
             if (limitOutputPeak) outputSample = SynthAudioCommon.softLimit(outputSample, ceiling = 0.999, knee = 0.97)
             captureWriter?.record(outputSample)
         }

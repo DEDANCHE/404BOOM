@@ -1,6 +1,7 @@
 package com.dedanche.sp404companion.ui.viewmodel
 
 import com.dedanche.sp404companion.core.audio.*
+import com.dedanche.sp404companion.ui.screens.desktopTheme
 import com.dedanche.sp404companion.core.storage.AudioDecoderBackend
 import com.dedanche.sp404companion.core.storage.LocalKitStorage
 import com.dedanche.sp404companion.core.storage.PlatformDocumentSink
@@ -495,7 +496,10 @@ class RandomPadGeneratorViewModel(
                         keepLocksOnGenreChange = restored.keepLocksOnGenreChange,
                         autoRollOnGenreChange = restored.autoRollOnGenreChange,
                         asciiTheme = runCatching { AsciiTheme.valueOf(restored.asciiThemeName) }
-                            .getOrDefault(AsciiTheme.PRISM),
+                            .getOrDefault(AsciiTheme.PRISM).let { restoredTheme ->
+                                if (com.dedanche.sp404companion.ui.screens.isDesktopPlatform)
+                                    restoredTheme.desktopTheme() else restoredTheme
+                            },
                         hapticsEnabled = restored.hapticsEnabled,
                         statusMessage = if (restored.drumPads.size == 16) {
                             "RESTORED VA: ${restored.selectedDrumGenre.shortLabel.uppercase()} #${restored.drumSeedHex}"

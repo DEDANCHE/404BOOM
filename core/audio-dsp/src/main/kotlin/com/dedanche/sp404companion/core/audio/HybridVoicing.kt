@@ -88,7 +88,7 @@ internal enum class HybridVoicing(
                 DrumVoice.RIMSHOT -> -1f
                 DrumVoice.TOM -> if (slot == 1) 0f else -1.5f
                 DrumVoice.COWBELL -> if (this == PHONK) -.5f else -3f
-                else -> -1.5f
+                DrumVoice.PERC -> -1.5f
             }
         }
         // Keep short hits articulate at slow tempos and leave space at fast tempos.

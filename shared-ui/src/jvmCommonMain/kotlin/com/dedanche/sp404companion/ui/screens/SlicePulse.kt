@@ -11,9 +11,10 @@ internal fun estimatePulse(
 ): SlicePulse {
     val rate = audio.sampleRate
     val ch = audio.channels
+    if (ch !in 1..2 || rate !in 1..384000 || from < 0 || untilFrame <= from) return SlicePulse(null, 0, null)
     val available = minOf(audio.totalFrames, audio.pcmData.size / ch, untilFrame)
     val frames = minOf(available - from, rate * 45)
-    if (from < 0 || frames <= 0) return SlicePulse(null, 0, null)
+    if (frames <= 0) return SlicePulse(null, 0, null)
     val hop = maxOf(1, rate / 200)
     val attacks = DoubleArray(frames / hop)
     var previous = 0.0
@@ -48,6 +49,7 @@ internal fun estimatePulse(
         var dot = 0.0
         var power = 0.0
         for (i in lag until x.size) {
+            if ((i and 4095) == 0) check()
             val a = x[i]
             val b = x[i - lag]
             dot += a * b
@@ -84,6 +86,17 @@ internal fun estimatePulse(
             if (abs(lag - winner) > 3) rival = max(rival, beatScores[lag])
         }
         confidence = ((best - .35 * rival) * 100).roundToInt().coerceIn(0, 100)
+        // Correct grid drift only for complete 4/4 loops with a close onset estimate.
+        if (from == 0 && frames == audio.totalFrames && confidence >= 45) {
+            val estimate = requireNotNull(bpm)
+            for (bars in intArrayOf(1, 2, 4, 8)) {
+                val exact = 240.0 * bars * rate / frames
+                if (abs(exact - estimate) <= estimate * .015) {
+                    bpm = exact.roundToInt()
+                    break
+                }
+            }
+        }
     }
     // Estimate a local fundamental on the loudest channel, away from the initial click.
     val step = max(1, rate / 8000)

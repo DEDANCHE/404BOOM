@@ -339,6 +339,12 @@ class PadPreviewPlayer(
         val targets = pads.associateBy { sampleKey(it) }.filterKeys { it.patch != null }
         val expired = preparing.keys.filter { it !in targets }
         for (key in expired) preparing.remove(key)?.job?.cancel()
+        val runtime = Runtime.getRuntime()
+        val available = runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory()
+        if (available < 64L * 1024 * 1024) {
+            prepared.keys.retainAll(targets.keys)
+        }
+        if (!foreground || available < 24L * 1024 * 1024) return@submit
         targets.entries.firstOrNull { it.value.padIndex == selectedPadIndex }?.let {
             prepareSample(it.key, it.value)
         }
@@ -346,6 +352,7 @@ class PadPreviewPlayer(
     }
 
     private fun prepareSample(key: PcmCacheKey, pad: KitPad, delayMs: Long = 0L) {
+        if (!foreground || released.get()) return
         val patch = key.patch ?: return
         if (pad.pcm.size < 64 || cache[key]?.hasPreparedAttacks == true ||
             key in prepared
@@ -570,6 +577,8 @@ class PadPreviewPlayer(
                 streamingPreview?.cancel()
                 streamingPreview = null
                 streamingSuspendedNative = false
+                preparing.values.forEach { it.job.cancel() }
+                preparing.clear()
                 if (handle != 0L) NativeAudio.suspend(handle, true)
                 pendingPoll?.cancel(false)
                 pendingPoll = null

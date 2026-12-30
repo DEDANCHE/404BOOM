@@ -86,6 +86,7 @@ internal class AdditiveMaterial(
             toneHz = toneHz * (1f + .16f * air),
             spectralTilt = spectralTilt + air * (if (voice == DrumVoice.KICK) .042f else .108f),
             highPartialDecayExp = highPartialDecayExp * (1f + .36f * influence * damping - .145f * v.length) *
+                (if (voice == DrumVoice.TOM && !tonal) 1.035f else 1f) *
                 (if (metal && !formant && !comb) 1.065f else 1f),
             partialBloomMs = partialBloomMs * (1f + .25f * v.length - .13f * contact) *
                 (if (tonal && !comb) 1.06f else 1f),

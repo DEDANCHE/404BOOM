@@ -2,7 +2,44 @@
 
 ## Unreleased
 
+- HYB links related strikes across the 16 pads and uses five additional reference banks. Expressive kicks, shells, toms, hats and rides have separate contact and decay refinements.
+- FM, VA, membrane, hand percussion, African, Asian and mallet models refine the relationship between strike and material. OLD factory data and CHP register programs are unchanged.
+- Slicer adds dense-background onset detection, single-frame zoom, shaded fades and boundary-aligned marker audition.
+- PCM16 playback shares ARM64 NEON and x64 SSE2 conversion where available. WAV writers check payload length before handing off buffers. Stereo 16-bit dither keeps independent channel state. Android checks transfer size before opening the USB session.
+
 ### 1.0.3 preview
+
+- Documented the synthesis engine registry review and additional spectral band measurements. Hardened shared DSP finite-output handling and adjusted contact color and tom partial damping.
+
+- Added stereo waveform overview at wide zoom levels with cancellable background analysis.
+- Expanded voice-dependent gesture selection and applied bounded Brazilian Phonk RMS trims from the reference survey.
+- Reduced oscillator phase wrapping overhead and suspended speculative preview preparation under memory pressure.
+
+- Added linked slice duplication, group movement, attack zoom and precise duration readouts.
+- Protected the first five milliseconds of new voices during voice stealing and shortened same-sample choke fades.
+- Reduced idle FM clap calculations and additive phase wrapping overhead. Cancelled queued attack preparation when the app leaves the foreground.
+- Serialized kit writes across processes and rejected saves based on stale session revisions. Checked cached PCM files before reusing them.
+- Refined HYB level trims from peak-relative RMS reference measurements.
+
+- Added Slicer group reversal, automatic waveform height and bounded onset ranking.
+- Tuned HYB hit diversity using [resonance measurements](docs/strike-resonances.csv). Highlighted rotary values that differ from reset.
+- Guarded native preview against irregular stereo buffers, sustained DC bias and abrupt endpoints.
+- Retained a previous session manifest and its referenced audio. Audio cleanup pauses when a recovery archive cannot be read.
+
+- Added bounded pad waveform thumbnails, fine sideways knob drags and discrete morph steps.
+- Refined HYB tom coupling, snare wire pressure and pedal bounce. Reduced peak gain on harder contacts outside driven styles.
+- Added selected-slice framing, onset navigation, fade guides and optional preview RMS matching. Empty onset scans preserve the current cuts.
+- Reduced the cue cache budget under memory pressure and guarded analysis completion against stale jobs.
+
+- Refined instrument gestures with an additional survey of attacks, decays and band energies. See [measurements](docs/strike-envelopes.csv).
+- Linked targeted attack and tail mutations, reduced resonance and feedback excursions, and added a retry for unchanged controls.
+- Added vertical waveform zoom, adaptive silence detection and multiband onset scoring.
+- Reduced batch parallelism under heap pressure and bounded RIFF chunk traversal.
+
+- Applied measured instrument corrections to new expressive HYB kits, with seeded contact and damping variation. Skipped clap state on other voices and precomputed modal weights.
+- Slicer preserves transients when snapping automatic cuts and refines the estimated tempo near whole 4/4 loops. Peak calculation supports cancellation.
+- Local grids distinguish sample rates and check for conflicting edits before replacement. Matching legacy grids are imported on reopen.
+- Windows restores the machine theme when the saved theme is unavailable. Slicer controls expose selection state and longer Windows labels have hover text.
 
 - HYB varies noise excitation with velocity on snares, toms, hats and cymbals.
   Metallic patches use separate resonance ratios for hats, bells and edges.

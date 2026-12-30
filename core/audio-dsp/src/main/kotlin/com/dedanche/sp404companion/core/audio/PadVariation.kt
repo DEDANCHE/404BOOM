@@ -39,7 +39,25 @@ internal class PadVariation private constructor(
 
         fun from(seed: Int, slot: Int, factory: Boolean = false, voice: DrumVoice? = null): PadVariation {
             val rng = Random(seed xor (slot * 0x45d9f3b) xor 0x504144)
-            val g = gestures[rng.nextInt(if (factory) 8 else gestures.size)]
+            // A second candidate gives each generated voice a more suitable
+            // contact while keeping factory rolls on their original stream.
+            val first = gestures[rng.nextInt(if (factory) 8 else gestures.size)]
+            val g = if (factory || voice == null) first else {
+                val second = gestures[rng.nextInt(gestures.size)]
+                fun suitability(v: PadVariation): Float = when (voice) {
+                    DrumVoice.KICK -> v.force - .5f * v.length - .3f * v.texture
+                    DrumVoice.SNARE -> v.force - .55f * v.length
+                    DrumVoice.TOM -> v.force - .35f * v.texture
+                    DrumVoice.CLOSED_HAT -> -v.length + .25f * v.brightness
+                    DrumVoice.OPEN_HAT, DrumVoice.CYMBAL -> v.length + .25f * v.brightness
+                    DrumVoice.CLAP -> v.texture - .35f * v.length
+                    DrumVoice.RIMSHOT -> v.force + .35f * v.brightness - .5f * v.length
+                    DrumVoice.SHAKER -> v.texture + .25f * v.brightness
+                    DrumVoice.COWBELL -> v.brightness - .25f * v.texture
+                    DrumVoice.PERC -> .35f * v.force + .25f * v.texture
+                }
+                if (rng.nextFloat() < .55f && suitability(second) > suitability(first)) second else first
+            }
             fun vary(x: Float) = (x + .36f * (rng.nextFloat() - .5f)).coerceIn(-1f, 1f)
             val force = vary(g.force)
             val length = vary(g.length)
@@ -49,10 +67,23 @@ internal class PadVariation private constructor(
             // Bias paired voices in opposite directions without drawing more random numbers.
             return when (voice) {
                 DrumVoice.KICK -> PadVariation(force, .84f * length + (if (slot == 0) .16f else -.16f), brightness, texture)
-                DrumVoice.CLOSED_HAT -> PadVariation(force, .8f * length - .2f, brightness, texture)
-                DrumVoice.OPEN_HAT -> PadVariation(force, .8f * length + .2f, brightness, texture)
-                DrumVoice.TOM -> PadVariation(force, length, .8f * brightness + .2f * texture, texture)
-                DrumVoice.CYMBAL -> PadVariation(force, length, .8f * brightness + .2f * force, texture)
+                // MPC reference E10: hats 47%, claps 19%, toms 19%, cymbals 12%.
+                // Retain a common metallic color range while separating attack and sustain.
+                DrumVoice.CLOSED_HAT -> PadVariation(.84f * force + .16f, .74f * length - .26f,
+                    .78f * brightness + .12f * texture + .10f, texture)
+                DrumVoice.OPEN_HAT -> PadVariation(.9f * force - .1f, .8f * length + .2f,
+                    .78f * brightness + .12f * texture + .10f, texture)
+                DrumVoice.TOM -> PadVariation(force, .88f * length - .12f * force,
+                    .75f * brightness + .15f * texture - .1f, .86f * texture - .14f)
+                DrumVoice.SNARE -> PadVariation(force, .84f * length - .16f * force,
+                    .87f * brightness + .13f * texture, .88f * texture - .12f * force)
+                DrumVoice.RIMSHOT -> PadVariation(force, .8f * length - .2f, brightness, texture)
+                DrumVoice.SHAKER -> PadVariation(.9f * force - .1f, length,
+                    .82f * brightness + .18f * texture, texture)
+                DrumVoice.CLAP -> PadVariation(.88f * force + .12f, .85f * length - .15f,
+                    .9f * brightness - .1f, texture)
+                DrumVoice.CYMBAL -> PadVariation(.90f * force - .10f, length,
+                    .8f * brightness + .2f * force, .84f * texture + .16f * brightness)
                 else -> PadVariation(force, length, brightness, texture)
             }
         }
@@ -101,7 +132,11 @@ internal fun HybridDrumPatch.varyHybridStrike(slot: Int, style: HybridVoicing): 
             toneHz = toneHz * (1f + .11f * v.brightness),
             filterQ = filterQ * (1f + .12f * v.force),
             fmIndex = fmIndex * (1f + .13f * v.brightness),
-            density = density + .09f * v.length,
+            density = density + v.length * when (voice) {
+                DrumVoice.CLOSED_HAT -> .065f
+                DrumVoice.OPEN_HAT, DrumVoice.CYMBAL -> .115f
+                else -> .09f
+            },
             roughness = roughness + .12f * v.texture
         ).validated()
     }

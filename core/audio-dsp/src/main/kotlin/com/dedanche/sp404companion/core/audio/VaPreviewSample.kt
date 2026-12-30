@@ -51,12 +51,14 @@ class VaPreviewSample private constructor(
                         OfflineRenderRate.at(DrumSynth.SAMPLE_RATE) {
                             val raw = VaVoiceRenderer.renderPreviewAttack(strike, velocity, frames, checkCancelled)
                             val polished = KitShaper.applyVoiceSpectralPolishFloat(raw, pad, DrumSynth.SAMPLE_RATE, checkCancelled, inPlace = true)
+                            KitShaper.contour(polished, pad, recipe, DrumSynth.SAMPLE_RATE, checkCancelled)
                             MasterColorProcessor.processFloat(polished, recipe.masterColor, DrumSynth.SAMPLE_RATE, checkCancelled, inPlace = true)
                         }
                     } else {
                         val master = OfflineRenderRate.at(OfflineRenderRate.HIGH) {
                             val raw = VaVoiceRenderer.renderPreviewAttack(strike, velocity, (frames + PREVIEW_ATTACK_LOOKAHEAD) * 2, checkCancelled)
                             val polished = KitShaper.applyVoiceSpectralPolishFloat(raw, pad, OfflineRenderRate.HIGH, checkCancelled, inPlace = true)
+                            KitShaper.contour(polished, pad, recipe, OfflineRenderRate.HIGH, checkCancelled)
                             MasterColorProcessor.processFloat(polished, recipe.masterColor, OfflineRenderRate.HIGH, checkCancelled, inPlace = true)
                         }
                         ExportRateConverter.halfRate(master, 1, checkCancelled)

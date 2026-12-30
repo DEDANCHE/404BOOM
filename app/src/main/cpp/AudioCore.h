@@ -63,6 +63,7 @@ class Mixer {
     }
     bool start(Sample* s,int group,float gain) {
         if(!s || s->pcm.empty() || !std::isfinite(gain) ||
+           (!s->right.empty() && s->right.size()!=s->pcm.size()) ||
            (s->attackFrames && s->attacks.size() != s->attackFrames*(s->fm ? Sample::fmAttacks : Sample::malletAttacks))) {
             if(s)s->refs.fetch_sub(1,std::memory_order_release);
             return false;
@@ -74,8 +75,10 @@ class Mixer {
             return false;
         }
         if(group>0) for(auto& v:voices)if(v.sample && v.group==group) {
+            // A repeated pad should not layer its entire old attack over the next hit.
             const int chokeFrames=(v.sample->hat==1 && s->hat>=2) ?
-                (s->hat==3 ? rate*8/1000 : rate*18/1000) : fadeLength;
+                (s->hat==3 ? rate*8/1000 : rate*18/1000) :
+                (v.sample==s ? std::max(1, rate*4/1000) : fadeLength);
             shortenFade(v,chokeFrames);
         }
         const uint32_t freeVoices=slotMask & ~activeVoices;
@@ -89,6 +92,10 @@ class Mixer {
                 const bool retA = a.fade>0 && a.fade<=fadeLength;
                 const bool retB = b.fade>0 && b.fade<=fadeLength;
                 if(retA!=retB) return retA;
+                // Prefer a releasing voice, then preserve the first 5 ms of new strikes.
+                const bool freshA = frame-a.born < static_cast<uint64_t>(rate/200);
+                const bool freshB = frame-b.born < static_cast<uint64_t>(rate/200);
+                if(freshA!=freshB) return !freshA;
                 const float remA = 1.0f - static_cast<float>(std::min(a.pos, a.sample->pcm.size())) / static_cast<float>(std::max<size_t>(1, a.sample->pcm.size()));
                 const float remB = 1.0f - static_cast<float>(std::min(b.pos, b.sample->pcm.size())) / static_cast<float>(std::max<size_t>(1, b.sample->pcm.size()));
                 const auto remainingGain=[](const Voice& v) {
@@ -302,6 +309,13 @@ class Mixer {
         }
         float gain=v.gain;
         if(v.fade>0) gain*=static_cast<float>(v.fade)/v.fadeSpan;
+        // Only soften discontinuous endpoints. Preserve already tapered hits.
+        if(sample.pcm.size()>=256 && sample.pcm.size()-pos<=64 &&
+           (std::abs(sample.pcm.back())>.003f ||
+            (!sample.right.empty() && std::abs(sample.right.back())>.003f))) {
+            const float t=static_cast<float>(sample.pcm.size()-pos-1)/63.f;
+            gain*=t*t*(3.f-2.f*t);
+        }
         float right=sample.right.empty()?0.f:read(sample.right);
         if(v.contact>0.f) {
             // Separate stereo histories, matched modulation. Fade the transient EQ

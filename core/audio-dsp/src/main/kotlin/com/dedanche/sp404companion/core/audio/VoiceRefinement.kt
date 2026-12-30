@@ -26,14 +26,15 @@ class VoiceRefinement(
     seed: Int,
     sampleRate: Int,
     private val decay: Double,
-    nominalPitch: Double = 440.0
+    nominalPitch: Double = 440.0,
+    spreadRide: Boolean = SynthesisRenderProfile.current.expressive
 ) {
     private val rng = FastAudioRng(seed.toLong() xor 0x243F6A8885A308D3L)
     private val gesture = if (sampleRate >= 96000 && sampleRate % 96000 == 0 &&
         (articulation == VoiceArticulation.PEDAL || articulation == VoiceArticulation.SLAP))
         ExcitationNoise.forRender(seed.toLong() xor 0x47455354L, sampleRate) else null
     private val ride = if (SynthesisRenderProfile.current.dynamicExcitation && articulation == VoiceArticulation.RIDE)
-        RideBell(seed, sampleRate, nominalPitch, decay) else null
+        RideBell(seed, sampleRate, nominalPitch, decay, spreadRide) else null
     private val collisionProbability = 220.0 / sampleRate
     private val collisionStep = exp(-1.0 / (sampleRate * .0018))
     private var collision = 0.0
