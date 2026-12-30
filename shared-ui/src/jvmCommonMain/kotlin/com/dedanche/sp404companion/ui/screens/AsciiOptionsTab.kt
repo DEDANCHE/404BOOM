@@ -564,7 +564,7 @@ fun AsciiOptionsTab(
                         .border(1.dp, if (prismColors.isNotEmpty()) accent else dim)
                         .clickable {
                             val themes = AsciiTheme.entries.filter {
-                                it != AsciiTheme.TR8S_MACHINE && it != AsciiTheme.TR6S_MACHINE && it != AsciiTheme.ASCII_DARK
+                                it != AsciiTheme.TR8S_MACHINE && it != AsciiTheme.TR6S_MACHINE
                             }
                             val next = themes[(themes.indexOf(state.asciiTheme) + 1) % themes.size]
                             viewModel.updateOptions(theme = next)

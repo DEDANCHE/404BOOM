@@ -97,25 +97,6 @@ enum class AsciiTheme(
         signalHex = 0xFFFF704A,
         screenHex = 0xFF07191D
     ),
-    ASCII_DARK(
-        label = "ASCII DARK",
-        fgHex = 0xFFF2F4F8,
-        bgHex = 0xFF111318,
-        dimHex = 0xFFAAB3C2,
-        accentHex = 0xFFFF7A1A,
-        panelHex = 0xFF171B24,
-        panelHighHex = 0xFF20242D,
-        panelLowHex = 0xFF0C0E12,
-        headerHex = 0xFF252A34,
-        controlHex = 0xFF252A34,
-        controlHoverHex = 0xFF343B49,
-        controlPressHex = 0xFF171A20,
-        borderHex = 0xFF454C5A,
-        accentHoverHex = 0xFFFF9C4F,
-        accentDarkHex = 0xFFB74700,
-        signalHex = 0xFF00E5A8,
-        screenHex = 0xFF07120E
-    ),
     SP404_MKII(
         label = "SP-404 MKII",
         fgHex = 0xFFFF7A00,
@@ -144,41 +125,6 @@ enum class AsciiTheme(
             0xFF4D94FF,
             0xFFE040FB
         )
-    ),
-    BLUE(
-        label = "CYBER BLUE",
-        fgHex = 0xFF38C6FF,
-        bgHex = 0xFF030A14,
-        dimHex = 0xFF4F93C2,
-        accentHex = 0xFF80D8FF
-    ),
-    GREEN(
-        label = "PHOSPHOR GREEN",
-        fgHex = 0xFF33FF66,
-        bgHex = 0xFF040A06,
-        dimHex = 0xFF3BB35C,
-        accentHex = 0xFF69F0AE
-    ),
-    AMBER(
-        label = "AMBER CRT",
-        fgHex = 0xFFFFB000,
-        bgHex = 0xFF0A0804,
-        dimHex = 0xFFB88628,
-        accentHex = 0xFFFFCA28
-    ),
-    PINK(
-        label = "NEON PINK",
-        fgHex = 0xFFFF66B2,
-        bgHex = 0xFF10040B,
-        dimHex = 0xFFC05C8E,
-        accentHex = 0xFFFF9CE3
-    ),
-    PURPLE(
-        label = "ULTRAVIOLET",
-        fgHex = 0xFFB87CFF,
-        bgHex = 0xFF090412,
-        dimHex = 0xFF8C66C4,
-        accentHex = 0xFFD9B8FF
     ),
     BROWN(
         label = "ESPRESSO",

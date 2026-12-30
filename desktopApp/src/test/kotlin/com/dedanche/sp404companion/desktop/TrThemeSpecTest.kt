@@ -55,8 +55,7 @@ class TrThemeSpecTest {
         val json = findSpecFile().readText(Charsets.UTF_8)
         val mapping = listOf(
             "TR-8S Machine" to AsciiTheme.TR8S_MACHINE,
-            "TR-6S Machine" to AsciiTheme.TR6S_MACHINE,
-            "ASCII Dark" to AsciiTheme.ASCII_DARK
+            "TR-6S Machine" to AsciiTheme.TR6S_MACHINE
         )
         for ((name, theme) in mapping) {
             val block = extractThemeBlock(json, name)
