@@ -624,7 +624,7 @@ object VaRhythmKits {
             seed = random.nextInt()
         ).validated()
         if (!SynthesisRenderProfile.current.expressive) return patch
-        val voiced = patch.varyVaStrike(slot)
+        val voiced = patch.varyVaStrike(slot, factory = style == null)
         if (style == null) return voiced
         // Residual duration correction after machine and genre voicing, never on factory banks.
         // Preserve pre-adjustment duration where the reference distance increased.

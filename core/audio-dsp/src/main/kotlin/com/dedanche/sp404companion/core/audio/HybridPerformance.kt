@@ -53,7 +53,7 @@ internal fun HybridDrumPatch.articulate(style: HybridVoicing, slot: Int, pairSee
     }
     val color = when {
         voice == DrumVoice.SHAKER -> HybridNoiseMode.GRAIN
-        voice == DrumVoice.CYMBAL && style in listOf(HybridVoicing.EBM, HybridVoicing.DETROIT) -> HybridNoiseMode.METAL
+        voice == DrumVoice.CYMBAL && (style == HybridVoicing.EBM || style == HybridVoicing.DETROIT) -> HybridNoiseMode.METAL
         voice == DrumVoice.CLAP && style == HybridVoicing.IDM -> HybridNoiseMode.GRAIN
         voice == DrumVoice.RIMSHOT && style == HybridVoicing.UKG -> HybridNoiseMode.BLUE
         voice == DrumVoice.PERC && style == HybridVoicing.IDM -> HybridNoiseMode.VIOLET

@@ -18,21 +18,50 @@ internal class PadVariation private constructor(
             PadVariation(-.55f, .65f, .35f, .70f),   // light, open
             PadVariation(.15f, -.70f, -.30f, .85f),  // dry, coarse
             PadVariation(-.25f, .80f, -.20f, -.60f), // resonant
-            PadVariation(.75f, .20f, .60f, -.30f)    // bright, defined
+            PadVariation(.75f, .20f, .60f, -.30f),   // bright, defined
+            PadVariation(.72f, -.61f, -.52f, -.78f), // firm wooden contact
+            PadVariation(-.78f, -.76f, .22f, .48f), // short ghost
+            PadVariation(.36f, .58f, .72f, -.18f), // ringing bell
+            PadVariation(-.34f, .36f, -.46f, .78f), // loose wires
+            PadVariation(.95f, -.54f, .66f, -.25f), // close stick
+            PadVariation(-.44f, .76f, -.80f, -.32f), // soft mallet
+            PadVariation(.12f, -.94f, .53f, .25f), // pedal
+            PadVariation(.48f, .72f, .31f, .62f), // open wash
+            PadVariation(-.66f, .14f, .61f, .93f), // brush
+            PadVariation(.82f, -.13f, -.27f, .36f), // shoulder
+            PadVariation(.14f, .94f, -.43f, -.92f), // open skin
+            PadVariation(-.24f, -.82f, -.59f, .43f), // palm damping
+            PadVariation(.54f, -.75f, .93f, .08f), // rim tip
+            PadVariation(.26f, .11f, -.85f, .31f), // felt
+            PadVariation(-.71f, .53f, .08f, -.80f), // light centre
+            PadVariation(.02f, .28f, .82f, -.53f) // glancing tip
         )
 
-        fun from(seed: Int, slot: Int): PadVariation {
+        fun from(seed: Int, slot: Int, factory: Boolean = false, voice: DrumVoice? = null): PadVariation {
             val rng = Random(seed xor (slot * 0x45d9f3b) xor 0x504144)
-            val g = gestures[rng.nextInt(gestures.size)]
+            val g = gestures[rng.nextInt(if (factory) 8 else gestures.size)]
             fun vary(x: Float) = (x + .36f * (rng.nextFloat() - .5f)).coerceIn(-1f, 1f)
-            return PadVariation(vary(g.force), vary(g.length), vary(g.brightness), vary(g.texture))
+            val force = vary(g.force)
+            val length = vary(g.length)
+            val brightness = vary(g.brightness)
+            val texture = vary(g.texture)
+            if (factory) return PadVariation(force, length, brightness, texture)
+            // Bias paired voices in opposite directions without drawing more random numbers.
+            return when (voice) {
+                DrumVoice.KICK -> PadVariation(force, .84f * length + (if (slot == 0) .16f else -.16f), brightness, texture)
+                DrumVoice.CLOSED_HAT -> PadVariation(force, .8f * length - .2f, brightness, texture)
+                DrumVoice.OPEN_HAT -> PadVariation(force, .8f * length + .2f, brightness, texture)
+                DrumVoice.TOM -> PadVariation(force, length, .8f * brightness + .2f * texture, texture)
+                DrumVoice.CYMBAL -> PadVariation(force, length, .8f * brightness + .2f * force, texture)
+                else -> PadVariation(force, length, brightness, texture)
+            }
         }
     }
 }
 
 // Vary the strike, never the common oscillator tuning, pitch scale or choke assignment.
-internal fun DrumPatch.varyVaStrike(slot: Int): DrumPatch {
-    val v = PadVariation.from(seed, slot)
+internal fun DrumPatch.varyVaStrike(slot: Int, factory: Boolean = false): DrumPatch {
+    val v = PadVariation.from(seed, slot, factory, voice)
     val metal = voice == DrumVoice.CYMBAL || voice == DrumVoice.OPEN_HAT || voice == DrumVoice.CLOSED_HAT
     val time = 1f + v.length * when (voice) {
         DrumVoice.KICK, DrumVoice.TOM -> .095f
@@ -65,7 +94,7 @@ internal fun DrumPatch.varyVaStrike(slot: Int): DrumPatch {
 }
 
 internal fun HybridDrumPatch.varyHybridStrike(slot: Int, style: HybridVoicing): HybridDrumPatch {
-    val v = PadVariation.from(seed, slot)
+    val v = PadVariation.from(seed, slot, voice = voice)
     if (style.drive >= 2.0 || style == HybridVoicing.DUST) {
         // Vary material without moving the clipped/clocked voices' envelopes or drive.
         return copy(

@@ -85,6 +85,7 @@ object KitHeadroom {
                 val out = if (inPlace) pcm else OfflineFloatAdmission.floats(pcm.size)
                 for (i in pcm.indices) {
                     RenderCancellation.checkpoint(i)
+                    if ((i and 1023) == 0) checkCancelled()
                     out[i] = if (pcm[i].isFinite()) (pcm[i] * safePostGain).toFloat() else 0f
                 }
                 return out
@@ -93,6 +94,7 @@ object KitHeadroom {
             val out = if (inPlace) pcm else OfflineFloatAdmission.floats(pcm.size)
             for (i in pcm.indices) {
                 RenderCancellation.checkpoint(i)
+                if ((i and 1023) == 0) checkCancelled()
                 out[i] = if (pcm[i].isFinite()) pcm[i] else 0f
             }
             return out

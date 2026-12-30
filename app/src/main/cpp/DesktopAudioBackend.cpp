@@ -319,16 +319,22 @@ private:
             deviceRetries = 0;
             bool deviceInvalidated = false;
             std::vector<float> convertBuf;
-            convertBuf.reserve(static_cast<size_t>(bufFrames) * 2);
             const bool directStereoFloat = (mixIsFloat && mixBits == 32 && mixChannels == 2);
+            if (!directStereoFloat) convertBuf.resize(static_cast<size_t>(bufFrames) * 2);
 
             while (running.load(std::memory_order_acquire)) {
                 if (useEventMode) {
+                    DWORD waitResult;
                     if (stopEvent) {
                         HANDLE waits[2] = {stopEvent, bufferEvent};
-                        WaitForMultipleObjects(2, waits, FALSE, 50);
+                        waitResult = WaitForMultipleObjects(2, waits, FALSE, 50);
+                        if (waitResult == WAIT_OBJECT_0) break;
                     } else {
-                        WaitForSingleObject(bufferEvent, 50);
+                        waitResult = WaitForSingleObject(bufferEvent, 50);
+                    }
+                    if (waitResult == WAIT_FAILED) {
+                        deviceInvalidated = true;
+                        break;
                     }
                     if (!running.load(std::memory_order_acquire)) break;
                 }
@@ -354,7 +360,6 @@ private:
                         if (directStereoFloat) {
                             engine.renderFloatBlock(reinterpret_cast<float*>(data), static_cast<int32_t>(available), 2);
                         } else {
-                            convertBuf.resize(static_cast<size_t>(available) * 2);
                             engine.renderFloatBlock(convertBuf.data(), static_cast<int32_t>(available), 2);
                             if (mixIsFloat && mixBits == 32) {
                                 float* out = reinterpret_cast<float*>(data);
@@ -393,7 +398,14 @@ private:
                         const int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                             std::chrono::steady_clock::now() - begin).count();
                         engine.recordCallbackDurationNs(ns);
-                        renderClient->ReleaseBuffer(available, 0);
+                        if (FAILED(renderClient->ReleaseBuffer(available, 0))) {
+                            deviceInvalidated = true;
+                            break;
+                        }
+                    } else {
+                        renderClient->ReleaseBuffer(available, AUDCLNT_BUFFERFLAGS_SILENT);
+                        deviceInvalidated = true;
+                        break;
                     }
                 }
                 if (!useEventMode) {

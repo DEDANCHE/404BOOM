@@ -676,7 +676,7 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
     normalizeSlices: Boolean = true
 ) {
     val request = _state.value
-    if (sampleChopJob?.isActive == true || request.isExporting) return
+    if (sampleChopJob?.isActive == true || request.isChoppingSample || request.isExporting) return
     if (export != null && (export.bank !in 'A'..'J' || pendingKitFileExport != null || pendingKitUsbExport != null)) {
         _state.update { it.copy(statusMessage = "FINISH THE CURRENT EXPORT FIRST") }
         return

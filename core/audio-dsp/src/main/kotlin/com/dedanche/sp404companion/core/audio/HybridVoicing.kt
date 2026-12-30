@@ -53,7 +53,7 @@ internal enum class HybridVoicing(
     BIG(16, HybridDrumGenre.BIG_BEAT, 1.04f, -4.5f,
         HybridDecay(54, 51, 46, 30, 110, 85, 242, rim = 42), .64, 10.4, 1.72, 2.20, .14),
     BAILE(17, HybridDrumGenre.BAILE_FUNK, 1.14f, -5.5f,
-        HybridDecay(55, 33, 30, 20, 98, 59, 145, rim = 21), .52, 6.8, 1.66, 2.75, .19),
+        HybridDecay(52, 33, 30, 19, 98, 59, 145, rim = 21), .52, 6.8, 1.66, 2.75, .19),
     SHATTA(18, HybridDrumGenre.SHATTA_BOUYON, 1.10f, -6.0f,
         HybridDecay(48, 29, 28, 18, 89, 52, 129, rim = 18), .44, 6.0, 1.54, 2.40, .14),
     RAGE(19, HybridDrumGenre.PLUGGNB_RAGE, 1.22f, -5.0f,
@@ -113,7 +113,7 @@ internal enum class HybridVoicing(
                 DRILL -> .84f
                 SOUL -> .75f
                 BIG -> 1.08f
-                BAILE -> .74f
+                BAILE -> .70f
                 SHATTA -> .68f
                 RAGE -> .64f
             }
@@ -231,7 +231,8 @@ internal enum class HybridVoicing(
                 kick -> base.copy(bodyMode = HybridBodyMode.VA_TRI, pitchEnvSemis = 29f, pitchEnvMs = 11f,
                     toneHz = 2900f * vary(.12f), attackMix = .66f, grit = maxOf(base.grit, .48f), noiseMix = .11f)
                 p.voice == DrumVoice.RIMSHOT -> base.copy(bodyMode = HybridBodyMode.MODAL_COMB, fmRatio = 2.61f, fmIndex = 4.4f, combMix = .48f, attackMix = .70f)
-                p.voice == DrumVoice.CLAP -> base.copy(toneHz = 3400f, attackMix = .48f, grit = maxOf(base.grit, .44f))
+                p.voice == DrumVoice.CLAP -> base.copy(toneHz = 3400f, attackMix = .48f,
+                    noiseDecayRatio = minOf(base.noiseDecayRatio, .90f), grit = maxOf(base.grit, .44f))
                 else -> base.copy(grit = maxOf(.32f, base.grit))
             }
             SHATTA -> when {
@@ -440,7 +441,11 @@ internal class HybridDecay(
                 8 -> Duration(ms, .72f)
                 else -> Duration(ms * .76f, .56f)
             }
-            DrumVoice.COWBELL -> if (style == HybridVoicing.PHONK) Duration(ms * 1.6f, .94f) else Duration(ms * .84f, .63f)
+            DrumVoice.COWBELL -> when (style) {
+                HybridVoicing.PHONK -> Duration(ms * 1.6f, .94f)
+                HybridVoicing.BAILE -> Duration(ms * 1.12f, .78f)
+                else -> Duration(ms * .84f, .63f)
+            }
             DrumVoice.SHAKER -> Duration(ms * if (style == HybridVoicing.AMA) 1.7f else 1.36f, .46f)
             DrumVoice.PERC -> if (slot == 14) Duration(ms * .81f, .4f) else Duration(ms * .77f, .58f)
             DrumVoice.CYMBAL -> Duration(ms, 2.2f)

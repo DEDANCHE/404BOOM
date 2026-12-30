@@ -71,7 +71,12 @@ internal class VaReference(
             SNARE -> snareCentroid?.div(if (tr808) 1785f else 1846f)
             else -> null
         } ?: return 1f
-        return 1f + .36f * (ratio - 1f).coerceIn(-.55f, .45f)
+        val influence = when (center.voice) {
+            OPEN_HAT -> .41f
+            CLOSED_HAT -> .34f
+            else -> .36f
+        }
+        return 1f + influence * (ratio - 1f).coerceIn(-.55f, .45f)
     }
 
     fun snappyOffset(): Float = snareCentroid?.let {

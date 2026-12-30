@@ -14,7 +14,7 @@ internal class AdditiveMaterial(
     private val damping = ((.92f - centroidRatio) * 2.4f).coerceIn(-.4f, 1f) * confidence
 
     fun voice(source: AdditiveDrumPatch, slot: Int, previous: List<KitPad>): AdditiveDrumPatch = with(source) {
-        val v = PadVariation.from(seed, slot)
+        val v = PadVariation.from(seed, slot, voice = voice)
         val ghost = slot == 12
         val tonal = slot == 10 || slot == 11 || slot == 14
         val hat = voice == DrumVoice.CLOSED_HAT || voice == DrumVoice.OPEN_HAT
@@ -39,7 +39,7 @@ internal class AdditiveMaterial(
         val referenceMs = if (tonal) t95Ms else DrumReferences.machineMedian(voice).t95Ms.toFloat()
         val relativeTau = (timeScale * referenceMs / (1.498f * decayMs)).coerceIn(.30f, 1.70f)
         val pull = when {
-            tonal -> .32f * confidence
+            tonal -> (if (t95Ms > 700f) .38f else .32f) * confidence
             voice == DrumVoice.KICK || voice == DrumVoice.SNARE -> .26f
             articulation == VoiceArticulation.RIDE -> .10f
             else -> .19f
@@ -85,8 +85,10 @@ internal class AdditiveMaterial(
             noiseHpHz = noiseHpHz * (1f + .13f * air),
             toneHz = toneHz * (1f + .16f * air),
             spectralTilt = spectralTilt + air * (if (voice == DrumVoice.KICK) .042f else .108f),
-            highPartialDecayExp = highPartialDecayExp * (1f + .36f * influence * damping - .145f * v.length),
-            partialBloomMs = partialBloomMs * (1f + .25f * v.length - .13f * contact),
+            highPartialDecayExp = highPartialDecayExp * (1f + .36f * influence * damping - .145f * v.length) *
+                (if (metal && !formant && !comb) 1.065f else 1f),
+            partialBloomMs = partialBloomMs * (1f + .25f * v.length - .13f * contact) *
+                (if (tonal && !comb) 1.06f else 1f),
             phaseCoupling = phaseCoupling * (1f + .17f * v.texture),
             oddEvenBalance = oddEvenBalance + (if (metal) .055f else .105f) * v.texture,
             formantCenter = if (formant) formantCenter * (1f + .13f * air) else formantCenter,

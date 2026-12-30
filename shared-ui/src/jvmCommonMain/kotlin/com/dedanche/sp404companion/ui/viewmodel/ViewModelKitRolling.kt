@@ -13,10 +13,8 @@ import kotlin.random.Random
 
 internal fun RandomPadGeneratorViewModel.renderParallelism(): Int {
     val cores = Runtime.getRuntime().availableProcessors()
-    return when {
-        Runtime.getRuntime().maxMemory() < 256L * 1024 * 1024 -> 2
-        else -> (cores - 1).coerceIn(1, 8)
-    }
+    val memoryLimit = if (Runtime.getRuntime().maxMemory() < 256L * 1024 * 1024) 2 else 8
+    return minOf((cores - 1).coerceAtLeast(1), memoryLimit, renderWorkerLimit().coerceAtLeast(1))
 }
 
 private suspend fun RandomPadGeneratorViewModel.shapeLiveBank(
@@ -24,7 +22,7 @@ private suspend fun RandomPadGeneratorViewModel.shapeLiveBank(
     seed: Int, masterColor: MasterColorMode, activePadIndices: Set<Int>
 ): List<KitPad> {
     return shapeBank(pads, dynamics, tailLimit, seed, masterColor, activePadIndices,
-        maxParallelism = renderParallelism())
+        maxParallelism = renderParallelism(), priorityPad = _state.value.selectedPadIndex)
 }
 
 suspend fun shapeBank(
@@ -36,6 +34,7 @@ suspend fun shapeBank(
     activePadIndices: Set<Int> = Sub808KitGenerator.ALL_PADS,
     maxParallelism: Int = Int.MAX_VALUE,
     previewStandardRate: Boolean = true,
+    priorityPad: Int? = null,
     onPadReady: ((KitPad) -> Unit)? = null
 ): List<KitPad> {
     val context = currentCoroutineContext()
@@ -50,6 +49,7 @@ suspend fun shapeBank(
             activePadIndices = activePadIndices,
             maxParallelism = maxParallelism,
             previewStandardRate = previewStandardRate,
+            priorityPad = priorityPad,
             onPadReady = onPadReady
         ) {
             context.ensureActive()
@@ -118,7 +118,7 @@ fun RandomPadGeneratorViewModel.rollDrumKitImpl(initial: Boolean = false, explic
         val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepareLive(current.selectedDrumGenre, KitGenerator::resolveFlavor,
-            current.resolvedDrumGenre, initial, explicitSeed, current.drumSeedHex)
+            current.resolvedDrumGenre, initial, explicitSeed, current.drumSeedHex, drumHistory.recentRolls)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -165,7 +165,7 @@ fun RandomPadGeneratorViewModel.roll808KitImpl(initial: Boolean = false, explici
         val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepareLive(current.selected808Genre, Sub808Synth::resolveGenre,
-            current.resolved808Genre, initial, explicitSeed, current.sub808SeedHex)
+            current.resolved808Genre, initial, explicitSeed, current.sub808SeedHex, sub808History.recentRolls)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -213,7 +213,7 @@ fun RandomPadGeneratorViewModel.rollFmKitImpl(initial: Boolean = false, explicit
         val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepareLive(current.selectedFmGenre, FmDrumSynth::resolveGenre,
-            current.resolvedFmGenre, initial, explicitSeed, current.fmSeedHex)
+            current.resolvedFmGenre, initial, explicitSeed, current.fmSeedHex, fmHistory.recentRolls)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -261,7 +261,7 @@ fun RandomPadGeneratorViewModel.rollModalKitImpl(initial: Boolean = false, expli
         val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepareLive(current.selectedHybridGenre, HybridDrumSynth::resolveGenre,
-            current.resolvedHybridGenre, initial, explicitSeed, current.modalSeedHex)
+            current.resolvedHybridGenre, initial, explicitSeed, current.modalSeedHex, modalHistory.recentRolls)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -313,7 +313,9 @@ fun RandomPadGeneratorViewModel.rollChipKitImpl(initial: Boolean = false, explic
         val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepareLive(current.selectedChipGenre, ChipDrumSynth::resolveGenre,
-            current.resolvedChipGenre, initial, explicitSeed, current.chipSeedHex)
+            current.resolvedChipGenre, initial, explicitSeed, current.chipSeedHex, chipHistory.recentRolls) { a, b ->
+            a.registerFamily == b.registerFamily
+        }
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -363,7 +365,7 @@ fun RandomPadGeneratorViewModel.rollAdditiveKitImpl(initial: Boolean = false, ex
         val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepareLive(current.selectedAdditiveGenre, AdditiveDrumSynth::resolveGenre,
-            current.resolvedAdditiveGenre, initial, explicitSeed, current.additiveSeedHex)
+            current.resolvedAdditiveGenre, initial, explicitSeed, current.additiveSeedHex, additiveHistory.recentRolls)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -410,7 +412,7 @@ fun RandomPadGeneratorViewModel.rollPercKitImpl(initial: Boolean = false, explic
         val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepareLive(current.selectedPercGenre, HandPercSynth::resolveGenre,
-            current.resolvedPercGenre, initial, explicitSeed, current.percSeedHex)
+            current.resolvedPercGenre, initial, explicitSeed, current.percSeedHex, percHistory.recentRolls)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -667,7 +669,7 @@ fun RandomPadGeneratorViewModel.rollMembraneKitImpl(initial: Boolean = false, ex
         val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepareLive(current.selectedMembraneGenre, MembraneDrumSynth::resolveGenre,
-            current.resolvedMembraneGenre, initial, explicitSeed, current.membraneSeedHex)
+            current.resolvedMembraneGenre, initial, explicitSeed, current.membraneSeedHex, membraneHistory.recentRolls)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -713,7 +715,7 @@ fun RandomPadGeneratorViewModel.rollAfricanPercKitImpl(initial: Boolean = false,
         val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepareLive(current.selectedAfricanPercGenre, AfricanPercSynth::resolveGenre,
-            current.resolvedAfricanPercGenre, initial, explicitSeed, current.africanPercSeedHex)
+            current.resolvedAfricanPercGenre, initial, explicitSeed, current.africanPercSeedHex, africanPercHistory.recentRolls)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -759,7 +761,7 @@ fun RandomPadGeneratorViewModel.rollAsianPercKitImpl(initial: Boolean = false, e
         val startedNs = System.nanoTime()
         val current = _state.value
         val roll = GenerationCoordinator.prepareLive(current.selectedAsianPercGenre, AsianPercSynth::resolveGenre,
-            current.resolvedAsianPercGenre, initial, explicitSeed, current.asianPercSeedHex)
+            current.resolvedAsianPercGenre, initial, explicitSeed, current.asianPercSeedHex, asianPercHistory.recentRolls)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -818,7 +820,7 @@ fun RandomPadGeneratorViewModel.rollMalletKitImpl(initial: Boolean = false, expl
             return@launch
         }
         val roll = GenerationCoordinator.prepareLive(current.selectedMalletGenre, MalletBarSynth::resolveGenre,
-            current.resolvedMalletGenre, initial, explicitSeed, current.malletSeedHex)
+            current.resolvedMalletGenre, initial, explicitSeed, current.malletSeedHex, malletHistory.recentRolls)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random

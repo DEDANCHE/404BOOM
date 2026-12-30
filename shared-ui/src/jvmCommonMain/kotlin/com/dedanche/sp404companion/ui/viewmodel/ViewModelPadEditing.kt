@@ -1149,12 +1149,17 @@ fun RandomPadGeneratorViewModel.mutateSelectedPad() {
         }
         var workingPad = slot.kitPad
         var newSeed = 0
-        repeat(passes) {
+        repeat(passes) { pass ->
             newSeed = (rng.nextLong() and 0x7FFFFFFF).toInt()
+            // Choose one HYB articulation on the final pass. Repeated changes
+            // could land back on the original stroke during a WILD mutation.
+            val allowArticulation = if (workingPad.hybridPatch != null) {
+                pass == passes - 1 && snap.mutateIntensity != MutateIntensity.SUBTLE
+            } else snap.mutateIntensity == MutateIntensity.WILD
             workingPad = PadTweakEngine.mutatePad(
                 kp = workingPad,
                 tab = tab,
-                canChangeArticulation = !snap.isHiHatTab && snap.mutateIntensity == MutateIntensity.WILD,
+                canChangeArticulation = !snap.isHiHatTab && allowArticulation,
                 strength = when (snap.mutateIntensity) {
                     MutateIntensity.SUBTLE -> .38f
                     MutateIntensity.MEDIUM -> .82f

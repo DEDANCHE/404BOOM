@@ -241,6 +241,19 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
         usbManager = getSystemService(Context.USB_SERVICE) as? UsbManager
+        val power = applicationContext.getSystemService(android.os.PowerManager::class.java)
+        // Sample once per bank, never from the audio callback.
+        viewModel.renderWorkerLimit = {
+            runCatching {
+                val heat = if (Build.VERSION.SDK_INT >= 29) power?.currentThermalStatus ?: 0 else 0
+                when {
+                    heat >= 4 -> 1
+                    heat >= 3 || power?.isPowerSaveMode == true -> 2
+                    heat >= 2 -> 3
+                    else -> 6
+                }
+            }.getOrDefault(4)
+        }
 
         val filter = IntentFilter().apply {
             addAction(ACTION_USB_PERMISSION)
@@ -388,6 +401,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }, 500L)
             }
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            com.dedanche.sp404companion.core.audio.KitShaper.releaseRenderCaches()
         }
     }
 

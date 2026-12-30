@@ -72,8 +72,18 @@ object HybridDrumSynth {
             (patch.bodyMix == 0f && patch.attackMix == 0f && patch.noiseMix == 0f)
         ) return out
 
-        val oversample = if (!OfflineRenderRate.isInteractivePreview && patch.grit > 0.6f) 4 else 2
+        // Budget 4x only for driven or spectrally wide offline voices. Estimate
+        // the transient bandwidth once per pad, outside the oscillator loop.
+        val wideFm = expressive && style != null && style.drive < 2.0 && style != HybridVoicing.DUST &&
+            patch.transientMode == HybridTransientMode.FM_2OP && patch.attackMix > .01f &&
+            patch.baseHz * 2.0.pow(patch.pitchEnvSemis / 12.0) *
+                (1.0 + patch.fmRatio * (1.0 + patch.fmIndex)) > sr * .85
+        val oversample = if (!OfflineRenderRate.isInteractivePreview && (patch.grit > .6f || wideFm)) 4 else 2
         val renderRate = sr * oversample
+        // Keep deliberate FM foldback on driven or clocked programs.
+        val limitSidebands = expressive && style != null && style.drive < 2.0 &&
+            style != HybridVoicing.DUST && patch.grit <= .6f
+        val fmCeiling = renderRate * .46
         val dt = 1.0 / renderRate
         val twoPiDt = TWO_PI * dt
         val surface = if (expressive || patch.noiseMode in HybridNoiseMode.BLUE..HybridNoiseMode.GRAIN)
@@ -534,7 +544,13 @@ object HybridDrumSynth {
                         fmCarPhase += twoPiDt * carHz
                         if (fmModPhase >= TWO_PI) fmModPhase -= TWO_PI * floor(fmModPhase / TWO_PI)
                         if (fmCarPhase >= TWO_PI) fmCarPhase -= TWO_PI * floor(fmCarPhase / TWO_PI)
-                        val modSig = SynthAudioCommon.fastSinRad(fmModPhase) * fmIndexMax * fmEnv
+                        val depth = fmIndexMax * fmEnv
+                        // Reduce the excursion only when the estimated upper sideband
+                        // approaches the oversampled Nyquist frequency.
+                        val safeDepth = if (limitSidebands && carHz + (depth + 1.0) * modHz > fmCeiling)
+                            ((fmCeiling - carHz) / modHz - 1.0).coerceIn(0.0, depth)
+                        else depth
+                        val modSig = SynthAudioCommon.fastSinRad(fmModPhase) * safeDepth
                         SynthAudioCommon.fastSinRad(fmCarPhase + modSig) * fmEnv * attackMix * 0.78
                     }
                     HybridTransientMode.HP_CLICK -> if (clickEnv <= 1e-5) 0.0 else {
@@ -699,7 +715,15 @@ object HybridDrumSynth {
             val fadeLen = minOf(trimmed.size, maxOf((sr * 0.024).roundToInt(), 64))
             val fadeStart = trimmed.size - fadeLen
             val fade = if (sr == OfflineRenderRate.STANDARD) standardFade else highFade
-            for (i in 0 until fadeLen) trimmed[fadeStart + i] *= fade[i]
+            // A truncated window must still reach zero on unusually short hits.
+            if (fadeLen == fade.size) {
+                for (i in fade.indices) trimmed[fadeStart + i] *= fade[i]
+            } else {
+                for (i in 0 until fadeLen) {
+                    val index = i * fade.lastIndex / (fadeLen - 1).coerceAtLeast(1)
+                    trimmed[fadeStart + i] *= fade[index]
+                }
+            }
             trimmed[trimmed.lastIndex] = 0f
         }
         checkCancelled()

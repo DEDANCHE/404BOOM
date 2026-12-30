@@ -6,7 +6,7 @@ private class AcousticStrike(source: AcousticSource, seed: Int, slot: Int) {
     val hit = .76f * v.force + .30f * source.impact
     val color = .72f * v.brightness + .42f * source.brightness
     val body = .73f * v.length - .32f * source.damping
-    val grain = v.texture
+    val grain = .84f * v.texture + .16f * color.coerceIn(-1f, 1f)
     private val ms = source.targetDecayMs
     private val pull = .26f * source.confidence
 
@@ -31,7 +31,7 @@ internal fun MembraneDrumPatch.acousticStrike(
     return copy(
         strikeRadius = strikeRadius + v.grain * (if (bass) .045f else .09f),
         malletHardness = malletHardness + .145f * v.hit,
-        tensionBloom = tensionBloom * (1f + .16f * v.hit),
+        tensionBloom = tensionBloom * (1f + .16f * v.hit - .045f * v.grain),
         bloomMs = bloomMs * (1f - .14f * v.hit),
         shellResonance = shellResonance + .085f * v.body,
         wireBuzz = wireBuzz * (1f + .19f * v.grain),

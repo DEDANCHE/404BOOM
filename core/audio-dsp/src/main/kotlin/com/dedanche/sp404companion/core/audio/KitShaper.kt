@@ -289,6 +289,12 @@ object KitShaper {
     private val previewCache = KitPreviewCache()
     private val rawSynthCache = RawSynthCache()
 
+    /** Release regenerable buffers only. No user pad or session data lives here. */
+    fun releaseRenderCaches() {
+        previewCache.clear()
+        rawSynthCache.clear()
+    }
+
     // Start longer/heavier voices early so a late tail doesn't hold up the whole parallel batch.
     private fun estimatedRenderCost(pad: KitPad): Float {
         if (pad.modalPatch != null || pad.additivePatch != null) return pad.modalAdditiveCost()
@@ -320,16 +326,24 @@ object KitShaper {
         profile: SynthesisRenderProfile = SynthesisRenderProfile.default,
         previewStandardRate: Boolean = false,
         onPadReady: ((KitPad) -> Unit)? = null,
+        priorityPad: Int? = null,
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
         checkCancelled()
         val rng = Random(seed xor 0x5A17)
-        val velocities = pads.map { pickVelocityForPad(it.padIndex, dynamics, rng, isMelodic = it.malletPatch != null) }
-        val positions = pads.indices.filter { pads[it].padIndex in activePadIndices }
-        if (positions.isEmpty()) return pads
-        val order = if (positions.size >= 4 && maxParallelism > 1) {
-            positions.sortedByDescending { estimatedRenderCost(pads[it]) }
-        } else positions
+        val order = pads.indices.filterTo(ArrayList<Int>(pads.size)) { pads[it].padIndex in activePadIndices }
+        if (order.isEmpty()) return pads
+        // Consume a velocity for every slot so partial rolls match full rolls.
+        val velocities = IntArray(pads.size) { i ->
+            pickVelocityForPad(pads[i].padIndex, dynamics, rng, isMelodic = pads[i].malletPatch != null)
+        }
+        if (order.size >= 4 && maxParallelism > 1) {
+            order.sortByDescending { estimatedRenderCost(pads[it]) }
+        }
+        if (priorityPad != null) {
+            val at = order.indexOfFirst { pads[it].padIndex == priorityPad }
+            if (at > 0) order.add(0, order.removeAt(at))
+        }
         val shaped = AudioRenderWorkers.mapIndexed(order, maxParallelism) { _, index ->
             checkCancelled()
             shapePreviewPad(
@@ -860,14 +874,23 @@ object KitShaper {
         val start = rate * .045f
         val pole = (1.0 - Math.exp(-2.0 * Math.PI * 8500 / rate)).toFloat()
         var low = 0f
-        for (i in pcm.indices) {
-            if (i % 4096 == 0) check()
+        val steady = (rate * .130f).toInt() + 1
+        val end = if (metal == 0f && tail == 1f) minOf(steady, pcm.size) else pcm.size
+        for (i in 0 until end) {
+            if (i % 1024 == 0) check()
+            if (metal == 0f && i >= steady) {
+                pcm[i] *= tail
+                continue
+            }
             val a = (1f - i * toBody).coerceAtLeast(0f)
             val t = ((i - start) * toTail).coerceIn(0f, 1f)
             val x = pcm[i]
-            low += pole * (x - low)
-            pcm[i] = (x + (low - x) * metal * (1f - a)) *
-                (body + a * (attack - body) + t * (tail - body))
+            val gain = body + a * (attack - body) + t * (tail - body)
+            if (metal == 0f) pcm[i] = x * gain
+            else {
+                low += pole * (x - low)
+                pcm[i] = (x + (low - x) * metal * (1f - a)) * gain
+            }
         }
     }
 

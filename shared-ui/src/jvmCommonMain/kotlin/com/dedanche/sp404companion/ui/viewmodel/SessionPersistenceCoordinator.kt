@@ -67,9 +67,17 @@ class SessionPersistenceCoordinator(
                 var retryDelay = 1_000L
                 while (true) {
                     val isClosing = closing.isCompleted
-                    val saved = lock.withLock {
-                        requests.tryReceive()
-                        saveNow(saveRequest())
+                    val saved = try {
+                        lock.withLock {
+                            requests.tryReceive()
+                            saveNow(saveRequest())
+                        }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // A failed snapshot must not permanently stop the single writer.
+                        saveFailedState.value = true
+                        false
                     }
                     if (saved || isClosing) break
                     withTimeoutOrNull(retryDelay) { closing.await() }

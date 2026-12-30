@@ -10,9 +10,10 @@ internal fun FmDrumPatch.calibrateFm(genre: FmDrumGenre, slot: Int): FmDrumPatch
     val front = (weight * (ref.first10Percent - common.first10Percent) / 30f).coerceIn(-1f, 1f)
     val color = (weight * (ref.centroidHz.toFloat() / common.centroidHz - 1f)).coerceIn(-.8f, .8f)
     val energy = (weight * (ref.weightedDbAtUnitPeak - common.weightedDbAtUnitPeak)).coerceIn(-4f, 4f)
-    val v = PadVariation.from(seed, slot)
-    val strike = .72f * v.force + .28f * front
-    val air = .65f * v.brightness + .35f * color
+    val v = PadVariation.from(seed, slot, voice = voice)
+    val strike = if (ghost) .54f * v.force + .28f * front - .18f else .72f * v.force + .28f * front
+    val air = if (articulation == VoiceArticulation.RIDE) .52f * v.brightness + .48f * color
+        else .65f * v.brightness + .35f * color
     val hat = voice == DrumVoice.CLOSED_HAT || voice == DrumVoice.OPEN_HAT
     val metal = hat || voice == DrumVoice.CYMBAL || voice == DrumVoice.SHAKER
     val ring = when (voice) {
@@ -87,9 +88,14 @@ internal fun FmDrumPatch.calibrateFm(genre: FmDrumGenre, slot: Int): FmDrumPatch
         noiseHpHz = noiseHpHz * (1f + .12f * air),
         toneHz = toneHz * (1f + .16f * air),
         mod1DecayMs = mod1DecayMs * if (voice == DrumVoice.KICK) minOf(1f, length) else length,
-        mod2DecayMs = mod2DecayMs * (1f - .18f * strike),
+        // Keep a brief bright contact above the sustained carrier on hats and rides.
+        mod2DecayMs = mod2DecayMs * (1f - .18f * strike) * when {
+            hat -> .87f
+            metal && ring -> .94f
+            else -> 1f
+        },
         op4DecayMs = op4DecayMs * (1f + .16f * v.texture),
-        mod1Index = mod1Index * (1f + .13f * air),
+        mod1Index = mod1Index * (1f + (if (metal && !ring) .095f else .13f) * air),
         mod2Index = mod2Index * (1f + .18f * v.texture),
         snareShellGain = snareShellGain?.times(1f - .15f * v.texture),
         snareWireGain = snareWireGain?.times(1f + .17f * v.texture),

@@ -1,6 +1,14 @@
 # Calibration HYB
 
-Le catalogue comprend 19 genres et le choix ANY. Cette campagne de mesures couvre les 16 genres initiaux. Baile Funk / Carioca, Shatta / Bouyon et Pluggnb / Rage utilisent des [familles de référence voisines](calibration-6x6-genres.md). Les mesures ci-dessous ne décrivent pas ces trois nouveaux rendus.
+Le catalogue comprend 19 genres et le choix ANY. Les 16 genres initiaux et Baile Funk disposent de mesures directes. Shatta / Bouyon et Pluggnb / Rage utilisent des [familles de référence voisines](calibration-6x6-genres.md).
+
+## Baile Funk / Carioca
+
+Les [mesures Brazilian Phonk](brazilian-phonk-reference.csv) regroupent 1 089 WAV de six banques locales. Sélection par dossier instrumental et durée de 15 ms à 2 s, exclusion des noms indiquant une boucle, un BPM, un vocal ou une mélodie. Les doublons exacts du premier canal après retrait du silence initial sont exclus dans chaque dossier. Le classement repose sur les noms et la durée, sans écoute individuelle.
+
+Le départ est le premier dépassement de 1 % du pic absolu du premier canal. T95 mesure le temps pour cumuler 95 % de l'énergie. Les deux autres colonnes indiquent les parts d'énergie initiale et tardive, avec une précision d'un échantillon aux seuils de 10 et 120 ms.
+
+La médiane des médianes de banques guide le mélange d'attaque. Les deux groupes de charleys JEVILTUNES sont réunis par moyenne de leurs médianes avant comparaison avec @travabeats. Les charleys non étiquetés sont assimilés à des fermés. Les six ouverts proviennent d'une seule banque. La caixa longue reste séparée des snares courtes. Le déclin des kicks est volontairement contenu, celui de la cloche légèrement allongé. Ces valeurs décrivent les sources et ne mesurent pas la sortie de 404BOOM.
 
 Les réglages s'appliquent à la génération de kits Android et Windows. Le moteur conserve la synthèse des trois couches, la note du kick principal, les groupes de sourdine et les limites de durée liées au tempo. Les patches enregistrés gardent leurs paramètres. Régénérer à partir d'une graine peut produire un son différent.
 

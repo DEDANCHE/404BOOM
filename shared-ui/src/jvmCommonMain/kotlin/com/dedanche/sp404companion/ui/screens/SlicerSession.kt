@@ -17,27 +17,30 @@ class SlicerSession(val frames: Int) {
     fun capped(i: Int, rate: Int = DrumSynth.SAMPLE_RATE) = i in 0 until count && marks[i + 1] - marks[i] > rate * 8
 
     // Snap pointer edits and detected cuts while keeping equal grids exact.
-    fun snapFrame(audio: DecodedAudio?, frame: Int, first: Int, last: Int): Int {
+    fun snapFrame(audio: DecodedAudio?, frame: Int, first: Int, last: Int, manual: Boolean = true): Int {
         val target = frame.coerceIn(first, last)
         if (audio == null || target == 0 || target == frames) return target
-        val radius = audio.sampleRate / 400
+        val radius = if (!manual) audio.sampleRate / 400 else minOf(audio.sampleRate / 400, frames / zoom / 32)
         val lo = maxOf(1, first, target - radius)
         val hi = minOf(frames - 1, last, target + radius)
         var best = target
         var bestScore = Float.POSITIVE_INFINITY
         fun sample(index: Int) = audio.pcmFloat?.getOrNull(index) ?: (audio.pcmData[index] / 32768f)
         for (f in lo..hi) {
-            var crossing = false
+            var crossings = 0
+            var jump = 0f
             var peak = 0f
             for (c in 0 until audio.channels) {
                 val i = f * audio.channels + c
                 val a = sample(i - audio.channels)
                 val b = sample(i)
-                if ((a < 0f && b >= 0f) || (a > 0f && b <= 0f)) crossing = true
+                if ((a <= 0f && b >= 0f) || (a >= 0f && b <= 0f)) crossings++
+                jump = maxOf(jump, abs(a - b))
                 peak = maxOf(peak, abs(a), abs(b))
             }
-            if (!crossing) continue
-            val score = peak + abs(f - target) * .001f
+            // Quiet stereo boundaries can beat a steep crossing in one channel.
+            val score = peak + jump * .24f + (audio.channels - crossings) * .018f +
+                abs(f - target) * .001f + if (!manual && f > target) .04f else 0f
             if (score < bestScore) {
                 best = f
                 bestScore = score
@@ -51,7 +54,7 @@ class SlicerSession(val frames: Int) {
     var auditionDrag by mutableStateOf(false)
     var draggingMarker by mutableStateOf(false)
     fun nudge(index: Int, delta: Int) {
-        if (index !in marks.indices || draggingMarker || analysing) return
+        if (index !in marks.indices || draggingMarker || analysing || showExport) return
         val next = marks.toMutableList()
         next[index] += delta
         if (edit(next)) {
@@ -71,12 +74,12 @@ class SlicerSession(val frames: Int) {
     fun canCut() = count in 1..15 && cursor >= marks[selected] + 64 && cursor <= marks[selected + 1] - 64
     var selected by mutableIntStateOf(0)
     var zoom by mutableIntStateOf(1)
-    val maxZoom = Integer.highestOneBit((frames / 16).coerceAtLeast(1))
+    val maxZoom = Integer.highestOneBit((frames / 4).coerceAtLeast(1))
     var zoomAnchor by mutableStateOf<Pair<Int, Float>?>(null)
     fun magnify(inward: Boolean, anchor: Pair<Int, Float>? = null) {
         val next = (if (inward) zoom * 2 else zoom / 2).coerceIn(1, maxZoom)
         if (next != zoom) {
-            zoomAnchor = anchor
+            zoomAnchor = anchor ?: cursor.takeIf { it >= 0 }?.let { it to .5f }
             zoom = next
         }
     }
@@ -86,6 +89,15 @@ class SlicerSession(val frames: Int) {
     var normalizeSlices by mutableStateOf(true)
     var bpm by mutableIntStateOf(120)
     var triplet by mutableStateOf(false)
+    var swing by mutableIntStateOf(50)
+    var snapUnit by mutableIntStateOf(0)
+    private fun gridStep(unit: Int, rate: Int) =
+        rate * 240.0 / bpm / unit * (if (triplet) 2.0 / 3 else 1.0)
+
+    private fun gridOffset(i: Int, step: Double): Int {
+        val shift = if (triplet || i % 2 == 0) 0.0 else (swing.coerceIn(50, 75) - 50) / 50.0
+        return ((i + shift) * step).roundToInt()
+    }
     var spectral by mutableStateOf(true)
     fun swap(a: Int, b: Int) {
         if (a == b || a !in 0 until count || b !in 0 until count) return
@@ -93,11 +105,18 @@ class SlicerSession(val frames: Int) {
         order = order.toMutableList().apply { set(a, order[b]); set(b, order[a]) }
     }
     fun beatGrid(unit: Int, rate: Int) {
-        if (marks.isEmpty()) return
-        val step = rate * 240.0 / bpm / unit * (if (triplet) 2.0 / 3 else 1.0)
+        if (marks.size < 2 || unit <= 0 || rate <= 0 || bpm <= 0) return
+        val step = gridStep(unit, rate)
         val start = marks.first()
-        val cuts = (0..16).map { start + (it * step).roundToInt() }.takeWhile { it <= frames }.toMutableList()
-        if (cuts.size < 17 && frames - cuts.last() >= 64) cuts.add(frames)
+        val end = frames
+        val cuts = mutableListOf(start)
+        for (i in 1..16) {
+            val frame = start + gridOffset(i, step)
+            if (frame >= end || end - frame < 64) break
+            if (frame - cuts.last() < 64) return
+            cuts.add(frame)
+        }
+        if (cuts.size < 17 && end - cuts.last() >= 64) cuts.add(end)
         replaceGrid(cuts)
     }
     var sensitivity by mutableIntStateOf(50)
@@ -208,10 +227,55 @@ class SlicerSession(val frames: Int) {
         if (!edit(marks.toMutableList().apply { removeAt(boundary) }, directions = next, nextOrder = nextOrder)) return
         if (point >= 0) locate(point)
     }
+    // Compare adjacent half-millisecond blocks. Never sum opposite-phase channels.
+    private fun nearAttack(audio: DecodedAudio, target: Int, low: Int, high: Int): Int {
+        val width = (audio.sampleRate / 2000).coerceAtLeast(1)
+        val radius = minOf(audio.sampleRate / 80, frames / zoom / 12)
+        if (radius < width) return target
+        var best = target
+        var strength = .012f
+        var previous = 0f
+        val from = maxOf(low, target - radius)
+        val end = minOf(high, target + radius, audio.totalFrames - width)
+        for (f in from..end step width) {
+            var peak = 0f
+            for (j in f * audio.channels until (f + width) * audio.channels) {
+                peak = maxOf(peak, abs(audio.pcmData[j].toInt()) / 32768f)
+            }
+            val score = (peak - previous * 1.7f) * (1f - .5f * abs(f - target) / radius)
+            if (f > from && score > strength) {
+                best = f - width
+                strength = score
+            }
+            previous = peak
+        }
+        return best
+    }
+
     fun move(index: Int, frame: Int, audio: DecodedAudio? = null): List<Int> {
         val low = if (index == 0) 0 else marks[index - 1] + 64
         val high = if (index == count) frames else marks[index + 1] - 64
-        return marks.toMutableList().apply { set(index, snapFrame(audio, frame, low, high)) }
+        // Keep the first marker as the origin and the end freely trimmable.
+        var target = frame.coerceIn(low, high)
+        if (snapUnit > 0 && audio != null && index in 1 until count && bpm > 0) {
+            val step = gridStep(snapUnit, audio.sampleRate)
+            val origin = marks.first()
+            val nearest = ((target - origin) / step).roundToInt()
+            var distance = Int.MAX_VALUE
+            for (i in maxOf(1, nearest - 1)..(nearest + 1)) {
+                val point = origin + gridOffset(i, step)
+                val d = abs(point - frame)
+                if (point in low..high && d < distance) {
+                    target = point
+                    distance = d
+                }
+            }
+        }
+        val attack = if (snapUnit == -1 && audio != null && index in 1 until count)
+            nearAttack(audio, target, low, high) else target
+        val adjusted = snapFrame(audio, attack, low, if (attack != target) attack else high)
+        if (adjusted == marks[index]) return marks
+        return marks.toMutableList().apply { set(index, adjusted) }
     }
 }
 
@@ -230,9 +294,9 @@ internal class CueCache {
 
     fun put(key: CueKey, cue: CachedCue) {
         val budget = 1024 * 1024 // 2 MiB of PCM16
-        if (cue.pcm.size > budget) return
+        if (cue.pcm.isEmpty() || cue.pcm.size > budget) return
         samples -= entries.remove(key)?.pcm?.size ?: 0
-        while (samples + cue.pcm.size > budget) {
+        while (entries.size >= 64 || samples + cue.pcm.size > budget) {
             val oldest = entries.entries.iterator()
             samples -= oldest.next().value.pcm.size
             oldest.remove()

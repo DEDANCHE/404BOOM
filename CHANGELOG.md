@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Added eight-roll genre and seed history, attack snapping, close-hit detection and source/slice comparison. Added proxy measurements for the three HYB styles without dedicated recordings.
+- Adjusted Android synthesis concurrency for heat and battery saver, released generated caches under memory pressure and shortened the Oboe queue on negotiated low-latency streams.
+- Handled WASAPI event and buffer-release failures during device changes. Kept the session writer alive after recoverable snapshot errors.
+
+- Added 24 strike profiles across supported instruments, refined HYB contact and short tails, varied FM and additive high-frequency decay, and adjusted mallet contact. New generations can differ for previously used seeds.
+- Added Slicer pulse and pitch estimates, swing, beat snapping, silence splitting, per-slice readouts and Windows one-frame shortcuts. Improved stereo zoom and marker persistence.
+- Prioritized the selected pad during interactive rendering. Tightened validation of WAV frame alignment and format chunks. Added guards around concurrent export requests.
+
 - Moved TR-606 from OLD to VA / 6X6 with Classic, Acid, Electro and Industrial kits. Added eight circuit controls and adjusted envelopes using [external one-shot measurements](docs/606-reference.csv).
 - Added Electro-Funk, Micro-House and Afro-Tech to VA, Baile Funk, Shatta/Bouyon and Pluggnb/Rage to HYB, IDM Glitch, Hyperpop and Footwork/Juke to FM, and Dub Techno, Perreo and Baltimore Club to 808.
 - Added three mutation strengths, adaptive pad labels and MIDI reconnection safeguards. Adjusted voice stealing and choke handling at full polyphony.

@@ -290,8 +290,8 @@ private fun TrRotaryKnobCell(
     }
     val currentZeroNorm by rememberUpdatedState(zeroNorm)
 
-    val valueFontSize = (knobSize.value * 0.18f).coerceIn(8.5f, 13.5f).sp
-    val labelFontSize = (knobSize.value * 0.155f).coerceIn(8.5f, 11.5f).sp
+    val valueFontSize = (knobSize.value * 0.18f).coerceIn(9.5f, 14f).sp
+    val labelFontSize = (knobSize.value * 0.155f).coerceIn(9f, 12f).sp
 
     Column(
         modifier = modifier
@@ -393,7 +393,7 @@ private fun TrRotaryKnobCell(
                 text = displayText,
                 color = if (enabled) valueColor else valueColor.copy(alpha = 0.42f),
                 fontFamily = FontFamily.SansSerif,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 fontSize = valueFontSize,
                 letterSpacing = if (compact) (-0.3).sp else 0.sp,
                 maxLines = 1,

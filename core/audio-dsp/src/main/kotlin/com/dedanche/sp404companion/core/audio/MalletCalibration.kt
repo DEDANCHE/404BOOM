@@ -110,13 +110,22 @@ internal object MalletCalibration {
         val target = nominal.coerceAtMost(knee) + excess / (1f + excess / 1600f)
         val scale = (target / p.decayT60Ms).pow(.55f).coerceIn(.60f, 1.65f)
         val brightness = (ln((curve.hf + .5f) / 3f) * .022f).coerceIn(-.04f, .055f)
-        val contact = brightness + v.contact
+        // Keep the measured register curve and vary the contact on each new strike.
+        val gesture = PadVariation.from(p.seed, 0)
+        val contactSpread = when {
+            muted -> .018f
+            mbira -> .026f
+            p.instrument.usesWoodDecay() -> .048f
+            else -> .034f
+        }
+        val contact = brightness + v.contact + gesture.force * contactSpread
         return p.copy(
             decayMs = p.decayMs * scale,
             malletHardness = p.malletHardness + contact,
+            strikePosition = p.strikePosition + gesture.texture * (if (muted) .006f else .018f),
             toneHz = p.toneHz * (1f + contact * 1.25f),
             woodDamping = p.woodDamping - contact * .55f,
-            resonatorMix = p.resonatorMix + v.body,
+            resonatorMix = p.resonatorMix + v.body + (if (muted) 0f else .024f * gesture.length),
             buzzAmount = when {
                 muted -> p.buzzAmount * .65f
                 mbira -> p.buzzAmount * 1.07f

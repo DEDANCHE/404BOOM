@@ -24,11 +24,16 @@ class EngineHistory<G>(private val maxEntries: Int = 3) {
     private val entries = ArrayList<KitHistoryEntry<G>>(maxEntries)
     private var cursor = -1
 
+    // Publish only lightweight immutable metadata to the generation workers.
+    @Volatile var recentRolls: List<Pair<String, G>> = emptyList()
+        private set
+
     @Synchronized
     fun push(seedHex: String, genre: G, pads: List<PadSlotUi>, rootNote: Int, scale: MusicalScale): Pair<Boolean, Boolean> {
         while (entries.size > cursor + 1) entries.removeAt(entries.lastIndex)
         if (entries.size >= maxEntries) entries.removeAt(0)
         entries.add(KitHistoryEntry(seedHex, genre, pads, rootNote, scale))
+        recentRolls = recentRolls.takeLast(7) + (seedHex to genre)
         cursor = entries.lastIndex
         return (cursor > 0) to (cursor < entries.lastIndex)
     }

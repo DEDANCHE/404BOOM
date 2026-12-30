@@ -451,8 +451,15 @@ fun RandomPadGeneratorViewModel.finishKitUsbExport(request: PendingKitUsbExport,
 }
 
 fun RandomPadGeneratorViewModel.launchKitFilePicker(kit: PendingKitFileExport) {
+    if (pendingKitFileExport != null || pendingBatchFileExport != null) {
+        _state.update { it.copy(statusMessage = "FINISH THE CURRENT EXPORT FIRST") }
+        return
+    }
     pendingKitFileExport = kit
-    kitFilePickerRequests.trySend(kit.state.exportAsZip)
+    if (kitFilePickerRequests.trySend(kit.state.exportAsZip).isFailure) {
+        pendingKitFileExport = null
+        _state.update { it.copy(statusMessage = "CANNOT OPEN SAVE DIALOG • RETRY EXPORT") }
+    }
 }
 
 fun RandomPadGeneratorViewModel.cleanKitAfterExport(kit: PendingKitFileExport) {

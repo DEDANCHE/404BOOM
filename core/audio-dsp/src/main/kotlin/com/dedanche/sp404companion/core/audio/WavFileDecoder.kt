@@ -186,9 +186,10 @@ object WavFileDecoder {
     private fun decode(bytes: ByteArray, playbackRate: Int?, checkCancelled: () -> Unit): DecodedAudio? {
         if (bytes.size < 44) return null
         if (String(bytes, 0, 4, Charsets.US_ASCII) != "RIFF") return null
-        if (String(bytes, 8, 4, Charsets.US_ASCII) != "WAVE" || !completeRiff(bytes)) return null
+        if (String(bytes, 8, 4, Charsets.US_ASCII) != "WAVE") return null
 
         var audioFormat = -1
+        var blockAlign = 0
         var channels = 0
         var sampleRate = 0
         var bitsPerSample = 0
@@ -199,8 +200,11 @@ object WavFileDecoder {
         val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         val riffEnd = (buf.getInt(4).toLong() and 0xFFFFFFFFL) + 8
         if (riffEnd !in 12L..bytes.size.toLong()) return null
+        // Validate the entire RIFF in the same pass that reads the format.
+        var chunks = 0
         while (pos.toLong() + 8 <= riffEnd) {
-            val chunkId = String(bytes, pos, 4, Charsets.US_ASCII)
+            if (chunks++ % 128 == 0) checkCancelled()
+            val chunkId = buf.getInt(pos)
             val chunkSizeU32 = buf.getInt(pos + 4).toLong() and 0xFFFFFFFFL
             val chunkDataStart = pos + 8
             val dataEnd = chunkDataStart.toLong() + chunkSizeU32
@@ -208,12 +212,17 @@ object WavFileDecoder {
             if (chunkEnd > riffEnd) return null
             val safeSize = chunkSizeU32.toInt()
 
-            if (chunkId == "fmt " && safeSize >= 16) {
+            if (chunkId == 0x20746D66) { // "fmt " in little-endian order
+                if (safeSize < 16 || audioFormat != -1) return null
+                blockAlign = buf.getShort(chunkDataStart + 12).toInt() and 0xFFFF
                 var fmt = buf.getShort(chunkDataStart).toInt() and 0xFFFF
                 channels = buf.getShort(chunkDataStart + 2).toInt() and 0xFFFF
                 sampleRate = buf.getInt(chunkDataStart + 4)
                 bitsPerSample = buf.getShort(chunkDataStart + 14).toInt() and 0xFFFF
-                if (fmt == 0xFFFE && safeSize >= 40) {
+                if (fmt == 0xFFFE) {
+                    if (safeSize < 40) return null
+                    val validBits = buf.getShort(chunkDataStart + 18).toInt() and 0xFFFF
+                    if (validBits > bitsPerSample) return null
                     val extensionSize = buf.getShort(chunkDataStart + 16).toInt() and 0xFFFF
                     if (extensionSize < 22 || extensionSize > safeSize - 18) return null
                     val guid = bytes.copyOfRange(chunkDataStart + 24, chunkDataStart + 40)
@@ -225,16 +234,16 @@ object WavFileDecoder {
                     fmt = subFormat
                 }
                 audioFormat = fmt
-            } else if (chunkId == "data") {
+            } else if (chunkId == 0x61746164) { // "data"
+                if (dataOffset >= 0) return null
                 dataOffset = chunkDataStart
                 dataSize = safeSize
-                if (audioFormat != -1) break
             }
 
             pos = chunkEnd.toInt()
         }
 
-        if (dataOffset < 0 || dataSize <= 0 || channels !in 1..2 || sampleRate !in 8000..192000) {
+        if (pos.toLong() != riffEnd || dataOffset < 0 || dataSize <= 0 || channels !in 1..2 || sampleRate !in 8000..192000) {
             return null
         }
 
@@ -244,7 +253,7 @@ object WavFileDecoder {
             else -> return null
         }
         val frameBytes = bytesPerSample * channels
-        if (dataSize % frameBytes != 0) return null
+        if (blockAlign != frameBytes || dataSize % frameBytes != 0) return null
         val frames = dataSize.toLong() / frameBytes
         val targetRate = playbackRate ?: sampleRate
         val maxSamples = 48L * 1024 * 1024 / Short.SIZE_BYTES

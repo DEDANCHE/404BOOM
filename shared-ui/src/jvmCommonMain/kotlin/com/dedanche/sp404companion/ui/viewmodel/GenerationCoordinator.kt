@@ -31,17 +31,35 @@ object GenerationCoordinator {
     // generation are history independent, and register draws start at the stored seed.
     fun <G> prepareLive(
         selected: G, resolve: (G, Random) -> G, previous: G, initial: Boolean,
-        explicitSeed: Int?, previousSeed: String? = null
+        explicitSeed: Int?, previousSeed: String? = null,
+        recent: List<Pair<String, G>> = emptyList(),
+        similar: ((G, G) -> Boolean)? = null
     ): GenerationRoll<G> {
         var roll = prepare(selected, resolve, explicitSeed ?: nextSeed())
         if (initial || explicitSeed != null) return roll
+        var fallback: GenerationRoll<G>? = null
+        var bestPenalty = Int.MAX_VALUE
         repeat(64) {
-            if (roll.seedHex != previousSeed &&
-                (roll.resolvedGenre == selected || roll.resolvedGenre != previous)) return roll
-            roll = prepare(selected, resolve, (roll.seedInt + 1) and 0xffff)
+            val genre = roll.resolvedGenre
+            val usedSeed = roll.seedHex == previousSeed || recent.any { it.first == roll.seedHex }
+            if (!usedSeed) {
+                if (genre == selected) return roll
+                val last = recent.indexOfLast { it.second == genre }
+                val penalty = when {
+                    genre == previous -> 100
+                    similar?.invoke(genre, previous) == true -> 20 + last + 1
+                    else -> last + 1
+                }
+                if (penalty == 0) return roll
+                if (penalty < bestPenalty) {
+                    fallback = roll
+                    bestPenalty = penalty
+                }
+            }
+            // Independent candidates avoid favouring the seed immediately after a rejected draw.
+            roll = prepare(selected, resolve, nextSeed())
         }
-        // A resolver with only one available style must still be able to finish.
-        return roll
+        return fallback ?: roll
     }
 
     fun <G> prepare(

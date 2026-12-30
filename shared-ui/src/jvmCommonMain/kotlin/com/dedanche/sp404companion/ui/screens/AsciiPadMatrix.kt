@@ -218,7 +218,7 @@ fun AsciiPadMatrix(
     val canEditPadActions = !state.isPadsTab && !state.isVintageDrumTab && !state.isExporting
     val tr = LocalTrManagerSurface.current
     val resolvedThemeFg = tr?.text ?: Color(state.asciiTheme.fgHex)
-    AsciiPadGrid(modifier, isLandscape, alignTop = state.isChipTab) { idx, cellModifier, compactPad ->
+    AsciiPadGrid(modifier, isLandscape, alignTop = true) { idx, cellModifier, compactPad ->
         AsciiPadCell(
             modifier = cellModifier,
             idx = idx,
@@ -322,7 +322,17 @@ private fun AsciiPadCell(
     val onDragMoveState by rememberUpdatedState(onPadDragMove)
     val onDragEndState by rememberUpdatedState(onPadDragEnd)
     val onDragCancelState by rememberUpdatedState(onPadDragCancel)
+    var strikeVelocity by remember(activeTab, idx) { mutableIntStateOf(0) }
+    var strikeSerial by remember(activeTab, idx) { mutableIntStateOf(0) }
+    if (strikeVelocity > 0) LaunchedEffect(activeTab, idx, strikeSerial) {
+        delay(180)
+        strikeVelocity = 0
+    }
     val onTouchDown by rememberUpdatedState { velocity: Int ->
+        if (!isEmptySlot) {
+            strikeVelocity = velocity
+            strikeSerial++
+        }
         if (!isEmptySlot && currentHaptics) {
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
@@ -362,6 +372,7 @@ private fun AsciiPadCell(
         selected = isLocked,
         editing = editing,
         lit = isTriggered,
+        velocity = strikeVelocity,
         onMutatePad = if (isDesktopPlatform && canEditPadActions && !isEmptySlot) {
             { viewModel.mutatePad(idx) }
         } else null,
@@ -461,6 +472,7 @@ fun AsciiPadFace(
     selected: Boolean,
     editing: Boolean,
     lit: Boolean,
+    velocity: Int = 0,
     onMutatePad: (() -> Unit)? = null,
     onRerollPad: (() -> Unit)? = null,
     onOpenPadTweak: (() -> Unit)? = null,
@@ -520,6 +532,12 @@ fun AsciiPadFace(
                         size = Size(size.width, stripeH)
                     )
                 }
+                if (!empty && velocity > 0) {
+                    val height = 3.dp.toPx()
+                    drawRect(if (lit) litText else padPrimary,
+                        topLeft = Offset(0f, size.height - height - 2.dp.toPx()),
+                        size = Size(size.width * velocity / 127f, height))
+                }
             }
             .then(input)
             .padding(
@@ -539,7 +557,11 @@ fun AsciiPadFace(
                         fontWeight = FontWeight.Bold)
                 }
                 if (marker.isNotEmpty()) {
-                    Text(marker, color = markerColor, fontFamily = FontFamily.Monospace,
+                    Text(marker, color = if (selected && !lit) contrastOnFill(padPrimary, bg) else markerColor,
+                        modifier = if (selected && !lit) Modifier.background(padPrimary, RoundedCornerShape(3.dp))
+                            .padding(horizontal = 2.dp) else Modifier,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        fontFamily = FontFamily.Monospace,
                         fontSize = if (isDesktopPlatform) 14.sp else if (compact) 8.sp else 10.sp)
                 }
             }

@@ -288,6 +288,15 @@ fun AsciiGeneratorScreen(
                         }
                         return@onPreviewKeyEvent true
                     }
+                    if (isDesktopPlatform && event.isShiftPressed && !event.isCtrlPressed && !event.isMetaPressed &&
+                        (event.key == Key.DirectionLeft || event.key == Key.DirectionRight)) {
+                        if (studio.count > 0 && !studio.draggingMarker && !studio.analysing && !state.isChoppingSample) {
+                            studio.stopPreview?.invoke()
+                            val edge = studio.selected + if (event.isAltPressed) 1 else 0
+                            studio.nudge(edge, if (event.key == Key.DirectionLeft) -1 else 1)
+                        }
+                        return@onPreviewKeyEvent true
+                    }
                     if (!event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed) {
                         if (event.key == Key.Spacebar) {
                             studio.playToggle?.invoke()

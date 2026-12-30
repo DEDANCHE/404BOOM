@@ -99,6 +99,8 @@ class RandomPadGeneratorViewModel(
     val previewPeakBars: StateFlow<Int> = previewPlayer.peakBars
     val previewPerformance = previewPlayer.settings
 
+    @Volatile var renderWorkerLimit: () -> Int = { 8 }
+
     fun setPreviewForeground(value: Boolean) {
         performanceMidi.foreground = value
         if (!value) {

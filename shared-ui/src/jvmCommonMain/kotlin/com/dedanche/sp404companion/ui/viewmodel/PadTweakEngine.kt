@@ -733,21 +733,28 @@ object PadTweakEngine {
                 }
                 kp.hybridPatch != null -> {
                     val h = kp.hybridPatch ?: return kp
+                    val tuned = h.voice == DrumVoice.TOM || h.voice == DrumVoice.KICK ||
+                        h.voice == DrumVoice.CLOSED_HAT || h.voice == DrumVoice.OPEN_HAT || h.voice == DrumVoice.SNARE
+                    // LOG is a tuned bass voice, outside the ordinary tom gestures.
+                    val choices = if (h.voice != DrumVoice.TOM) h.strokes.size
+                        else if (h.stroke == 3) 1 else 3
+                    val change = choices > 1 && canChangeArticulation && (strength >= 1f || rng.nextInt(3) == 0)
                     val p = h.copy(
-                        baseHz = (h.baseHz * (0.92f + rng.nextFloat() * 0.16f)).coerceIn(28f, 14000f),
-                        decayMs = (h.decayMs * (0.78f + rng.nextFloat() * 0.44f)).coerceIn(20f, 2400f),
-                        toneHz = (h.toneHz * (0.72f + rng.nextFloat() * 0.62f)).coerceIn(120f, 19000f),
-                        bodyMix = (h.bodyMix + (rng.nextFloat() - 0.5f) * 0.25f).coerceIn(0f, 1f),
-                        attackMix = (h.attackMix + (rng.nextFloat() - 0.5f) * 0.28f).coerceIn(0f, 1f),
-                        noiseMix = (h.noiseMix + (rng.nextFloat() - 0.5f) * 0.28f).coerceIn(0f, 1f),
-                        combMix = (h.combMix + (rng.nextFloat() - 0.5f) * 0.22f).coerceIn(0f, 1f),
-                        filterQ = (h.filterQ + (rng.nextFloat() - 0.5f) * 0.8f).coerceIn(0.5f, 6.5f),
-                        grit = (h.grit + (rng.nextFloat() - 0.5f) * 0.24f).coerceIn(0f, 1f),
-                        fmRatio = (h.fmRatio + (rng.nextFloat() - 0.5f) * 0.65f).coerceIn(0.5f, 9.5f),
-                        fmIndex = (h.fmIndex + (rng.nextFloat() - 0.5f) * 1.4f).coerceIn(0f, 10f),
-                        microDelayMs = (h.microDelayMs + (rng.nextFloat() - 0.5f) * 4f).coerceIn(0f, 18f),
+                        stroke = if (change) (h.stroke + rng.nextInt(1, choices)) % choices else h.stroke,
+                        baseHz = if (tuned) h.baseHz else h.baseHz * drift(.92, 1.08),
+                        decayMs = h.decayMs * drift(.78, if (h.voice == DrumVoice.KICK || h.voice == DrumVoice.SNARE) 1.05 else 1.22),
+                        toneHz = h.toneHz * drift(.72, 1.34),
+                        bodyMix = (h.bodyMix + delta(0.125)).coerceIn(0f, 1f),
+                        attackMix = (h.attackMix + delta(0.14)).coerceIn(0f, 1f),
+                        noiseMix = (h.noiseMix + delta(0.14)).coerceIn(0f, 1f),
+                        combMix = (h.combMix + delta(0.11)).coerceIn(0f, 1f),
+                        filterQ = (h.filterQ + delta(0.4)).coerceIn(0.5f, 6.5f),
+                        grit = (h.grit + delta(0.12)).coerceIn(0f, 1f),
+                        fmRatio = (h.fmRatio + delta(0.325)).coerceIn(0.5f, 9.5f),
+                        fmIndex = (h.fmIndex + delta(0.7)).coerceIn(0f, 10f),
+                        microDelayMs = (h.microDelayMs + delta(2.0)).coerceIn(0f, 18f),
                         seed = newSeed
-                    )
+                    ).validated()
                     kp.copy(hybridPatch = p, pcm = ShortArray(0), stereoPcm = null)
                 }
                 modalPatch != null -> {
@@ -922,14 +929,14 @@ object PadTweakEngine {
                         HandPercBody.CUICA, HandPercBody.PANDEIRO_FRAME, HandPercBody.TIMBALE, HandPercBody.CAJON
                     )
                     val pitchDrift = if (isRigidTuned) drift(0.97, 1.03) else drift(0.93, 1.07)
-                    val nextArt = if (rng.nextFloat() < 0.08f) {
+                    val nextArt = if (canChangeArticulation && rng.nextFloat() < .35f) {
                         val artPool = when (percPatch.body) {
                             HandPercBody.CUICA -> listOf(HandPercArticulation.SQUEEZE_BEND, HandPercArticulation.OPEN)
                             HandPercBody.SHAKER_GUIRO -> listOf(HandPercArticulation.OPEN, HandPercArticulation.MUFFLED, HandPercArticulation.SCRAPE)
                             HandPercBody.CLAVE_WOOD, HandPercBody.CAMPANA_AGOGO -> listOf(HandPercArticulation.OPEN, HandPercArticulation.SLAP, HandPercArticulation.MUFFLED)
                             else -> listOf(HandPercArticulation.OPEN, HandPercArticulation.SLAP, HandPercArticulation.MUFFLED, HandPercArticulation.HEEL_TOE)
                         }
-                        artPool[rng.nextInt(artPool.size)]
+                        artPool.filterNot { it == percPatch.articulation }.random(rng)
                     } else percPatch.articulation
                     val nextDriveChar = percPatch.driveCharacter
                     val p = percPatch.copy(

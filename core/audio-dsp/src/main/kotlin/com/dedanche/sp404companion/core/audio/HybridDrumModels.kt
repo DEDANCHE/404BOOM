@@ -129,17 +129,24 @@ data class HybridDrumPatch(
     val familySeed: Int = 0,
     val filterEnvSemi: Float = 0f
 ) {
-    val strokes: List<String> get() = when (voice) {
-        DrumVoice.CYMBAL -> listOf("BOW", "BELL", "EDGE", "CRASH")
-        DrumVoice.CLOSED_HAT -> listOf("TIGHT", "LOOSE", "PEDAL")
-        DrumVoice.OPEN_HAT -> listOf("OPEN", "HALF", "WIDE")
-        DrumVoice.TOM -> listOf("FLOOR", "RACK", "DAMP", "LOG")
-        DrumVoice.SNARE -> listOf("CENTER", "OFFSET", "EDGE")
-        DrumVoice.KICK -> listOf("PUNCH", "SUB", "SHORT")
-        DrumVoice.RIMSHOT -> listOf("WOOD", "STEEL", "STICK")
-        DrumVoice.CLAP -> listOf("2 HANDS", "4 HANDS", "6 HANDS")
-        DrumVoice.SHAKER -> listOf("FWD", "BACK")
-        else -> emptyList()
+    val strokes: List<String> get() = strokesByVoice[voice.ordinal]
+
+    private companion object {
+        // Validation runs on every hit. Share the immutable labels across patches.
+        val strokesByVoice = Array(DrumVoice.entries.size) { index ->
+            when (DrumVoice.entries[index]) {
+                DrumVoice.CYMBAL -> listOf("BOW", "BELL", "EDGE", "CRASH")
+                DrumVoice.CLOSED_HAT -> listOf("TIGHT", "LOOSE", "PEDAL")
+                DrumVoice.OPEN_HAT -> listOf("OPEN", "HALF", "WIDE")
+                DrumVoice.TOM -> listOf("FLOOR", "RACK", "DAMP", "LOG")
+                DrumVoice.SNARE -> listOf("CENTER", "OFFSET", "EDGE")
+                DrumVoice.KICK -> listOf("PUNCH", "SUB", "SHORT")
+                DrumVoice.RIMSHOT -> listOf("WOOD", "STEEL", "STICK")
+                DrumVoice.CLAP -> listOf("2 HANDS", "4 HANDS", "6 HANDS")
+                DrumVoice.SHAKER -> listOf("FWD", "BACK")
+                else -> emptyList()
+            }
+        }
     }
 
     fun validated(): HybridDrumPatch = copy(

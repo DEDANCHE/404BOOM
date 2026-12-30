@@ -56,6 +56,17 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
+private fun pickerSurface(bg: Color, headerBorderBrush: Brush): Modifier {
+    val tr = LocalTrManagerSurface.current
+    val border = if (tr != null) BorderStroke(1.dp, tr.border) else BorderStroke(2.dp, headerBorderBrush)
+    return Modifier.fillMaxSize()
+        .background(tr?.window ?: bg.copy(alpha = .97f))
+        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+        .border(border, if (tr != null) RoundedCornerShape(6.dp) else androidx.compose.ui.graphics.RectangleShape)
+        .padding(10.dp)
+}
+
+@Composable
 fun AsciiScalePickerModal(
     state: GeneratorUiState,
     fg: Color,
@@ -66,14 +77,8 @@ fun AsciiScalePickerModal(
     viewModel: RandomPadGeneratorViewModel,
     onDismiss: () -> Unit
 ) {
-    val tr = LocalTrManagerSurface.current
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(if (tr != null) tr.window else bg.copy(alpha = 0.96f))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-            .border(if (tr != null) BorderStroke(1.dp, tr.border) else BorderStroke(2.dp, headerBorderBrush), if (tr != null) RoundedCornerShape(6.dp) else androidx.compose.ui.graphics.RectangleShape)
-            .padding(10.dp),
+        modifier = pickerSurface(bg, headerBorderBrush),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -202,12 +207,7 @@ fun AsciiGenrePickerModal(
     }
     PlatformBackHandler(enabled = inSubmenu, onBack = returnToCategories)
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(bg.copy(alpha = 0.96f))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-            .border(BorderStroke(2.dp, headerBorderBrush))
-            .padding(10.dp)
+        modifier = pickerSurface(bg, headerBorderBrush)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
@@ -690,14 +690,8 @@ fun AsciiExportBankModal(
     val isPrism = prismColors.isNotEmpty()
     val localSd = state.exportTarget == UsbExportTarget.LOCAL_SD_ZIP
     val hasWavSelection = state.exportWavFormats.isNotEmpty()
-    val tr = LocalTrManagerSurface.current
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(if (tr != null) tr.window else bg.copy(alpha = 0.97f))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-            .border(if (tr != null) BorderStroke(1.dp, tr.border) else BorderStroke(2.dp, headerBorderBrush), if (tr != null) RoundedCornerShape(6.dp) else androidx.compose.ui.graphics.RectangleShape)
-            .padding(10.dp),
+        modifier = pickerSurface(bg, headerBorderBrush),
         contentAlignment = Alignment.Center
     ) {
         Column(

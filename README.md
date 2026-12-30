@@ -69,6 +69,14 @@ The five banks draw from the cross-engine `ANY` pool. `[CB]` includes synthesize
 
 On Android, open **[SLICER]**. On Windows, open **Slicer Studio**. Import a mono or stereo file or start with the demo loop.
 
+Compare **A SOURCE** (forward audio with about 83 ms of context on each side when available) and **B SLICE** (the edited cut including its direction and level setting). Both previews have a maximum duration of eight seconds. **SNAP ATTACK** looks for a nearby rise in either channel. Choose **SENS** above 85% to separate closely spaced double hits. Check the result by ear since strong echoes can also trigger a marker.
+
+**USE BPM** applies the estimated tempo without moving markers. The percentage measures pulse regularity. **F0** estimates a local pitch. Use **SWING** before selecting a division. **SNAP** follows the chosen subdivision when moving internal markers. Triplet mode suspends swing.
+
+**SPLIT AT SILENCE** finds gaps of at least 70 ms on both channels and keeps up to 16 regions. It trims the outer silence and keeps the pauses inside the loop. Changing the grid resets slice order and reversal. Undo restores them. The selected slice shows duration, tempo and frequency when enough periodic audio is available. Android shows this readout under **SEND**.
+
+On Windows, hold **Shift** and press **←/→** to move IN by one frame. Hold **Alt+Shift** and press **←/→** for OUT. The closest zoom shows four to seven frames on longer sources. Stereo detail shows left above right.
+
 1. Choose an equal grid or use **MULTI** to detect attacks across frequency bands. Increase **SENS** for quieter hits.
 2. Zoom with a pinch or the mouse wheel. Drag a marker, then use **IN −1/+1** or **OUT −1/+1** to move an edge by one source frame. **SCRUB** plays short excerpts of the source as you drag.
 3. Audition the 16 square pads. **TRIM** removes outer silence. **SORT** reorders pads by estimated family and energy. An ≈ marker suggests a similar slice. Review it by ear before changing the layout.
@@ -77,6 +85,8 @@ On Android, open **[SLICER]**. On Windows, open **Slicer Studio**. Import a mono
 The app saves edit decisions locally. Reimport the same decoded audio to restore them. Keep the original file. To transfer edits, open the same source on the other device, copy the contents of `SLICES.csv` from the ZIP and use **PASTE CSV**. Frame numbers always refer to the 48 kHz source, even for a 44.1 kHz ZIP.
 
 See the [French editing guide](docs/generation-and-slicer.md) and [6X6 and genre calibration notes](docs/calibration-6x6-genres.md).
+
+For regular kit generators, **RANDOM** keeps eight recent seed and genre pairs per engine during the session. A wildcard prefers genres outside this window and falls back to older choices in small pools. A fixed genre stays fixed. Entering a seed bypasses the history. Only the recent metadata is retained for this purpose.
 
 ## Real-time sculpting & 8-knob panel
 

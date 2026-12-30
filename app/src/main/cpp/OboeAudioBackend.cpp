@@ -120,7 +120,13 @@ public:
         }
         if (result == oboe::Result::OK) {
             const int32_t burst = stream->getFramesPerBurst();
-            if (burst > 0) stream->setBufferSizeInFrames(std::max<int32_t>(burst * 8, 768));
+            if (burst > 0) {
+                // Only shorten the queue when the negotiated stream is low latency.
+                const bool fast = stream->getPerformanceMode() == oboe::PerformanceMode::LowLatency;
+                const int32_t preferred = fast ? std::max<int32_t>(burst * 4, 384)
+                                               : std::max<int32_t>(burst * 8, 768);
+                stream->setBufferSizeInFrames(std::min(preferred, stream->getBufferCapacityInFrames()));
+            }
             streamFrameOrigin = static_cast<int64_t>(currentMixerClock);
             result = stream->requestStart();
         }

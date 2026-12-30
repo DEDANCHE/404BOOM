@@ -67,9 +67,19 @@ internal fun RememberSliceEdits(s: SlicerSession, audio: DecodedAudio?) {
                     check(dir.isDirectory || dir.mkdirs())
                     val temp = File.createTempFile("cuts", ".tmp", dir)
                     try {
-                        temp.writeText(value)
-                        java.nio.file.Files.move(temp.toPath(), file.toPath(),
-                            java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                        temp.outputStream().use { out ->
+                            out.write(value.toByteArray(Charsets.UTF_8))
+                            out.fd.sync()
+                        }
+                        ensureActive()
+                        try {
+                            java.nio.file.Files.move(temp.toPath(), file.toPath(),
+                                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                            java.nio.file.Files.move(temp.toPath(), file.toPath(),
+                                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                        }
                     } finally {
                         temp.delete()
                     }

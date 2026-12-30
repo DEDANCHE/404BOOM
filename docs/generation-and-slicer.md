@@ -6,6 +6,72 @@ Dans **ENG1 → VA**, choisir **6X6** pour la TR-606. Classic conserve les même
 
 Les menus 8X8 et 9X9 réunissent 35 styles hors presets fixes. Le tirage VA aléatoire utilise ces deux familles. Pour 6X6 et SDS, sélectionner la machine directement. HYB, FM et 808 proposent chacun 19 genres hors ANY. Les [notes de calibration](calibration-6x6-genres.md) précisent les sources utilisées pour les douze ajouts.
 
+## Variations et écoute
+
+En session, RANDOM conserve les huit derniers couples genre/graine par moteur pour les onze générateurs utilisant le sélecteur commun. Le tirage ANY privilégie un genre absent de cet historique. En cas de choix limité, il privilégie un genre plus ancien. CHP évite aussi la dernière famille quand c'est possible. Un genre imposé ne change pas. La première génération et la saisie manuelle contournent cette sélection. Les huit entrées ne contiennent aucun PCM. L'historique audio précédent/suivant reste limité à trois kits.
+
+Le générateur tire maintenant parmi **24 profils** de frappe pour les moteurs qui utilisent PadVariation. Les 12 nouveaux profils associent force, longueur, brillance et texture. Les variantes des deux kicks et des charleys ouverts et fermés sont orientées dans des directions différentes. Les profils ne garantissent pas 24 sons distincts pour chaque instrument. Les corrections sont appliquées à la préparation des paramètres, sans régénération automatique du son.
+
+La génération interactive place le pad sélectionné en tête des travaux s'il est déverrouillé. La publication du kit reste groupée. Les vélocités sont tirées dans l'ordre des pads, indépendamment de l'ordre des travaux. Les modifications de banque intervenues entre le lancement et la publication restent prioritaires.
+
+VA, HYB, FM, ADD, MLT et les percussions acoustiques utilisent ces profils selon les paramètres propres à chaque moteur. Les kits VA sans style conservent le tirage initial sur huit profils. Les mêmes graines peuvent produire des variantes différentes dans les styles concernés.
+
+Sur HYB, MUTATE ALL garde la hauteur des kicks, caisses claires, toms et charleys. SUBTLE conserve le geste. MUSICAL a une chance sur trois de changer le geste sur la dernière passe. WILD en choisit un différent quand la voix le permet. Le tom de type log reste dédié à sa fonction. Une barre de 180 ms sous le pad indique la vélocité du pointeur. Une souris envoie 127.
+
+## Slicer sur Android et Windows
+
+**A SOURCE** lit la sélection à l'endroit, sans normalisation individuelle, avec environ 83 ms de contexte de chaque côté si disponibles. **B SLICE** reprend les bornes, le sens et le niveau choisis. La préécoute est plafonnée à huit secondes. Pour comparer une attaque, laisser la lecture à l'endroit et sélectionner KEEP SOURCE.
+
+Au-dessus de 85 % de sensibilité, le détecteur recherche aussi les doubles frappes avec une remontée après un creux. À 95 %, l'espacement minimal visé est de 20 ms. Les échos peuvent créer des coupes supplémentaires. **SNAP ATTACK** recherche une montée d'amplitude à moins de 12,5 ms du pointeur puis affine la coupe avant la frappe. Cette fenêtre diminue avec le zoom.
+
+**SPLIT AT SILENCE** repère les pauses d'au moins 70 ms où aucun canal ne dépasse 0,004 en amplitude absolue (environ −48 dBFS). Les quinze pauses les plus longues donnent jusqu'à seize tranches. La coupe précède la reprise de 2 ms. Le silence intérieur reste dans la tranche précédente. Un enregistrement entièrement silencieux conserve ses marqueurs.
+
+Le détail de la tranche sélectionnée affiche les bornes, la durée, le tempo et la fréquence estimée. Sur Android, ouvrir SEND. Sur Windows, Maj + flèches gauche/droite déplace IN d'une trame et Alt + Maj + flèches déplace OUT. Ces raccourcis permettent un ajustement précis même avec SNAP actif. Les pistes gauche et droite sont séparées au zoom détaillé.
+
+À l'import, le Slicer analyse jusqu'à 45 secondes en arrière-plan. **USE** applique le tempo proposé sans déplacer les marqueurs. Le calcul recherche des répétitions de 65 à 180 BPM sur au moins trois périodes. Le pourcentage indique la régularité des attaques avec une pénalité si plusieurs tempos sont plausibles. Il ne représente pas une probabilité statistique. Vérifier en particulier les tempos doubles ou divisés par deux.
+
+**F0** indique une note fondamentale locale près du passage le plus fort. Cette mesure est adaptée aux sons monophoniques stables. Un tiret indique une périodicité insuffisante. La note ne donne pas la tonalité musicale de toute la boucle.
+
+Le réglage SWING précède le choix de la division dans BEAT GRID. À 50 %, les intervalles sont égaux. À 60 %, la première tranche occupe 60 % de chaque paire. Les temps pairs restent fixes. Le mode 3T suspend le swing. Au zoom élevé, les déplacements manuels cherchent un passage par zéro dans une fenêtre réduite. La détection automatique reste indépendante du zoom.
+
+**SNAP** alterne entre OFF, ATTACK, 1/8, 1/16 et 1/32. Les trois divisions suivent la grille relative au premier marqueur avec le swing ou les triolets actifs. Les bornes extérieures restent libres. Un ajustement local privilégie les niveaux faibles et les passages par zéro sur les deux canaux. **SCRUB** permet d'écouter un extrait pendant le déplacement. Pour les breaks, essayer MULTIBAND et augmenter SENS pour favoriser les frappes faibles.
+
+## Sources et portée de la calibration
+
+Les [références HYB](hyb-reference-medians.csv) donnent la proportion d'énergie dans les dix premières millisecondes pour le kick, la caisse claire et les deux charleys. L'ajustement du mélange d'attaque est limité à ±5,85 %, ou ±2,925 % pour les styles fortement saturés et Dust. Baile Funk utilise les [mesures Brazilian Phonk](hyb-calibration.md). Shatta/Bouyon combine Amapiano Shatta et Hoodtrap Jersey à 75/25. Pluggnb/Rage combine Hoodtrap Jersey et Trap Phonk à parts égales.
+
+Les autres réglages exploitent les mesures archivées pour les [charleys VA](va-genre-medians.csv), les [attaques et harmoniques FM](fm-old-reference-medians.csv), les [durées ADD](add-reference-medians.csv), les [percussions acoustiques](acoustic-percussion-medians.csv) et les [résonateurs MLT](mlt-reference-medians.csv). Les mesures décrivent les sources. Aucune mesure des nouvelles sorties n'a été effectuée.
+
+### Mesures complémentaires DRUMS
+
+Sur les 372 WAV analysés dans DRUMS, 140 kicks et caisses claires ont servi de repères supplémentaires. Les pourcentages sont les médianes de la fraction d'énergie cumulée pendant les dix premières millisecondes du premier canal à partir de 1 % du pic.
+
+| Dossier | Kicks | Attaque kick | Snares | Attaque snare |
+|---|---:|---:|---:|---:|
+| REGGAE-TON | 24 | 6,86 % | 45 | 17,99 % |
+| HIP HOP | 20 | 8,06 % | 51 | 31,20 % |
+
+Pour ces deux voix, les estimations de Shatta/Bouyon intègrent 25 % des valeurs REGGAE-TON. Pluggnb/Rage intègre 25 % des valeurs HIP HOP. Les 75 % restants proviennent des interpolations décrites plus haut. Les deux genres restent à confronter à des prises dédiées.
+
+### Banque externe BOOMBAP
+
+Sur le premier canal de chaque fichier, la fraction médiane d'énergie restante après 120 ms est de 1,05 % pour le kick, 0,45 % pour la caisse claire, 0,03 % pour le charley fermé, 24,31 % pour le charley ouvert, 0,65 % pour le clap, 0,05 % pour le rim, 20,37 % pour le tom et 48,94 % pour la cymbale. La mesure commence au premier dépassement de 1 % du pic. Ces résultats orientent une réduction progressive des déclins les plus longs du kick, de la caisse claire et du charley fermé dans HYB Boom Bap.
+
+Les 1 179 WAV locaux ont été mesurés à leur fréquence native. Pour chaque trame, la mesure retient le maximum absolu des canaux. Le départ est la première trame dépassant 1 % du pic. T95 est le temps nécessaire pour cumuler 95 % de la somme des carrés. La dispersion observée guide les variations de durée HYB Boom Bap. Les coefficients restent des choix de conception. Les fichiers audio ne sont pas inclus.
+
+| Voix | WAV | T95 médian en ms | Quartiles 25–75 % en ms |
+|---|---:|---:|---:|
+| Kick | 123 | 92,65 | 70,5–121,5 |
+| Snare | 226 | 69,14 | 54,2–89,3 |
+| Charley fermé | 252 | 61,18 | 45,6–86,0 |
+| Charley ouvert | 100 | 198,95 | 120,1–243,8 |
+| Clap | 98 | 84,26 | 59,8–118,0 |
+| Rim | 69 | 36,88 | 28,2–55,8 |
+| Tom | 205 | 227,96 | 132,6–336,6 |
+| Cymbale | 106 | 547,37 | 292,6–1 159,8 |
+
+Une deuxième mesure sur ces fichiers utilise le premier canal et les 45 premières millisecondes après le franchissement de 1 % du pic. Après fenêtrage de Hann, la proportion médiane d'énergie spectrale au-dessus de 5 kHz vaut 67,32 % pour le charley fermé, 70,45 % pour le charley ouvert et 45,07 % pour les cymbales. Ces écarts guident de petites corrections de filtre sur HYB Boom Bap.
+
 ## Mesures historiques sur la graine 404
 
 Les tableaux suivants précèdent le passage de la TR-606 dans VA et les derniers ajustements. Ils documentent la campagne initiale. Les résultats actuels restent à mesurer.
@@ -30,7 +96,7 @@ Choisir la cible à côté de MUTATE, puis la force SUBTLE, MUSICAL ou WILD. Les
 | Intensité | Passages en mode ALL | Usage |
 |---|---:|---|
 | SUBTLE | 1 | Petits écarts en conservant l’articulation |
-| MUSICAL | 2 | Variations intermédiaires en conservant l’articulation |
+| MUSICAL | 2 | Variations intermédiaires avec changement de frappe possible sur HYB |
 | WILD | 3 | Écarts plus marqués, avec changement possible d’articulation si la voix le permet |
 
 | Cible | Effet |

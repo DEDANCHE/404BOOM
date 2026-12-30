@@ -51,20 +51,21 @@ internal fun SliceKey(text: String, ink: Color, base: Color, enabled: Boolean = 
                      lit: Boolean = false, modifier: Modifier = Modifier, action: () -> Unit) {
     val shape = RoundedCornerShape(5.dp)
     val tr = LocalTrManagerSurface.current
+    val active = enabled && lit
     val fill = when {
         lit && enabled -> ink
         tr != null -> tr.control
         else -> lerp(base, ink, .08f)
     }
     val face = Brush.verticalGradient(listOf(
-        if (tr != null && !lit) tr.controlHover else fill,
-        if (tr != null && !lit) tr.panelLow else fill))
-    Box(modifier.heightIn(min = if (isDesktopPlatform) 38.dp else 44.dp)
+        if (tr != null && !active) tr.controlHover else fill,
+        if (tr != null && !active) tr.panelLow else fill))
+    Box(modifier.heightIn(min = if (isDesktopPlatform) 38.dp else 48.dp)
         .clip(shape).background(face)
         .border(1.dp, if (tr != null && !lit) tr.border else ink.copy(alpha = if (enabled) .48f else .14f), shape)
         .clickable(enabled = enabled, role = Role.Button, onClick = action)
         .padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
-        SliceLabel(text, if (!enabled) ink.copy(alpha = .42f) else if (lit) base else ink, bold = true)
+        SliceLabel(text, if (!enabled) ink.copy(alpha = .56f) else if (active) contrastOnFill(ink, base) else ink, bold = true)
     }
 }
 
@@ -115,14 +116,20 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
             else {
                 val points = minOf(canvasWidthPx, span.coerceAtLeast(1))
                 val precision = audio.pcmFloat?.takeIf { it.size == audio.pcmData.size }
+                val framesA = IntArray(points)
+                val spansB = IntArray(points)
+                for (i in 0 until points) {
+                    val a = (start + (i.toLong() * span / points).toInt()).coerceIn(0, safeFrames - 1)
+                    val b = (start + ((i + 1L) * span / points).toInt()).coerceIn(a + 1, safeFrames)
+                    framesA[i] = a
+                    spansB[i] = b - a
+                }
                 Array(channels) { ch ->
                     val lows = FloatArray(points)
                     val highs = FloatArray(points)
-                    val framesA = IntArray(points)
-                    val spansB = IntArray(points)
                     for (i in 0 until points) {
-                        val a = (start + (i.toLong() * span / points).toInt()).coerceIn(0, safeFrames - 1)
-                        val b = (start + ((i + 1L) * span / points).toInt()).coerceIn(a + 1, safeFrames)
+                        val a = framesA[i]
+                        val b = a + spansB[i]
                         var low = 1f
                         var high = -1f
                         for (frame in a until b) {
@@ -133,8 +140,6 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                         }
                         lows[i] = low
                         highs[i] = high
-                        framesA[i] = a
-                        spansB[i] = b - a
                     }
                     Triple(lows, highs, framesA to spansB)
                 }
@@ -233,6 +238,7 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                         s.edit(s.marks, before)
                     }
                     draggingMark = -1
+                    s.dragIndex = -1
                     s.draggingMarker = false
                 }
             }) {
@@ -263,7 +269,8 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                     for (i in 0 until points) {
                         val a = framesA[i]
                         val px = x(a)
-                        val ink = waveInk(a, px in left..right)
+                        val baseInk = waveInk(a, px in left..right)
+                        val ink = if (ch == 1) lerp(baseInk, fg, .24f) else baseInk
                         val top = Offset(px, center - highs[i] * lane * .47f)
                         val bottom = Offset(px, center - lows[i] * lane * .47f)
                         if (spansB[i] > 1) drawLine(ink, top, bottom, 1.3f)
@@ -313,6 +320,16 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                 drawLine(bg, Offset(pos, 0f), Offset(pos, size.height), 4.dp.toPx())
                 drawLine(fg, Offset(pos, 0f), Offset(pos, size.height), 2.dp.toPx())
                 drawCircle(fg, 4.dp.toPx(), Offset(pos, mid))
+            }
+        }
+        if (zoomedChannelBins?.size == 2) {
+            Column(Modifier.fillMaxHeight().padding(start = 4.dp)) {
+                for (label in listOf("L", "R")) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        Text(label, color = fg, fontSize = 10.sp,
+                            modifier = Modifier.background(bg.copy(alpha = .8f)).padding(horizontal = 3.dp))
+                    }
+                }
             }
         }
         // Keep the moving indicator on a separate canvas so peaks are not recomputed each frame.

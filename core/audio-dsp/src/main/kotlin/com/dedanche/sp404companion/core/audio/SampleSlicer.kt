@@ -114,13 +114,17 @@ object SampleSlicer {
             if (h % 64 == 0) checkCancelled()
             val cur = flux[h]
             if (cur <= noiseFloor || cur < flux.getOrElse(h - 1) { 0f } || h != 0 && cur < flux.getOrElse(h + 1) { 0f }) continue
+            // Estimate the background before the peak. Including the strike itself
+            // in a short opening window can suppress the first hit after silence.
             val lo = (h - avgWindow).coerceAtLeast(0)
-            val hi = (h + 2).coerceAtMost(numHops)
             var localSum = 0f
-            for (k in lo until hi) localSum += flux[k]
-            val localMean = localSum / (hi - lo).coerceAtLeast(1)
-            val openingHit = h == 0 && cur > noiseFloor
-            if ((openingHit || cur > localMean * thresholdMult) && (h - lastAcceptedHop) >= minSpacingHops) {
+            for (k in lo until h) localSum += flux[k]
+            val localMean = localSum / (h - lo).coerceAtLeast(1)
+            val openingHit = h == 0
+            val gap = h - lastAcceptedHop
+            val flam = sens > .85f && lastAcceptedHop >= 0 && gap in minSpacingHops..8 &&
+                cur > noiseFloor * 2 && cur > 1.8f * minOf(flux[h - 1], flux[h - 2])
+            if ((openingHit || flam || cur > localMean * thresholdMult) && gap >= minSpacingHops) {
                 // Lift isolated ghost notes after quiet gaps, keeping some absolute level weighting.
                 val contrast = (cur / maxOf(noiseFloor, localMean)).coerceAtMost(6f)
                 peaks.add(Candidate(h, cur * (1f + sens * .25f * contrast)))
@@ -158,8 +162,46 @@ object SampleSlicer {
     }
 
     // The upper sensitivity range admits fast sixteenth notes and flams.
-    private fun minimumSpacing(sensitivity: Float) =
-        .065 - .030 * ((sensitivity.coerceIn(.5f, .95f) - .5f) / .45f)
+    private fun minimumSpacing(sensitivity: Float): Double {
+        val s = sensitivity.coerceIn(.5f, .95f)
+        // Reserve the highest range for short double strikes.
+        return .065 - .030 * ((s - .5f) / .45f) - .015 * ((s - .85f).coerceAtLeast(0f) / .10f)
+    }
+
+    /** Separate phrases at quiet gaps, keeping a short lead-in before each hit.
+     * Each channel must be quiet. Keep only the longest gaps in bounded storage. */
+    fun silenceBoundaries(audio: DecodedAudio, check: () -> Unit): List<Pair<Int, Int>> {
+        val channels = audio.channels
+        require(channels in 1..2 && audio.sampleRate == DrumSynth.SAMPLE_RATE)
+        val frames = minOf(audio.totalFrames, audio.pcmData.size / channels)
+        val rate = audio.sampleRate
+        val minGap = rate * 70 / 1000
+        val lead = rate / 500
+        val high = audio.pcmFloat?.takeIf { it.size == audio.pcmData.size }
+        val cuts = IntArray(15)
+        val lengths = IntArray(15)
+        var first = -1
+        var last = -1
+        var weakest = 0
+        for (frame in 0 until frames) {
+            if (frame % 4096 == 0) check()
+            if (frameAmplitude(audio.pcmData, high, channels, frame) <= .004f) continue
+            val gap = frame - last - 1
+            if (last < 0) first = maxOf(0, frame - lead)
+            else if (gap >= minGap && gap > lengths[weakest]) {
+                cuts[weakest] = frame - lead
+                lengths[weakest] = gap
+                for (i in lengths.indices) if (lengths[i] < lengths[weakest]) weakest = i
+            }
+            last = frame
+        }
+        if (first < 0) return emptyList()
+        val end = minOf(frames, last + 1 + rate / 100)
+        val marks = mutableListOf(first)
+        for (cut in cuts.sorted()) if (cut - marks.last() >= 64 && end - cut >= 64) marks.add(cut)
+        if (end - marks.last() >= 64) marks.add(end)
+        return marks.zipWithNext()
+    }
 
     fun detectBoundaries(
         decoded: DecodedAudio,
@@ -233,7 +275,12 @@ object SampleSlicer {
                     val attack = energy(frame, min(totalFrames, frame + window))
                     val afterSilence = prior < 1e-6 && attack > 1e-5
                     val rise = attack - .65 * min(prior, attack)
-                    frame to if (afterSilence) rise * 1.6 else rise
+                    // Compress the rank of loud hits at high sensitivity so that
+                    // a quiet, well-separated onset can compete with sustained peaks.
+                    val contrast = ((attack - prior) / (attack + prior + 1e-10)).coerceIn(0.0, 1.0)
+                    val lift = sensitivity.coerceIn(0f, 1f) * contrast
+                    val score = rise + lift * (sqrt(rise) - rise) * .28
+                    frame to if (afterSilence) score * 1.6 else score
                 }.sortedByDescending { it.second }
                 scored.minOfOrNull { it.first }?.let { onsets.add(it) }
                 for ((frame, _) in scored) {
@@ -341,11 +388,15 @@ object SampleSlicer {
                 val framesPerMs = (decoded.sampleRate / 1000).coerceAtLeast(1)
                 val fadeIn = fadeFrames(pitchedFrames, framesPerMs, true, edgePeak(ch) { pitched[it] })
                 val fadeOut = fadeFrames(pitchedFrames, framesPerMs, false, edgePeak(ch) { pitched[pitched.lastIndex - it] })
-                for (f in 0 until pitchedFrames) {
-                    if (f % 4096 == 0) checkCancelled()
-                    val gain = minOf(1f, if (fadeIn == 0) 1f else f.toFloat() / fadeIn,
-                        if (fadeOut == 0) 1f else (pitchedFrames - 1 - f).toFloat() / fadeOut)
+                // The interior is unity gain. Touch only the two short edge regions.
+                checkCancelled()
+                for (f in 0 until fadeIn) {
+                    val gain = fadeGain(f, fadeIn)
                     for (c in 0 until ch) pitched[f * ch + c] *= gain
+                }
+                for (f in 0 until fadeOut) {
+                    val gain = fadeGain(f, fadeOut)
+                    for (c in 0 until ch) pitched[(pitchedFrames - 1 - f) * ch + c] *= gain
                 }
                 val colored = when {
                     colorMode == MasterColorMode.CLEAN -> pitched
@@ -484,23 +535,28 @@ object SampleSlicer {
         if (channels == 2) maxOf(abs(sample(0)), abs(sample(1))) else abs(sample(0))
 
     private fun fadeFrames(frames: Int, framesPerMs: Int, attack: Boolean, edge: Float): Int {
-        val ms = if (attack) .25f + 1.75f * (edge * 4f).coerceIn(0f, 1f)
+        val ms = if (attack) .25f + 0.75f * (edge * 4f).coerceIn(0f, 1f)
             else 1f + 7f * (edge * 4f).coerceIn(0f, 1f)
         return min((framesPerMs * ms).roundToInt(), frames / if (attack) 100 else 12).coerceAtLeast(1)
+    }
+
+    private fun fadeGain(index: Int, length: Int): Float {
+        val x = index.toFloat() / length
+        return x * x * (3f - 2f * x)
     }
 
     private fun applyMicroFades(pcm: ShortArray, channels: Int, fadeInFrames: Int, fadeOutFrames: Int) {
         val totalFrames = pcm.size / channels
         if (totalFrames <= 0) return
         for (f in 0 until fadeInFrames.coerceAtMost(totalFrames)) {
-            val g = f.toFloat() / fadeInFrames.coerceAtLeast(1)
+            val g = fadeGain(f, fadeInFrames)
             for (c in 0 until channels) {
                 pcm[f * channels + c] = (pcm[f * channels + c] * g).roundToInt().toShort()
             }
         }
         for (k in 0 until fadeOutFrames.coerceAtMost(totalFrames)) {
             val f = totalFrames - 1 - k
-            val g = k.toFloat() / fadeOutFrames.coerceAtLeast(1)
+            val g = fadeGain(k, fadeOutFrames)
             for (c in 0 until channels) {
                 pcm[f * channels + c] = (pcm[f * channels + c] * g).roundToInt().toShort()
             }

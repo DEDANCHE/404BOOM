@@ -24,6 +24,12 @@ class KitPreviewCache {
     @Synchronized
     fun get(key: KitPad, interactive: Boolean = false): PreviewPcm? = entries[Key(key, interactive)]
 
+    @Synchronized
+    fun clear() {
+        entries.clear()
+        bytes = 0L
+    }
+
     fun put(key: KitPad, pad: KitPad, interactive: Boolean = false) {
         val size = (pad.pcm.size.toLong() + (pad.stereoPcm?.size ?: 0)) * Short.SIZE_BYTES
         val budget = availableCacheBudget(maxBytes)
@@ -65,6 +71,12 @@ class RawSynthCache {
 
     @Synchronized
     fun get(key: RawSynthKey): FloatArray? = entries[key]
+
+    @Synchronized
+    fun clear() {
+        entries.clear()
+        bytes = 0L
+    }
 
     fun put(key: RawSynthKey, samples: FloatArray) {
         val size = samples.size.toLong() * Float.SIZE_BYTES

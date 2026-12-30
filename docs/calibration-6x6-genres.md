@@ -18,7 +18,8 @@ Le dossier local DRUMS apporte 120 frappes PCM de deux secondes au maximum. Chaq
 | Electro-Funk | [Electro 808](va-genre-medians.csv) | Kick sec, clap étalé, cloche accordée |
 | Micro-House | [House 909](va-genre-medians.csv) | Enveloppes courtes, accent réduit |
 | Afro-Tech | [Techno 909 et Afrobeats](va-genre-medians.csv) | Corps de kick grave, toms plus longs |
-| Baile Funk, Shatta/Bouyon, Pluggnb/Rage | [Amapiano Shatta, Hoodtrap Jersey, Trap Phonk](hyb-reference-medians.csv) et DRUMS | Durées de corps, caisse claire et charleys adaptées à chaque kit |
+| HYB Baile Funk | [Brazilian Phonk](brazilian-phonk-reference.csv) | Attaques, déclins, timbre de caisse claire et cloche |
+| Shatta/Bouyon, Pluggnb/Rage | [Amapiano Shatta, Hoodtrap Jersey, Trap Phonk](hyb-reference-medians.csv) et DRUMS | Durées de corps, caisse claire et charleys adaptées à chaque kit |
 | IDM Glitch, Hyperpop, Footwork/Juke | [EFM Minimal, Volca Metallic, DX 80s Electro](fm-old-reference-medians.csv) respectivement | Référence par voix, en conservant les opérateurs du genre |
 | Dub Techno, Perreo, Baltimore Club | DRUMS BD et REGGAE-TON | Plages de décroissance choisies musicalement de 1350–2240, 420–680 et 310–510 ms respectivement |
 
