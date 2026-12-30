@@ -43,7 +43,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Dmg, TargetFormat.Deb)
             packageName = "404BOOM"
-            packageVersion = "1.0.2"
+            packageVersion = "1.0.3"
             description = "404BOOM — SP-404MK2 Companion"
             vendor = "DEDANCHE"
             modules("java.desktop", "java.logging")

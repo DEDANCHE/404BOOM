@@ -603,6 +603,20 @@ internal fun SlicerStudio(
                 }
                 SliceLabel("F0 ${result?.note ?: "—"}", fg, 11, true)
             }
+            val bars = s.frames.toDouble() * s.bpm / (240.0 * cappedRate)
+            val loopBars = listOf(1, 2, 4, 8).firstOrNull { kotlin.math.abs(bars - it) <= .025 * it }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                SliceKey("BPM ÷2", fg, bg, ready && s.bpm >= 60, modifier = Modifier.weight(1f)) {
+                    s.checkpoint()
+                    s.bpm = (s.bpm + 1) / 2
+                }
+                SliceLabel("4/4 · ${loopBars ?: "—"} BAR", fg, 10, true)
+                SliceKey("BPM ×2", fg, bg, ready && s.bpm <= 150, modifier = Modifier.weight(1f)) {
+                    s.checkpoint()
+                    s.bpm *= 2
+                }
+            }
             Adjust("BPM", s.bpm, 30, 300, 1, 120, "") { s.bpm = it }
             if (!s.triplet) Adjust("SWING", s.swing, 50, 75, 1, 50, "%") { s.swing = it }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -612,7 +626,7 @@ internal fun SlicerStudio(
                         s.beatGrid(unit, cappedRate)
                     }
                 }
-                SliceKey("3T", accent, bg, ready, s.triplet, Modifier.weight(.85f)) { s.triplet = !s.triplet }
+                SliceKey("3T", accent, bg, ready, s.triplet, Modifier.weight(.85f)) { s.checkpoint(); s.triplet = !s.triplet }
             }
             val snapLabel = when (s.snapUnit) {
                 -1 -> "SNAP ATTACK"
@@ -620,6 +634,7 @@ internal fun SlicerStudio(
                 else -> "SNAP 1/${s.snapUnit}"
             }
             SliceKey(snapLabel, accent, bg, ready, s.snapUnit != 0, Modifier.fillMaxWidth()) {
+                s.checkpoint()
                 s.snapUnit = when (s.snapUnit) { 0 -> -1; -1 -> 8; 8 -> 16; 16 -> 32; else -> 0 }
             }
         }

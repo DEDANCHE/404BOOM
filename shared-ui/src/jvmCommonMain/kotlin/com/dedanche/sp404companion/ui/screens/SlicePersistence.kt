@@ -44,7 +44,21 @@ internal fun RememberSliceEdits(s: SlicerSession, audio: DecodedAudio?) {
         if (csv != null) {
             snapshotFlow { !s.draggingMarker && !s.analysing }.first { it }
             val unchanged = s.snapshot() == initial.copy(selected = s.selected)
-            runCatching { s.importCuts(csv, audio.sampleRate, applyCuts = unchanged) }.onFailure {
+            runCatching {
+                if (csv.startsWith("#grid,")) {
+                    val fields = csv.substringBefore('\n').split(',')
+                    require(fields.size == 4)
+                    val swing = fields[1].toInt().also { require(it in 50..75) }
+                    val snap = fields[2].toInt().also { require(it in listOf(-1, 0, 8, 16, 32)) }
+                    val triplet = fields[3].toBooleanStrict()
+                    s.importCuts(csv.substringAfter('\n'), audio.sampleRate, applyCuts = unchanged)
+                    if (unchanged) {
+                        s.swing = swing
+                        s.snapUnit = snap
+                        s.triplet = triplet
+                    }
+                } else s.importCuts(csv, audio.sampleRate, applyCuts = unchanged)
+            }.onFailure {
                 // Never replace an unreadable session with the default grid.
                 s.saveFailed = true
                 return@LaunchedEffect
@@ -54,11 +68,12 @@ internal fun RememberSliceEdits(s: SlicerSession, audio: DecodedAudio?) {
         snapshotFlow {
             if (s.draggingMarker || s.count == 0 || s.marks.zipWithNext().any { (a,b) -> b-a < 64 } ||
                 s.order.take(s.count).sorted() != (0 until s.count).toList()) null else
+                s.retryWrite to ("#grid,${s.swing},${s.snapUnit},${s.triplet}\n" +
                 SampleSlicer.Plan(audio, "EDIT", s.marks, s.reversedPads, s.order.take(s.count),
-                    MasterColorMode.CLEAN, 1, 0f, s.normalizeSlices).markersCsv(s.bpm)
-        }.filterNotNull().conflate().collect { value ->
+                    MasterColorMode.CLEAN, 1, 0f, s.normalizeSlices).markersCsv(s.bpm))
+        }.filterNotNull().conflate().collect { (_, value) ->
             if (value == lastSaved) {
-                s.saveFailed = false
+                s.writeFailed = false
                 return@collect
             }
             val saved = withContext(Dispatchers.IO) {
@@ -86,7 +101,7 @@ internal fun RememberSliceEdits(s: SlicerSession, audio: DecodedAudio?) {
                 }.isSuccess
             }
             if (saved) lastSaved = value
-            s.saveFailed = !saved
+            s.writeFailed = !saved
         }
     }
 }

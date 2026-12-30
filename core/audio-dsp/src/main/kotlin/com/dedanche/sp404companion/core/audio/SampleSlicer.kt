@@ -103,6 +103,7 @@ object SampleSlicer {
         val sens = sensitivity.coerceIn(0.05f, 0.95f)
         val thresholdMult = 2.6f - sens * 1.45f // ~1.22 (sensitive) .. ~2.53 (strict)
         val noiseFloor = maxFlux * (0.08f - sens * 0.07f).coerceAtLeast(0.015f)
+        val quietFloor = noiseFloor * (1f - 3f * (sens - .8f).coerceAtLeast(0f))
         val minSpacingHops = (minimumSpacing(sens) * sampleRate / hop).roundToInt().coerceAtLeast(2)
         val avgWindow = 16 // ~80 ms
 
@@ -113,13 +114,15 @@ object SampleSlicer {
         for (h in 0 until numHops) {
             if (h % 64 == 0) checkCancelled()
             val cur = flux[h]
-            if (cur <= noiseFloor || cur < flux.getOrElse(h - 1) { 0f } || h != 0 && cur < flux.getOrElse(h + 1) { 0f }) continue
+            if (cur <= quietFloor || cur < flux.getOrElse(h - 1) { 0f } || h != 0 && cur < flux.getOrElse(h + 1) { 0f }) continue
             // Estimate the background before the peak. Including the strike itself
             // in a short opening window can suppress the first hit after silence.
             val lo = (h - avgWindow).coerceAtLeast(0)
             var localSum = 0f
             for (k in lo until h) localSum += flux[k]
             val localMean = localSum / (h - lo).coerceAtLeast(1)
+            if (cur <= noiseFloor && (h < 3 || localMean * 4f >= cur ||
+                    h - lastAcceptedHop < 2 * minSpacingHops)) continue
             val openingHit = h == 0
             val gap = h - lastAcceptedHop
             val flam = sens > .85f && lastAcceptedHop >= 0 && gap in minSpacingHops..8 &&

@@ -1,5 +1,15 @@
 # 404BOOM
 
+The next version targets Android 1.0.3-ascii and Windows 1.0.3. CI artifact names are
+`404BOOM-android-debug-apk` and `404BOOM-windows-x64-portable`.
+
+In Slicer, use BPM ÷2 or ×2 to change the grid tempo without resampling. The
+4/4 indicator compares the full source duration with 1, 2, 4 or 8 bars at the
+current tempo (±2.5%). A dash means no close match. Local edits retain swing,
+triplets and snap. Use RETRY after freeing disk space if a write fails.
+On Windows, focus a rotary control with Tab and use the arrows for 1% steps
+or Shift + arrows for 0.1% of its range.
+
 404BOOM is an Android drum and percussion synthesizer and companion app for the **Roland SP-404MKII**. Generate playable 16-pad kits at 48 kHz, build your own banks from synthesized or imported sounds, and export them as WAV files or send them to the sampler over USB.
 
 See [CHANGELOG.md](CHANGELOG.md) for the latest refactor, genre, reliability and USB changes.

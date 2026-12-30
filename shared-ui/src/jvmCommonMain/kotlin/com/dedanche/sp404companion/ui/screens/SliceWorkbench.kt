@@ -85,7 +85,10 @@ internal fun SliceTools(s: SlicerSession, audio: DecodedAudio?, ready: Boolean, 
                         stop: () -> Unit, report: (String) -> Unit) {
     if (audio == null || s.count == 0) return
     val scope = rememberCoroutineScope()
-    if (s.saveFailed) SliceLabel("LOCAL SAVE FAILED", ink, 10, true)
+    if (s.saveFailed) SliceLabel("SESSION UNREADABLE · SAVE PAUSED", ink, 10, true)
+    else if (s.writeFailed) SliceKey("SAVE FAILED · RETRY", ink, bg, ready, modifier = Modifier.fillMaxWidth()) {
+        s.retryWrite++
+    }
     if (s.draggingMarker) return
     SliceKey(if (s.auditionDrag) "SCRUB ON" else "SCRUB OFF", ink, bg, ready, s.auditionDrag,
         Modifier.fillMaxWidth()) { s.auditionDrag = !s.auditionDrag }

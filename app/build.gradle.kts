@@ -13,8 +13,8 @@ android {
         applicationId = "com.dedanche.sp404companion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.2-ascii"
+        versionCode = 2
+        versionName = "1.0.3-ascii"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }

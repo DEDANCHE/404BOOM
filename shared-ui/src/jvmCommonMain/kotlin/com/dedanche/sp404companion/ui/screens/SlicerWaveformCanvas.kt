@@ -116,20 +116,15 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
             else {
                 val points = minOf(canvasWidthPx, span.coerceAtLeast(1))
                 val precision = audio.pcmFloat?.takeIf { it.size == audio.pcmData.size }
-                val framesA = IntArray(points)
-                val spansB = IntArray(points)
-                for (i in 0 until points) {
-                    val a = (start + (i.toLong() * span / points).toInt()).coerceIn(0, safeFrames - 1)
-                    val b = (start + ((i + 1L) * span / points).toInt()).coerceIn(a + 1, safeFrames)
-                    framesA[i] = a
-                    spansB[i] = b - a
+                val framesA = IntArray(points + 1) { i ->
+                    (start + (i.toLong() * span / points).toInt()).coerceIn(0, safeFrames)
                 }
                 Array(channels) { ch ->
                     val lows = FloatArray(points)
                     val highs = FloatArray(points)
                     for (i in 0 until points) {
                         val a = framesA[i]
-                        val b = a + spansB[i]
+                        val b = framesA[i + 1]
                         var low = 1f
                         var high = -1f
                         for (frame in a until b) {
@@ -141,7 +136,7 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                         lows[i] = low
                         highs[i] = high
                     }
-                    Triple(lows, highs, framesA to spansB)
+                    Triple(lows, highs, framesA)
                 }
             }
         }
@@ -260,8 +255,7 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                 val channels = zoomedChannelBins.size
                 val lane = size.height / channels
                 for (ch in 0 until channels) {
-                    val (lows, highs, frameMeta) = zoomedChannelBins[ch]
-                    val (framesA, spansB) = frameMeta
+                    val (lows, highs, framesA) = zoomedChannelBins[ch]
                     val center = (ch + .5f) * lane
                     drawLine(fg.copy(.28f), Offset(0f, center), Offset(size.width, center))
                     var previous: Offset? = null
@@ -273,7 +267,7 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                         val ink = if (ch == 1) lerp(baseInk, fg, .24f) else baseInk
                         val top = Offset(px, center - highs[i] * lane * .47f)
                         val bottom = Offset(px, center - lows[i] * lane * .47f)
-                        if (spansB[i] > 1) drawLine(ink, top, bottom, 1.3f)
+                        if (framesA[i + 1] - a > 1) drawLine(ink, top, bottom, 1.3f)
                         val point = (top + bottom) * .5f
                         previous?.let { drawLine(ink, it, point, 1.35f) }
                         if (width / span >= 5) drawCircle(ink, 1.8f, point)

@@ -68,9 +68,23 @@ internal fun HybridDrumPatch.articulate(style: HybridVoicing, slot: Int, pairSee
 /** Resolve gestures once, without changing the saved knob values or extending the kick tail. */
 internal fun HybridDrumPatch.performance(velocity: Int): HybridDrumPatch {
     val force = velocity.coerceIn(1, 127) / 127f
+    // Touch affects excitation only. Keep the existing velocity gain and full strike.
+    fun curve(soft: Float, medium: Float, firm: Float): Float = when {
+        velocity <= 32 -> soft
+        velocity <= 64 -> soft + (medium - soft) * ((velocity - 32) / 32f)
+        velocity <= 96 -> medium + (firm - medium) * ((velocity - 64) / 32f)
+        else -> firm + (1f - firm) * ((velocity.coerceAtMost(127) - 96) / 31f)
+    }
+    val texture = when (voice) {
+        DrumVoice.TOM -> curve(.69f, .82f, .94f)
+        DrumVoice.SNARE -> curve(.89f, .94f, .98f)
+        DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT -> curve(.84f, .93f, .98f)
+        DrumVoice.CYMBAL -> curve(.78f, .90f, .96f)
+        else -> 1f
+    }
     fun shape(body: Float, attack: Float, air: Float, tone: Float, time: Float = 1f) =
         copy(bodyMix = bodyMix * body, attackMix = attackMix * attack * (.82f + .18f * force),
-            noiseMix = noiseMix * air, toneHz = toneHz * tone, decayMs = decayMs * time).validated()
+            noiseMix = noiseMix * air * texture, toneHz = toneHz * tone, decayMs = decayMs * time).validated()
     return when (voice) {
         DrumVoice.KICK -> when (stroke) {
             1 -> shape(1.09f, .78f, .79f, .82f).copy(pitchEnvSemis = pitchEnvSemis * .76f)
@@ -85,7 +99,7 @@ internal fun HybridDrumPatch.performance(velocity: Int): HybridDrumPatch {
         DrumVoice.TOM -> when (stroke) {
             2 -> shape(.93f, 1f, .81f, .86f, .67f)
             3 -> shape(1f, .86f, .56f, .82f).copy(combMix = .34f, modalQ = 24f)
-            else -> this
+            else -> copy(noiseMix = noiseMix * texture)
         }
         DrumVoice.RIMSHOT -> when (stroke) {
             1 -> shape(.88f, 1.15f, 1.08f, 1.21f).copy(modalQ = 38f)
@@ -106,7 +120,7 @@ internal fun HybridDrumPatch.performance(velocity: Int): HybridDrumPatch {
             1 -> shape(1.04f, 1.26f, .75f, 1.08f, .90f)
             2 -> shape(.86f, .73f, 1.09f, .93f)
             3 -> shape(1.12f, .94f, 1.12f, 1.09f, 1.13f)
-            else -> this
+            else -> copy(noiseMix = noiseMix * texture)
         }
         else -> this
     }
@@ -135,6 +149,11 @@ internal class TomHeads(p: HybridDrumPatch, rate: Int) {
     }
 }
 
+private val metalDefault = doubleArrayOf(.54, .76, 1.0, 1.32, 1.76)
+private val metalHat = doubleArrayOf(.62, .83, 1.0, 1.23, 1.57)
+private val metalBell = doubleArrayOf(.46, .71, 1.0, 1.39, 1.81)
+private val metalEdge = doubleArrayOf(.51, .79, 1.0, 1.48, 1.93)
+
 /** Rate-independent random contacts plus a slow surface envelope. */
 internal class SurfaceNoise(p: HybridDrumPatch, private val rate: Int, decay: Double) {
     private val rng = FastAudioRng(p.seed.toLong() xor 0x475241494EL)
@@ -149,7 +168,15 @@ internal class SurfaceNoise(p: HybridDrumPatch, private val rate: Int, decay: Do
     private val grain = p.noiseMode == HybridNoiseMode.GRAIN || shaker
     private val center = (p.toneHz * .77).coerceIn(900.0, 8300.0)
     private val bands = if (p.noiseMode == HybridNoiseMode.METAL) {
-        val ratios = doubleArrayOf(.54, .76, 1.0, 1.32, 1.76)
+        val ratios = when (p.voice) {
+            DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT -> metalHat
+            DrumVoice.CYMBAL -> when (p.stroke) {
+                1 -> metalBell
+                2, 3 -> metalEdge
+                else -> metalDefault
+            }
+            else -> metalDefault
+        }
         Array(ratios.size) { i -> ResonantSvf(center * ratios[i], 4.0 + 9.0 * depth, rate) }
     } else emptyArray()
     // The grain contacts excite a small cavity before reaching the patch high-pass.

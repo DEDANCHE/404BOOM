@@ -1,5 +1,6 @@
 #include "AudioEngine.h"
 #include <oboe/Oboe.h>
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <time.h>

@@ -1,5 +1,10 @@
 package com.dedanche.sp404companion.ui.screens
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.border
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.*
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -292,9 +297,30 @@ private fun TrRotaryKnobCell(
 
     val valueFontSize = (knobSize.value * 0.18f).coerceIn(9.5f, 14f).sp
     val labelFontSize = (knobSize.value * 0.155f).coerceIn(9f, 12f).sp
+    var keyboardFocus by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
+            .onPreviewKeyEvent { event ->
+                if (!enabled || isDragging || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val delta = when (event.key) {
+                    Key.DirectionLeft, Key.DirectionDown -> -1f
+                    Key.DirectionRight, Key.DirectionUp -> 1f
+                    else -> return@onPreviewKeyEvent false
+                }
+                val base = if (pendingNorm.isNaN()) modelNorm else pendingNorm
+                val next = (base + delta * (if (event.isShiftPressed) .001f else .01f)).coerceIn(0f, 1f)
+                if (next != base) {
+                    commitBaseline = modelNorm
+                    pendingNorm = next
+                    commitSeq++
+                    currentOnCommit(next)
+                }
+                true
+            }
+            .then(if (keyboardFocus) Modifier.border(1.dp, labelColor) else Modifier)
+            .onFocusChanged { keyboardFocus = it.isFocused }
+            .focusable(enabled = enabled && isDesktopPlatform)
             .pointerInput(activeTab, padIndex, spec.id, spec.label, enabled, dragRangePx) {
                 if (!enabled) return@pointerInput
                 var lastPreviewMs = 0L
@@ -404,18 +430,20 @@ private fun TrRotaryKnobCell(
 
         Spacer(modifier = Modifier.height(if (compact) 0.dp else 1.dp))
 
-        Text(
-            text = spec.label,
-            color = if (enabled) labelColor else labelColor.copy(alpha = 0.42f),
-            fontFamily = FontFamily.SansSerif,
-            fontWeight = FontWeight.Bold,
-            fontSize = labelFontSize,
-            letterSpacing = 0.3.sp,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Clip,
-            textAlign = TextAlign.Center
-        )
+        DesktopTooltip(text = "${spec.label} · $displayText") {
+            Text(
+                text = spec.label,
+                color = if (enabled) labelColor else labelColor.copy(alpha = 0.42f),
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.Bold,
+                fontSize = labelFontSize,
+                letterSpacing = 0.3.sp,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 

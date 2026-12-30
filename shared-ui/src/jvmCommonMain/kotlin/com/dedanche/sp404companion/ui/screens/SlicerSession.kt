@@ -49,6 +49,8 @@ class SlicerSession(val frames: Int) {
         return best
     }
     var saveFailed by mutableStateOf(false)
+    var retryWrite by mutableIntStateOf(0)
+    var writeFailed by mutableStateOf(false)
     var analysing by mutableStateOf(false)
     var dragIndex by mutableIntStateOf(-1)
     var auditionDrag by mutableStateOf(false)
@@ -129,8 +131,9 @@ class SlicerSession(val frames: Int) {
     var reversedPads by mutableStateOf<Set<Int>>(emptySet())
         private set
     data class Edit(val marks: List<Int>, val selected: Int, val reversedPads: Set<Int>,
-                    val order: List<Int>, val tempo: Int, val normalize: Boolean)
-    fun snapshot() = Edit(marks, selected, reversedPads, order, bpm, normalizeSlices)
+                    val order: List<Int>, val tempo: Int, val normalize: Boolean,
+                    val swing: Int, val snapUnit: Int, val triplet: Boolean)
+    fun snapshot() = Edit(marks, selected, reversedPads, order, bpm, normalizeSlices, swing, snapUnit, triplet)
     fun checkpoint(before: List<Int> = marks) {
         if (undo.size >= 48) undo.removeAt(0)
         undo.add(snapshot().copy(marks = before))
@@ -157,6 +160,9 @@ class SlicerSession(val frames: Int) {
         reversedPads = previous.reversedPads
         bpm = previous.tempo
         normalizeSlices = previous.normalize
+        swing = previous.swing
+        snapUnit = previous.snapUnit
+        triplet = previous.triplet
         selected = previous.selected.coerceIn(0, (count - 1).coerceAtLeast(0))
         zoomAnchor = null
         focusRevision++

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### 1.0.3 preview
+
+- HYB varies noise excitation with velocity on snares, toms, hats and cymbals.
+  Metallic patches use separate resonance ratios for hats, bells and edges.
+- Slicer adds half/double tempo and 4/4 length hints, retains grid settings locally,
+  and allows retrying failed writes. High sensitivity admits quieter isolated hits.
+- Zoomed waveform bins share one table of frame boundaries across channels.
+- Windows rotary controls support arrow keys and show full names and values on hover.
+- Android debug artifact renamed to `404BOOM-android-debug-apk`.
+
 - Added eight-roll genre and seed history, attack snapping, close-hit detection and source/slice comparison. Added proxy measurements for the three HYB styles without dedicated recordings.
 - Adjusted Android synthesis concurrency for heat and battery saver, released generated caches under memory pressure and shortened the Oboe queue on negotiated low-latency streams.
 - Handled WASAPI event and buffer-release failures during device changes. Kept the session writer alive after recoverable snapshot errors.
