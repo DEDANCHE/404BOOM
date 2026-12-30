@@ -18,6 +18,9 @@ internal object ChipKitVoicing {
     }
 
     fun prepare(genre: ChipDrumGenre, pads: List<KitPad>, random: Random): List<KitPad> {
+        // The original NTSC kit supplies the reference register programs for
+        // all NES renderer versions. Styled NES kits still receive voicing.
+        if (genre == ChipDrumGenre.NES_NTSC) return pads
         val family = requireNotNull(genre.registerFamily)
         val style = requireNotNull(genre.registerStyle)
         // Conservative blend weights by envelope architecture, not purported capture data.
