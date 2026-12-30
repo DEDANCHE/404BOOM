@@ -1,5 +1,9 @@
 # Calibration VA des kits 8X8 et 9X9
 
+Les 35 styles actuels incluent trois ajouts qui réutilisent des mesures existantes. Electro-Funk prend Electro 808 comme repère. Micro-House reprend House 909 et Afro-Tech s’appuie sur Techno 909 pour les durées, avec une articulation dérivée d’Afrobeats.
+
+Consulter aussi les guides [6X6 et nouveaux genres](calibration-6x6-genres.md) et [SDS-V](sdsv-calibration.md).
+
 Les mesures proviennent de fichiers audio externes. Le moteur Android et Windows utilise uniquement des constantes de synthèse. Elles s'appliquent aux nouvelles générations, aux relances partielles et aux frappes individuelles. Les patches sauvegardés conservent leurs paramètres. Une régénération par graine peut produire un son différent.
 
 ## Presets fixes

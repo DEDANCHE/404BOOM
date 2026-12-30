@@ -396,8 +396,11 @@ object ChipDrumSynth {
 
     fun resolveGenre(genre: ChipDrumGenre, random: Random = Random.Default): ChipDrumGenre {
         if (genre != ChipDrumGenre.ANY) return genre
-        val candidates = ChipDrumGenre.entries.filter { it.registerFamily != null }
-        return candidates[random.nextInt(candidates.size)]
+        return registerGenres[random.nextInt(registerGenres.size)]
+    }
+
+    private val registerGenres by lazy {
+        ChipDrumGenre.entries.filter { it.registerFamily != null }
     }
 
     /**
@@ -406,30 +409,40 @@ object ChipDrumSynth {
     fun render(patch: ChipDrumPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {
         val checked = chipCancellation(checkCancelled)
         checked()
-        if (patch.pokeyProgramVersion != 0) return AtariPokeyKit.render(patch.validated(), velocity, checked)
-        if (patch.dmgApu) return DmgChipKit.render(patch.validated(), velocity, checked)
-        if (patch.megaDrivePsg) return MegaDrivePsgKit.render(patch.validated(), velocity, checked)
-        if (patch.sid6581) return Sid6581Kit.render(patch.validated(), velocity, checked)
+        // Keep each device's native volume quantization. At soft velocities also
+        // reduce the sweep and noise attack on voices that provide those registers.
+        val strike = if (patch.usesRegisterChip && velocity in 1..126) {
+            val soft = (127 - velocity) / 126f
+            patch.copy(
+                pitchSweepSemi = patch.pitchSweepSemi * (1f - .18f * soft),
+                transientPunch = patch.transientPunch * (1f - .32f * soft),
+                noiseMix = if (patch.hasRegisterNoiseBlend) patch.noiseMix * (1f - .22f * soft) else patch.noiseMix
+            )
+        } else patch
+        if (patch.pokeyProgramVersion != 0) return AtariPokeyKit.render(strike.validated(), velocity, checked)
+        if (patch.dmgApu) return DmgChipKit.render(strike.validated(), velocity, checked)
+        if (patch.megaDrivePsg) return MegaDrivePsgKit.render(strike.validated(), velocity, checked)
+        if (patch.sid6581) return Sid6581Kit.render(strike.validated(), velocity, checked)
         if (patch.nesExpansionProfile != NesExpansionProfile.NONE) {
-            return NesChipKit.render(patch.validated(), velocity, checked)
+            return NesChipKit.render(strike.validated(), velocity, checked)
         }
         if (patch.ay38910) {
-            return Ay38910Kit.render(patch.validated(), velocity, checked)
+            return Ay38910Kit.render(strike.validated(), velocity, checked)
         }
         if (patch.huc6280) {
-            return Huc6280Kit.render(patch.validated(), velocity, checked)
+            return Huc6280Kit.render(strike.validated(), velocity, checked)
         }
         if (patch.sid8580) {
-            return Sid8580Kit.render(patch.validated(), velocity, checked)
+            return Sid8580Kit.render(strike.validated(), velocity, checked)
         }
         if (patch.saa1099) {
-            return Saa1099Kit.render(patch.validated(), velocity, checked)
+            return Saa1099Kit.render(strike.validated(), velocity, checked)
         }
         if (patch.amigaPaula) {
-            return AmigaPaulaKit.render(patch.validated(), velocity, checked)
+            return AmigaPaulaKit.render(strike.validated(), velocity, checked)
         }
         if (patch.nesProgramVersion != 0) {
-            return NesChipKit.render(patch.validated(), velocity, checked)
+            return NesChipKit.render(strike.validated(), velocity, checked)
         }
         if (velocity <= 0 || patch.level <= 0f) {
             checked()
@@ -943,8 +956,11 @@ object ChipDrumSynth {
             ChipDrumGenre.ATARI_POKEY_NTSC -> AtariPokeyKit.patches(rootNote, scale, random)
             else -> error("No register engine for ${targetGenre.name}")
         }
-        val pads = RegisterChipKits.applyStyle(targetGenre, rootNote, scale, registerPads, random)
-        return AudioRenderWorkers.mapIndexed(pads) { index, pad ->
+        val styled = RegisterChipKits.applyStyle(targetGenre, rootNote, scale, registerPads, random)
+        val pads = ChipKitVoicing.prepare(targetGenre, styled, random)
+        checked()
+        if (activePadIndices.isEmpty()) return pads
+        return AudioRenderWorkers.mapIndexed(pads, if (activePadIndices.size < 4) 1 else Int.MAX_VALUE) { index, pad ->
             checked()
             if (index in activePadIndices) pad.copy(pcm = render(checkNotNull(pad.chipPatch), checkCancelled = checked))
             else pad

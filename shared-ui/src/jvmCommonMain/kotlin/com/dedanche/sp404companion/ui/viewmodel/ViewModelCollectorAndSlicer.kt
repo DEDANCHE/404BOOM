@@ -655,7 +655,8 @@ fun RandomPadGeneratorViewModel.importAudioSampleImpl(source: PlatformDocumentSo
 data class SlicerExport(
     val bank: Char,
     val stereo: Boolean,
-    val requestUsb: ((UsbSamplerDevice) -> Unit)? = null
+    val requestUsb: ((UsbSamplerDevice) -> Unit)? = null,
+    val zipRate: Int = 48000
 ) {
     val zipFormats = setOf(WavBitFormat.PCM_16BIT)
 }
@@ -694,7 +695,7 @@ fun RandomPadGeneratorViewModel.commitChoppedSampleToCollectorImpl(
     val estBpm = tempo?.toFloat() ?: request.importedEstimatedBpm
     if (export != null && export.requestUsb == null) {
         val plan = runCatching {
-            SampleSlicer.Plan(decoded, name, requireNotNull(markers), reversedPads, order, colorMode, chokeGroup, pitchSemitones, normalizeSlices)
+            SampleSlicer.Plan(decoded, name, requireNotNull(markers), reversedPads, order, colorMode, chokeGroup, pitchSemitones, normalizeSlices, export.zipRate)
         }.getOrElse {
             _state.update { state -> state.copy(statusMessage = "INVALID SLICE GRID") }
             return

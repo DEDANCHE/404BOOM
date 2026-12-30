@@ -265,7 +265,10 @@ internal object DrumReferences {
         FmDrumGenre.UK_GARAGE -> uk_garage[voice]
         FmDrumGenre.DUB_TECHNO -> dub_techno[voice]
         FmDrumGenre.AMAPIANO_LOG -> amapiano_log[voice]
-        FmDrumGenre.IDM_GLITCH, FmDrumGenre.HYPERPOP, FmDrumGenre.FOOTWORK_JUKE -> null
+        // Nearest measured families, retaining the target genre's operator patch.
+        FmDrumGenre.IDM_GLITCH -> efm_minimal[voice]
+        FmDrumGenre.HYPERPOP -> volca_metallic[voice]
+        FmDrumGenre.FOOTWORK_JUKE -> dx_80s_electro[voice]
         FmDrumGenre.ANY -> null
     }
 }

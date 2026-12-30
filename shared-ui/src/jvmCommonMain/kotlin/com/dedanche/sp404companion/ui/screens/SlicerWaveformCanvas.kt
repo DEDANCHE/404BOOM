@@ -206,6 +206,7 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                             fun distance(i: Int) = abs((before[i] - st).toFloat() / sp * size.width - point.x)
                             index = before.indices.minByOrNull { distance(it) }?.takeIf { distance(it) < 24.dp.toPx() } ?: -1
                             draggingMark = index
+                            s.dragIndex = index
                             s.draggingMarker = index >= 0
                         },
                         onDragEnd = {

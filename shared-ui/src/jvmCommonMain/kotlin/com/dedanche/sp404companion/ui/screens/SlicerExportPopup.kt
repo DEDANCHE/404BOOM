@@ -35,6 +35,7 @@ internal fun SlicerExportPopup(
     LaunchedEffect(s) { onStop() }
         PlatformPopupWindow("404BOOM — SLICER EXPORT", { onStop(); s.showExport = false }, 430, 490) {
             var usb by remember { mutableStateOf(false) }
+            var zipRate by remember { mutableIntStateOf(48000) }
             var stereo by remember { mutableStateOf(state.exportStereo && audio?.channels == 2) }
             var cueSlot by remember { mutableIntStateOf((activeSlot - 1).coerceIn(0, (s.count - 1).coerceAtLeast(0))) }
             val safeCueSlot = cueSlot.coerceIn(0, (s.count - 1).coerceAtLeast(0))
@@ -88,7 +89,12 @@ internal fun SlicerExportPopup(
                     }
                 }
                 if (!usb) {
-                    SliceLabel("WAV PCM   /   16 BIT   /   48 kHz", fg, 12, true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        for (rate in listOf(44100, 48000)) {
+                            SliceKey(if (rate == 44100) "16 BIT / 44.1 kHz" else "16 BIT / 48 kHz",
+                                fg, bg, lit = zipRate == rate, modifier = Modifier.weight(1f)) { zipRate = rate }
+                        }
+                    }
                 } else {
                     Text("Direct USB • native 48 kHz. Saves a recovery bank in PADS before transfer. Use empty pads on the SP-404MKII.",
                         color = fg, fontSize = 12.sp)
@@ -127,7 +133,7 @@ internal fun SlicerExportPopup(
                     endCue()
                     s.showExport = false
                     val permission: ((UsbSamplerDevice) -> Unit)? = if (usb) ({ device -> onUsb(device, bank) }) else null
-                    onRender(SlicerExport(bank, stereo, permission))
+                    onRender(SlicerExport(bank, stereo, permission, if (usb) 48000 else zipRate))
                 }
                 SliceKey("CANCEL", fg, bg, modifier = Modifier.fillMaxWidth()) { endCue(); s.showExport = false }
             }

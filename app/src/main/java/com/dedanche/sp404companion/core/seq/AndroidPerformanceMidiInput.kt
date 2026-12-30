@@ -22,7 +22,7 @@ internal class AndroidPerformanceMidiInput(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val lock = Any()
     private val openDevices = mutableMapOf<Int, OpenMidiDevice>()
-    private val openingDeviceIds = mutableSetOf<Int>()
+    private val openingDeviceIds = mutableMapOf<Int, Any>()
     private var started = false
     private var callbackRegistered = false
 
@@ -95,14 +95,24 @@ internal class AndroidPerformanceMidiInput(
     private fun openDeviceIfInput(info: MidiDeviceInfo) {
         val manager = midiManager ?: return
         if (info.outputPortCount <= 0) return
+        val request = Any()
         synchronized(lock) {
-            if (!started || openDevices.containsKey(info.id) || !openingDeviceIds.add(info.id)) return
+            if (!started || info.id in openDevices || info.id in openingDeviceIds) return
+            openingDeviceIds[info.id] = request
+        }
+        // A late callback must not consume a new request for the same device ID.
+        fun finishRequest(): Boolean = synchronized(lock) {
+            openingDeviceIds.remove(info.id, request)
         }
         val label = deviceLabel(info)
-        manager.openDevice(info, { device ->
+        val listener = MidiManager.OnDeviceOpenedListener { device ->
             if (device == null) {
-                synchronized(lock) { openingDeviceIds.remove(info.id) }
-                return@openDevice
+                finishRequest()
+                return@OnDeviceOpenedListener
+            }
+            if (synchronized(lock) { !started || openingDeviceIds[info.id] !== request }) {
+                runCatching { device.close() }
+                return@OnDeviceOpenedListener
             }
             val ports = mutableListOf<MidiOutputPort>()
             val receivers = mutableListOf<MidiReceiver>()
@@ -120,17 +130,17 @@ internal class AndroidPerformanceMidiInput(
                     port.connect(receiver)
                 }
             } catch (_: Throwable) {
-                synchronized(lock) { openingDeviceIds.remove(info.id) }
+                finishRequest()
                 closePortsAndDevice(device, ports, receivers)
-                return@openDevice
+                return@OnDeviceOpenedListener
             }
             if (ports.isEmpty()) {
-                synchronized(lock) { openingDeviceIds.remove(info.id) }
+                finishRequest()
                 runCatching { device.close() }
-                return@openDevice
+                return@OnDeviceOpenedListener
             }
             val shouldClose = synchronized(lock) {
-                val stillOpening = openingDeviceIds.remove(info.id)
+                val stillOpening = openingDeviceIds.remove(info.id, request)
                 if (!started || !stillOpening || openDevices.containsKey(info.id)) {
                     true
                 } else {
@@ -142,7 +152,12 @@ internal class AndroidPerformanceMidiInput(
             if (shouldClose) {
                 closePortsAndDevice(device, ports, receivers)
             }
-        }, mainHandler)
+        }
+        try {
+            manager.openDevice(info, listener, mainHandler)
+        } catch (_: RuntimeException) {
+            finishRequest()
+        }
     }
 
     private fun closeDevice(id: Int) {

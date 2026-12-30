@@ -32,6 +32,7 @@ import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.ui.viewmodel.EngineTab
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
+import com.dedanche.sp404companion.ui.viewmodel.comparePair
 import com.dedanche.sp404companion.ui.viewmodel.cycleMutateIntensity
 import com.dedanche.sp404companion.ui.viewmodel.cycleMutationTarget
 import com.dedanche.sp404companion.ui.viewmodel.isEmptyCollectorSlot
@@ -194,6 +195,7 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                                 )
                                 AsciiRotaryKnobPanel(
                                     state = state,
+                                    original = if (isChip) viewModel.comparePair(state)?.first else null,
                                     haptics = haptics,
                                     isLandscape = true,
                                     bg = bg,
@@ -315,38 +317,42 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                     }
-                    AsciiPadMatrix(
-                        state = state,
-                        fg = primaryGridColor,
-                        bg = bg,
-                        dim = dim,
-                        prismColors = prismColors,
-                        viewModel = viewModel,
-                        enableDragDrop = !isPads && isDesktopPlatform,
-                        onPadDragMove = drag::onMove,
-                        onPadDragEnd = drag::onEnd,
-                        onPadDragCancel = drag::onCancel,
-                        onOpenPadActions = onOpenPadActions,
-                        onOpenPadTweak = onOpenPadTweak,
-                        modifier = Modifier.weight(1f).fillMaxWidth()
-                    )
-
-                    if (!isDesktopPlatform && !isPads) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        AsciiRotaryKnobPanel(
+                    // Keep the footer anchored. On CHP, leave unused height below the knobs.
+                    Column(Modifier.weight(1f).fillMaxWidth()) {
+                        AsciiPadMatrix(
                             state = state,
-                            haptics = haptics,
-                            isLandscape = false,
-                            bg = bg,
                             fg = primaryGridColor,
-                            onSetKnob = { specId, value ->
-                                viewModel.setSelectedPadKnob(specId, value)
-                            },
-                            onLivePreview = { specId, value ->
-                                viewModel.setSelectedPadKnob(specId, value, playPreview = true, persist = false)
-                            },
-                            modifier = Modifier.heightIn(max = 180.dp)
+                            bg = bg,
+                            dim = dim,
+                            prismColors = prismColors,
+                            viewModel = viewModel,
+                            enableDragDrop = !isPads && isDesktopPlatform,
+                            onPadDragMove = drag::onMove,
+                            onPadDragEnd = drag::onEnd,
+                            onPadDragCancel = drag::onCancel,
+                            onOpenPadActions = onOpenPadActions,
+                            onOpenPadTweak = onOpenPadTweak,
+                            modifier = Modifier.weight(1f, fill = !isChip).fillMaxWidth()
                         )
+
+                        if (!isDesktopPlatform && !isPads) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            AsciiRotaryKnobPanel(
+                                state = state,
+                                original = if (isChip) viewModel.comparePair(state)?.first else null,
+                                haptics = haptics,
+                                isLandscape = false,
+                                bg = bg,
+                                fg = primaryGridColor,
+                                onSetKnob = { specId, value ->
+                                    viewModel.setSelectedPadKnob(specId, value)
+                                },
+                                onLivePreview = { specId, value ->
+                                    viewModel.setSelectedPadKnob(specId, value, playPreview = true, persist = false)
+                                },
+                                modifier = if (isChip) Modifier.height(180.dp) else Modifier.heightIn(max = 180.dp)
+                            )
+                        }
                     }
                     if (!isPads && isDesktopPlatform) {
                         Spacer(modifier = Modifier.height(4.dp))

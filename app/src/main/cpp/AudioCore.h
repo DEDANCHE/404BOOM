@@ -67,6 +67,12 @@ class Mixer {
             if(s)s->refs.fetch_sub(1,std::memory_order_release);
             return false;
         }
+        // A dropped strike must not choke a sounding hat.
+        if(activeVoices==slotMask && activeTails==slotMask) {
+            s->refs.fetch_sub(1,std::memory_order_release);
+            overflow.fetch_add(1,std::memory_order_relaxed);
+            return false;
+        }
         if(group>0) for(auto& v:voices)if(v.sample && v.group==group) {
             const int chokeFrames=(v.sample->hat==1 && s->hat>=2) ?
                 (s->hat==3 ? rate*8/1000 : rate*18/1000) : fadeLength;
@@ -85,14 +91,14 @@ class Mixer {
                 if(retA!=retB) return retA;
                 const float remA = 1.0f - static_cast<float>(std::min(a.pos, a.sample->pcm.size())) / static_cast<float>(std::max<size_t>(1, a.sample->pcm.size()));
                 const float remB = 1.0f - static_cast<float>(std::min(b.pos, b.sample->pcm.size())) / static_cast<float>(std::max<size_t>(1, b.sample->pcm.size()));
-                const float av = a.gain * remA;
-                const float bv = b.gain * remB;
+                const auto remainingGain=[](const Voice& v) {
+                    return std::abs(v.gain)*(v.fade>0 ? static_cast<float>(v.fade)/std::max(1,v.fadeSpan) : 1.f);
+                };
+                const float av = remainingGain(a) * remA;
+                const float bv = remainingGain(b) * remB;
                 return av==bv?a.born<b.born:av<bv;
             });
             const uint32_t freeTails=slotMask & ~activeTails;
-            if(!freeTails) { // Under extreme overload, skip the new event instead of cutting a retiring waveform.
-                s->refs.fetch_sub(1,std::memory_order_release);overflow.fetch_add(1,std::memory_order_relaxed);return false;
-            }
             const unsigned index=firstSetBit(freeTails);
             auto& tail=tails[index];
             tail=*chosen;
@@ -381,10 +387,11 @@ public:
             pending[at]=c;
         }
         // The callback clock keeps running while silent, including the vibraphone motor's phase.
-        if(pendingCount==0 && !activeVoices && !activeTails &&
+        if((pendingCount==0 || pending[0].frame>=frame+count) && !activeVoices && !activeTails &&
            macroFilter.mode==0 && macroFilter.activeMode==0 && macroFilterRight.activeMode==0) {
             // Match the per-sample release, including the float fixed point near unity.
             const auto recover=[count](float gain,float speed) {
+                if(gain==1.f) return gain;
                 for(int i=0;i<count;i++) {
                     const float next=gain+(1.f-gain)*speed;
                     if(next==gain)break;

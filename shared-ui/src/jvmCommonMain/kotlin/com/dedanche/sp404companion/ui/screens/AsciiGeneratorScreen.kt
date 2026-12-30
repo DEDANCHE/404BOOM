@@ -121,7 +121,8 @@ fun AsciiGeneratorScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val slicing = state.activeTab == EngineTab.SLICER_TAB_ID
-    val studio = remember(state.importedSampleAudio?.pcmData) {
+    val studio = remember(state.importedSampleAudio?.pcmData, state.importedSampleAudio?.sourceCuts,
+        state.importedSampleAudio?.totalFrames, state.importedSampleAudio?.sampleRate) {
         SlicerSession(state.importedSampleAudio?.totalFrames ?: 0).apply {
             state.importedSampleAudio?.sourceCuts?.takeIf { it.isNotEmpty() }?.let { marks = it }
             bpm = state.importedEstimatedBpm?.toInt()?.coerceIn(30, 300) ?: 120

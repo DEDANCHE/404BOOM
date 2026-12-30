@@ -260,6 +260,46 @@ fun AsciiGenrePickerModal(
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
+            val lastSeed = when (state.activeTab) {
+                0 -> state.drumSeedHex
+                1 -> state.sub808SeedHex
+                2 -> state.fmSeedHex
+                3 -> state.modalSeedHex
+                4 -> state.chipSeedHex
+                5 -> state.additiveSeedHex
+                7 -> state.percSeedHex
+                12 -> state.membraneSeedHex
+                17 -> state.africanPercSeedHex
+                18 -> state.asianPercSeedHex
+                MalletBarSynth.TAB -> state.malletSeedHex
+                else -> null
+            }
+            if (lastSeed != null && !inSubmenu) {
+                var seedText by remember(state.activeTab, lastSeed) { mutableStateOf(lastSeed.take(4)) }
+                val seedValue = seedText.toIntOrNull(16)?.takeIf { seedText.length == 4 && it in 0..65535 }
+                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("SEED #", color = dim, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                    BasicTextField(
+                        value = seedText,
+                        onValueChange = { input ->
+                            seedText = input.uppercase().filter { it in '0'..'9' || it in 'A'..'F' }.take(4)
+                        },
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(color = fg, fontFamily = FontFamily.Monospace, fontSize = 13.sp),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(accent),
+                        modifier = Modifier.weight(1f).border(1.dp, dim).padding(7.dp)
+                    )
+                    val enabled = seedValue != null && !state.isExporting
+                    Text("ROLL CURRENT",
+                        color = if (enabled) accent else dim, fontSize = 11.sp, maxLines = 1,
+                        modifier = Modifier.weight(2f).border(1.dp, dim).clickable(enabled = enabled) {
+                            viewModel.rollActiveKitImpl(explicitSeed = seedValue ?: return@clickable)
+                            onDismiss()
+                        }.padding(7.dp))
+                }
+            }
             if (state.isChipTab) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),

@@ -266,12 +266,14 @@ internal class Sp404UsbTransport(
             }
             val reply = awaitFileStatusChecked(session, label, timeoutMs = 5000L)
             if (reply.result != expectedBatchBytes) {
+                // An acknowledged short write is fatal, but replies are still aligned
+                // so the caller may close and remove its unpublished staging file.
                 val detail = if (reply.result < 0) {
                     Sp404UsbProtocol.errnoMessage(reply.extra)
                 } else {
                     "accepted ${reply.result} of $expectedBatchBytes bytes"
                 }
-                throw IllegalStateException("$label failed ($detail)")
+                throw IllegalStateException("$label failed at byte ${offset - expectedBatchBytes} of ${data.size} ($detail)")
             }
         }
     }

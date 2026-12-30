@@ -29,7 +29,7 @@ Open **MIDI · A/B** in the pad tweak panel on Android or Windows. Scroll the to
 
 - Choose P1–P4 to recall a local controller profile. The default mapping plays notes 36–51 on channels 1–10 on the current grid. **LEARN NOTE** accepts any MIDI note and channel. Select a knob label and move a CC to bind it to that pad in that bank. A learned CC overrides its default. Incoming notes are never echoed to MIDI OUT.
 - Select SOFT, LINEAR, FIRM or HARD to change the velocity response. **CC4 HAT** reserves CC4 for the pedal while enabled. Position 0 lets the open hat decay naturally and 127 closes it in 8 ms. Polyphonic pressure damps the addressed plate. Channel pressure targets the last cymbal or open hat on that channel. Pressure below 16 is ignored.
-- Edit a pad, open **A/B LAB** and press A or B. **MATCH** reduces the louder side using the strongest 80 ms of each recording. **BLIND** randomly assigns X and Y. Use **REVEAL** after choosing a side. Start a groove to hear the selected take at the next pattern step. Closing the dialog restores normal playback. The comparison never replaces the kit or changes an export.
+- Edit a pad, open **A/B LAB** and press A or B. **MATCH** reduces the louder side using the strongest 80 ms of each recording. **BLIND** randomly assigns X and Y. Use **REVEAL** after choosing a side. Closing the dialog restores normal playback. The comparison never replaces the kit or changes an export.
 
 New HYB rolls share shell and plate characteristics across related instruments. Boom Bap keeps a short main kick, dry snare and quieter ghost, with longer tom and cymbal decays. The generated settings are saved in the patch. No reference WAVs are bundled.
 
@@ -37,8 +37,8 @@ New HYB rolls share shell and plate characteristics across related instruments. 
 
 | Group | Tabs |
 | --- | --- |
-| `[ENG1]` | `[VA]` virtual analog drums (including hardware-calibrated `8X8` & `9X9` profiles with SHATTA on `8X8`), `[FM]` FM percussion, **`[HYB]` 3-layer hybrid drum synth** (VA / Modal-Comb body, FM 2-op / HP click attack, resonant multimode noise SVF), `[ADD]` additive synthesis, `[808]` tuned sub-bass, `[CHP]` chiptune percussion |
-| `[ENG2]` | `[PRC]` membrane percussion (12 genres, 12/12 calibrated), `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled idiophones (Marimba, Xylophone, Balafon, Celesta, Kalimba, Music Box, Vibraphone — grouped by instrument), `[OLD]` thirteen vintage machines rendered by synthesis (including Roland TR-606 Drumatix) |
+| `[ENG1]` | `[VA]` virtual analog drums (`8X8`, `9X9`, `SDS` and `6X6`), `[FM]` FM percussion, **`[HYB]` 3-layer hybrid drum synth** (VA / Modal-Comb body, FM 2-op / HP click attack, resonant multimode noise SVF), `[ADD]` additive synthesis, `[808]` tuned sub-bass, `[CHP]` chiptune percussion |
+| `[ENG2]` | `[PRC]` membrane percussion (12 genres, 12/12 calibrated), `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled idiophones (Marimba, Xylophone, Balafon, Celesta, Kalimba, Music Box, Vibraphone — grouped by instrument), `[OLD]` twelve vintage machines rendered by synthesis |
 | `[ENG3]` | Dedicated 16-pad instrument banks listed below |
 
 | Bank | Pads |
@@ -53,12 +53,13 @@ The five banks draw from the cross-engine `ANY` pool. `[CB]` includes synthesize
 
 ### Genre selection
 
-- `[VA]`, `[HYB]` and `[FM]` offer 64 genre selections across four groups of 16. The fixed factory and short presets are separate. `ANY` draws from the same genres shown in each engine's menu, with both machines in the VA pool.
-  - `[VA] 8X8` includes UK Drill, Lo-Fi, Neo-Soul and Synthwave.
-  - `[VA] 9X9` includes Reggaeton, Hardgroove, Trance and Breaks.
-  - `[HYB]` includes Neo-Soul and Big Beat.
-  - `[FM]` includes New Jack Swing, UK Garage, Dub Techno and Amapiano. The Amapiano groove plays tuned log drums on pads 9 and 10.
-- `[ADD]` and `[PRC]` each offer 12 curated genres. `[808]` exposes 16 curated genres (including `ACID_303`, `DETROIT_REESE`, `ELECTRO_808`, `TECHNO_RUMBLE`, `UK_GARAGE`). `[CHP]` exposes 15 hardware families × 8 curated styles = 120 genres (including `SID 8580 PAL`, `SAA1099`, and `Amiga Paula 8-Bit`).
+- `[VA]`, `[HYB]` and `[FM]` offer 35 VA styles across 8X8 and 9X9, 19 HYB genres and 19 FM genres. The fixed factory and short presets are separate. VA `ANY` draws from 8X8 and 9X9. Select SDS or 6X6 directly.
+  - `[VA] 8X8` includes UK Drill, Lo-Fi, Neo-Soul, Synthwave and Electro-Funk.
+  - `[VA] 9X9` includes Reggaeton, Hardgroove, Trance, Breaks, Micro-House and Afro-Tech.
+  - `[VA] 6X6` offers TR-606 Classic, Acid, Electro and Industrial. The eight controls are Pitch, Decay, Tone, Accent, Snappy, Attack, Punch and Damp.
+  - `[HYB]` includes Neo-Soul, Big Beat, Baile Funk, Shatta / Bouyon and Pluggnb / Rage.
+  - `[FM]` includes New Jack Swing, UK Garage, Dub Techno, Amapiano, IDM / Glitch, Hyperpop and Footwork / Juke.
+- `[ADD]` and `[PRC]` each offer 12 curated genres. `[808]` exposes 19 curated genres (including `ACID_303`, `DETROIT_REESE`, `ELECTRO_808`, `TECHNO_RUMBLE`, `UK_GARAGE`). `[CHP]` exposes 15 hardware families × 8 curated styles = 120 genres (including `SID 8580 PAL`, `SAA1099`, and `Amiga Paula 8-Bit`).
 - `[LAT]`, `[AFR]` and `[ASI]` keep their **complete** genre lists with specialized 16-pad labels and voicings across all pads (preserving every acoustic reference match). Their `ANY` pools include every concrete style.
 - Each acoustic genre applies an explicit profile over the renderer inputs—decay, drive, tone/cutoff, resonance, cavity/barrel response, pitch behavior and genre-specific excitation—before a bounded per-roll variation is applied.
 - `[MLT]` remains grouped by instrument, while `[CHP]`, `[OLD]` and `[ENG3]` keep their established catalogs.
@@ -66,9 +67,20 @@ The five banks draw from the cross-engine `ANY` pool. `[CB]` includes synthesize
 
 ## Slicer Studio [SLICER]
 
-Open **`[SLICER]`** to import an audio file (mono or stereo), place or drag slice markers on the waveform, audition slices across 16 square pads with waveform thumbnails, toggle per-pad reverse, save/restore sessions, and export sliced banks as 16-bit 48 kHz WAV ZIP archives (or send them directly to the SP-404MKII over USB on Android).
+On Android, open **[SLICER]**. On Windows, open **Slicer Studio**. Import a mono or stereo file or start with the demo loop.
+
+1. Choose an equal grid or use **MULTI** to detect attacks across frequency bands. Increase **SENS** for quieter hits.
+2. Zoom with a pinch or the mouse wheel. Drag a marker, then use **IN −1/+1** or **OUT −1/+1** to move an edge by one source frame. **SCRUB** plays short excerpts of the source as you drag.
+3. Audition the 16 square pads. **TRIM** removes outer silence. **SORT** reorders pads by estimated family and energy. An ≈ marker suggests a similar slice. Review it by ear before changing the layout.
+4. Choose **NORMALIZE EACH** or **KEEP SOURCE**. Export a **16-bit PCM WAV ZIP** at **48 kHz** (default) or **44.1 kHz**. Direct USB transfer to the SP-404MKII is available on Android at 48 kHz. On Windows, extract the ZIP to the SD card’s `IMPORT` folder.
+
+The app saves edit decisions locally. Reimport the same decoded audio to restore them. Keep the original file. To transfer edits, open the same source on the other device, copy the contents of `SLICES.csv` from the ZIP and use **PASTE CSV**. Frame numbers always refer to the 48 kHz source, even for a 44.1 kHz ZIP.
+
+See the [French editing guide](docs/generation-and-slicer.md) and [6X6 and genre calibration notes](docs/calibration-6x6-genres.md).
 
 ## Real-time sculpting & 8-knob panel
+
+**MUTATE** offers **SUBTLE**, **MUSICAL** and **WILD**. Choose **ALL** for a full mutation or select a specific target. Only WILD allows articulation changes during a full mutation, where supported. OLD factory banks remain fixed.
 
 - **8 contextual controls per voice**: Android displays 8 TR-style rotary knobs below the 4×4 pad grid; Desktop displays 8 flat sliders beside the grid. Every synthesis engine (including `[OLD]`) exposes its 8 most musical sculpting parameters.
 - **1-line Android quick bar**: `[TWK]`, `A/B` (`A*` when comparing original), `UNDO`, `REROLL`, and `MUTATE` sit on one compact row above the pad grid.
@@ -120,9 +132,9 @@ The Gradle build contains seven modules:
 | `:core:audio-dsp` | Pure JVM synthesis engines (`VA`, `808`, `FM`, `HYB`, `ADD`, `CHP`, `LAT`, `PRC`, `AFR`, `ASI`, `MLT`, `OLD`), DSP primitives, `KitShaper`, and `SynthKnobBank` |
 | `:core:storage` | Pure JVM persistence, `PadPatchStorage`, `KitShareCodec`, and Preset Vault models |
 | `:core:trxs` | Pure JVM Roland TR-6S / TR-8S (`.t6k` / `.t8k`) codecs |
-| `:core:sequencer` | Pure JVM pattern model, MIDI codec, and Roland pattern BIN codec |
+| `:core:live-audio` | Native audio bridge, pad preview and MIDI performance input |
 
-Compose screens and ViewModel responsibilities are split into focused files, including `AsciiGeneratorWorkspace`, `ViewModelPadEditing`, sequencer pattern tools and dedicated session/generation/export coordinators.
+Compose screens and ViewModel responsibilities are split into focused files, including `AsciiGeneratorWorkspace`, `ViewModelPadEditing`, Slicer tools and dedicated session/generation/export coordinators.
 
 ## Credits
 
@@ -136,14 +148,13 @@ Copyright © 2026 DEDANCHE.
 
 ### `[OLD]` Vintage Drums
 
-`[OLD]` supplies sounds to the five `[ENG3]` banks. Tap **[MACHINE]** to choose one of **thirteen synthesized drum machines** (all voice and pad names omit the `SYNTH` prefix):
+`[OLD]` supplies sounds to the five `[ENG3]` banks. Tap **[MACHINE]** to choose one of **twelve synthesized drum machines** (all voice and pad names omit the `SYNTH` prefix):
 
 - **DMX SYNTH** — the DMX kit rendered by pure synthesis (no samples). Each voice model was fitted only to the bundled DMX voice at its playback clock by `tools/audio/calibrate_old_synth.py`, then written to a virtual 8-bit companded EPROM and played through the DMX clock and DAC stage. `PIT` changes the playback clock like the DMX.
 - **LM2 SYNTH** — 16-pad LM2 kit rendered by pure synthesis and calibrated only on the bundled LM-2 capture/ROM resources.
 - **DRUMTRAKS SYNTH** — the 16-pad Drumtraks kit rendered by pure synthesis, calibrated only on the bundled Drumtraks EPROM bank.
 - **DRUMULATOR SYNTH** — pure-synthesis variants of all six bundled Drumulator kits, calibrated only on the corresponding Drumulator preset resources.
 - **SP-12 SYNTH** — Kit A and Kit B rendered by pure synthesis. Both kits use models fitted only to the bundled SP-12 ROM slices and reproduced through a virtual 12-bit SP-12 DAC.
-- **TR-606** — 16-pad pure-synthesis Roland TR-606 Drumatix (1981) kit with bridged-T analog kick/snare/toms and 6-oscillator metallic cymbals/hats.
 - **505 SYNTH** — 16-pad pure-synthesis 505 kit calibrated only on the bundled 25 kHz TR-505 voices.
 - **626 SYNTH** — Kit A and Kit B rendered by pure synthesis, calibrated only on the bundled 25 kHz TR-626 WAV voices.
 - **707 SYNTH** — 16-pad pure-synthesis TR-707 kit calibrated at 25 kHz clean float (no 8-bit tail noise floor).
@@ -187,13 +198,13 @@ See the [CHP implementation roadmap](docs/CHP-roadmap.md) for the shipped NES/Fa
 - **Layer 3 — Noise / Texture**: rate-invariant `WHITE`, `PINK`, `BROWN`, or `LFSR` chip noise routed through a resonant multimode SVF (`LP` / `BP` / `HP`).
 - **Output color**: continuous sub-protected SP-1200-style clock reduction & tape warmth drive, plus a 24 ms half-cosine fade-out on every render.
 
-16 concrete genres + `ANY`: `NY Boom Bap`, `SP-1200 Grime`, `Dusty Lo-Fi`, `Jazz Hop`, `UK Garage / 2-Step`, `Jungle / Breakbeat`, `Dub Techno`, `Industrial / EBM`, `Electro / Detroit`, `IDM / Glitch`, `Amapiano / Shatta`, `Trap / Phonk`, `Hoodtrap / Jersey`, `UK / NY Drill`, `Neo-Soul / R&B`, and `Big Beat`. Each pad exposes 8 voice-contextual knobs (`PITCH`, `DECAY`, `TONE` + 5 best params per family) and 4 quick-cycle pills in `[TWK]` (`[BODY]`, `[ATK]`, `[NOISE]`, `[FLT]`). `[HYB]` accepts only HYB kits. MDL vault entries, share codes and mixed MDL/HYB banks are unsupported.
+Choose from 19 genres or use `ANY`. The genres are `NY Boom Bap`, `SP-1200 Grime`, `Dusty Lo-Fi`, `Jazz Hop`, `UK Garage / 2-Step`, `Jungle / Breakbeat`, `Dub Techno`, `Industrial / EBM`, `Electro / Detroit`, `IDM / Glitch`, `Amapiano / Shatta`, `Trap / Phonk`, `Hoodtrap / Jersey`, `UK / NY Drill`, `Neo-Soul / R&B`, `Big Beat`, `Baile Funk / Carioca`, `Shatta / Bouyon` and `Pluggnb / Rage`. Each pad exposes 8 voice-contextual knobs (`PITCH`, `DECAY`, `TONE` + 5 best params per family) and 4 quick-cycle pills in `[TWK]` (`[BODY]`, `[ATK]`, `[NOISE]`, `[FLT]`). `[HYB]` accepts only HYB kits. MDL vault entries, share codes and mixed MDL/HYB banks are unsupported.
 
 HYB uses the current BPM override when rolling a kit or a single pad. Otherwise each style uses its suggested tempo. The generator stores the resulting envelope times and sound profile in each patch. Changing the playback tempo leaves existing pads untouched. Roll again to use the new timing, or lock the sounds you want to keep.
 
 The ghost snare on pad 11 receives a 5–8 dB trim relative to the main snare's nominal gain, applied after level matching. The measured difference varies with the transient, drive and velocity. Open hats and cymbals use six inharmonic resonators. Claps combine staggered bursts with a second filtered strike. The GRIT control blends separate midrange and high-frequency saturation while the low band bypasses this stage.
 
-New rolls use the revised tuning and style settings (including 1,183-WAV calibrated NY Boom Bap voicing and refined per-genre articulation across all 15 other `[HYB]` styles). A seed alone may produce different results across versions. Use a HYB snapshot or WAV export to retain a specific performance.
+New rolls use the revised tuning and style settings (including 1,183-WAV calibrated NY Boom Bap voicing and refined per-genre articulation across the other 18 `[HYB]` styles). A seed alone may produce different results across versions. Use a HYB snapshot or WAV export to retain a specific performance.
 
 ### Caribbean & Engine Notes
 - `[HYB]`, `[PRC]`, `[LAT]`, `[AFR]`, `[VA]`, `[FM]`, `[ADD]`, and `[808]` include Shatta (99–110 BPM), Bèlè (100 BPM), and Gwo Ka (110 BPM) procedural kits and grooves (`[PRC]`, `[LAT]`, and `[AFR]` expose Bèlè/Gwo Ka in the active genre picker; `[HYB]` exposes `Amapiano / Shatta`).

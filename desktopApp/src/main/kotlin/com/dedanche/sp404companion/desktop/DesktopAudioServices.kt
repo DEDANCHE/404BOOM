@@ -66,7 +66,6 @@ import javax.sound.midi.MidiDevice
 import javax.sound.midi.MidiMessage
 import javax.sound.midi.MidiSystem
 import javax.sound.midi.Receiver
-import javax.sound.midi.Sequencer
 import javax.sound.midi.ShortMessage
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem

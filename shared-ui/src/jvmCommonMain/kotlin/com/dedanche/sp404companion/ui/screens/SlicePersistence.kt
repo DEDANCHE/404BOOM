@@ -14,14 +14,19 @@ internal fun RememberSliceEdits(s: SlicerSession, audio: DecodedAudio?) {
     val root = sliceStorageDirectory()
     LaunchedEffect(s, root, audio) {
         val initial = s.snapshot()
-        val initialTempo = s.bpm
         val file = withContext(Dispatchers.Default) {
             val checksum = CRC32()
-            for (i in audio.pcmData.indices) {
-                if (i % 8192 == 0) ensureActive()
-                val value = audio.pcmData[i].toInt()
-                checksum.update(value)
-                checksum.update(value ushr 8)
+            // Feed little-endian PCM in blocks, preserving existing session keys.
+            val bytes = ByteArray(16384)
+            for (start in audio.pcmData.indices step (bytes.size / 2)) {
+                ensureActive()
+                val count = minOf(bytes.size / 2, audio.pcmData.size - start)
+                for (i in 0 until count) {
+                    val value = audio.pcmData[start + i].toInt()
+                    bytes[2 * i] = value.toByte()
+                    bytes[2 * i + 1] = (value ushr 8).toByte()
+                }
+                checksum.update(bytes, 0, count * 2)
             }
             File(File(root, "slicer"), "${audio.channels}-${audio.totalFrames}-${checksum.value}.csv")
         }
@@ -34,19 +39,28 @@ internal fun RememberSliceEdits(s: SlicerSession, audio: DecodedAudio?) {
             }
         }.getOrElse {
             s.saveFailed = true
-            null
+            return@LaunchedEffect
         }
-        if (csv != null && s.snapshot() == initial && s.bpm == initialTempo && !s.draggingMarker && !s.analysing) {
-            runCatching { s.importCuts(csv, audio.sampleRate) }.onFailure {
+        if (csv != null) {
+            snapshotFlow { !s.draggingMarker && !s.analysing }.first { it }
+            val unchanged = s.snapshot() == initial.copy(selected = s.selected)
+            runCatching { s.importCuts(csv, audio.sampleRate, applyCuts = unchanged) }.onFailure {
+                // Never replace an unreadable session with the default grid.
                 s.saveFailed = true
+                return@LaunchedEffect
             }
         }
+        var lastSaved = csv
         snapshotFlow {
             if (s.draggingMarker || s.count == 0 || s.marks.zipWithNext().any { (a,b) -> b-a < 64 } ||
                 s.order.take(s.count).sorted() != (0 until s.count).toList()) null else
                 SampleSlicer.Plan(audio, "EDIT", s.marks, s.reversedPads, s.order.take(s.count),
                     MasterColorMode.CLEAN, 1, 0f, s.normalizeSlices).markersCsv(s.bpm)
         }.filterNotNull().conflate().collect { value ->
+            if (value == lastSaved) {
+                s.saveFailed = false
+                return@collect
+            }
             val saved = withContext(Dispatchers.IO) {
                 runCatching {
                     val dir = requireNotNull(file.parentFile)
@@ -61,6 +75,7 @@ internal fun RememberSliceEdits(s: SlicerSession, audio: DecodedAudio?) {
                     }
                 }.isSuccess
             }
+            if (saved) lastSaved = value
             s.saveFailed = !saved
         }
     }

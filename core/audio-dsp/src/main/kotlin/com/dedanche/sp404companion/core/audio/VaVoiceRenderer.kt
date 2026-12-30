@@ -38,8 +38,7 @@ object VaVoiceRenderer {
         val checked = vaCancellation(checkCancelled)
         checked()
         if (patch.rhythmModel == VaRhythmModel.TR606) {
-            val full = renderTr606Float(patch, velocity, checked)
-            return if (full.size <= frames) full else full.copyOf(frames)
+            return renderTr606Float(patch, velocity, checked, frames)
         }
         return OfflineFloatAdmission.run {
             FloatRenderCapture.captureNative {
@@ -51,9 +50,10 @@ object VaVoiceRenderer {
     private fun renderTr606Float(
         patch: DrumPatch,
         velocity: Int,
-        checkCancelled: () -> Unit
+        checkCancelled: () -> Unit,
+        frameLimit: Int = Int.MAX_VALUE
     ): FloatArray {
-        val voiceId = Math.floorMod(patch.seed - 60600, Tr606Hardware.VOICE_COUNT)
+        val voiceId = Tr606Hardware.voiceIndex(patch.seed)
         val info = requireNotNull(Tr606Hardware.info(Tr606Hardware.FIRST_ID + voiceId))
         val pitchSemis = if (info.nominalHz > 0f && patch.pitchHz > 0f) {
             (12.0 * ln((patch.pitchHz / info.nominalHz).toDouble()) / ln(2.0)).toFloat().coerceIn(-12f, 12f)
@@ -71,14 +71,21 @@ object VaVoiceRenderer {
             characterB = (patch.noise * 1.15f).coerceIn(0f, 1f),
             seed = patch.seed
         )
-        val audio = Tr606Hardware.render(voiceId, vPatch, SAMPLE_RATE, checkCancelled)
-        if (patch.toneHz.isFinite() && patch.toneHz in 120f..14000f) {
+        val raw = Tr606Hardware.render(voiceId, vPatch, SAMPLE_RATE, checkCancelled,
+            attackMs = patch.attackMs, punch = patch.transientPunch, damping = patch.bellDamping)
+        // Keep full-voice headroom but only filter the attack requested by the preview.
+        val audio = if (frameLimit < raw.size) OfflineFloatAdmission.copy(raw, frameLimit) else raw
+        // Crossfade to the unfiltered circuit over the upper part of the tone control.
+        if (patch.toneHz.isFinite() && patch.toneHz < 18000f) {
+            val wet = ((18000f - patch.toneHz) / 4000f).coerceIn(0f, 1f)
             val cutoff = patch.toneHz.toDouble().coerceIn(120.0, SAMPLE_RATE * 0.44)
             val alpha = (1.0 - exp(-TWO_PI * cutoff / SAMPLE_RATE)).toFloat()
             var lp = 0f
             for (i in audio.indices) {
-                lp += alpha * (audio[i] - lp)
-                audio[i] = lp
+                if ((i and 4095) == 0) checkCancelled()
+                val dry = audio[i]
+                lp += alpha * (dry - lp)
+                audio[i] = if (wet == 1f) lp else dry + wet * (lp - dry)
             }
         }
         VintageDacDsp.applyVelocityInPlace(audio, SAMPLE_RATE, velocity)

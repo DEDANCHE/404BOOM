@@ -49,7 +49,7 @@ internal fun SliceFeature.closeTo(other: SliceFeature): Boolean =
         abs(bass - other.bass) < .035 && abs(air - other.air) < .035 &&
         signature.indices.sumOf { abs(signature[it] - other.signature[it]) } < .14
 
-internal fun SlicerSession.importCuts(csv: String, rate: Int) {
+internal fun SlicerSession.importCuts(csv: String, rate: Int, applyCuts: Boolean = true) {
     require(csv.length <= 8192)
     val lines = csv.trim().removePrefix("\uFEFF").lines()
     require(lines.size in 2..17 && lines.first().startsWith("pad,source_slice,start_frame,end_frame_exclusive,"))
@@ -66,9 +66,11 @@ internal fun SlicerSession.importCuts(csv: String, rate: Int) {
     val tempo = rows.map { it[6].toInt() }.distinct().single()
     require(tempo in 30..300)
     val normalize = rows.map { it[7].toBooleanStrict() }.distinct().single()
+    if (!applyCuts) return
     val backwards = bySource.indices.filter { bySource[it][5].toBoolean() }.toSet()
     val slots = rows.sortedBy { it[0].toInt() }.map { it[1].toInt()-1 } + (rows.size until 16)
-    edit(edges, directions = backwards, nextOrder = slots)
+    if (!edit(edges, directions = backwards, nextOrder = slots) &&
+        (bpm != tempo || normalizeSlices != normalize)) checkpoint()
     bpm = tempo
     normalizeSlices = normalize
     selected = slots.first()
@@ -85,6 +87,22 @@ internal fun SliceTools(s: SlicerSession, audio: DecodedAudio?, ready: Boolean, 
     val scope = rememberCoroutineScope()
     if (s.saveFailed) SliceLabel("LOCAL SAVE FAILED", ink, 10, true)
     if (s.draggingMarker) return
+    SliceKey(if (s.auditionDrag) "SCRUB ON" else "SCRUB OFF", ink, bg, ready, s.auditionDrag,
+        Modifier.fillMaxWidth()) { s.auditionDrag = !s.auditionDrag }
+    if (s.zoom > 1 || s.locating) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            for (edge in 0..1) for (delta in listOf(-1, 1)) {
+                val index = s.selected + edge
+                val at = s.marks[index]
+                val lo = if (index == 0) 0 else s.marks[index - 1] + 64
+                val hi = if (index == s.count) s.frames else s.marks[index + 1] - 64
+                val name = if (edge == 0) "IN" else "OUT"
+                SliceKey(name + if (delta < 0) "−1" else "+1", ink, bg, ready && at + delta in lo..hi,
+                    modifier = Modifier.weight(1f)) { stop(); s.nudge(index, delta) }
+            }
+        }
+        SliceLabel("FR  ${s.marks[s.selected]} — ${s.marks[s.selected+1]}", ink, 10)
+    }
     val region = s.marks
     val reverse = s.reversedPads
     var measured by remember(audio, region, reverse) { mutableStateOf<List<SliceFeature>?>(null) }

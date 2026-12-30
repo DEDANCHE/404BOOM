@@ -73,6 +73,24 @@ object SynthKnobBank {
 
     private fun vaKnobs(p: DrumPatch): List<SynthKnobSpec> {
         if (p.rhythmModel == VaRhythmModel.SDSV) return sdsVKnobs(p)
+        if (p.rhythmModel == VaRhythmModel.TR606) {
+            val id = Tr606Hardware.FIRST_ID + Tr606Hardware.voiceIndex(p.seed)
+            val info = requireNotNull(Tr606Hardware.info(id))
+            val range = p.pitchRange
+            val minTone = if (p.voice == DrumVoice.KICK || p.voice == DrumVoice.TOM) 180f else 800f
+            return listOf(
+                spec("pitch", "PITCH", maxOf(range.start, info.nominalHz * .5f),
+                    minOf(range.endInclusive, info.nominalHz * 2f), "Hz", logScale = true),
+                spec("decay", "DECAY", maxOf(p.minimumDecayMs, info.nominalDecayMs * .1f),
+                    info.nominalDecayMs * 1.8f, "ms", logScale = true),
+                spec("tone", "TONE", minTone, 18000f, "Hz", logScale = true),
+                spec("va.drive", "ACCENT", 0f, 100f, "%"),
+                spec("va.noise", "SNAPPY", 0f, 100f, "%"),
+                spec("va.attack", "ATTACK", .1f, 30f, "ms", logScale = true),
+                spec("va.punch", "PUNCH", -100f, 100f, "%", bipolar = true),
+                spec("va.damp", "DAMP", 0f, 100f, "%")
+            )
+        }
         val maxDecay = when (p.voice) {
             DrumVoice.KICK, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL -> 2200f
             DrumVoice.CLAP, DrumVoice.TOM -> 1200f
@@ -750,12 +768,12 @@ object SynthKnobBank {
                 "tone" -> p.toneHz
                 "va.sweep" -> p.sweep * 100f
                 "va.pdec" -> p.pitchDecayMs
-                "va.drive" -> p.drive * 100f
+                "va.drive" -> p.drive * if (p.rhythmModel == VaRhythmModel.TR606) 115f else 100f
                 "va.bridge" -> p.bridgeMix * 100f
                 "va.attack" -> p.attackMs
                 "va.res" -> p.resonance
                 "va.snappy" -> p.snareSnappy * 100f
-                "va.noise" -> p.noise * 100f
+                "va.noise" -> p.noise * if (p.rhythmModel == VaRhythmModel.TR606) 115f else 100f
                 "va.color" -> p.noiseColorQ
                 "va.spread" -> p.clapSpreadMs
                 "va.punch" -> p.transientPunch * 100f
@@ -1070,12 +1088,12 @@ object SynthKnobBank {
                 "tone" -> p.copy(toneHz = value)
                 "va.sweep" -> p.copy(sweep = value / 100f)
                 "va.pdec" -> p.copy(pitchDecayMs = value)
-                "va.drive" -> p.copy(drive = value / 100f)
+                "va.drive" -> p.copy(drive = value / if (p.rhythmModel == VaRhythmModel.TR606) 115f else 100f)
                 "va.bridge" -> p.copy(bridgeMix = value / 100f)
                 "va.attack" -> p.copy(attackMs = value)
                 "va.res" -> p.copy(resonance = value)
                 "va.snappy" -> p.copy(snareSnappy = value / 100f)
-                "va.noise" -> p.copy(noise = value / 100f)
+                "va.noise" -> p.copy(noise = value / if (p.rhythmModel == VaRhythmModel.TR606) 115f else 100f)
                 "va.color" -> p.copy(noiseColorQ = value)
                 "va.spread" -> p.copy(clapSpreadMs = value)
                 "va.punch" -> p.copy(transientPunch = value / 100f)

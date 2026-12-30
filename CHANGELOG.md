@@ -2,16 +2,19 @@
 
 ## Unreleased
 
-- Expanded `[VA]` to 16 genres per machine and `[HYB]` and `[FM]` to 16 each. Menus, wildcard rolls and hit banks share the same active lists. Added automatic grooves for Hardgroove, Breaks, Neo-Soul and Amapiano.
+- Moved TR-606 from OLD to VA / 6X6 with Classic, Acid, Electro and Industrial kits. Added eight circuit controls and adjusted envelopes using [external one-shot measurements](docs/606-reference.csv).
+- Added Electro-Funk, Micro-House and Afro-Tech to VA, Baile Funk, Shatta/Bouyon and Pluggnb/Rage to HYB, IDM Glitch, Hyperpop and Footwork/Juke to FM, and Dub Techno, Perreo and Baltimore Club to 808.
+- Added three mutation strengths, adaptive pad labels and MIDI reconnection safeguards. Adjusted voice stealing and choke handling at full polyphony.
+- Removed GRV, SEQ and unused USB pattern BIN operations. The shared playback module is now `:core:live-audio`.
+- Added bank and stereo frame checks before export. Windows folder exports check the staging directory and cancellation before publication.
 
-- **`[OLD]` Expanded to 13 pure-synthesis drum machines (no `SYNTH` prefix in voice/pad names)**:
-  - Added **Roland TR-606 Drumatix (1981)** (`MACHINE=25`, 16 analog circuit-modeled voices: bridged-T kick/snare/toms + 2× oversampled HD14584B 6-oscillator metallic bank with 3440/7100 Hz bandpass filters and native `ACCENT`/`SNAPPY` controls).
+- **`[OLD]` now contains 12 synthesized drum machines.**
   - Added **Korg DDD-1 (1986)** (`MACHINE=22`, 32 kHz float), **Alesis HR-16 (1987)** (`MACHINE=23`, 32 kHz float), and **Yamaha RX5 (1986)** (`MACHINE=24`, 32 kHz float, **48 voices across 3 banks**: `Kit A` standard, `Kit B` Heavy/E-Tom/FX, and `Kit C` Latin & Perc — calibrated from KB6 references).
   - Switched **TR-707** and **TR-727** recalibration to clean 24-bit/float end-to-end (eliminates `-53 dBFS` 8-bit linear quantization noise floor on decaying tails).
 - **`[CHP]` Expanded to 15 hardware families × 8 curated styles = 120 genres**:
   - Removed 48 Lo-Fi `[CHP]` genres (with backward-compatible legacy migration via `ChipDrumSynth.parseGenreOrNull`).
   - Added **SID 8580 PAL**, **Philips SAA1099**, and **Commodore Amiga Paula 8-Bit** (`ExtendedChipKits.kt`), 2-pass hardware calibration across all 15 chips, 60 Hz tracker arpeggios, `CHIP_BREAK_GROOVE`, `chp.arp` / `chp.punch` / `LED` knobs, and DC blocking.
-- **`[808]` Expanded to 16 curated genres + DSP calibration**:
+- **`[808]` now offers 19 curated genres.**
   - Added `ACID_303`, `DETROIT_REESE`, `ELECTRO_808`, `TECHNO_RUMBLE`, and `UK_GARAGE` to `CuratedGenreSets.sub808`, lowered `subProtect` crossover (`48..260 Hz`), added drive-aware harmonic sustain floor, 5 dedicated `[808]` grooves, and smart `808.res` / `808.accent` / `808.unison` knobs.
 - **`[HYB]` Expanded to 14 calibrated genres**:
   - Added **`HOODTRAP_JERSEY`** (calibrated from 1,273 WAVs in `jerk_hoodtrap kits`) and **`DRILL`** (calibrated from 9,143 WAVs in `LEAK DRILL KITS`) with matching `HOODTRAP / JERSEY` and `UK DRILL` grooves.
@@ -32,17 +35,17 @@
 
 - **New `[HYB]` 3-Layer Hybrid Drum Engine (replaces `[MDL]`)**:
   - Architecture: Layer 1 Body (`VA_SINE`/`VA_TRI`/`VA_SAW` with PolyBLEP or lazy 4-mode + damped comb resonator with sustained tonal/cowbell core), Layer 2 Transient (`FM_2OP` Nyquist-clamped or rate-invariant `HP_CLICK`, bypassing body LPF on kicks), Layer 3 Noise (`WHITE`/`PINK`/`BROWN`/`LFSR` rate-invariant through resonant multimode SVF `LP`/`BP`/`HP`), plus sub-protected SP-1200-style grit/drive and 24 ms anti-click tail fade.
-  - 12 concrete genres (`NY Boom Bap`, `SP-1200 Grime`, `Dusty Lo-Fi`, `Jazz Hop`, `UK Garage / 2-Step`, `Jungle / Breakbeat`, `Dub Techno`, `Industrial / EBM`, `Electro / Detroit`, `IDM / Glitch`, `Amapiano / Shatta`, `Trap / Phonk`) + `ANY`, root-note-tuned kicks, dedicated `AMAPIANO_SHATTA` log drum & `TRAP_PHONK` cowbell/snare recipes, and matched Groove Sequencer patterns.
+  - HYB offers 19 genres plus `ANY`, root-note tuning for kicks and dedicated log drum and cowbell voicings.
   - Voice-contextual 8-knob panel (`PITCH`, `DECAY`, `TONE` + 5 best params per voice; vinyl crackle/`DUST` removed) and 4 quick-cycle pills (`[BODY]`, `[ATK]`, `[NOISE]`, `[FLT]`).
   - HYB accepts only native HYB banks and share codes. The African percussion engine retains its own synthesis path.
-  - Corrected key and scale tracking for the kick, log drum, toms and pitched percussion. The sequencer recognizes HYB voices. Click-based hats expose BODY instead of an inactive FM ratio.
+  - Corrected key and scale tracking for the kick, log drum, toms and pitched percussion. Click-based hats expose BODY instead of an inactive FM ratio.
 - **UI, Controls & Editing**:
-  - Removed the `[SEQ]` sequencer UI and obsolete `docs/SEQ-roadmap.md`.
   - Added 8 TR-style rotary knobs on Android (`TrRotaryArcCanvas` with optimistic `pendingNorm` drag) and 8 flat sliders on Desktop across all engines including `[OLD]`.
   - Compacted Android `AndroidPadQuickBar` (`[TWK]`, `A/B`, `UNDO`, `REROLL`, `MUTATE`) onto a single row above the 4×4 pad grid.
   - Added multi-level per-pad Undo/Redo (10 snapshots/pad, `Ctrl+Shift+Z` on Desktop), whole-bank A/B snapshots, `MutateIntensity` (`SUBTLE`/`MEDIUM`/`WILD`), and Android MIDI CC `1..8` mapping with live readout.
 - **Slicer Studio (`[SLICER]`)**:
-  - Shared Android & Windows Slicer Studio with draggable waveform, 16 square audition pads, waveform thumbnails, stereo audio, per-pad reverse, session persistence, 16-bit 48 kHz ZIP export, and confirmed direct SP-404MKII bank transfers on Android.
+  - Added optional SCRUB audition, single-frame marker edits, adaptive fades, manual sorting and CSV import. Undo and redo include the tempo and normalization choice.
+  - Slicer ZIPs support 16-bit PCM at 44.1 or 48 kHz. The CSV keeps 48 kHz source coordinates. Direct USB bank transfer remains Android-only at 48 kHz.
 - **Performance & Windows Desktop Portable**:
   - Fast 48 kHz / `2×` interactive preview across all engines, 8-worker parallel roll with progressive `onPadReady` updates, and `RawSynthCache` (LRU 64).
   - Bundled `boom_audio.dll` with static MSVC runtime (`/MT`), WASAPI `eMultimedia`/`GetMixFormat()` fallback, hardened JavaSound fallback, TR Manager desktop theme, and isolated desktop MIDI inputs.

@@ -24,6 +24,27 @@ internal fun DrumPatch.shapeClubVoice(style: KitFlavor): DrumPatch {
             DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT -> copy(decayMs = decayMs * .63f, toneHz = toneHz * .82f)
             else -> copy(decayMs = decayMs * .85f, drive = .28f, toneHz = toneHz * .84f)
         }
+        KitFlavor.ELECTRO_FUNK -> when (voice) {
+            DrumVoice.KICK -> copy(decayMs = decayMs.coerceIn(115f, 175f), pitchDecayMs = 10f, transientPunch = .76f)
+            DrumVoice.SNARE -> copy(snareSnappy = .86f, noiseDecayMs = 72f, toneHz = toneHz * 1.12f)
+            DrumVoice.CLAP -> copy(clapSpreadMs = 16f, decayMs = decayMs * .84f)
+            DrumVoice.COWBELL -> copy(bellRatio = 1.52f, bellDamping = .28f)
+            DrumVoice.TOM, DrumVoice.PERC -> copy(sweep = .76f, pitchDecayMs = 36f)
+            else -> copy(decayMs = decayMs * .85f, toneHz = toneHz * 1.08f)
+        }
+        KitFlavor.MICRO_HOUSE -> when (voice) {
+            DrumVoice.KICK -> copy(decayMs = decayMs.coerceIn(95f, 140f), drive = .12f, pitchDecayMs = 7f)
+            DrumVoice.SNARE -> copy(snareSnappy = .36f, noiseDecayMs = 34f, decayMs = decayMs * .65f)
+            DrumVoice.CLAP -> copy(clapSpreadMs = 6f, decayMs = decayMs * .62f)
+            else -> copy(decayMs = decayMs * .60f, toneHz = toneHz * .84f, drive = .09f)
+        }
+        KitFlavor.AFRO_TECH -> when (voice) {
+            DrumVoice.KICK -> copy(pitchHz = pitchHz * .92f, decayMs = decayMs.coerceIn(190f, 270f), drive = .42f)
+            DrumVoice.TOM, DrumVoice.PERC -> copy(decayMs = decayMs * 1.29f, resonance = 1.65f, sweep = .37f)
+            DrumVoice.CLAP -> copy(clapSpreadMs = 21f, decayMs = decayMs * 1.16f)
+            DrumVoice.SHAKER, DrumVoice.CLOSED_HAT -> copy(toneHz = toneHz * 1.18f, noiseColorQ = 1.6f)
+            else -> copy(toneHz = toneHz * .81f)
+        }
         else -> error("Missing club voicing for $style")
     }
     return result.validated()

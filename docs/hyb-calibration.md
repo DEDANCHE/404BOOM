@@ -1,4 +1,6 @@
-# Calibration des 16 genres HYB
+# Calibration HYB
+
+Le catalogue comprend 19 genres et le choix ANY. Cette campagne de mesures couvre les 16 genres initiaux. Baile Funk / Carioca, Shatta / Bouyon et Pluggnb / Rage utilisent des [familles de référence voisines](calibration-6x6-genres.md). Les mesures ci-dessous ne décrivent pas ces trois nouveaux rendus.
 
 Les réglages s'appliquent à la génération de kits Android et Windows. Le moteur conserve la synthèse des trois couches, la note du kick principal, les groupes de sourdine et les limites de durée liées au tempo. Les patches enregistrés gardent leurs paramètres. Régénérer à partir d'une graine peut produire un son différent.
 

@@ -16,7 +16,8 @@ object SampleSlicer {
         private val audio: DecodedAudio, name: String, marks: List<Int>,
         reversed: Set<Int>, order: List<Int>, private val color: MasterColorMode,
         private val group: Int, private val pitch: Float,
-        private val normalizeSlices: Boolean = true
+        private val normalizeSlices: Boolean = true,
+        val zipRate: Int = 48000
     ) {
         private val edges = marks.toList()
         private val backwards = reversed.toSet()
@@ -24,7 +25,9 @@ object SampleSlicer {
         private val base = cleanName(name)
         val count get() = slots.size
         init {
-            val availableFrames = minOf(audio.totalFrames, audio.pcmData.size / audio.channels.coerceAtLeast(1))
+            require(zipRate == 44100 || zipRate == 48000)
+            require(audio.channels in 1..2 && audio.sampleRate == 48000)
+            val availableFrames = minOf(audio.totalFrames, audio.pcmData.size / audio.channels)
             require(edges.size >= 2 && count in 1..16 && slots.sorted() == (0 until edges.lastIndex).toList())
             require(edges.first() >= 0 && edges.last() <= availableFrames)
             require(edges.zipWithNext().all { (a, b) -> b.toLong() - a >= 64L })
@@ -99,7 +102,7 @@ object SampleSlicer {
 
         val sens = sensitivity.coerceIn(0.05f, 0.95f)
         val thresholdMult = 2.6f - sens * 1.45f // ~1.22 (sensitive) .. ~2.53 (strict)
-        val noiseFloor = maxFlux * (0.08f - sens * 0.05f).coerceAtLeast(0.015f)
+        val noiseFloor = maxFlux * (0.08f - sens * 0.07f).coerceAtLeast(0.015f)
         val minSpacingHops = (minimumSpacing(sens) * sampleRate / hop).roundToInt().coerceAtLeast(2)
         val avgWindow = 16 // ~80 ms
 
@@ -118,7 +121,9 @@ object SampleSlicer {
             val localMean = localSum / (hi - lo).coerceAtLeast(1)
             val openingHit = h == 0 && cur > noiseFloor
             if ((openingHit || cur > localMean * thresholdMult) && (h - lastAcceptedHop) >= minSpacingHops) {
-                peaks.add(Candidate(h, cur))
+                // Lift isolated ghost notes after quiet gaps, keeping some absolute level weighting.
+                val contrast = (cur / maxOf(noiseFloor, localMean)).coerceAtMost(6f)
+                peaks.add(Candidate(h, cur * (1f + sens * .25f * contrast)))
                 lastAcceptedHop = h
             }
         }
@@ -192,15 +197,18 @@ object SampleSlicer {
                     var hasSignal = false
                     var low = 0f
                     var upper = 0f
+                    val lowBand = band == "KICK"
+                    val midBand = band == "SNARE"
+                    val highBand = band == "HIGH"
                     for (frame in signal.indices) {
                         if (frame % 4096 == 0) checkCancelled()
                         val sample = high?.get(frame * ch + channel) ?: (decoded.pcmData[frame * ch + channel] / 32768.0f)
-                        low += .025f * (sample - low)
-                        upper += .48f * (sample - upper)
-                        val filtered = when (band) {
-                            "KICK" -> low
-                            "SNARE" -> upper - low
-                            "HIGH" -> sample - upper
+                        if (lowBand || midBand) low += .025f * (sample - low)
+                        if (highBand || midBand) upper += .48f * (sample - upper)
+                        val filtered = when {
+                            lowBand -> low
+                            midBand -> upper - low
+                            highBand -> sample - upper
                             else -> sample
                         }
                         if (abs(filtered) > 1e-5f) hasSignal = true
@@ -223,7 +231,9 @@ object SampleSlicer {
                     }
                     val prior = energy(maxOf(0, frame - window), frame)
                     val attack = energy(frame, min(totalFrames, frame + window))
-                    frame to (attack - .65 * min(prior, attack))
+                    val afterSilence = prior < 1e-6 && attack > 1e-5
+                    val rise = attack - .65 * min(prior, attack)
+                    frame to if (afterSilence) rise * 1.6 else rise
                 }.sortedByDescending { it.second }
                 scored.minOfOrNull { it.first }?.let { onsets.add(it) }
                 for ((frame, _) in scored) {
@@ -329,8 +339,8 @@ object SampleSlicer {
                 } else slice
                 val pitchedFrames = pitched.size / ch
                 val framesPerMs = (decoded.sampleRate / 1000).coerceAtLeast(1)
-                val fadeIn = fadeFrames(pitchedFrames, framesPerMs, true)
-                val fadeOut = fadeFrames(pitchedFrames, framesPerMs, false)
+                val fadeIn = fadeFrames(pitchedFrames, framesPerMs, true, edgePeak(ch) { pitched[it] })
+                val fadeOut = fadeFrames(pitchedFrames, framesPerMs, false, edgePeak(ch) { pitched[pitched.lastIndex - it] })
                 for (f in 0 until pitchedFrames) {
                     if (f % 4096 == 0) checkCancelled()
                     val gain = minOf(1f, if (fadeIn == 0) 1f else f.toFloat() / fadeIn,
@@ -376,8 +386,9 @@ object SampleSlicer {
             val pitched = if (rawPitched.size > maxPitchedShorts) rawPitched.copyOf(maxPitchedShorts) else rawPitched
             val pitchedFrames = pitched.size / ch
             val framesPerMs = decoded.sampleRate / 1000
-            applyMicroFades(pitched, ch, fadeFrames(pitchedFrames, framesPerMs, true),
-                fadeFrames(pitchedFrames, framesPerMs, false))
+            applyMicroFades(pitched, ch,
+                fadeFrames(pitchedFrames, framesPerMs, true, edgePeak(ch) { pitched[it] / 32768f }),
+                fadeFrames(pitchedFrames, framesPerMs, false, edgePeak(ch) { pitched[pitched.lastIndex - it] / 32768f }))
 
             val processed = MasterColorProcessor.processInterleaved(pitched, ch, colorMode, decoded.sampleRate, checkCancelled)
             val colored = if (normalizeSlices) KitHeadroom.matchHeadroom(processed, -14f,
@@ -469,9 +480,14 @@ object SampleSlicer {
         return totalFrames
     }
 
-    private fun fadeFrames(frames: Int, framesPerMs: Int, attack: Boolean): Int =
-        if (attack) min(framesPerMs * 2, frames / 100).coerceAtLeast(1)
-        else min(framesPerMs * 8, frames / 12).coerceAtLeast(1)
+    private inline fun edgePeak(channels: Int, sample: (Int) -> Float): Float =
+        if (channels == 2) maxOf(abs(sample(0)), abs(sample(1))) else abs(sample(0))
+
+    private fun fadeFrames(frames: Int, framesPerMs: Int, attack: Boolean, edge: Float): Int {
+        val ms = if (attack) .25f + 1.75f * (edge * 4f).coerceIn(0f, 1f)
+            else 1f + 7f * (edge * 4f).coerceIn(0f, 1f)
+        return min((framesPerMs * ms).roundToInt(), frames / if (attack) 100 else 12).coerceAtLeast(1)
+    }
 
     private fun applyMicroFades(pcm: ShortArray, channels: Int, fadeInFrames: Int, fadeOutFrames: Int) {
         val totalFrames = pcm.size / channels

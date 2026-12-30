@@ -78,7 +78,9 @@ private fun RandomPadGeneratorViewModel.mergeRollAndInvalidateUndo(
 }
 
 /** Kit rolling and bounded history navigation extracted from [RandomPadGeneratorViewModel]. */
-fun RandomPadGeneratorViewModel.rollActiveKitImpl() {
+fun RandomPadGeneratorViewModel.rollActiveKitImpl(explicitSeed: Int? = null) {
+    if (_state.value.isExporting) return
+    require(explicitSeed == null || explicitSeed in 0..65535)
     tweakJob?.cancel()
     val st = _state.value
     val targetTab = st.activeTab.takeIf { it in VALID_ENGINE_TABS } ?: lastKitTab
@@ -89,33 +91,34 @@ fun RandomPadGeneratorViewModel.rollActiveKitImpl() {
     }
     reshapeJobs.remove(targetTab)?.cancel()
     when (targetTab) {
-        1 -> roll808Kit(initial = false)
-        2 -> rollFmKit(initial = false)
-        3 -> rollModalKit(initial = false)
-        4 -> rollChipKit(initial = false)
-        5 -> rollAdditiveKit(initial = false)
-        7 -> rollPercKit(initial = false)
+        1 -> roll808KitImpl(explicitSeed = explicitSeed)
+        2 -> rollFmKitImpl(explicitSeed = explicitSeed)
+        3 -> rollModalKitImpl(explicitSeed = explicitSeed)
+        4 -> rollChipKitImpl(explicitSeed = explicitSeed)
+        5 -> rollAdditiveKitImpl(explicitSeed = explicitSeed)
+        7 -> rollPercKitImpl(explicitSeed = explicitSeed)
         DrumHitBank.BASS_DRUM.tab -> rollBassDrumKit(initial = false)
         DrumHitBank.SNARE_DRUM.tab -> rollSnareDrumKit(initial = false)
         DrumHitBank.COWBELL.tab -> rollCowbellAgogoKit(initial = false)
         DrumHitBank.HI_HAT.tab -> rollHiHatKit(initial = false)
         DrumHitBank.HANDCLAP.tab -> rollHandclapKit(initial = false)
-        12 -> rollMembraneKit(initial = false)
-        17 -> rollAfricanPercKit(initial = false)
-        18 -> rollAsianPercKit(initial = false)
-        MalletBarSynth.TAB -> rollMalletKit(initial = false)
+        12 -> rollMembraneKitImpl(explicitSeed = explicitSeed)
+        17 -> rollAfricanPercKitImpl(explicitSeed = explicitSeed)
+        18 -> rollAsianPercKitImpl(explicitSeed = explicitSeed)
+        MalletBarSynth.TAB -> rollMalletKitImpl(explicitSeed = explicitSeed)
         VintageDrumSynth.TAB -> rollVintageDrumKit(initial = false)
-        else -> rollDrumKit(initial = false)
+        else -> rollDrumKitImpl(explicitSeed = explicitSeed)
     }
 }
 
-fun RandomPadGeneratorViewModel.rollDrumKitImpl(initial: Boolean = false) {
+fun RandomPadGeneratorViewModel.rollDrumKitImpl(initial: Boolean = false, explicitSeed: Int? = null) {
     drumRollJob?.cancel()
     val rollGen = nextRollGeneration(0)
     drumRollJob = launchRender launch@{
         val startedNs = System.nanoTime()
         val current = _state.value
-        val roll = GenerationCoordinator.prepare(current.selectedDrumGenre, KitGenerator::resolveFlavor)
+        val roll = GenerationCoordinator.prepareLive(current.selectedDrumGenre, KitGenerator::resolveFlavor,
+            current.resolvedDrumGenre, initial, explicitSeed, current.drumSeedHex)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -155,13 +158,14 @@ fun RandomPadGeneratorViewModel.rollDrumKitImpl(initial: Boolean = false) {
     }
 }
 
-fun RandomPadGeneratorViewModel.roll808KitImpl(initial: Boolean = false) {
+fun RandomPadGeneratorViewModel.roll808KitImpl(initial: Boolean = false, explicitSeed: Int? = null) {
     sub808RollJob?.cancel()
     val rollGen = nextRollGeneration(1)
     sub808RollJob = launchRender launch@{
         val startedNs = System.nanoTime()
         val current = _state.value
-        val roll = GenerationCoordinator.prepare(current.selected808Genre, Sub808Synth::resolveGenre)
+        val roll = GenerationCoordinator.prepareLive(current.selected808Genre, Sub808Synth::resolveGenre,
+            current.resolved808Genre, initial, explicitSeed, current.sub808SeedHex)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -202,13 +206,14 @@ fun RandomPadGeneratorViewModel.roll808KitImpl(initial: Boolean = false) {
     }
 }
 
-fun RandomPadGeneratorViewModel.rollFmKitImpl(initial: Boolean = false) {
+fun RandomPadGeneratorViewModel.rollFmKitImpl(initial: Boolean = false, explicitSeed: Int? = null) {
     fmRollJob?.cancel()
     val rollGen = nextRollGeneration(2)
     fmRollJob = launchRender launch@{
         val startedNs = System.nanoTime()
         val current = _state.value
-        val roll = GenerationCoordinator.prepare(current.selectedFmGenre, FmDrumSynth::resolveGenre)
+        val roll = GenerationCoordinator.prepareLive(current.selectedFmGenre, FmDrumSynth::resolveGenre,
+            current.resolvedFmGenre, initial, explicitSeed, current.fmSeedHex)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -249,13 +254,14 @@ fun RandomPadGeneratorViewModel.rollFmKitImpl(initial: Boolean = false) {
     }
 }
 
-fun RandomPadGeneratorViewModel.rollModalKitImpl(initial: Boolean = false) {
+fun RandomPadGeneratorViewModel.rollModalKitImpl(initial: Boolean = false, explicitSeed: Int? = null) {
     modalRollJob?.cancel()
     val rollGen = nextRollGeneration(3)
     modalRollJob = launchRender launch@{
         val startedNs = System.nanoTime()
         val current = _state.value
-        val roll = GenerationCoordinator.prepare(current.selectedHybridGenre, HybridDrumSynth::resolveGenre)
+        val roll = GenerationCoordinator.prepareLive(current.selectedHybridGenre, HybridDrumSynth::resolveGenre,
+            current.resolvedHybridGenre, initial, explicitSeed, current.modalSeedHex)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -298,13 +304,16 @@ fun RandomPadGeneratorViewModel.rollModalKitImpl(initial: Boolean = false) {
     }
 }
 
-fun RandomPadGeneratorViewModel.rollChipKitImpl(initial: Boolean = false) {
+fun RandomPadGeneratorViewModel.rollChipKitImpl(initial: Boolean = false, explicitSeed: Int? = null) {
+    require(explicitSeed == null || explicitSeed in 0..0xffff)
+    if (_state.value.isExporting && !initial) return
     chipRollJob?.cancel()
     val rollGen = nextRollGeneration(4)
     chipRollJob = launchRender launch@{
         val startedNs = System.nanoTime()
         val current = _state.value
-        val roll = GenerationCoordinator.prepare(current.selectedChipGenre, ChipDrumSynth::resolveGenre)
+        val roll = GenerationCoordinator.prepareLive(current.selectedChipGenre, ChipDrumSynth::resolveGenre,
+            current.resolvedChipGenre, initial, explicitSeed, current.chipSeedHex)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -314,7 +323,10 @@ fun RandomPadGeneratorViewModel.rollChipKitImpl(initial: Boolean = false) {
         } else {
             current.chipPads.filter { !it.isLocked }.map { it.index }.toSet()
         }
-        if (unlocked.isEmpty()) return@launch
+        if (unlocked.isEmpty()) {
+            _state.update { it.copy(statusMessage = "CHP • ALL PADS LOCKED") }
+            return@launch
+        }
         val resolvedGenre = roll.resolvedGenre
         val renderPads = emptySet<Int>()
         val rawGenerated = ChipDrumSynth.generateRandomChipKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
@@ -344,13 +356,14 @@ fun RandomPadGeneratorViewModel.rollChipKitImpl(initial: Boolean = false) {
     }
 }
 
-fun RandomPadGeneratorViewModel.rollAdditiveKitImpl(initial: Boolean = false) {
+fun RandomPadGeneratorViewModel.rollAdditiveKitImpl(initial: Boolean = false, explicitSeed: Int? = null) {
     additiveRollJob?.cancel()
     val rollGen = nextRollGeneration(5)
     additiveRollJob = launchRender launch@{
         val startedNs = System.nanoTime()
         val current = _state.value
-        val roll = GenerationCoordinator.prepare(current.selectedAdditiveGenre, AdditiveDrumSynth::resolveGenre)
+        val roll = GenerationCoordinator.prepareLive(current.selectedAdditiveGenre, AdditiveDrumSynth::resolveGenre,
+            current.resolvedAdditiveGenre, initial, explicitSeed, current.additiveSeedHex)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -390,13 +403,14 @@ fun RandomPadGeneratorViewModel.rollAdditiveKitImpl(initial: Boolean = false) {
     }
 }
 
-fun RandomPadGeneratorViewModel.rollPercKitImpl(initial: Boolean = false) {
+fun RandomPadGeneratorViewModel.rollPercKitImpl(initial: Boolean = false, explicitSeed: Int? = null) {
     percRollJob?.cancel()
     val rollGen = nextRollGeneration(7)
     percRollJob = launchRender launch@{
         val startedNs = System.nanoTime()
         val current = _state.value
-        val roll = GenerationCoordinator.prepare(current.selectedPercGenre, HandPercSynth::resolveGenre)
+        val roll = GenerationCoordinator.prepareLive(current.selectedPercGenre, HandPercSynth::resolveGenre,
+            current.resolvedPercGenre, initial, explicitSeed, current.percSeedHex)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -646,13 +660,14 @@ fun RandomPadGeneratorViewModel.rollHandclapKit(initial: Boolean = false) {
     }
 }
 
-fun RandomPadGeneratorViewModel.rollMembraneKitImpl(initial: Boolean = false) {
+fun RandomPadGeneratorViewModel.rollMembraneKitImpl(initial: Boolean = false, explicitSeed: Int? = null) {
     membraneRollJob?.cancel()
     val rollGen = nextRollGeneration(12)
     membraneRollJob = launchRender launch@{
         val startedNs = System.nanoTime()
         val current = _state.value
-        val roll = GenerationCoordinator.prepare(current.selectedMembraneGenre, MembraneDrumSynth::resolveGenre)
+        val roll = GenerationCoordinator.prepareLive(current.selectedMembraneGenre, MembraneDrumSynth::resolveGenre,
+            current.resolvedMembraneGenre, initial, explicitSeed, current.membraneSeedHex)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -691,13 +706,14 @@ fun RandomPadGeneratorViewModel.rollMembraneKitImpl(initial: Boolean = false) {
     }
 }
 
-fun RandomPadGeneratorViewModel.rollAfricanPercKitImpl(initial: Boolean = false) {
+fun RandomPadGeneratorViewModel.rollAfricanPercKitImpl(initial: Boolean = false, explicitSeed: Int? = null) {
     africanPercRollJob?.cancel()
     val rollGen = nextRollGeneration(17)
     africanPercRollJob = launchRender launch@{
         val startedNs = System.nanoTime()
         val current = _state.value
-        val roll = GenerationCoordinator.prepare(current.selectedAfricanPercGenre, AfricanPercSynth::resolveGenre)
+        val roll = GenerationCoordinator.prepareLive(current.selectedAfricanPercGenre, AfricanPercSynth::resolveGenre,
+            current.resolvedAfricanPercGenre, initial, explicitSeed, current.africanPercSeedHex)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -736,13 +752,14 @@ fun RandomPadGeneratorViewModel.rollAfricanPercKitImpl(initial: Boolean = false)
     }
 }
 
-fun RandomPadGeneratorViewModel.rollAsianPercKitImpl(initial: Boolean = false) {
+fun RandomPadGeneratorViewModel.rollAsianPercKitImpl(initial: Boolean = false, explicitSeed: Int? = null) {
     asianPercRollJob?.cancel()
     val rollGen = nextRollGeneration(18)
     asianPercRollJob = launchRender launch@{
         val startedNs = System.nanoTime()
         val current = _state.value
-        val roll = GenerationCoordinator.prepare(current.selectedAsianPercGenre, AsianPercSynth::resolveGenre)
+        val roll = GenerationCoordinator.prepareLive(current.selectedAsianPercGenre, AsianPercSynth::resolveGenre,
+            current.resolvedAsianPercGenre, initial, explicitSeed, current.asianPercSeedHex)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random
@@ -781,7 +798,7 @@ fun RandomPadGeneratorViewModel.rollAsianPercKitImpl(initial: Boolean = false) {
     }
 }
 
-fun RandomPadGeneratorViewModel.rollMalletKitImpl(initial: Boolean = false) {
+fun RandomPadGeneratorViewModel.rollMalletKitImpl(initial: Boolean = false, explicitSeed: Int? = null) {
     malletRollJob?.cancel()
     val rollGen = nextRollGeneration(MalletBarSynth.TAB)
     malletRollJob = launchRender launch@{
@@ -800,7 +817,8 @@ fun RandomPadGeneratorViewModel.rollMalletKitImpl(initial: Boolean = false) {
             }
             return@launch
         }
-        val roll = GenerationCoordinator.prepare(current.selectedMalletGenre, MalletBarSynth::resolveGenre)
+        val roll = GenerationCoordinator.prepareLive(current.selectedMalletGenre, MalletBarSynth::resolveGenre,
+            current.resolvedMalletGenre, initial, explicitSeed, current.malletSeedHex)
         val seedInt = roll.seedInt
         val seedHex = roll.seedHex
         val seededRandom = roll.random

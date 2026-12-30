@@ -118,6 +118,11 @@ internal class VaReference(
             KitFlavor.TR909_BREAKS             to VaReference(  92,   58,   64,   46,  169,   80,  358,   29,   81, null,   10,  221, 1291, 6521)
         )
 
-        operator fun get(flavor: KitFlavor): VaReference? = byFlavor[flavor]
+        operator fun get(flavor: KitFlavor): VaReference? = byFlavor[when (flavor) {
+            KitFlavor.TR808_ELECTRO_FUNK -> KitFlavor.TR808_ELECTRO_808
+            KitFlavor.TR909_MICRO_HOUSE -> KitFlavor.TR909_HOUSE_909
+            KitFlavor.TR909_AFRO_TECH -> KitFlavor.TR909_TECHNO_CLUB
+            else -> flavor
+        }]
     }
 }

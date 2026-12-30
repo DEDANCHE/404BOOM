@@ -53,11 +53,11 @@ internal enum class HybridVoicing(
     BIG(16, HybridDrumGenre.BIG_BEAT, 1.04f, -4.5f,
         HybridDecay(54, 51, 46, 30, 110, 85, 242, rim = 42), .64, 10.4, 1.72, 2.20, .14),
     BAILE(17, HybridDrumGenre.BAILE_FUNK, 1.14f, -5.5f,
-        HybridDecay(58, 30, 29, 19, 86, 62, 138, rim = 21), .52, 6.8, 1.66, 2.75, .19),
+        HybridDecay(55, 33, 30, 20, 98, 59, 145, rim = 21), .52, 6.8, 1.66, 2.75, .19),
     SHATTA(18, HybridDrumGenre.SHATTA_BOUYON, 1.10f, -6.0f,
-        HybridDecay(46, 27, 28, 18, 78, 54, 124, rim = 18), .44, 6.0, 1.54, 2.40, .14),
+        HybridDecay(48, 29, 28, 18, 89, 52, 129, rim = 18), .44, 6.0, 1.54, 2.40, .14),
     RAGE(19, HybridDrumGenre.PLUGGNB_RAGE, 1.22f, -5.0f,
-        HybridDecay(62, 25, 27, 17, 94, 50, 152, rim = 19), .68, 5.4, 1.92, 3.15, .21);
+        HybridDecay(65, 27, 29, 17, 106, 52, 152, rim = 19), .68, 5.4, 1.92, 3.15, .21);
 
     fun shape(p: HybridDrumPatch, slot: Int, tempo: Int, pairSeed: Int): HybridDrumPatch {
         // Independent random stream keeps the other slots stable during a partial reroll.

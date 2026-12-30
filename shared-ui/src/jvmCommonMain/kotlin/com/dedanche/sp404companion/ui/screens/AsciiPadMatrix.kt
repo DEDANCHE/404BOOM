@@ -20,6 +20,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -216,7 +218,7 @@ fun AsciiPadMatrix(
     val canEditPadActions = !state.isPadsTab && !state.isVintageDrumTab && !state.isExporting
     val tr = LocalTrManagerSurface.current
     val resolvedThemeFg = tr?.text ?: Color(state.asciiTheme.fgHex)
-    AsciiPadGrid(modifier, isLandscape) { idx, cellModifier, compactPad ->
+    AsciiPadGrid(modifier, isLandscape, alignTop = state.isChipTab) { idx, cellModifier, compactPad ->
         AsciiPadCell(
             modifier = cellModifier,
             idx = idx,
@@ -248,22 +250,24 @@ fun AsciiPadMatrix(
 fun AsciiPadGrid(
     modifier: Modifier = Modifier,
     isLandscape: Boolean = false,
+    alignTop: Boolean = false,
     cell: @Composable (index: Int, modifier: Modifier, compact: Boolean) -> Unit
 ) {
     val columns = if (isLandscape && !isDesktopPlatform) 8 else 4
-    SquarePadGrid(modifier, columns, if (isDesktopPlatform) 6 else 4) { index, box, edge ->
-        cell(index, box, edge < if (isDesktopPlatform) 148.dp else 76.dp)
+    SquarePadGrid(modifier, columns, if (isDesktopPlatform) 6 else 4, alignTop) { index, box, edge ->
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        cell(index, box, edge < (if (isDesktopPlatform) 148.dp else 76.dp) * scale)
     }
 }
 
 @Composable
 internal fun SquarePadGrid(
-    modifier: Modifier, columns: Int, gapDp: Int,
+    modifier: Modifier, columns: Int, gapDp: Int, alignTop: Boolean = false,
     cell: @Composable (Int, Modifier, androidx.compose.ui.unit.Dp) -> Unit
 ) {
     val rows = 16 / columns
     val gap = gapDp.dp
-    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier, contentAlignment = if (alignTop) Alignment.TopCenter else Alignment.Center) {
         val edge = with(LocalDensity.current) {
             val spacing = gap.roundToPx()
             val w = (constraints.maxWidth - spacing * (columns - 1)) / columns
@@ -309,7 +313,7 @@ private fun AsciiPadCell(
     val isLocked = !isEmptySlot && slot?.isLocked == true
     val liveActive by viewModel.livePadActivity(idx).collectAsState()
     val isTriggered = !isEmptySlot && liveActive
-    val padLabel = remember(slot) { slot?.kitPad?.name?.uppercase() ?: "---" }
+    val padLabel = remember(slot?.kitPad?.name) { slot?.kitPad?.name?.uppercase(Locale.ROOT) ?: "---" }
 
     val currentHaptics by rememberUpdatedState(hapticsEnabled)
     val dragEnabledState by rememberUpdatedState(enableDragDrop && !isEmptySlot)
@@ -503,6 +507,7 @@ fun AsciiPadFace(
     val padShape = RoundedCornerShape(if (tr != null) 6.dp else if (isDesktopPlatform) 10.dp else 7.dp)
     Box(
         modifier
+            .semantics { contentDescription = "Pad $number, $label" }
             .clip(padShape)
             .background(background)
             .border(if (lit || selected || editing) 2.dp else 1.dp, border, padShape)
@@ -538,9 +543,11 @@ fun AsciiPadFace(
                         fontSize = if (isDesktopPlatform) 14.sp else if (compact) 8.sp else 10.sp)
                 }
             }
+            val baseSize = if (isDesktopPlatform) (if (compact) 13 else 17) else (if (compact) 9 else 11)
+            val labelSize = if (label.length > 18) maxOf(9, baseSize - 2) else baseSize
             Text(label, color = nameColor, fontFamily = FontFamily.Monospace,
-                fontSize = if (isDesktopPlatform && compact) 13.sp else if (isDesktopPlatform) 17.sp else if (compact) 9.sp else 11.sp,
-                lineHeight = if (isDesktopPlatform && compact) 15.sp else if (isDesktopPlatform) 20.sp else 13.sp,
+                fontSize = labelSize.sp,
+                lineHeight = (labelSize + 2).sp,
                 fontWeight = if (isDesktopPlatform) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (isDesktopPlatform && !compact && !empty && (onMutatePad != null || onRerollPad != null)) {

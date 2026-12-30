@@ -36,6 +36,8 @@ import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.collect
 import kotlin.math.*
 
 @Composable
@@ -68,6 +70,30 @@ internal fun SlicerStudio(
         audition = null
         meter = 0f to 0f
         vm.stopImportedSampleAudition()
+    }
+    // Optional source audition. Bound the work to ten short excerpts per second.
+    if (audio != null && ready && s.auditionDrag && s.draggingMarker) {
+        LaunchedEffect(s, audio.pcmData) {
+            stop()
+            snapshotFlow { s.marks.getOrNull(s.dragIndex) }.conflate().collect { frame ->
+                if (frame == null || !s.draggingMarker) return@collect
+                val count = minOf(audio.totalFrames, audio.sampleRate / 10)
+                if (count < 64) return@collect
+                val start = (frame - if (s.dragIndex == s.count) count else 0)
+                    .coerceIn(0, audio.totalFrames - count)
+                val ch = audio.channels
+                val pcm = audio.pcmData.copyOfRange(start * ch, (start + count) * ch)
+                val ramp = minOf(count / 2, audio.sampleRate / 500)
+                for (i in 0 until ramp) for (c in 0 until ch) {
+                    val a = i * ch + c
+                    val b = (count - 1 - i) * ch + c
+                    pcm[a] = (pcm[a] * i / ramp).toShort()
+                    pcm[b] = (pcm[b] * i / ramp).toShort()
+                }
+                vm.previewPlayer.playPcm(pcm, channels = ch, muteGroup = 1)
+                delay(100)
+            }
+        }
     }
     DisposableEffect(s) {
         onDispose {

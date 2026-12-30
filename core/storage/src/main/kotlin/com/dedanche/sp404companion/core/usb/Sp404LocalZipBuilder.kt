@@ -23,6 +23,16 @@ import java.util.zip.ZipOutputStream
  * Pure-JVM SP-404MKII WAV/ZIP kit packer and manifest builder shared between Android and Desktop.
  */
 object Sp404LocalZipBuilder {
+    fun validateBank(bank: Char, pads: List<KitPad>) {
+        require(bank in 'A'..'J' && pads.size in 1..16) { "Invalid SP-404 bank or pad count" }
+        require(pads.any { it.pcm.isNotEmpty() }) { "No audio to export" }
+        pads.forEachIndexed { index, pad ->
+            val stereo = pad.stereoPcm
+            require(stereo == null || stereo.size.toLong() == 2L * pad.pcm.size) {
+                "Invalid stereo frames on pad ${index + 1}"
+            }
+        }
+    }
     private val SAFE_GENRE_REGEX = Regex("[^A-Za-z0-9_-]")
 
     fun formatExportWavName(
@@ -31,6 +41,7 @@ object Sp404LocalZipBuilder {
         padIndex: Int,
         sequenceNumber: Long
     ): String {
+        require(padIndex in 0..15)
         val padTag = PadWavNames.padNumber(padIndex)
         val seqTag = "%08d".format(Locale.ROOT, sequenceNumber.coerceAtLeast(1L))
         return PadWavNames.fileName(pad, engineTag, "${padTag}_${seqTag}")
@@ -172,6 +183,8 @@ object Sp404LocalZipBuilder {
     ) {
         val activeFormats = WavBitFormat.normalizeExports(formats).ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
         val multiFmt = activeFormats.size > 1
+        require(entries.isNotEmpty()) { "Empty batch" }
+        entries.forEach { validateBank(it.bankChar, it.pads) }
         val totalFiles = entries.sumOf { entry -> entry.pads.count { it.pcm.isNotEmpty() } } * activeFormats.size
         var seq = reserveExportSequenceStart(totalFiles)
         ZipOutputStream(outputStream).use { zip ->
@@ -218,6 +231,7 @@ object Sp404LocalZipBuilder {
         output: OutputStream, bank: Char, bpm: Int, stereo: Boolean, firstSequence: Long,
         plan: com.dedanche.sp404companion.core.audio.SampleSlicer.Plan, checkCancelled: () -> Unit
     ) {
+        require(bank in 'A'..'J' && firstSequence > 0 && firstSequence <= Long.MAX_VALUE - (plan.count - 1))
         val formats = listOf(WavBitFormat.PCM_16BIT)
         val labels = MutableList(16) { "[EMPTY]" }
         ZipOutputStream(output).use { zip ->
@@ -226,13 +240,32 @@ object Sp404LocalZipBuilder {
                 checkCancelled()
                 val pad = plan.render(i, checkCancelled)
                 labels[i] = describePad(pad)
-                val wav = encodePadWavs(pad, listOf(pad), formats, stereo, null, "$bank/SLICER", i)
+                val wav = if (plan.zipRate == 48000) {
+                    encodePadWavs(pad, listOf(pad), formats, stereo, null, "$bank/SLICER", i)
+                        .getValue(WavBitFormat.PCM_16BIT)
+                } else {
+                    OfflineFloatAdmission.run {
+                        val (pcm, channels) = requireNotNull(KitShaper.resolveStoredPadFloat(
+                            pad, stereo, allowPcmFallback = true, checkCancelled = checkCancelled))
+                        val converted = com.dedanche.sp404companion.core.audio.WavFileDecoder.resampleFloat(
+                            pcm, channels, 48000, plan.zipRate, checkCancelled)
+                        val format = WavBitFormat.PCM_16BIT
+                        Sp404UsbProtocol.floatPcmToWav(converted, format, plan.zipRate, channels,
+                            padDitherSeed(pad.name, i, format, "$bank/SLICER", null))
+                    }
+                }
+                checkCancelled()
                 zip.putNextEntry(ZipEntry(formatExportWavName("SLICER", pad, i, firstSequence + i)))
-                zip.write(wav.getValue(WavBitFormat.PCM_16BIT))
+                zip.write(wav)
                 zip.closeEntry()
             }
             zip.putNextEntry(ZipEntry("README.txt"))
-            zip.write(kitReadme(bank, "SLICER", bpm, labels, formats, stereo).toByteArray(Charsets.UTF_8))
+            checkCancelled()
+            val notes = kitReadme(bank, "SLICER", bpm, labels, formats, stereo)
+            val manifest = if (plan.zipRate == 48000) notes else notes
+                .replace(WavBitFormat.PCM_16BIT.label, "16-BIT 44.1KHZ")
+                .replace("Copy the 16-bit 48 kHz WAVs to SD card /IMPORT/.", "SLICES.csv uses original 48 kHz source frames.")
+            zip.write(manifest.toByteArray(Charsets.UTF_8))
             zip.closeEntry()
             zip.putNextEntry(ZipEntry("SLICES.csv"))
             zip.write(plan.markersCsv(bpm).toByteArray(Charsets.UTF_8))
@@ -254,6 +287,7 @@ object Sp404LocalZipBuilder {
     ) {
         val activeFormats = WavBitFormat.normalizeExports(formats).ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
         val multiFmt = activeFormats.size > 1
+        validateBank(bankChar, pads)
         val totalFiles = pads.count { it.pcm.isNotEmpty() } * activeFormats.size
         val bankKey = "$bankChar/$genreTag"
         var seq = reserveExportSequenceStart(totalFiles)

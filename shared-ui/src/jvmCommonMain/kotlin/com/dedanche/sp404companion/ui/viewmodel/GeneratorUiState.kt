@@ -254,7 +254,7 @@ enum class MixtapeTemplate(val label: String, val defaultBpm: Int) {
 
 enum class MutateIntensity(val label: String, val passes: Int) {
     SUBTLE("SUBTLE", 1),
-    MEDIUM("NORMAL", 2),
+    MEDIUM("MUSICAL", 2),
     WILD("WILD", 3);
 
     fun next(): MutateIntensity = entries[(ordinal + 1) % entries.size]

@@ -83,6 +83,30 @@ import kotlin.math.sin
 import kotlin.math.tanh
 
 
+// A duplex port may return the same MidiDevice for input and output.
+private object DesktopMidiDevices {
+    private data class Use(var count: Int, var owned: Boolean)
+    private val users = java.util.IdentityHashMap<MidiDevice, Use>()
+
+    @Synchronized fun acquire(device: MidiDevice) {
+        val use = users[device] ?: Use(0, false)
+        if (!device.isOpen) {
+            device.open()
+            use.owned = true
+        }
+        use.count++
+        users[device] = use
+    }
+
+    @Synchronized fun release(device: MidiDevice) {
+        val use = users[device] ?: return
+        if (--use.count == 0) {
+            users.remove(device)
+            if (use.owned) runCatching { device.close() }
+        }
+    }
+}
+
 class JvmMidiService {
     data class MidiPort(val name: String, val vendor: String, val info: MidiDevice.Info)
 
@@ -97,14 +121,13 @@ class JvmMidiService {
     fun sendNoteOn(port: MidiPort, channel: Int, note: Int, velocity: Int): Boolean =
         runCatching {
             val dev = MidiSystem.getMidiDevice(port.info)
-            val wasOpen = dev.isOpen
-            if (!wasOpen) dev.open()
+            DesktopMidiDevices.acquire(dev)
             try {
                 val msg = ShortMessage(ShortMessage.NOTE_ON, channel.coerceIn(0, 15), note.coerceIn(0, 127), velocity.coerceIn(1, 127))
                 dev.receiver.use { it.send(msg, -1L) }
                 true
             } finally {
-                if (!wasOpen) dev.close()
+                DesktopMidiDevices.release(dev)
             }
         }.getOrDefault(false)
 }
@@ -142,16 +165,15 @@ class JvmPerformanceMidiInputBackend(
                 val dev = MidiSystem.getMidiDevice(info)
                 if (dev is Sequencer || dev.maxTransmitters == 0) return@runCatching
                 val receiver = DesktopPerformanceMidiReceiver(onPerformance)
-                val owned = !dev.isOpen
+                DesktopMidiDevices.acquire(dev)
                 var transmitter: javax.sound.midi.Transmitter? = null
                 val cleanup = {
                     receiver.close()
                     runCatching { transmitter?.close() }
-                    if (owned) runCatching { dev.close() }
+                    DesktopMidiDevices.release(dev)
                     Unit
                 }
                 try {
-                    if (owned) dev.open()
                     transmitter = dev.transmitter
                     transmitter.receiver = receiver
                     inputs += cleanup
@@ -185,7 +207,7 @@ class JvmSp404MidiBackend(
     private var openDevice: MidiDevice? = null
     private var openReceiver: Receiver? = null
     private val clockExecutor = ScheduledThreadPoolExecutor(1) { r ->
-        Thread(r, "404BOOM-DesktopMidiClock").apply {
+        Thread(r, "404BOOM-MidiNotes").apply {
             isDaemon = true
             priority = Thread.MAX_PRIORITY
         }
@@ -209,7 +231,7 @@ class JvmSp404MidiBackend(
         drainLocked()
         runCatching { openReceiver?.close() }
         openReceiver = null
-        runCatching { openDevice?.close() }
+        openDevice?.let(DesktopMidiDevices::release)
         openDevice = null
     }
 
@@ -217,7 +239,7 @@ class JvmSp404MidiBackend(
         closeDeviceLocked()
         return runCatching {
             val dev = MidiSystem.getMidiDevice(port.info)
-            if (!dev.isOpen) dev.open()
+            DesktopMidiDevices.acquire(dev)
             openDevice = dev
             val receiver = dev.receiver
             openReceiver = receiver

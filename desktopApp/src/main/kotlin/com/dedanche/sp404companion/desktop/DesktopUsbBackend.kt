@@ -66,7 +66,6 @@ import javax.sound.midi.MidiDevice
 import javax.sound.midi.MidiMessage
 import javax.sound.midi.MidiSystem
 import javax.sound.midi.Receiver
-import javax.sound.midi.Sequencer
 import javax.sound.midi.ShortMessage
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
@@ -164,14 +163,6 @@ class JvmSp404UsbBackend(
         device: UsbSamplerDevice, projectNum1Based: Int, bankChar: Char
     ): Result<List<Sp404UsbProtocol.ParsedPadBlockMetadata>> = Result.failure(UnsupportedOperationException("Desktop USB direct mode unavailable; use SD folder/ZIP"))
 
-    override suspend fun exportPatternBin(
-        device: UsbSamplerDevice, projectNum1Based: Int, slotIndex: Int, patternBytes: ByteArray, allowOverwrite: Boolean
-    ): Result<Unit> = Result.failure(UnsupportedOperationException("Desktop USB direct mode unavailable; use .BIN file export"))
-
-    override suspend fun importPatternBin(
-        device: UsbSamplerDevice, projectNum1Based: Int, slotIndex: Int, maxBytes: Int
-    ): Result<ByteArray> = Result.failure(UnsupportedOperationException("Desktop USB direct mode unavailable; use .BIN file import"))
-
     override suspend fun exportBatchBanks(
         device: UsbSamplerDevice, projectNum1Based: Int, entries: List<BatchBankEntry>,
         mode: UsbExportTarget, busFxMode: BusFxRoutingMode, exportStereo: Boolean,
@@ -224,7 +215,8 @@ class JvmSp404UsbBackend(
         exportStereo: Boolean, shapingConfig: KitShapingConfig?
     ): Int = withContext(Dispatchers.IO) {
         val root = (folder as? FileFolderDestination)?.dir ?: error("Invalid folder destination")
-        root.mkdirs()
+        Sp404LocalZipBuilder.validateBank(bankChar, pads)
+        check(root.isDirectory || root.mkdirs()) { "Cannot open export folder" }
         val safeName = sanitizeFolderName(folderName)
         val rootCanon = root.canonicalFile.toPath()
         var targetDir = File(root, safeName)
@@ -236,7 +228,7 @@ class JvmSp404UsbBackend(
         require(targetDir.canonicalFile.toPath().startsWith(rootCanon)) { "Export folder escapes destination root" }
         val stagingDir = File(root, ".tmp_${safeName}_${java.util.UUID.randomUUID()}")
         require(stagingDir.canonicalFile.toPath().startsWith(rootCanon)) { "Staging folder escapes destination root" }
-        stagingDir.mkdirs()
+        check(stagingDir.mkdir()) { "Cannot create export staging folder" }
         val activeFormats = WavBitFormat.normalizeExports(formats).ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
         val multiFmt = activeFormats.size > 1
         val createdSubDirs = linkedSetOf<File>()
@@ -260,6 +252,7 @@ class JvmSp404UsbBackend(
             )
             for (subDir in createdSubDirs) PcmStorageIo.syncDirectory(subDir)
             PcmStorageIo.syncDirectory(stagingDir)
+            ensureActive()
             try {
                 Files.move(stagingDir.toPath(), targetDir.toPath(), StandardCopyOption.ATOMIC_MOVE)
             } catch (_: java.nio.file.AtomicMoveNotSupportedException) {

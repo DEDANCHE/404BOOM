@@ -27,6 +27,23 @@ object GenerationCoordinator {
         random = Random(seedInt)
     )
 
+    // Only live wildcard rolls avoid the last genre. Manual replay and initial
+    // generation are history independent, and register draws start at the stored seed.
+    fun <G> prepareLive(
+        selected: G, resolve: (G, Random) -> G, previous: G, initial: Boolean,
+        explicitSeed: Int?, previousSeed: String? = null
+    ): GenerationRoll<G> {
+        var roll = prepare(selected, resolve, explicitSeed ?: nextSeed())
+        if (initial || explicitSeed != null) return roll
+        repeat(64) {
+            if (roll.seedHex != previousSeed &&
+                (roll.resolvedGenre == selected || roll.resolvedGenre != previous)) return roll
+            roll = prepare(selected, resolve, (roll.seedInt + 1) and 0xffff)
+        }
+        // A resolver with only one available style must still be able to finish.
+        return roll
+    }
+
     fun <G> prepare(
         selected: G,
         resolve: (G, Random) -> G,

@@ -1,6 +1,10 @@
 # Repères sonores FM et variations par pad
 
-Les générateurs Android et Windows utilisent les mêmes paramètres. Les [médianes par famille](fm-old-reference-medians.csv) proviennent de bibliothèques locales de sons isolés. Le code embarque uniquement des valeurs arrondies. Les 13 machines OLD restent des points de comparaison. Leurs kits usine, leurs accents et leur chaîne de restitution restent inchangés.
+Android et Windows partagent les mêmes paramètres. Les [médianes par famille](fm-old-reference-medians.csv) proviennent de bibliothèques locales de sons isolés. Le code embarque uniquement des valeurs arrondies.
+
+FM propose 19 genres hors ANY. IDM Glitch utilise les mesures EFM Minimal, Hyperpop celles de Volca Metallic et Footwork/Juke celles de DX 80s Electro. Les opérateurs restent propres à chaque genre.
+
+Le corpus historique comprend 13 machines. Le menu OLD en propose désormais 12. Les lignes TR-606 ci-dessous concernent l’ancienne version OLD. Pour le moteur actuel, consulter [VA / 6X6](calibration-6x6-genres.md).
 
 ## Corpus
 

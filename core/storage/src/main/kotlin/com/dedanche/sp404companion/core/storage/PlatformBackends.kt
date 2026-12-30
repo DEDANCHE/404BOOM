@@ -81,20 +81,6 @@ interface Sp404UsbBackend {
         bankChar: Char
     ): Result<List<Sp404UsbProtocol.ParsedPadBlockMetadata>>
 
-    suspend fun exportPatternBin(
-        device: UsbSamplerDevice,
-        projectNum1Based: Int,
-        slotIndex: Int,
-        patternBytes: ByteArray,
-        allowOverwrite: Boolean = false
-    ): Result<Unit>
-
-    suspend fun importPatternBin(
-        device: UsbSamplerDevice,
-        projectNum1Based: Int,
-        slotIndex: Int,
-        maxBytes: Int
-    ): Result<ByteArray>
 
     suspend fun exportBatchBanks(
         device: UsbSamplerDevice,

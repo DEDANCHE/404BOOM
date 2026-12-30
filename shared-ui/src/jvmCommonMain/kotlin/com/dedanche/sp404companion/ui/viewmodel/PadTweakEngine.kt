@@ -609,10 +609,11 @@ object PadTweakEngine {
         canChangeArticulation: Boolean,
         rng: Random,
         newSeed: Int,
+        strength: Float = 1f,
         checkCancel: () -> Unit
     ): KitPad {
-        fun drift(lo: Double = 0.90, hi: Double = 1.10): Float = rng.nextDouble(lo, hi).toFloat()
-        fun delta(span: Double = 0.08): Float = rng.nextDouble(-span, span).toFloat()
+        fun drift(lo: Double = 0.90, hi: Double = 1.10): Float = 1f + (rng.nextDouble(lo, hi).toFloat() - 1f) * strength
+        fun delta(span: Double = 0.08): Float = rng.nextDouble(-span, span).toFloat() * strength
         val drumPatch = kp.drumPatch
         val sub808Patch = kp.sub808Patch
         val fmPatch = kp.fmPatch
@@ -793,7 +794,7 @@ object PadTweakEngine {
                         decayMs = orig.decayMs * drift(0.84, 1.18),
                         pitchSweepSemi = orig.pitchSweepSemi * drift(0.88, 1.12),
                         pitchDecayMs = if (orig.pitchSweepSemi == 0f) orig.pitchDecayMs else orig.pitchDecayMs * drift(0.88, 1.12),
-                        lfsrRateHz = if (hasNoise) {
+                        lfsrRateHz = if (hasNoise && !orig.pokeyXor && strength >= .5f) {
                             val direction = if (rng.nextBoolean()) 1 else -1
                             when {
                                 orig.megaDrivePsg -> MegaDrivePsgKit.stepNoiseClock(orig.lfsrRateHz, direction)
@@ -801,7 +802,8 @@ object PadTweakEngine {
                                 orig.amigaPaula -> AmigaPaulaKit.stepNoiseClock(orig.lfsrRateHz, direction)
                                 orig.pokeyProgramVersion != 0 -> AtariPokeyKit.stepNoiseClock(orig, direction)
                                 orig.sid6581 || orig.sid8580 -> orig.lfsrRateHz * if (direction > 0) 1.059463f else 0.943874f
-                                orig.nesProgramVersion != 0 -> NesChipKit.stepNoiseClock(orig.lfsrRateHz, direction)
+                                orig.nesProgramVersion != 0 || orig.nesExpansionProfile != NesExpansionProfile.NONE ->
+                                    NesChipKit.stepNoiseClock(orig.lfsrRateHz, direction)
                                 orig.ay38910 -> Ay38910Kit.stepNoiseClock(orig.lfsrRateHz, direction)
                                 orig.huc6280 -> Huc6280Kit.stepNoiseClock(orig.lfsrRateHz, direction)
                                 else -> DmgChipKit.stepNoiseClock(orig.lfsrRateHz, direction)

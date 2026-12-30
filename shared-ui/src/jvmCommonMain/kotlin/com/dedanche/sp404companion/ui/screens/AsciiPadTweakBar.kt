@@ -72,6 +72,7 @@ import kotlin.math.roundToInt
 
 fun AsciiPadTweakBar(
     state: GeneratorUiState,
+    original: com.dedanche.sp404companion.core.audio.KitPad?,
     previewControls: @Composable () -> Unit,
     isLandscape: Boolean,
     panelWidth: Dp,
@@ -387,7 +388,7 @@ fun AsciiPadTweakBar(
                     normalized = norm,
                     bipolar = spec.bipolar,
                     zeroNormalized = zeroNorm,
-                    resetNormalized = SynthKnobBank.defaultNormalized(spec),
+                        resetNormalized = if (state.isChipTab) SynthKnobBank.readNormalized(original ?: activePad, spec) else SynthKnobBank.defaultNormalized(spec),
                     stepNormalized = step,
                     onSetNormalized = { target -> onSetKnob(spec.id, target.coerceIn(0f, 1f)) },
                     formatPreview = { n -> formatDesktopKnobValue(n, spec) },

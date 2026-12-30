@@ -108,6 +108,7 @@ fun AsciiGeneratorTweakPanel(
                     Spacer(modifier = Modifier.height(4.dp))
                     AsciiPadTweakBar(
                         state = state,
+                        original = if (state.isChipTab) viewModel.comparePair(state)?.first else null,
                         previewControls = previewControls,
                         isLandscape = isLandscape,
                         panelWidth = panelWidth,

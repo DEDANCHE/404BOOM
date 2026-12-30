@@ -21,6 +21,9 @@ object VaPatchGenerator {
             KitFlavor.HARDGROOVE -> KitFlavor.TECHNO_CLUB
             KitFlavor.TRANCE -> KitFlavor.HOUSE_909
             KitFlavor.BREAKS -> KitFlavor.DNB_JUNGLE
+            KitFlavor.ELECTRO_FUNK -> KitFlavor.ELECTRO_808
+            KitFlavor.MICRO_HOUSE -> KitFlavor.HOUSE_909
+            KitFlavor.AFRO_TECH -> KitFlavor.AFROBEATS
             else -> null
         }
         if (source != null) return randomPatch(voice, source, random).shapeClubVoice(targetFlavor)

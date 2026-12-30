@@ -1267,7 +1267,7 @@ class RandomPadGeneratorViewModel(
     internal val padHistory = PadHistoryStore()
 
 
-    // === DELEGATED ROLLING, VAULT, EXPORT, COLLECTOR & GROOVE API ===
+    // === DELEGATED ROLLING, VAULT, EXPORT, COLLECTOR & SLICER API ===
     fun rollActiveKit() = rollActiveKitImpl()
     fun rollDrumKit(initial: Boolean = false) = rollDrumKitImpl(initial)
     fun roll808Kit(initial: Boolean = false) = roll808KitImpl(initial)

@@ -1154,7 +1154,12 @@ fun RandomPadGeneratorViewModel.mutateSelectedPad() {
             workingPad = PadTweakEngine.mutatePad(
                 kp = workingPad,
                 tab = tab,
-                canChangeArticulation = !snap.isHiHatTab,
+                canChangeArticulation = !snap.isHiHatTab && snap.mutateIntensity == MutateIntensity.WILD,
+                strength = when (snap.mutateIntensity) {
+                    MutateIntensity.SUBTLE -> .38f
+                    MutateIntensity.MEDIUM -> .82f
+                    MutateIntensity.WILD -> 1.15f
+                },
                 rng = rng,
                 newSeed = newSeed,
                 checkCancel = checkCancel

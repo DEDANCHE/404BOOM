@@ -386,13 +386,15 @@ object VaRhythmKits {
                 bridgeMix = 0f,
                 driveCharacter = DriveCharacter.CLEAN,
                 rhythmModel = VaRhythmModel.TR606,
-                seed = 60600 + index
+                seed = Tr606Hardware.SEED_BASE + index
             )
             Pad(info.padLabel, patch, info.muteGroup)
         }
     }
 
     private fun voiceTr606(base: DrumPatch, flavor: KitFlavor, random: Random): DrumPatch {
+        // Keep the factory circuit stable. The other banks vary noise without changing circuit ID.
+        if (flavor == KitFlavor.TR606_CLASSIC) return base.copy(toneHz = 18000f).validated()
         val pitchJitter = 1f + (random.nextFloat() * 2f - 1f) * 0.025f
         val decayJitter = 1f + (random.nextFloat() * 2f - 1f) * 0.02f
         val snappyJitter = (random.nextFloat() * 2f - 1f) * 0.02f
@@ -408,7 +410,8 @@ object VaRhythmKits {
             decayMs = (base.decayMs * decayScale * decayJitter).coerceIn(15f, 2200f),
             toneHz = toneHz,
             drive = (accent * 0.85f).coerceIn(0f, 1f),
-            noise = (snappy + snappyJitter).coerceIn(0f, 1f)
+            noise = (snappy + snappyJitter).coerceIn(0f, 1f),
+            seed = base.seed xor (random.nextInt() and 0x7ffffff0)
         ).validated()
     }
 
@@ -438,7 +441,7 @@ object VaRhythmKits {
                 }
             }
             val candidate = KitPad(index, pad.name, ShortArray(0), pad.choke, drumPatch = patch)
-            prepared += if (!flavor.isFixedPreset && SynthesisRenderProfile.current.expressive)
+            prepared += if (!flavor.isFixedPreset && flavor != KitFlavor.TR606_CLASSIC && SynthesisRenderProfile.current.expressive)
                 candidate.separateStrike(prepared) else candidate
         }
         val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
@@ -459,6 +462,11 @@ object VaRhythmKits {
                 KitFlavor.HOUSE_909
             } else {
                 KitFlavor.ELECTRO_808
+            }
+            // No 606 circuit exists for clap, shaker or generic percussion. A random
+            // seed tagged TR606 would select an unrelated instrument in the renderer.
+            if (flavor.rhythmModel == VaRhythmModel.TR606) {
+                return VaPatchGenerator.randomPatch(voice, fallbackStyle, random)
             }
             VaPatchGenerator.randomPatch(voice, fallbackStyle, random)
                 .copy(

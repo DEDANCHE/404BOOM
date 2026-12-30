@@ -407,27 +407,6 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
         return inspectHardwareBank(usb, projectNum1Based, bankChar)
     }
 
-    override suspend fun exportPatternBin(
-        device: UsbSamplerDevice,
-        projectNum1Based: Int,
-        slotIndex: Int,
-        patternBytes: ByteArray,
-        allowOverwrite: Boolean
-    ): Result<Unit> {
-        val usb = resolveUsbDevice(device) ?: return Result.failure(IllegalStateException("USB DEVICE DISCONNECTED"))
-        return exportPatternBin(usb, projectNum1Based, slotIndex, patternBytes, allowOverwrite)
-    }
-
-    override suspend fun importPatternBin(
-        device: UsbSamplerDevice,
-        projectNum1Based: Int,
-        slotIndex: Int,
-        maxBytes: Int
-    ): Result<ByteArray> {
-        val usb = resolveUsbDevice(device) ?: return Result.failure(IllegalStateException("USB DEVICE DISCONNECTED"))
-        return importPatternBin(usb, projectNum1Based, slotIndex, maxBytes)
-    }
-
     override suspend fun exportBatchBanks(
         device: UsbSamplerDevice,
         projectNum1Based: Int,
@@ -640,7 +619,7 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
         require(projectNum1Based in 1..16) { "Invalid SP-404 project: $projectNum1Based" }
         require(targetBank in 'A'..'J') { "Invalid bank: $targetBank" }
         require(pads.size == 16) { "Expected 16 pads, got ${pads.size}" }
-        require(pads.any { it.pcm.isNotEmpty() }) { "No non-empty pads to export" }
+        com.dedanche.sp404companion.core.usb.Sp404LocalZipBuilder.validateBank(targetBank, pads)
         require(mode != UsbExportTarget.LOCAL_SD_ZIP) { "Use exportLocalZip for offline ZIP export" }
 
         return withSp404Session(device, recoverFlashCleanup = mode == UsbExportTarget.DIRECT_BANK) { session ->
@@ -685,6 +664,7 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
     ): Result<Unit> {
         require(projectNum1Based in 1..16) { "Invalid SP-404 project: $projectNum1Based" }
         require(entries.isNotEmpty()) { "Batch queue is empty" }
+        entries.forEach { com.dedanche.sp404companion.core.usb.Sp404LocalZipBuilder.validateBank(it.bankChar, it.pads) }
         require(entries.all { entry ->
             entry.bankChar in 'A'..'J' && entry.pads.size == 16 && entry.pads.any { it.pcm.isNotEmpty() }
         }) { "Invalid batch entry" }
@@ -886,147 +866,6 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
     private fun flashSamplePath(projectNum: Int, bank: Char, offset: Int): String =
         "/SP404REMOTE///ROLAND/SP-404MKII/PROJECT_%02d/SMPL/BANK%d-%02d.SMP"
             .format(Locale.ROOT, projectNum, bank - 'A' + 1, offset + 1)
-
-    private fun flashPatternPath(projectNum: Int, patternIndex0: Int): String =
-        "/SP404REMOTE///ROLAND/SP-404MKII/PROJECT_%02d/PTN/PTN%05d.BIN"
-            .format(Locale.ROOT, projectNum, patternIndex0 + 1)
-
-    suspend fun exportPatternBin(
-        device: UsbDevice,
-        projectNum1Based: Int,
-        patternIndex0: Int,
-        binBytes: ByteArray,
-        allowOverwrite: Boolean = false
-    ): Result<Unit> {
-        require(projectNum1Based in 1..16) { "Invalid SP-404 project: $projectNum1Based" }
-        require(patternIndex0 in 0 until 160) { "Invalid pattern slot: $patternIndex0" }
-        require(binBytes.isNotEmpty()) { "Pattern BIN payload is empty" }
-        val targetProj0 = projectNum1Based - 1
-        val bankChar = 'A' + (patternIndex0 / 16)
-        val slotLabel = "$bankChar${(patternIndex0 % 16) + 1}"
-        val stagingPath = flashPatternPath(projectNum1Based, patternIndex0) + ".PART"
-        val backupPath = flashPatternPath(projectNum1Based, patternIndex0) + ".BAK"
-        var originalExisted = false
-        var overwriteArmed = false
-        var publicationAttempted = false
-        var recoveredPublished = false
-        var cancellation: kotlinx.coroutines.CancellationException? = null
-        val export = try {
-            withSp404Session(device, recoverFlashCleanup = true) { session ->
-            selectProjectAndCheckProtect(session, targetProj0, listOf(bankChar))
-            val path = flashPatternPath(projectNum1Based, patternIndex0)
-            if (statFileSize(session, backupPath) != null) {
-                if (statFileSize(session, path) == null) {
-                    renameRemotePath(session, backupPath, path)
-                } else if (!allowOverwrite) {
-                    error("Pattern $slotLabel has an unresolved backup. Existing pattern was left untouched.")
-                }
-            }
-            if (!allowOverwrite) {
-                check(statFileSize(session, path) == null) {
-                    "Pattern slot $slotLabel is already occupied on SP-404MKII"
-                }
-            }
-            requireActiveFlashProject(session, targetProj0)
-            runCatching { unlinkRemoteFile(session, stagingPath) }
-            val handle = openFileWrite(session, stagingPath, "pattern $slotLabel")
-            var closed = false
-            try {
-                transport.writeBatchedChecked(session, handle, binBytes, "write pattern $slotLabel")
-                closeWrittenFileChecked(session, handle, "close pattern $slotLabel")
-                closed = true
-                check(statFileSize(session, stagingPath) == binBytes.size.toLong()) {
-                    "Pattern staging size mismatch on SP-404MKII for $slotLabel"
-                }
-                originalExisted = statFileSize(session, path) != null
-                if (allowOverwrite && originalExisted) {
-                    if (statFileSize(session, backupPath) != null) {
-                        unlinkRemoteFile(session, backupPath)
-                    }
-                    check(statFileSize(session, backupPath) == null) {
-                        "Cannot clear stale pattern backup for $slotLabel"
-                    }
-                    overwriteArmed = true
-                    renameRemotePath(session, path, backupPath)
-                }
-                publicationAttempted = true
-                renameRemotePath(session, stagingPath, path)
-                requireActiveFlashProject(session, targetProj0)
-                check(statFileSize(session, path) == binBytes.size.toLong() && remoteFileMatches(session, path, binBytes)) {
-                    "Pattern verification failed on SP-404MKII for $slotLabel"
-                }
-                runCatching { unlinkRemoteFile(session, backupPath) }
-            } finally {
-                if (!closed) {
-                    withContext(NonCancellable) {
-                        withTimeoutOrNull(2000L) {
-                            runCatching {
-                                if (session.fileRepliesReliable && !session.fileReplyPending) {
-                                    closeRemoteFileHandle(session, handle, stagingPath)
-                                } else {
-                                    session.writeMutex.withLock {
-                                        sendRaw(session.conn, session.epOut, Sp404UsbProtocol.fileClose(handle))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            }
-        } catch (c: kotlinx.coroutines.CancellationException) {
-            cancellation = c
-            Result.failure(c)
-        }
-        if (export.isSuccess || (!overwriteArmed && !publicationAttempted)) {
-            cancellation?.let { throw it }
-            return export
-        }
-
-        val recovery = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-            withTimeoutOrNull(10_000L) {
-                withSp404Session(device, recoverFlashCleanup = false) { session ->
-                    ensureProjectSelected(session, targetProj0)
-                    val path = flashPatternPath(projectNum1Based, patternIndex0)
-                    val backupExists = statFileSize(session, backupPath) != null
-                    if (overwriteArmed && backupExists) {
-                        if (statFileSize(session, path) != null) unlinkRemoteFile(session, path)
-                        renameRemotePath(session, backupPath, path)
-                    } else if (!originalExisted && statFileSize(session, path) == binBytes.size.toLong() &&
-                        remoteFileMatches(session, path, binBytes)
-                    ) {
-                        recoveredPublished = true
-                    }
-                    runCatching { unlinkRemoteFile(session, stagingPath) }
-                }
-            } ?: Result.failure(IllegalStateException("Pattern recovery timed out"))
-        }
-        cancellation?.let { throw it }
-        if (recoveredPublished) return Result.success(Unit)
-        recovery.exceptionOrNull()?.let { recoveryErr ->
-            export.exceptionOrNull()?.addSuppressed(recoveryErr)
-        }
-        return export
-    }
-
-    suspend fun importPatternBin(
-        device: UsbDevice,
-        projectNum1Based: Int,
-        patternIndex0: Int,
-        maxBytes: Int
-    ): Result<ByteArray> {
-        require(projectNum1Based in 1..16) { "Invalid SP-404 project: $projectNum1Based" }
-        require(patternIndex0 in 0 until 160) { "Invalid pattern slot: $patternIndex0" }
-        require(maxBytes > 0) { "Invalid maxBytes: $maxBytes" }
-        var payload: ByteArray? = null
-        return withSp404Session(device, recoverFlashCleanup = false) { session ->
-            ensureProjectSelected(session, projectNum1Based - 1)
-            val path = flashPatternPath(projectNum1Based, patternIndex0)
-            payload = transport.readRemoteFile(session, path, maxBytes)
-        }.map {
-            checkNotNull(payload) { "USB pattern read returned no data" }
-        }
-    }
 
     private suspend fun preflightFlashBank(
         session: UsbSession, projectNum: Int, bank: Char, pads: List<KitPad>, plannedPads: MutableSet<Int>,

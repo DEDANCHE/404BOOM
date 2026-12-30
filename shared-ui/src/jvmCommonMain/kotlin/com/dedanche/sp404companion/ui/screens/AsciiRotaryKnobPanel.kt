@@ -67,6 +67,7 @@ private val TrLabelWhite = Color(0xFFD8DCD9)
 @Composable
 fun AsciiRotaryKnobPanel(
     state: GeneratorUiState,
+    original: com.dedanche.sp404companion.core.audio.KitPad?,
     haptics: HapticFeedback,
     isLandscape: Boolean,
     bg: Color,
@@ -81,7 +82,11 @@ fun AsciiRotaryKnobPanel(
     val knobStructureKey = pad?.let {
         buildString(96) {
             append(state.activeTab).append('|').append(it.padIndex).append('|')
-            it.drumPatch?.let { p -> append("VA:").append(p.voice.ordinal).append(':').append(p.rhythmModel?.ordinal ?: -1).append(';') }
+            it.drumPatch?.let { p ->
+                append("VA:").append(p.voice.ordinal).append(':').append(p.rhythmModel?.ordinal ?: -1)
+                if (p.rhythmModel == com.dedanche.sp404companion.core.audio.VaRhythmModel.TR606) append(':').append(p.seed)
+                append(';')
+            }
             it.fmPatch?.let { p -> append("FM:").append(p.voice.ordinal).append(';') }
             it.modalPatch?.let { p -> append("MDL:").append(p.voice.ordinal).append(';') }
             it.hybridPatch?.let { p -> append("HYB:").append(p.voice.ordinal).append(':').append(p.bodyMode.ordinal).append(':').append(p.transientMode.ordinal).append(':').append(p.fmIndex > 0f).append(';') }
@@ -140,7 +145,10 @@ fun AsciiRotaryKnobPanel(
             .padding(horizontal = 4.dp, vertical = vertPad)
     ) {
         val perCol = (maxWidth - 8.dp) / 4f
-        val knobSize = if (isLandscape) {
+        val knobSize = if (state.isChipTab && rows.size == 1) {
+            val cap = if (isLandscape) 76.dp else 104.dp
+            minOf(perCol - 4.dp, maxHeight - 22.dp, cap).coerceAtLeast(32.dp)
+        } else if (isLandscape) {
             val fromWidth = (perCol - 12.dp).coerceIn(42.dp, 56.dp)
             if (constraints.hasBoundedHeight && maxHeight > 0.dp) {
                 minOf(fromWidth, ((maxHeight - 28.dp) / 2f).coerceIn(40.dp, 56.dp))
@@ -172,6 +180,7 @@ fun AsciiRotaryKnobPanel(
                             padIndex = idx,
                             spec = spec,
                             modelNorm = norm,
+                            resetValue = if (state.isChipTab) SynthKnobBank.readNormalized(original ?: pad, spec) else SynthKnobBank.defaultNormalized(spec),
                             modelFormatted = formatted,
                             knobSize = knobSize,
                             compact = isLandscape,
@@ -209,6 +218,7 @@ private fun TrRotaryKnobCell(
     padIndex: Int,
     spec: SynthKnobSpec,
     modelNorm: Float,
+    resetValue: Float,
     modelFormatted: String,
     knobSize: Dp,
     compact: Boolean,
@@ -260,6 +270,7 @@ private fun TrRotaryKnobCell(
     val currentDragNorm by rememberUpdatedState(dragNorm)
     val currentModelNorm by rememberUpdatedState(modelNorm)
     val currentSpec by rememberUpdatedState(spec)
+    val resetNorm by rememberUpdatedState(resetValue)
     val currentHapticsEnabled by rememberUpdatedState(hapticsEnabled)
     val currentHaptics by rememberUpdatedState(haptics)
     val density = LocalDensity.current
@@ -343,7 +354,6 @@ private fun TrRotaryKnobCell(
                 if (!enabled) return@pointerInput
                 detectTapGestures(
                     onDoubleTap = {
-                        val resetNorm = SynthKnobBank.defaultNormalized(currentSpec)
                         commitBaseline = currentModelNorm
                         pendingNorm = resetNorm
                         commitSeq++

@@ -18,10 +18,20 @@ import kotlin.math.tanh
 object Tr606Hardware {
     const val FIRST_ID = 0
     const val VOICE_COUNT = 16
+    const val SEED_BASE = 60600
+    fun voiceIndex(seed: Int): Int = Math.floorMod(seed - SEED_BASE, VOICE_COUNT)
     const val MACHINE = 25
 
     private const val TWO_PI = 2.0 * PI
     private val METAL_FREQS_HZ = doubleArrayOf(245.0, 306.0, 365.0, 415.0, 437.0, 619.0)
+
+    private fun metalSteps(sr: Int, pitch: Double, rng: FastAudioRng): DoubleArray {
+        val scale = pitch / (sr * 2.0)
+        return DoubleArray(METAL_FREQS_HZ.size) { i ->
+            // Once per oscillator, never per frame. A given patch remains repeatable.
+            (METAL_FREQS_HZ[i] * scale * (1.0 + .003 * rng.nextSignedDouble())).coerceIn(1e-5, .44)
+        }
+    }
     private val METAL_DUTY = doubleArrayOf(0.48, 0.52, 0.47, 0.53, 0.49, 0.51)
 
     private data class Voice(
@@ -83,12 +93,27 @@ object Tr606Hardware {
         voiceId: Int,
         patch: VintageDrumPatch,
         sampleRate: Int,
-        checkCancelled: () -> Unit
+        checkCancelled: () -> Unit,
+        attackMs: Float = .25f,
+        punch: Float = 0f,
+        damping: Float = 0f
     ): FloatArray {
         val sr = sampleRate.coerceAtLeast(8_000)
         val dt = 1.0 / sr
         val pitchRatio = 2.0.pow(patch.pitchSemitones.toDouble() / 12.0)
-        val decayScale = patch.decayScale.coerceIn(0.10f, 1.80f).toDouble()
+        // Relative envelope trims from the seven one-shots in docs/606-reference.csv.
+        val trim = when (voiceId) {
+            0, 1, 12 -> .72
+            2, 3, 7 -> .68
+            8 -> .52
+            9 -> .56
+            10 -> .61
+            4, 5 -> .94
+            6, 13 -> 1.06
+            14, 15 -> .84
+            else -> 1.0
+        }
+        val decayScale = patch.decayScale.coerceIn(0.10f, 1.80f) * trim
         val accentMod = patch.characterA.coerceIn(0f, 1f).toDouble()
         val snappyMod = patch.characterB.coerceIn(0f, 1f).toDouble()
         val rng = FastAudioRng((voiceId.toLong() + 1L) * 7919L xor (patch.seed.toLong() * 0x9E3779B9L))
@@ -115,12 +140,32 @@ object Tr606Hardware {
         }
 
         VintageDacDsp.dcBlockInPlace(raw, sr, cutoffHz = 22f)
-        val peak = raw.maxOfOrNull { abs(it) } ?: 0f
+        // Shape the first 12 ms and the tail before computing peak headroom.
+        var transient = punch.coerceIn(-1f, 1f) * .65f
+        var tail = 1f
+        val transientStep = exp(-1.0 / (.012 * sr)).toFloat()
+        val tailStep = exp(-5.0 * damping.coerceIn(0f, 1f) / raw.size).toFloat()
+        var peak = 0f
+        val shaped = transient != 0f || damping != 0f
+        for (i in raw.indices) {
+            if ((i and 4095) == 0) checkCancelled()
+            if (shaped) {
+                raw[i] *= (1f + transient) * tail
+                transient *= transientStep
+                tail *= tailStep
+            }
+            peak = maxOf(peak, abs(raw[i]))
+        }
         val headroom = if (peak > 0.92f) 0.92f / peak else 1f
         val gain = patch.level * headroom
-        val out = OfflineFloatAdmission.floats(raw.size) { raw[it] * gain }
-        VintageDacDsp.applyCosineEdgeFadesInPlace(out, sr, attackFadeMs = 0.25f, releaseFadeMs = 3.5f)
-        return out
+        for (i in raw.indices) {
+            if ((i and 4095) == 0) checkCancelled()
+            raw[i] *= gain
+        }
+        // ATTACK is a playable envelope, including when a circuit begins at zero.
+        VintageDacDsp.applyCosineEdgeFadesInPlace(raw, sr, attackCheckThreshold = -1f,
+            attackFadeMs = attackMs.coerceIn(.1f, 30f), releaseFadeMs = 3.5f)
+        return raw
     }
 
     private fun renderKick(
@@ -140,7 +185,7 @@ object Tr606Hardware {
     ): FloatArray {
         val accent = (baseAccent + accentMod * 0.75).coerceIn(0.0, 1.0)
         val length = (sr * (ampTau * 4.5).coerceIn(0.09, 1.2)).toInt().coerceAtLeast(128)
-        val out = FloatArray(length)
+        val out = OfflineFloatAdmission.floats(length)
         val hpf = BiquadFilter(34.0, sr, highPass = true)
         val clickHp = BiquadFilter(1900.0, sr, highPass = true, q = 0.9)
         var phase = 0.0
@@ -193,7 +238,7 @@ object Tr606Hardware {
     ): FloatArray {
         val accent = (baseAccent + accentMod * 0.7).coerceIn(0.0, 1.0)
         val length = (sr * (maxOf(shellTau, noiseTau) * 4.8).coerceIn(0.08, 0.9)).toInt().coerceAtLeast(128)
-        val out = FloatArray(length)
+        val out = OfflineFloatAdmission.floats(length)
         val noiseHp = BiquadFilter(1800.0, sr, highPass = true, q = 0.85)
         val noiseBp = ResonantSvf(4100.0, 1.3, sr)
         var ph1 = rng.nextSignedDouble() * 0.08
@@ -246,13 +291,17 @@ object Tr606Hardware {
         checkCancelled: () -> Unit
     ): FloatArray {
         val length = (sr * (ampTau * 4.2).coerceIn(0.12, 1.0)).toInt().coerceAtLeast(128)
-        val out = FloatArray(length)
+        val out = OfflineFloatAdmission.floats(length)
         val tapBp = ResonantSvf(1420.0 * pitchRatio.coerceIn(0.6, 2.0), 1.6, sr)
         var ph = 0.0
         val fBase = (bodyHz * pitchRatio).coerceIn(50.0, sr * 0.35)
         val pStep = exp(-dt / pitchTau.coerceAtLeast(0.004))
         val aStep = exp(-dt / (ampTau * 0.55).coerceAtLeast(0.02))
         val tStep = exp(-dt / 0.014)
+        val pitchDepth = .42 + .14 * accentMod
+        val tapGain = noiseRateScale * (.16 + .32 * snappyMod + .12 * accentMod)
+        val ringMix = .07 + .05 * accentMod
+        var ringPhase = 0.0
         var pEnv = 1.0
         var aEnv = 1.0
         var tEnv = 1.0
@@ -260,11 +309,14 @@ object Tr606Hardware {
         val norm = 1.0 / FastDspMath.fastTanh(opGain)
         for (i in 0 until length) {
             if ((i and 4095) == 0) checkCancelled()
-            val freq = fBase * (1.0 + (0.42 + 0.14 * accentMod) * pEnv)
-            ph += TWO_PI * freq * dt
+            val freq = fBase * (1.0 + pitchDepth * pEnv)
+            val step = TWO_PI * freq * dt
+            ph += step
+            ringPhase += 2.04 * step
             if (ph >= TWO_PI) ph -= TWO_PI
-            val body = (SynthAudioCommon.fastSinRad(ph) + 0.10 * SynthAudioCommon.fastSinRad(2.0 * ph) * pEnv) * aEnv
-            val tap = tapBp.processBandPass(rng.nextSignedDouble() * noiseRateScale) * tEnv * (0.16 + 0.32 * snappyMod + 0.12 * accentMod)
+            if (ringPhase >= TWO_PI) ringPhase -= TWO_PI
+            val body = (SynthAudioCommon.fastSinRad(ph) + ringMix * SynthAudioCommon.fastSinRad(ringPhase) * pEnv) * aEnv
+            val tap = tapBp.processBandPass(rng.nextSignedDouble() * tapGain) * tEnv
             out[i] = (FastDspMath.fastTanh((body + tap) * opGain) * norm * 0.82).toFloat()
             pEnv *= pStep
             aEnv *= aStep
@@ -302,9 +354,9 @@ object Tr606Hardware {
     ): FloatArray {
         val accent = (baseAccent + accentMod * 0.7).coerceIn(0.0, 1.0)
         val length = (sr * (decayTau * 4.5).coerceIn(0.06, 1.8)).toInt().coerceAtLeast(128)
-        val out = FloatArray(length)
+        val out = OfflineFloatAdmission.floats(length)
         val phases = DoubleArray(6) { rng.nextSignedDouble() * 0.5 + 0.5 }
-        val incs = DoubleArray(6) { (METAL_FREQS_HZ[it] * pitchRatio / (sr * 2.0)).coerceIn(1e-5, 0.44) }
+        val incs = metalSteps(sr, pitchRatio, rng)
         val bpLow = ResonantSvf((3440.0 * pitchRatio).coerceIn(400.0, sr * 0.42), 2.1, sr)
         val bpHigh = ResonantSvf((7100.0 * pitchRatio).coerceIn(1200.0, sr * 0.44), 1.85, sr)
         val hpf = BiquadFilter(if (isOpen) 5400.0 else 6400.0, sr, highPass = true, q = 0.75)
@@ -342,9 +394,9 @@ object Tr606Hardware {
         checkCancelled: () -> Unit
     ): FloatArray {
         val length = (sr * (decayTau * 4.2).coerceIn(0.08, 1.0)).toInt().coerceAtLeast(128)
-        val out = FloatArray(length)
+        val out = OfflineFloatAdmission.floats(length)
         val phases = DoubleArray(6) { rng.nextSignedDouble() * 0.5 + 0.5 }
-        val incs = DoubleArray(6) { (METAL_FREQS_HZ[it] * pitchRatio / (sr * 2.0)).coerceIn(1e-5, 0.44) }
+        val incs = metalSteps(sr, pitchRatio, rng)
         val bpLow = ResonantSvf((3440.0 * pitchRatio).coerceIn(400.0, sr * 0.42), 5.2, sr)
         val bpHigh = ResonantSvf((7100.0 * pitchRatio).coerceIn(1200.0, sr * 0.44), 3.4, sr)
         val step = exp(-dt / (decayTau * 0.48).coerceAtLeast(0.015))
@@ -376,9 +428,9 @@ object Tr606Hardware {
     ): FloatArray {
         val accent = (baseAccent + accentMod * 0.7).coerceIn(0.0, 1.0)
         val length = (sr * (maxOf(lowTau, highTau) * 3.8).coerceIn(0.25, 2.4)).toInt().coerceAtLeast(256)
-        val out = FloatArray(length)
+        val out = OfflineFloatAdmission.floats(length)
         val phases = DoubleArray(6) { rng.nextSignedDouble() * 0.5 + 0.5 }
-        val incs = DoubleArray(6) { (METAL_FREQS_HZ[it] * pitchRatio / (sr * 2.0)).coerceIn(1e-5, 0.44) }
+        val incs = metalSteps(sr, pitchRatio, rng)
         val bpLow = ResonantSvf((3440.0 * pitchRatio).coerceIn(400.0, sr * 0.42), 2.2, sr)
         val bpHigh = ResonantSvf((7100.0 * pitchRatio).coerceIn(1200.0, sr * 0.44), 1.65, sr)
         val hpf = BiquadFilter(2750.0, sr, highPass = true, q = 0.707)

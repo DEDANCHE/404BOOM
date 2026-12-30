@@ -336,7 +336,7 @@ object Sub808Synth {
                 Sub808Patch(
                     rootNote = note,
                     attackMs = random.nextDouble(4.0, 10.0).toFloat(),
-                    decayMs = random.nextDouble(1600.0, 2800.0).toFloat(),
+                    decayMs = random.nextDouble(1350.0, 2240.0).toFloat(),
                     sustainLevel = random.nextDouble(0.80, 0.94).toFloat(),
                     releaseMs = random.nextDouble(220.0, 420.0).toFloat(),
                     punchSemi = random.nextDouble(2.5, 6.0).toFloat(),
@@ -356,7 +356,7 @@ object Sub808Synth {
                 Sub808Patch(
                     rootNote = note,
                     attackMs = random.nextDouble(1.0, 2.8).toFloat(),
-                    decayMs = random.nextDouble(520.0, 920.0).toFloat(),
+                    decayMs = random.nextDouble(420.0, 680.0).toFloat(),
                     sustainLevel = random.nextDouble(0.62, 0.78).toFloat(),
                     releaseMs = random.nextDouble(85.0, 160.0).toFloat(),
                     punchSemi = random.nextDouble(9.0, 16.0).toFloat(),
@@ -377,7 +377,7 @@ object Sub808Synth {
                 Sub808Patch(
                     rootNote = note,
                     attackMs = random.nextDouble(0.6, 1.8).toFloat(),
-                    decayMs = random.nextDouble(380.0, 680.0).toFloat(),
+                    decayMs = random.nextDouble(310.0, 510.0).toFloat(),
                     sustainLevel = random.nextDouble(0.55, 0.72).toFloat(),
                     releaseMs = random.nextDouble(70.0, 130.0).toFloat(),
                     punchSemi = random.nextDouble(12.0, 21.0).toFloat(),

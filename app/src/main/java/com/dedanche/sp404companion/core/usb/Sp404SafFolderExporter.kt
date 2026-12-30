@@ -42,6 +42,7 @@ internal class Sp404SafFolderExporter(
         beforePublish: ((String, Int, Map<String, Long>, Map<String, String>) -> Unit)? = null
     ): Int {
         val activeFormats = WavBitFormat.normalizeExports(formats).ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
+        com.dedanche.sp404companion.core.usb.Sp404LocalZipBuilder.validateBank(bankChar, pads)
         val multiFmt = activeFormats.size > 1
         var seq = reserveExportSequenceStart(pads.count { it.pcm.isNotEmpty() } * activeFormats.size)
         val resolver = appContext.contentResolver
