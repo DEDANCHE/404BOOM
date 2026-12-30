@@ -365,14 +365,19 @@ class VaultRoundTripTest {
         // USB-only (no WAV formats) estimates 0 WAV bytes
         assertEquals(0L, state.copy(exportWavFormats = emptySet()).estimatedExportBytes())
 
-        // Create an orphan .rollback file in kit audio dir and verify save() cleans it up
+        // Verify save() retains fresh .rollback files and cleans up stale (>24h) orphans
         val audioDir = File(dir, "current_kit")
         audioDir.mkdirs()
+        val freshRollback = File(audioDir, ".audio_cafebabe.f32..audio_cafebabe.pcm.tmp.rollback")
+        freshRollback.writeBytes(byteArrayOf(5, 6, 7, 8))
         val orphanRollback = File(audioDir, ".audio_deadbeef.f32..audio_deadbeef.pcm.tmp.rollback")
         orphanRollback.writeBytes(byteArrayOf(1, 2, 3, 4))
+        assertTrue(orphanRollback.setLastModified(System.currentTimeMillis() - 25L * 60L * 60L * 1000L))
+        assertTrue(freshRollback.exists())
         assertTrue(orphanRollback.exists())
 
         storage.save(state.toKitSaveRequest())
+        assertTrue(freshRollback.exists())
         assertFalse(orphanRollback.exists())
         val loaded = requireNotNull(LocalKitStorage(dir).load())
         assertFalse(loaded.exportUsb404Banks)

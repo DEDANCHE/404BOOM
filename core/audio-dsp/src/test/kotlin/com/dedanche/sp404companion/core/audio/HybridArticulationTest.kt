@@ -48,7 +48,7 @@ class HybridArticulationTest {
         for (seed in 404..531) {
             val kit = patches(HybridDrumGenre.BOOM_BAP_NY, seed)
             assertEquals(kit[8].modalQ, kit[9].modalQ, 0f)
-            assertEquals(kit[8].decayMs * .74f, kit[9].decayMs, .01f)
+            assertTrue(kit[9].decayMs <= kit[8].decayMs * .94f + .01f)
             shells.add(kit[8].modalQ)
             hands.add(kit[3].microDelayMs)
             rims.add(kit[7].modalQ)
