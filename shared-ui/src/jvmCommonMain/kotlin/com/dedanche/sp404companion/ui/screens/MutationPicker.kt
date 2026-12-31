@@ -40,8 +40,8 @@ internal fun mutationPicker(state: GeneratorUiState, vm: RandomPadGeneratorViewM
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (state.canUndoSelectedPad) {
                         Row {
-                            TextButton(onClick = { vm.listenToComparison(key, true) }) { Text("HEAR A") }
-                            TextButton(onClick = { vm.listenToComparison(key, false) }) { Text("HEAR B") }
+                            TextButton(onClick = { vm.listenToComparison(key, true) }, enabled = !state.isExporting) { Text("HEAR A") }
+                            TextButton(onClick = { vm.listenToComparison(key, false) }, enabled = !state.isExporting) { Text("HEAR B") }
                         }
                     }
                     options.chunked(2).forEach { pair ->
@@ -102,17 +102,19 @@ internal fun mutationPicker(state: GeneratorUiState, vm: RandomPadGeneratorViewM
                         TextButton(onClick = { held = emptySet() }) { Text("UNLOCK ALL") }
                         // A single copied control is a normal undoable edit.
                         if (state.activePads.getOrNull(key.padIndex)?.isLocked == false && !state.isExporting) {
-                            val compatible = state.activePads.indices.filter { i ->
-                                val other = state.activePads[i].kitPad
-                                i != key.padIndex && other.pcm.isNotEmpty() && other.voice == pad.voice &&
-                                    other.vintageDrumPatch == null &&
-                                    other.percPatch?.body == pad.percPatch?.body &&
-                                    other.membranePatch?.role == pad.membranePatch?.role &&
-                                    other.africanPercPatch?.voiceType == pad.africanPercPatch?.voiceType &&
-                                    other.asianPercPatch?.voiceType == pad.asianPercPatch?.voiceType &&
-                                    other.malletPatch?.instrument == pad.malletPatch?.instrument &&
-                                    other.drumPatch?.rhythmModel == pad.drumPatch?.rhythmModel &&
-                                    SynthKnobBank.knobsForPad(other) == knobs
+                            val compatible = remember(key, state.activePads, pad, knobs) {
+                                state.activePads.indices.filter { i ->
+                                    val other = state.activePads[i].kitPad
+                                    i != key.padIndex && other.pcm.isNotEmpty() && other.voice == pad.voice &&
+                                        other.vintageDrumPatch == null &&
+                                        other.percPatch?.body == pad.percPatch?.body &&
+                                        other.membranePatch?.role == pad.membranePatch?.role &&
+                                        other.africanPercPatch?.voiceType == pad.africanPercPatch?.voiceType &&
+                                        other.asianPercPatch?.voiceType == pad.asianPercPatch?.voiceType &&
+                                        other.malletPatch?.instrument == pad.malletPatch?.instrument &&
+                                        other.drumPatch?.rhythmModel == pad.drumPatch?.rhythmModel &&
+                                        SynthKnobBank.knobsForPad(other) == knobs
+                                }
                             }
                             if (compatible.isNotEmpty()) {
                                 var src by remember(key, compatible) { mutableIntStateOf(0) }

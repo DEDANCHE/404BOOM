@@ -881,7 +881,7 @@ fun AsciiExportBankModal(
                 exportState.activePads.any { it.collectorRecovery != null || it.collectorMemoryDeferred }
             val canExportNow = padCount > 0 && !hasProtectedCollectorPads &&
                 ((!localSd && state.exportUsb404Banks) || state.exportWavFormats.isNotEmpty()) && !state.isExporting
-            var directSlots by remember { mutableStateOf<DirectRouting?>(null) }
+            var directSlots by remember(state.targetProject) { mutableStateOf<DirectRouting?>(null) }
             var armedUsbBank by remember(directSlots, state.exportTarget, state.targetProject) { mutableStateOf<Char?>(null) }
             if (state.exportUsb404Banks && state.exportTarget == UsbExportTarget.DIRECT_BANK) {
                 UsbPadSelection(viewModel.storage, exportState, null, directSlots) {
@@ -904,7 +904,12 @@ fun AsciiExportBankModal(
                     if (recordBank) viewModel.recordLastExportBank(bank)
                     onDismiss()
                     val doWav = hasWavSelection
-                    viewModel.requestKitExport(bank, exportUsb = doUsb, exportFile = doWav, directSlots = directSlots) { device ->
+                    viewModel.requestKitExport(
+                        bank,
+                        exportUsb = doUsb,
+                        exportFile = doWav,
+                        directSlots = directSlots?.takeIf { state.exportUsb404Banks && state.exportTarget == UsbExportTarget.DIRECT_BANK }
+                    ) { device ->
                         onRequestUsbPermission(device, bank)
                     }
                 }

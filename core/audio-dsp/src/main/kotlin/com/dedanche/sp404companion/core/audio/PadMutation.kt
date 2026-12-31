@@ -30,7 +30,7 @@ object PadMutation {
         if (hybrid != null) {
             val n = strokeCount(hybrid)
             if (n < 2) return null
-            return pad.copy(hybridPatch = hybrid.copy(stroke = (hybrid.stroke + rng.nextInt(1, n)) % n))
+            return pad.copy(hybridPatch = hybrid.copy(stroke = (hybrid.stroke.coerceAtLeast(0) + rng.nextInt(1, n)) % n))
         }
         val choices = pad.voice?.articulations()?.filterNot { it == pad.articulation }.orEmpty()
         if (choices.isEmpty()) return null
@@ -127,7 +127,7 @@ object PadMutation {
                 result = SynthKnobBank.applyNormalized(result, spec.id, next.coerceIn(0f, 1f))
         }
         // Some controls are coupled. Reject a change that moved a protected value.
-        if (specs.any { it.id in locked && SynthKnobBank.readNormalized(result, it) != SynthKnobBank.readNormalized(pad, it) }) return null
+        if (specs.any { it.id in locked && kotlin.math.abs(SynthKnobBank.readNormalized(result, it) - SynthKnobBank.readNormalized(pad, it)) > 1e-6f }) return null
         if (specs.none { SynthKnobBank.readNormalized(result, it) != SynthKnobBank.readNormalized(pad, it) }) return null
         return result.copy(pcm = ShortArray(0), stereoPcm = null, preserveRenderedAudio = false)
     }

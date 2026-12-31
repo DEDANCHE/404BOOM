@@ -499,7 +499,12 @@ internal class Sp404UsbTransport(
             kotlin.coroutines.coroutineContext.ensureActive()
             if (n > 0) {
                 consecutiveFastErrors = 0
-                session.framer.push(readBuf, n)
+                try {
+                    session.framer.push(readBuf, n)
+                } catch (e: IllegalStateException) {
+                    session.fileRepliesReliable = false
+                    throw e
+                }
                 pollFileReply()?.let { return it }
             } else if (n < 0 && (android.os.SystemClock.elapsedRealtime() - t0) < 5L) {
                 consecutiveFastErrors++

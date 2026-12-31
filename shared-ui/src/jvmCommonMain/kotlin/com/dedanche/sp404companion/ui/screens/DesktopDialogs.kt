@@ -213,7 +213,7 @@ internal fun DesktopKitExport(
                 else "Export bank $bank  ·  " + if (state.exportAsZip) "ZIP" else "WAV folder",
                 Modifier.weight(2f), enabled = ready && pads > 0 &&
                     (!direct || state.exportTarget != UsbExportTarget.DIRECT_BANK ||
-                        directSlots?.scannedBank?.let { it == bank } != false), primary = true) {
+                        directSlots?.isStale(state, bank) != true), primary = true) {
                 if (exportTab != 20) viewModel.recordLastExportBank(bank)
                 onDismiss()
                 viewModel.requestKitExport(bank, exportUsb = direct, exportFile = !direct, directSlots = directSlots) {

@@ -16,6 +16,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 
+internal fun DirectRouting.isStale(state: GeneratorUiState, bank: Char?): Boolean {
+    val available = state.activePads.mapIndexedNotNull { i, slot ->
+        i.takeIf { slot.kitPad.pcm.isNotEmpty() && !slot.collectorMemoryDeferred && slot.collectorRecovery == null }
+    }.toSet()
+    val binding = scannedBank
+    return !available.containsAll(destinations.keys) ||
+        project != state.targetProject ||
+        (binding != null && bank != null && binding != bank)
+}
+
 /** Allocation is a proposal. Device preflight remains authoritative. */
 @Composable
 internal fun UsbPadSelection(storage: LocalKitStorage, state: GeneratorUiState, bank: Char?, selected: DirectRouting?, change: (DirectRouting) -> Unit) {
@@ -25,8 +35,7 @@ internal fun UsbPadSelection(storage: LocalKitStorage, state: GeneratorUiState, 
     }.toSet()
     val chosen = selected?.destinations?.keys ?: available
     val binding = selected?.scannedBank
-    val stale = !available.containsAll(chosen) || (selected != null && selected.project != state.targetProject) ||
-        (binding != null && bank != null && binding != bank)
+    val stale = selected?.isStale(state, bank) ?: false
     OutlinedButton(onClick = { open = true }, enabled = !state.isExporting,
         modifier = Modifier.fillMaxWidth()) {
         Text(if (stale) "USB PADS • RESELECT" else "USB PADS  ${chosen.size}/${available.size}  •  ROUTE ${binding ?: ""}")

@@ -966,9 +966,9 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
         val tempo = TempoLimits.clamp(suggestedBpm)
         val tempoHundredths = tempo * 100
         // Preflight above (or at batch start) has already verified each confirmed pad on the device.
-        if (receipt.completedBpm == tempo &&
-            pads.indices.all { pads[it].pcm.isEmpty() || it in receipt.confirmed } &&
-            readFlashBankTempo(session, targetProj0, bankIdx) == tempoHundredths
+        if (pads.indices.all { pads[it].pcm.isEmpty() || it in receipt.confirmed } &&
+            (padsOnly || (receipt.completedBpm == tempo &&
+                readFlashBankTempo(session, targetProj0, bankIdx) == tempoHundredths))
         ) {
             onProgress(16, 16, "BANK $bankChar ALREADY VERIFIED")
             return

@@ -101,7 +101,7 @@ internal fun AfricanPercPatch.acousticStrike(slot: Int, source: AcousticSource):
         cavityMix = cavityMix + .08f * v.body - (if (shaker) 0f else .03f * v.hit),
         decayMs = v.decay(decayMs, if (shaker) .26f else .17f),
         pitchBendMs = pitchBendMs * (1f - .16f * v.hit + .05f * v.body),
-        buzzAmount = buzzAmount * (1f + .22f * v.grain + (if (shaker) .06f * v.hit else 0f) + (if (shaker) 0f else .045f * v.hit)),
+        buzzAmount = buzzAmount * (1f + .22f * v.grain + if (shaker) .06f * v.hit else .045f * v.hit),
         rattleDensity = if (shaker) rattleDensity + .16f * v.grain + .055f * v.hit else rattleDensity,
         cutoffHz = cutoffHz * (1f + .15f * v.color + .05f * v.hit),
         resonanceQ = resonanceQ * (1f + .11f * v.grain)

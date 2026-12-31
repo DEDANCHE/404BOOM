@@ -1105,9 +1105,10 @@ fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsbExport, d
         try {
             val result = runCatchingCancellable {
                 persistKitForUsb(request.kit)
-                val routeLog = request.kit.directSlots?.destinations?.map { (src, dst) ->
-                    "PAD ${src + 1} → $bankChar${dst + 1}"
-                }.orEmpty()
+                val routeLog = request.kit.directSlots?.destinations?.entries
+                    ?.sortedBy { it.key }
+                    ?.map { (src, dst) -> "PAD ${src + 1} → $bankChar${dst + 1}" }
+                    .orEmpty()
                 _state.update { it.copy(hardwareInspectResults = emptyList(), usbJournal = listOf("PROJECT ${current.targetProject} • BANK $bankChar") + routeLog) }
                 val startedAt = System.nanoTime()
                 val padTotal = request.kit.directSlots?.destinations?.size ?: pads.count { it.kitPad.pcm.isNotEmpty() }

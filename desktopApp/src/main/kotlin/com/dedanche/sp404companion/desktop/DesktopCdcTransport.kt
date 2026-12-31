@@ -438,7 +438,12 @@ internal class DesktopCdcTransport(
             check(n <= readBuf.size) { "Invalid USB bulk read length: $n" }
             kotlin.coroutines.coroutineContext.ensureActive()
             if (n > 0) {
-                session.framer.push(readBuf, n)
+                try {
+                    session.framer.push(readBuf, n)
+                } catch (e: IllegalStateException) {
+                    session.fileRepliesReliable = false
+                    throw e
+                }
                 pollFileReply()?.let { return it }
             }
         }
