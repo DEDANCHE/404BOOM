@@ -58,7 +58,8 @@ class PadPreviewPlayer(
     private var nextMetricsNs = 0L
     private var meterActiveUntilNs = 0L
     private var meterEnvelope = 0f
-    private val maxCacheBytes = 32L * 1024 * 1024
+    // Keep 8 MiB headroom under the 32 MiB native sample budget so retiring tails don't block new uploads.
+    private val maxCacheBytes = 24L * 1024 * 1024
     private val maxDirectPcmCacheBytes = 8L * 1024 * 1024
     private val maxSyncResampleShorts = 480_000
     private var streamingPreview: Job? = null

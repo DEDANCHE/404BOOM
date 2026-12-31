@@ -24,6 +24,7 @@ internal class AndroidPerformanceMidiInput(
     private val openDevices = mutableMapOf<Int, OpenMidiDevice>()
     private val openingDeviceIds = mutableMapOf<Int, Any>()
     private var started = false
+    private var closed = false
     private var callbackRegistered = false
 
     private val _connectedDevices = MutableStateFlow<List<String>>(emptyList())
@@ -48,45 +49,54 @@ internal class AndroidPerformanceMidiInput(
 
     override fun start() {
         val manager = midiManager ?: return
-        synchronized(lock) {
-            if (started) return
-            started = true
+        val needsRegister = synchronized(lock) {
+            if (closed) return
+            if (started) {
+                false
+            } else {
+                started = true
+                true
+            }
         }
+        if (!needsRegister) {
+            enumerateDevices(manager)
+            return
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                manager.registerDeviceCallback(
+                    MidiManager.TRANSPORT_MIDI_BYTE_STREAM,
+                    { runnable -> mainHandler.post(runnable) },
+                    deviceCallback
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                manager.registerDeviceCallback(deviceCallback, mainHandler)
+            }
+        } catch (t: Throwable) {
+            synchronized(lock) { started = false }
+            throw t
+        }
+        val stillStarted = synchronized(lock) {
+            if (started && !closed) {
+                callbackRegistered = true
+                true
+            } else {
+                false
+            }
+        }
+        if (!stillStarted) {
+            runCatching { manager.unregisterDeviceCallback(deviceCallback) }
+            return
+        }
+        enumerateDevices(manager)
+    }
+
+    private fun enumerateDevices(manager: MidiManager) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            manager.registerDeviceCallback(
-                MidiManager.TRANSPORT_MIDI_BYTE_STREAM,
-                { runnable -> mainHandler.post(runnable) },
-                deviceCallback
-            )
-            val stillStarted = synchronized(lock) {
-                if (started) {
-                    callbackRegistered = true
-                    true
-                } else {
-                    false
-                }
-            }
-            if (!stillStarted) {
-                runCatching { manager.unregisterDeviceCallback(deviceCallback) }
-                return
-            }
             manager.getDevicesForTransport(MidiManager.TRANSPORT_MIDI_BYTE_STREAM)
                 .forEach(::openDeviceIfInput)
         } else {
-            @Suppress("DEPRECATION")
-            manager.registerDeviceCallback(deviceCallback, mainHandler)
-            val stillStarted = synchronized(lock) {
-                if (started) {
-                    callbackRegistered = true
-                    true
-                } else {
-                    false
-                }
-            }
-            if (!stillStarted) {
-                runCatching { manager.unregisterDeviceCallback(deviceCallback) }
-                return
-            }
             @Suppress("DEPRECATION")
             manager.devices.forEach(::openDeviceIfInput)
         }
@@ -196,6 +206,7 @@ internal class AndroidPerformanceMidiInput(
     override fun close() {
         val manager = midiManager ?: return
         val (toClose, shouldUnregister) = synchronized(lock) {
+            closed = true
             if (!started) return
             started = false
             val unregister = callbackRegistered

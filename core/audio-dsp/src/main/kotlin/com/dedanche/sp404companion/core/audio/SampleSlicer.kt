@@ -488,7 +488,7 @@ object SampleSlicer {
             }
 
             val rawPitched = if (abs(pitchSemitones) >= 0.05f) {
-                PcmResampler.pitchShiftPcm(slicePcm, ch, pitchSemitones, checkCancelled)
+                PcmResampler.pitchShiftPcm(slicePcm, ch, pitchSemitones, checkCancelled, maxOutputFrames = maxPadFrames)
             } else {
                 slicePcm
             }

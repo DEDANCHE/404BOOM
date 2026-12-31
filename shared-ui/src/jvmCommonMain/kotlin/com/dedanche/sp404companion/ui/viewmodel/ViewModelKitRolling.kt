@@ -860,7 +860,11 @@ fun RandomPadGeneratorViewModel.rollVintageDrumKitImpl(initial: Boolean = false)
         val startedNs = System.nanoTime()
         val current = _state.value
         val selected = current.selectedVintageDrumGenre
-        val roll = GenerationCoordinator.prepare(selected, VintageDrumSynth::resolveGenre)
+        val roll = GenerationCoordinator.prepareLive(
+            selected, VintageDrumSynth::resolveGenre, current.resolvedVintageDrumGenre,
+            initial, explicitSeed = null, previousSeed = current.vintageDrumSeedHex,
+            recent = vintageDrumHistory.recentRolls
+        )
         val seedInt = roll.seedInt
         val resolvedGenre = roll.resolvedGenre
         val sameMachine = resolvedGenre.machineGroup != null &&

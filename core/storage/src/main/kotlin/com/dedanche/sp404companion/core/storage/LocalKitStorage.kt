@@ -77,7 +77,7 @@ class LocalKitStorage(private val filesDir: File) {
     private fun SavedPad.filesIntact(): Boolean {
         fun available(pcm: File, samples: Int, high: Boolean): Boolean =
             pcm.isFile && pcm.length() == samples * 2L &&
-                (!high || PcmStorageIo.floatFile(pcm).length() == samples * 4L)
+                (!high || (PcmStorageIo.floatFile(pcm).isFile && PcmStorageIo.floatFile(pcm).length() == samples * 4L))
         return available(file, mono.size, monoFloat != null) &&
             (stereo == null || available(PcmStorageIo.stereoFile(file), stereo.size, stereoFloat != null))
     }
@@ -202,7 +202,7 @@ class LocalKitStorage(private val filesDir: File) {
                     }
                     for ((bank, entry) in state.batchQueue.toSortedMap()) {
                         val pads = serializePads("batch_$bank", entry.pads.map { StoredPadSlot(it.padIndex, it) },
-                            nextPads, newFiles)
+                            nextPads, newFiles, collector = true)
                         queue.put(serializeBatchBank(entry, pads))
                     }
                     put("batchQueue", queue)
@@ -241,6 +241,12 @@ class LocalKitStorage(private val filesDir: File) {
                         (archived != null && file.isFile && file.lastModified() in 1L..staleBefore &&
                             ((file.name.startsWith(".audio_") && (file.name.endsWith(".tmp") || file.name.endsWith(".rollback"))) ||
                             file.name.endsWith(".pcm.tmp")))) {
+                        file.delete()
+                    }
+                }
+                filesDir.listFiles()?.forEach { file ->
+                    if (file.isFile && file.lastModified() in 1L..staleBefore &&
+                        file.name.startsWith(".sp404_ascii_") && file.name.endsWith(".tmp")) {
                         file.delete()
                     }
                 }
@@ -678,6 +684,10 @@ class LocalKitStorage(private val filesDir: File) {
             val idx = obj.optInt("index", i)
             if (idx !in 0..15 || seen[idx]) return emptyList()
             seen[idx] = true
+            if (obj.optBoolean("empty", false)) {
+                list.add(StoredPadSlot(idx, KitPad(padIndex = idx, name = "---", pcm = ShortArray(0)), false))
+                continue
+            }
             val fileName = "${prefix}_pad_%02d.pcm".format(Locale.ROOT, idx)
             val pcmFile = resolvePadAudio(obj, fileName)
             val pcm = if (pcmFile.exists() && pcmFile.length() == 0L) {

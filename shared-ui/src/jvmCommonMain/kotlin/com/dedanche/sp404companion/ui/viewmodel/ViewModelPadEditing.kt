@@ -318,13 +318,14 @@ fun RandomPadGeneratorViewModel.tweakSelectedPad(
     handPercArticulation: HandPercArticulation? = null
 ) {
     val snap = _state.value
-    if (!isPadGridTab(snap.activeTab)) return
+    if (snap.isExporting || !isPadGridTab(snap.activeTab)) return
     val tab = snap.activeTab
     val collectorBankIdx = if (tab == 20) snap.activeCollectorBankIndex else -1
     val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
     val slot = snap.activePads.getOrNull(padIdx) ?: return
     if (slot.isEmptyCollectorSlot()) return
 
+    reshapeJobs.remove(tab)?.cancel()
     tweakJob?.cancel()
     tweakJob = launchRender launch@{
         val checkCancel: () -> Unit = { ensureActive() }
@@ -368,13 +369,14 @@ fun RandomPadGeneratorViewModel.tweakSelectedPad(
 
 fun RandomPadGeneratorViewModel.tweakSelectedPadEngineParameterImpl(parameter: Int, delta: Float) {
     val snap = _state.value
-    if (!isPadGridTab(snap.activeTab)) return
+    if (snap.isExporting || !isPadGridTab(snap.activeTab)) return
     val tab = snap.activeTab
     val collectorBankIdx = if (tab == 20) snap.activeCollectorBankIndex else -1
     val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
     val slot = snap.activePads.getOrNull(padIdx) ?: return
     if (slot.isEmptyCollectorSlot()) return
 
+    reshapeJobs.remove(tab)?.cancel()
     tweakJob?.cancel()
     tweakJob = launchRender launch@{
         val checkCancel: () -> Unit = { ensureActive() }
@@ -946,13 +948,14 @@ private fun RandomPadGeneratorViewModel.transformSelectedPadPatch(
     transform: (KitPad) -> Pair<KitPad, String>?
 ) {
     val snap = _state.value
-    if (!isPadGridTab(snap.activeTab)) return
+    if (snap.isExporting || !isPadGridTab(snap.activeTab)) return
     val tab = snap.activeTab
     val collectorBankIdx = if (tab == 20) snap.activeCollectorBankIndex else -1
     val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
     val slot = snap.activePads.getOrNull(padIdx) ?: return
     if (slot.isEmptyCollectorSlot()) return
 
+    reshapeJobs.remove(tab)?.cancel()
     tweakJob?.cancel()
     tweakJob = launchRender launch@{
         val checkCancel: () -> Unit = { ensureActive() }
@@ -994,9 +997,15 @@ fun RandomPadGeneratorViewModel.mutatePad(padIndex: Int) {
 
 fun RandomPadGeneratorViewModel.rerollSelectedPad() {
     val snap = _state.value
+    if (snap.isExporting) return
     val tab = snap.activeTab.takeIf { it in VALID_ENGINE_TABS } ?: return
+    if (tab == VintageDrumSynth.TAB) {
+        _state.update { it.copy(statusMessage = "OLD KITS ARE FIXED HARDWARE BANKS") }
+        return
+    }
     val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
     val originalSlot = snap.activePads.getOrNull(padIdx) ?: return
+    reshapeJobs.remove(tab)?.cancel()
     tweakJob?.cancel()
     tweakJob = launchRender launch@{
         val rng = Random(System.nanoTime())

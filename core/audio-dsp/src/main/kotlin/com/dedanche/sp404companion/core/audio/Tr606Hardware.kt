@@ -100,7 +100,8 @@ object Tr606Hardware {
     ): FloatArray {
         val sr = sampleRate.coerceAtLeast(8_000)
         val dt = 1.0 / sr
-        val pitchRatio = 2.0.pow(patch.pitchSemitones.toDouble() / 12.0)
+        val safePitchSemi = if (patch.pitchSemitones.isFinite()) patch.pitchSemitones.coerceIn(-24f, 24f) else 0f
+        val pitchRatio = 2.0.pow(safePitchSemi.toDouble() / 12.0)
         // Relative envelope trims from the seven one-shots in docs/606-reference.csv.
         val trim = when (voiceId) {
             0, 1, 12 -> .72
@@ -113,9 +114,14 @@ object Tr606Hardware {
             14, 15 -> .84
             else -> 1.0
         }
-        val decayScale = patch.decayScale.coerceIn(0.10f, 1.80f) * trim
-        val accentMod = patch.characterA.coerceIn(0f, 1f).toDouble()
-        val snappyMod = patch.characterB.coerceIn(0f, 1f).toDouble()
+        val safeDecayScale = if (patch.decayScale.isFinite()) patch.decayScale.coerceIn(0.10f, 1.80f) else 1.0f
+        val decayScale = safeDecayScale * trim
+        val accentMod = if (patch.characterA.isFinite()) patch.characterA.coerceIn(0f, 1f).toDouble() else 0.0
+        val snappyMod = if (patch.characterB.isFinite()) patch.characterB.coerceIn(0f, 1f).toDouble() else 0.0
+        val safeLevel = if (patch.level.isFinite()) patch.level.coerceIn(0f, 1f) else 0.88f
+        val safePunch = if (punch.isFinite()) punch.coerceIn(-1f, 1f) else 0f
+        val safeDamping = if (damping.isFinite()) damping.coerceIn(0f, 1f) else 0f
+        val safeAttackMs = if (attackMs.isFinite()) attackMs.coerceIn(.1f, 30f) else 0.1f
         val rng = FastAudioRng((voiceId.toLong() + 1L) * 7919L xor (patch.seed.toLong() * 0x9E3779B9L))
 
         val noiseRateScale = sqrt(sr / 48_000.0)
@@ -141,12 +147,12 @@ object Tr606Hardware {
 
         VintageDacDsp.dcBlockInPlace(raw, sr, cutoffHz = 22f)
         // Shape the first 12 ms and the tail before computing peak headroom.
-        var transient = punch.coerceIn(-1f, 1f) * .65f
+        var transient = safePunch * .65f
         var tail = 1f
         val transientStep = exp(-1.0 / (.012 * sr)).toFloat()
-        val tailStep = exp(-5.0 * damping.coerceIn(0f, 1f) / raw.size).toFloat()
+        val tailStep = exp(-5.0 * safeDamping / raw.size).toFloat()
         var peak = 0f
-        val shaped = transient != 0f || damping != 0f
+        val shaped = transient != 0f || safeDamping != 0f
         for (i in raw.indices) {
             if ((i and 4095) == 0) checkCancelled()
             if (shaped) {
@@ -157,14 +163,14 @@ object Tr606Hardware {
             peak = maxOf(peak, abs(raw[i]))
         }
         val headroom = if (peak > 0.92f) 0.92f / peak else 1f
-        val gain = patch.level * headroom
+        val gain = safeLevel * headroom
         for (i in raw.indices) {
             if ((i and 4095) == 0) checkCancelled()
             raw[i] *= gain
         }
         // ATTACK is a playable envelope, including when a circuit begins at zero.
         VintageDacDsp.applyCosineEdgeFadesInPlace(raw, sr, attackCheckThreshold = -1f,
-            attackFadeMs = attackMs.coerceIn(.1f, 30f), releaseFadeMs = 3.5f)
+            attackFadeMs = safeAttackMs, releaseFadeMs = 3.5f)
         return raw
     }
 
@@ -259,8 +265,10 @@ object Tr606Hardware {
         for (i in 0 until length) {
             if ((i and 4095) == 0) checkCancelled()
             val pMult = 1.0 + (0.28 + 0.12 * accent) * pEnv
-            ph1 += TWO_PI * f1 * pMult * dt
-            ph2 += TWO_PI * f2 * pMult * dt
+            val effF1 = (f1 * pMult).coerceAtMost(sr * 0.44)
+            val effF2 = (f2 * pMult).coerceAtMost(sr * 0.44)
+            ph1 += TWO_PI * effF1 * dt
+            ph2 += TWO_PI * effF2 * dt
             if (ph1 >= TWO_PI) ph1 -= TWO_PI
             if (ph2 >= TWO_PI) ph2 -= TWO_PI
             val shell = (SynthAudioCommon.fastSinRad(ph1) * 0.62 * sEnv + SynthAudioCommon.fastSinRad(ph2) * 0.38 * s2Env) * (0.64 + 0.16 * accent)
@@ -309,10 +317,10 @@ object Tr606Hardware {
         val norm = 1.0 / FastDspMath.fastTanh(opGain)
         for (i in 0 until length) {
             if ((i and 4095) == 0) checkCancelled()
-            val freq = fBase * (1.0 + pitchDepth * pEnv)
+            val freq = (fBase * (1.0 + pitchDepth * pEnv)).coerceAtMost(sr * 0.44)
             val step = TWO_PI * freq * dt
             ph += step
-            ringPhase += 2.04 * step
+            ringPhase += (2.04 * step).coerceAtMost(TWO_PI * 0.44)
             if (ph >= TWO_PI) ph -= TWO_PI
             if (ringPhase >= TWO_PI) ringPhase -= TWO_PI
             val body = (SynthAudioCommon.fastSinRad(ph) + ringMix * SynthAudioCommon.fastSinRad(ringPhase) * pEnv) * aEnv

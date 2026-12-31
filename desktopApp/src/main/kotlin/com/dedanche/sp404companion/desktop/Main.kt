@@ -127,23 +127,26 @@ fun main() = application {
             ) else emptyMap()
             val maximized = windowState.placement == WindowPlacement.Maximized
             scope.launch {
-                val windowSaved = withContext(Dispatchers.IO) {
-                    runCatching { windowPrefs.commit(mapOf("maximized" to maximized) + sizeMap + positionMap) }
-                        .getOrDefault(false)
+                try {
+                    val windowSaved = withContext(Dispatchers.IO) {
+                        runCatching { windowPrefs.commit(mapOf("maximized" to maximized) + sizeMap + positionMap) }
+                            .getOrDefault(false)
+                    }
+                    quickWavs.last?.join()
+                    val saved = viewModel.awaitPendingSaves()
+                    if (!saved || !windowSaved || quickWavs.failed) {
+                        JOptionPane.showMessageDialog(null,
+                            listOfNotNull(
+                                if (!saved) "Session, TR kit or MIDI profile save failed." else null,
+                                if (!windowSaved) "Window settings could not be saved." else null,
+                                if (quickWavs.failed) "A quick WAV export failed." else null
+                            ).joinToString("\n"),
+                            "404BOOM • Closing", JOptionPane.WARNING_MESSAGE)
+                    }
+                } finally {
+                    runCatching { viewModel.release() }
+                    exitApplication()
                 }
-                quickWavs.last?.join()
-                val saved = viewModel.awaitPendingSaves()
-                if (!saved || !windowSaved || quickWavs.failed) {
-                    JOptionPane.showMessageDialog(null,
-                        listOfNotNull(
-                            if (!saved) "Session, TR kit or MIDI profile save failed." else null,
-                            if (!windowSaved) "Window settings could not be saved." else null,
-                            if (quickWavs.failed) "A quick WAV export failed." else null
-                        ).joinToString("\n"),
-                        "404BOOM • Closing", JOptionPane.WARNING_MESSAGE)
-                }
-                viewModel.release()
-                exitApplication()
             }
         },
         state = windowState,
@@ -182,24 +185,26 @@ fun main() = application {
                         true
                     }
                     event.key == Key.Z && hasCmd && event.isShiftPressed -> {
-                        viewModel.redoSelectedPadEdit()
+                        if (!viewModel.state.value.isExporting) viewModel.redoSelectedPadEdit()
                         true
                     }
                     event.key == Key.Z && hasCmd -> {
-                        viewModel.undoSelectedPadEdit()
+                        if (!viewModel.state.value.isExporting) viewModel.undoSelectedPadEdit()
                         true
                     }
                     event.key == Key.R && hasCmd -> {
-                        viewModel.rerollSelectedPad()
+                        if (!viewModel.state.value.isExporting) viewModel.rerollSelectedPad()
                         true
                     }
                     event.key == Key.M && hasCmd -> {
-                        viewModel.mutateSelectedPad()
+                        if (!viewModel.state.value.isExporting) viewModel.mutateSelectedPad()
                         true
                     }
                     event.key == Key.L && hasCmd -> {
-                        val idx = viewModel.state.value.selectedPadIndex.coerceIn(0, 15)
-                        viewModel.toggleActivePadLock(idx)
+                        if (!viewModel.state.value.isExporting) {
+                            val idx = viewModel.state.value.selectedPadIndex.coerceIn(0, 15)
+                            viewModel.toggleActivePadLock(idx)
+                        }
                         true
                     }
                     event.key == Key.S && hasCmd -> {
@@ -497,6 +502,7 @@ private fun exportSelectedPadQuickWav(viewModel: RandomPadGeneratorViewModel, qu
             } finally {
                 tmpFile.delete()
             }
+            queue.failed = false
             viewModel.setStatusMessage("EXPORTED WAV: ${outFile.name}")
             val isWindows = System.getProperty("os.name").orEmpty().lowercase(Locale.ROOT).contains("win")
             if (isWindows) {

@@ -33,15 +33,20 @@ class LocalKitRecoveryJournal(
         JSONObject(file.readText(Charsets.UTF_8))
     }.getOrNull()
 
-    private fun hasMainAudio(names: Set<String>) = names.all { name ->
-        name.endsWith("_stereo.pcm") || File(kitDir, name).let { pcm ->
-            val bytes = pcm.length()
-            bytes > 0L && bytes % 2L == 0L && pcm.isFile
-        }
+    private class AudioCheck(val name: String, val allowEmpty: Boolean, val requireStereo: Boolean)
+
+    private fun hasMainAudio(checks: List<AudioCheck>): Boolean = checks.all { check ->
+        val pcm = File(kitDir, check.name)
+        val bytes = pcm.length()
+        val monoOk = pcm.isFile && bytes % 2L == 0L && (if (check.allowEmpty) bytes >= 0L else bytes > 0L)
+        if (!monoOk) return@all false
+        if (!check.requireStereo) return@all true
+        val stereo = File(kitDir, check.name.removeSuffix(".pcm") + "_stereo.pcm")
+        stereo.isFile && stereo.length() == bytes * 2L
     }
 
     private fun restorable(json: JSONObject) = json.has("collectorBanks") &&
-        readManifestAudioReferences(json)?.let(::hasMainAudio) == true
+        readManifestAudioChecks(json)?.let(::hasMainAudio) == true
 
     var openedRevision: String? = null
         private set
@@ -56,17 +61,36 @@ class LocalKitRecoveryJournal(
     }
 
     fun loadPreviousManifestForSave(expectedRevision: String? = null): JSONObject {
-        check(stateFile.length() <= 16L * 1024 * 1024) { "Session manifest too large to back up safely" }
-        val contents = if (stateFile.exists()) stateFile.readBytes() else null
+        val oversized = stateFile.exists() && stateFile.length() > 16L * 1024 * 1024
+        if (oversized) {
+            val quarantine = File(filesDir, "sp404_ascii_state_oversized_${System.currentTimeMillis()}.json")
+            if (stateFile.renameTo(quarantine)) {
+                warn("Quarantined oversized session manifest ${quarantine.name}")
+            } else {
+                check(stateFile.delete()) { "Cannot quarantine oversized session manifest" }
+                warn("Deleted oversized session manifest ${stateFile.name}")
+            }
+        }
+        val contents = if (!oversized && stateFile.exists()) stateFile.readBytes() else null
         val manifest = try {
             contents?.let { JSONObject(it.toString(Charsets.UTF_8)) } ?: JSONObject()
         } catch (_: JSONException) {
             null
         }
-        check(expectedRevision == null || manifest?.optString("sessionRevision").orEmpty() == expectedRevision) {
+        check(oversized || expectedRevision == null || manifest?.optString("sessionRevision").orEmpty() == expectedRevision) {
             "Session changed in another window"
         }
-        val references = manifest?.let(::readManifestAudioReferences)
+        val checks = manifest?.let(::readManifestAudioChecks)
+        val references = checks?.let { list ->
+            buildSet {
+                for (c in list) {
+                    add(c.name)
+                    add(c.name.removeSuffix(".pcm") + "_stereo.pcm")
+                }
+            }
+        }
+        val currentValid = contents != null && checks != null &&
+            manifest?.has("collectorBanks") == true && hasMainAudio(checks)
         val archived = archivedAudioFiles()
         val diskFiles = if (kitDir.isDirectory) {
             checkNotNull(kitDir.listFiles()) { "Cannot list session audio for recovery" }
@@ -76,28 +100,27 @@ class LocalKitRecoveryJournal(
         val diskAudio = diskFiles
             .filter { it.isFile && versionedPcm.matches(it.name) }
             .map { it.name }
-        val recoveryAudio = if (references == null) {
-            diskAudio
+        val recoveryAudio = if (references == null || (contents != null && !currentValid)) {
+            if (archived != null) diskAudio.filter { it !in archived } else diskAudio
         } else if (archived != null) {
             diskAudio.filter { it !in references && it !in archived }
         } else {
             emptyList()
         }
-        if (references == null || recoveryAudio.isNotEmpty()) {
+        if (references == null || (contents != null && !currentValid) || recoveryAudio.isNotEmpty()) {
             archiveSessionManifest(contents ?: ByteArray(0), recoveryAudio.sorted())
         }
-        if (contents != null && references != null && manifest?.has("collectorBanks") == true &&
-            hasMainAudio(references)) {
-            PcmStorageIo.writeAtomicBytes(lastGood, contents)
+        if (currentValid) {
+            PcmStorageIo.writeAtomicBytes(lastGood, requireNotNull(contents))
             return requireNotNull(manifest)
         }
         return readable(lastGood)?.takeIf(::restorable) ?: manifest ?: JSONObject()
     }
 
-    private fun readManifestAudioReferences(manifest: JSONObject): Set<String>? = runCatching {
-        buildSet {
-            fun collectPads(pads: JSONArray, allowEmpty: Boolean = false) {
-                if (allowEmpty && pads.length() == 0) return
+    private fun readManifestAudioChecks(manifest: JSONObject): List<AudioCheck>? = runCatching {
+        buildList {
+            fun collectPads(pads: JSONArray, allowEmptyArray: Boolean = false, allowZeroLength: Boolean = false) {
+                if (allowEmptyArray && pads.length() == 0) return
                 check(pads.length() == 16)
                 val indices = mutableSetOf<Int>()
                 for (index in 0 until pads.length()) {
@@ -109,18 +132,17 @@ class LocalKitRecoveryJournal(
                         val name = record.get("audioFile") as? String
                             ?: throw IllegalStateException("Invalid session audio reference")
                         check(versionedPcm.matches(name) && !name.endsWith("_stereo.pcm"))
-                        add(name)
-                        add(name.removeSuffix(".pcm") + "_stereo.pcm")
+                        add(AudioCheck(name, allowEmpty = allowZeroLength, requireStereo = record.optBoolean("stereo", false)))
                     }
                 }
             }
             val enginePadKeys = StoredEngineDescriptors.all.map { it.storageKey } + "pads"
             for (key in enginePadKeys) {
-                if (manifest.has(key)) collectPads(manifest.getJSONArray(key), allowEmpty = true)
+                if (manifest.has(key)) collectPads(manifest.getJSONArray(key), allowEmptyArray = true, allowZeroLength = true)
             }
             if (manifest.has("collectorBanks")) {
                 val banks = manifest.getJSONArray("collectorBanks")
-                for (index in 0 until banks.length()) collectPads(banks.getJSONArray(index))
+                for (index in 0 until banks.length()) collectPads(banks.getJSONArray(index), allowZeroLength = false)
             }
             if (manifest.has("batchQueue")) {
                 val queue = manifest.getJSONArray("batchQueue")
@@ -129,11 +151,21 @@ class LocalKitRecoveryJournal(
                     val bank = queue.getJSONObject(index)
                     val letter = bank.getString("bank").singleOrNull()
                     check(letter != null && letter in 'A'..'J' && banks.add(letter))
-                    collectPads(bank.getJSONArray("pads"))
+                    collectPads(bank.getJSONArray("pads"), allowZeroLength = true)
                 }
             }
         }
     }.getOrNull()
+
+    private fun readManifestAudioReferences(manifest: JSONObject): Set<String>? =
+        readManifestAudioChecks(manifest)?.let { checks ->
+            buildSet {
+                for (check in checks) {
+                    add(check.name)
+                    add(check.name.removeSuffix(".pcm") + "_stereo.pcm")
+                }
+            }
+        }
 
     private fun archiveSessionManifest(contents: ByteArray, audio: List<String>) {
         val archive = JSONObject()

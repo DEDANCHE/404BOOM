@@ -80,23 +80,31 @@ static jstring utf8ToJString(JNIEnv* env, const std::string& utf8) {
 extern "C" JNIEXPORT jobjectArray JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_outputDevices(JNIEnv* env, jobject) {
     jclass stringClass = env->FindClass("java/lang/String");
     if (!stringClass) return nullptr;
-    const auto devices = boom::listPlatformOutputDevices();
-    jobjectArray out = env->NewObjectArray(static_cast<jsize>(devices.size()), stringClass, nullptr);
-    if (!out) {
-        env->DeleteLocalRef(stringClass);
-        return nullptr;
-    }
-    for (size_t i = 0; i < devices.size(); ++i) {
-        jstring label = utf8ToJString(env, devices[i]);
-        if (!label) {
+    jobjectArray out = nullptr;
+    try {
+        const auto devices = boom::listPlatformOutputDevices();
+        out = env->NewObjectArray(static_cast<jsize>(devices.size()), stringClass, nullptr);
+        if (!out) {
             env->DeleteLocalRef(stringClass);
             return nullptr;
         }
-        env->SetObjectArrayElement(out, static_cast<jsize>(i), label);
-        env->DeleteLocalRef(label);
+        for (size_t i = 0; i < devices.size(); ++i) {
+            jstring label = utf8ToJString(env, devices[i]);
+            if (!label) {
+                env->DeleteLocalRef(out);
+                env->DeleteLocalRef(stringClass);
+                return nullptr;
+            }
+            env->SetObjectArrayElement(out, static_cast<jsize>(i), label);
+            env->DeleteLocalRef(label);
+        }
+        env->DeleteLocalRef(stringClass);
+        return out;
+    } catch (const std::bad_alloc&) {
+        if (out) env->DeleteLocalRef(out);
+        env->DeleteLocalRef(stringClass);
+        return nullptr;
     }
-    env->DeleteLocalRef(stringClass);
-    return out;
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_dedanche_sp404companion_core_audio_NativeAudio_device(JNIEnv*, jobject, jlong h, jint device) {

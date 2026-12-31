@@ -125,7 +125,12 @@ class DesktopAudioPlatformBridge(
 
     override fun preferredOutputDeviceId(routingMode: PreviewAudioRouting): Int {
         val target = preferredDeviceName ?: return 0
-        val idx = listOutputDevices().indexOf(target)
+        val devices = if (NativeAudio.isAvailable) {
+            runCatching { NativeAudio.outputDevices().toList() }.getOrDefault(emptyList())
+        } else {
+            listOutputDevices()
+        }
+        val idx = devices.indexOf(target)
         return if (idx >= 0) idx + 1 else 0
     }
 

@@ -136,7 +136,7 @@ fun RandomPadGeneratorViewModel.receivePerformance(status: Int, key: Int, value:
         val p = active.profile
         val channel = status and 15
         val kind = status and 240
-        if (key !in 0..127 || value !in 0..127 || (kind == 0x90 && value == 0)) return@launch
+        if ((kind != 0xd0 && key !in 0..127) || value !in 0..127 || (kind == 0x90 && value == 0)) return@launch
         val id = channel * 128 + key
         val bank = st.activeBankSnapshotKey
         midi.learn.value?.let { target ->

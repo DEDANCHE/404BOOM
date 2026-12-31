@@ -374,6 +374,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
     }
 
+    private var usbRecheckRunnable: Runnable? = null
+
     override fun onResume() {
         super.onResume()
         val pending = viewModel.pendingUsbPermission
@@ -387,21 +389,34 @@ class MainActivity : ComponentActivity() {
                 attached == null -> finishUsbPermission(pending, null)
                 mgr.hasPermission(attached) -> finishUsbPermission(pending, attached)
                 System.currentTimeMillis() - pending.requestedAtMs > 10_000L -> finishUsbPermission(pending, null)
-                else -> window?.decorView?.postDelayed({
-                    val stillPending = viewModel.pendingUsbPermission ?: return@postDelayed
-                    if (stillPending.token != pending.token) return@postDelayed
-                    val recheck = mgr.deviceList[stillPending.device.deviceName]?.takeIf {
-                        it.deviceId == stillPending.device.deviceId && it.vendorId == stillPending.device.vendorId &&
-                            it.productId == stillPending.device.productId
+                else -> {
+                    usbRecheckRunnable?.let { window?.decorView?.removeCallbacks(it) }
+                    val runnable = Runnable {
+                        usbRecheckRunnable = null
+                        if (isFinishing || isDestroyed || !hasWindowFocus()) return@Runnable
+                        val stillPending = viewModel.pendingUsbPermission ?: return@Runnable
+                        if (stillPending.token != pending.token) return@Runnable
+                        val recheck = mgr.deviceList[stillPending.device.deviceName]?.takeIf {
+                            it.deviceId == stillPending.device.deviceId && it.vendorId == stillPending.device.vendorId &&
+                                it.productId == stillPending.device.productId
+                        }
+                        when {
+                            recheck == null -> finishUsbPermission(stillPending, null)
+                            mgr.hasPermission(recheck) -> finishUsbPermission(stillPending, recheck)
+                            else -> finishUsbPermission(stillPending, null)
+                        }
                     }
-                    when {
-                        recheck == null -> finishUsbPermission(stillPending, null)
-                        mgr.hasPermission(recheck) -> finishUsbPermission(stillPending, recheck)
-                        else -> finishUsbPermission(stillPending, null)
-                    }
-                }, 500L)
+                    usbRecheckRunnable = runnable
+                    window?.decorView?.postDelayed(runnable, 500L)
+                }
             }
         }
+    }
+
+    override fun onPause() {
+        usbRecheckRunnable?.let { window?.decorView?.removeCallbacks(it) }
+        usbRecheckRunnable = null
+        super.onPause()
     }
 
     override fun onTrimMemory(level: Int) {

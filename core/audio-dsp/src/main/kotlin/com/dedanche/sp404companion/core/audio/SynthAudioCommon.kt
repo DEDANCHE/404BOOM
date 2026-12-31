@@ -69,15 +69,18 @@ object SynthAudioCommon {
     /** Fast linearly interpolated sine for normalized phase in [0.0, 1.0) (~96 dB SNR). */
     fun fastSinNorm(phaseNorm: Double): Double {
         if (!phaseNorm.isFinite()) return 0.0
-        return fastSinUnitPhase(if (phaseNorm >= 0.0 && phaseNorm < 1.0) phaseNorm else phaseNorm - floor(phaseNorm))
+        if (phaseNorm >= 0.0 && phaseNorm < 1.0) return fastSinUnitPhase(phaseNorm)
+        val wrapped = phaseNorm - floor(phaseNorm)
+        return fastSinUnitPhase(if (wrapped >= 1.0) 0.0 else wrapped)
     }
 
     /** Same interpolation for oscillators whose phase is already in [0, 1). */
     fun fastSinUnitPhase(phase: Double): Double {
         val pos = phase * SIN_LUT_SIZE
-        val i0 = pos.toInt() and SIN_LUT_MASK
+        val rawIdx = pos.toInt()
+        val i0 = rawIdx and SIN_LUT_MASK
         val i1 = (i0 + 1) and SIN_LUT_MASK
-        val frac = pos - i0
+        val frac = pos - rawIdx
         return SIN_LUT[i0] + (SIN_LUT[i1] - SIN_LUT[i0]) * frac
     }
 
@@ -243,13 +246,16 @@ object SynthAudioCommon {
             val width = bar.stageWidth
             for (i in mono.indices) {
                 if ((i and 1023) == 0) checkCancelled()
-                val x = mono[i].coerceIn(-1f, 1f)
+                val raw = mono[i]
+                val x = if (raw.isFinite()) raw.coerceIn(-1f, 1f) else 0f
                 val apOut = apCoeff * x + apX1 - apCoeff * apY1
                 apX1 = x
                 apY1 = apOut
                 val dipole = (apOut - x) * 0.14f
-                val early = if (i >= a) mono[i - a] * .072f else 0f
-                val late = if (i >= b) mono[i - b] * .046f else 0f
+                val eRaw = if (i >= a) mono[i - a] else 0f
+                val lRaw = if (i >= b) mono[i - b] else 0f
+                val early = if (eRaw.isFinite()) eRaw * .072f else 0f
+                val late = if (lRaw.isFinite()) lRaw * .046f else 0f
                 val image = .29f * bar.stagePosition * x + dipole + early - late
                 low += pole * (image - low)
                 val fade = minOf(1f, (mono.lastIndex - i).toFloat() / a.coerceAtLeast(1))

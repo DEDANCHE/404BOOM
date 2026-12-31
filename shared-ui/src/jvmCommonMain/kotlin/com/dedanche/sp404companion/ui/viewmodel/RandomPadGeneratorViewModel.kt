@@ -509,7 +509,14 @@ class RandomPadGeneratorViewModel(
                     )
                 }
                 deferredRestoreJob = sessionIoScope.launch {
-                    val def = sessionPersistence.loadDeferredSnapshot(stateJson)
+                    val def = try {
+                        sessionPersistence.loadDeferredSnapshot(stateJson)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        _state.update { it.copy(statusMessage = "ERR: DEFERRED RESTORE FAILED") }
+                        return@launch
+                    }
                     withContext(Dispatchers.Main.immediate) {
                         _state.update { st ->
                             val restoredBanks = def.collectorBanks.map { it.toPadSlotsUi() }
@@ -935,6 +942,7 @@ class RandomPadGeneratorViewModel(
     }
 
     fun toggleActivePadLock(padIndex: Int) {
+        if (_state.value.isExporting) return
         val tab = _state.value.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
         _state.update { current ->
             when (tab) {
@@ -1489,13 +1497,13 @@ class RandomPadGeneratorViewModel(
                 } else it.exportWavFormats,
                 busFxMode = if (it.isExporting) it.busFxMode else busFxMode,
                 midiLiveTarget = midiLiveTarget,
-                tailLimitMode = tailLimitMode,
-                dynamicsMode = dynamicsMode,
-                masterColorMode = masterColorMode,
+                tailLimitMode = if (it.isExporting) it.tailLimitMode else tailLimitMode,
+                dynamicsMode = if (it.isExporting) it.dynamicsMode else dynamicsMode,
+                masterColorMode = if (it.isExporting) it.masterColorMode else masterColorMode,
                 orientationMode = orientationMode,
                 targetProject = if (it.isExporting) it.targetProject else targetProject.coerceIn(1, 16),
-                rootNote = clampedRoot,
-                selectedScale = selectedScale,
+                rootNote = if (it.isExporting) it.rootNote else clampedRoot,
+                selectedScale = if (it.isExporting) it.selectedScale else selectedScale,
                 keepLocksOnGenreChange = keepLocks,
                 autoRollOnGenreChange = autoRoll,
                 asciiTheme = theme,
@@ -1509,9 +1517,10 @@ class RandomPadGeneratorViewModel(
                 midiTrigger.ensureConnected()
             }
         }
+        val exportingNow = _state.value.isExporting
         val effectiveTab = _state.value.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
-        val shapingChanged = masterColorMode != prevColor || tailLimitMode != prevTail || dynamicsMode != prevDynamics
-        val tuningChanged = clampedRoot != prevRoot || selectedScale != prevScale
+        val shapingChanged = !exportingNow && (masterColorMode != prevColor || tailLimitMode != prevTail || dynamicsMode != prevDynamics)
+        val tuningChanged = !exportingNow && (clampedRoot != prevRoot || selectedScale != prevScale)
         val needsTuningReroll = tuningChanged && effectiveTab !in setOf(VintageDrumSynth.TAB, EngineTab.COLLECTOR_TAB_ID)
         if (needsTuningReroll && _state.value.activeTab != EngineTab.COLLECTOR_TAB_ID) {
             rollActiveKit()

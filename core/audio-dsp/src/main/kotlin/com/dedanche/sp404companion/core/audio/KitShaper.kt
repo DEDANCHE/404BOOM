@@ -380,7 +380,8 @@ object KitShaper {
         val recipe = pad.renderRecipe
         if (recipe != null && !usesStoredAudio(pad) && pad.vintageDrumPatch == null) {
             checkCancelled()
-            return shapePreviewPad(pad, recipe, checkCancelled, previewStandardRate = recipe.interactive)
+            val updatedRecipe = recipe.copy(interactive = previewStandardRate)
+            return shapePreviewPad(pad, updatedRecipe, checkCancelled, previewStandardRate = previewStandardRate)
         }
         return shapeKit(listOf(pad), dynamics, tailLimit, seed, masterColor,
             previewStandardRate = previewStandardRate, checkCancelled = checkCancelled).first()

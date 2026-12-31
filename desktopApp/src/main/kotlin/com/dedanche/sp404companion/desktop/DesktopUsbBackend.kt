@@ -270,11 +270,24 @@ class JvmSp404UsbBackend(
         folder: PlatformFolderDestination, projectNum1Based: Int, entries: List<BatchBankEntry>,
         formats: Set<WavBitFormat>, exportStereo: Boolean, batchExportId: String?
     ): Int = withContext(Dispatchers.IO) {
+        require(entries.isNotEmpty()) { "Batch queue is empty" }
+        require(entries.map { it.bankChar }.distinct().size == entries.size) { "Duplicate bank in batch" }
+        for (entry in entries) {
+            Sp404LocalZipBuilder.validateBank(entry.bankChar, entry.pads)
+        }
+        val safeRegex = Regex("[^A-Za-z0-9_-]")
+        val prjPrefix = "PRJ%02d".format(java.util.Locale.ROOT, projectNum1Based)
         var total = 0
         for (entry in entries) {
+            val cleanGenre = com.dedanche.sp404companion.core.storage.PresetVaultFilter.stripDiacritics(entry.genreLabel)
+                .replace(safeRegex, "").take(12).ifEmpty { "KIT" }
+            val cleanEngine = com.dedanche.sp404companion.core.storage.PresetVaultFilter.stripDiacritics(entry.engineTag)
+                .replace(safeRegex, "").take(8).ifEmpty { "KIT" }
+            val cleanSeed = entry.seedHex.replace(safeRegex, "").take(12).ifEmpty { "0000" }
+            val folderName = "${prjPrefix}_BANK_${entry.bankChar}_${cleanEngine}_${cleanGenre}_${cleanSeed}"
             total += exportUnzippedToFolder(
-                folder, "BANK_${entry.bankChar}_${entry.engineTag}_${entry.seedHex}",
-                entry.bankChar, entry.genreLabel, entry.suggestedBpm, entry.pads,
+                folder, folderName,
+                entry.bankChar, "${entry.engineTag}_${entry.genreLabel}", entry.suggestedBpm, entry.pads,
                 formats, entry.engineTag, exportStereo, entry.shapingConfig
             )
         }
@@ -293,7 +306,8 @@ class JvmSp404UsbBackend(
         fun scan(dir: File, depth: Int) {
             ensureActive()
             if (depth > 2) return
-            for (file in dir.listFiles() ?: error("Cannot read selected folder")) {
+            val children = dir.listFiles() ?: if (depth == 0) error("Cannot read selected folder") else return
+            for (file in children) {
                 if (Files.isSymbolicLink(file.toPath())) continue
                 if (file.isDirectory && (depth == 0 || file.name.equals("SMPL", true))) scan(file, depth + 1)
                 if (!file.isFile) continue

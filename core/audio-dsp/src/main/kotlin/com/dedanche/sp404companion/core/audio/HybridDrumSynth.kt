@@ -73,157 +73,151 @@ object HybridDrumSynth {
             (patch.bodyMix == 0f && patch.attackMix == 0f && patch.noiseMix == 0f)
         ) return out
 
-        // Budget 4x only for driven or spectrally wide offline voices. Estimate
-        // the transient bandwidth once per pad, outside the oscillator loop.
-        val wideFm = expressive && style != null && style.drive < 2.0 && style != HybridVoicing.DUST &&
+        return HybridRenderSession(
+            patch = patch,
+            style = style,
+            expressive = expressive,
+            velocity = velocity,
+            sr = sr,
+            vel = vel,
+            decaySec = decaySec,
+            noiseDecaySec = noiseDecaySec,
+            clapMs = clapMs,
+            clapCount = clapCount,
+            tail = tail,
+            frameCount = frameCount,
+            out = out,
+            frameLimit = frameLimit,
+            checkCancelled = checkCancelled
+        ).execute()
+    }
+
+    private class HybridRenderSession(
+        private val patch: HybridDrumPatch,
+        private val style: HybridVoicing?,
+        expressive: Boolean,
+        velocity: Int,
+        private val sr: Int,
+        vel: Double,
+        decaySec: Double,
+        noiseDecaySec: Double,
+        clapMs: Double,
+        clapCount: Int,
+        private val tail: PercussionRenderTail,
+        private val frameCount: Int,
+        private val out: FloatArray,
+        private val frameLimit: Int?,
+        private val checkCancelled: () -> Unit
+    ) {
+        private val wideFm = expressive && style != null && style.drive < 2.0 && style != HybridVoicing.DUST &&
             patch.transientMode == HybridTransientMode.FM_2OP && patch.attackMix > .01f &&
             patch.baseHz * 2.0.pow(patch.pitchEnvSemis / 12.0) *
                 (1.0 + patch.fmRatio * (1.0 + patch.fmIndex)) > sr * .85
-        val oversample = if (!OfflineRenderRate.isInteractivePreview && (patch.grit > .6f || wideFm)) 4 else 2
-        val renderRate = sr * oversample
-        val dt = 1.0 / renderRate
-        val twoPiDt = TWO_PI * dt
-        val surface = if (expressive || patch.noiseMode in HybridNoiseMode.BLUE..HybridNoiseMode.GRAIN)
+        private val oversample = if (!OfflineRenderRate.isInteractivePreview && (patch.grit > .6f || wideFm)) 4 else 2
+        private val renderRate = sr * oversample
+        private val dt = 1.0 / renderRate
+        private val twoPiDt = TWO_PI * dt
+        private val surface = if (expressive || patch.noiseMode in HybridNoiseMode.BLUE..HybridNoiseMode.GRAIN)
             SurfaceNoise(patch, renderRate, decaySec) else null
-        val rateRatio = renderRate / 48000.0
-        val noiseRateComp = kotlin.math.sqrt(renderRate / 96000.0)
+        private val rateRatio = renderRate / 48000.0
+        private val noiseRateComp = kotlin.math.sqrt(renderRate / 96000.0)
 
-        val baseHz = patch.baseHz.toDouble()
-        val rawToneHz = patch.toneHz.coerceAtMost(sr * 0.44f).toDouble()
-        val toneHz = if (expressive && velocity < 127) {
+        private val baseHz = patch.baseHz.toDouble()
+        private val rawToneHz = patch.toneHz.coerceAtMost(sr * 0.44f).toDouble()
+        private val toneHz = if (expressive && velocity < 127) {
             (rawToneHz * (0.76 + 0.24 * vel)).coerceIn(120.0, sr * 0.44)
         } else rawToneHz
-        val bodyMix = patch.bodyMix.toDouble()
-        val attackMix = patch.attackMix.toDouble() * (0.45 + 0.55 * vel)
-        val noiseMix = patch.noiseMix.toDouble() * (0.45 + 0.55 * vel)
-        val grit = patch.grit.toDouble()
-        val pitchEnvSemis = patch.pitchEnvSemis.toDouble()
-        val pitchEnvTau = patch.pitchEnvMs / 1000.0
-        val fmTau = patch.fmDecayMs / 1000.0
-        val delaySamples = ((patch.microDelayMs / 1000.0) * renderRate).roundToInt()
-        val isClap = patch.voice == DrumVoice.CLAP
-        val isKick = patch.voice == DrumVoice.KICK
-        val compression = if (expressive && isKick && style != null && style.drive < 2.0 &&
+        private val bodyMix = patch.bodyMix.toDouble()
+        private val attackMix = patch.attackMix.toDouble() * (0.45 + 0.55 * vel)
+        private val noiseMix = patch.noiseMix.toDouble() * (0.45 + 0.55 * vel)
+        private val grit = patch.grit.toDouble()
+        private val pitchEnvSemis = patch.pitchEnvSemis.toDouble()
+        private val pitchEnvTau = patch.pitchEnvMs / 1000.0
+        private val fmTau = patch.fmDecayMs / 1000.0
+        private val delaySamples = ((patch.microDelayMs / 1000.0) * renderRate).roundToInt()
+        private val isClap = patch.voice == DrumVoice.CLAP
+        private val isKick = patch.voice == DrumVoice.KICK
+        private val compression = if (expressive && isKick && style != null && style.drive < 2.0 &&
             style != HybridVoicing.DUST) .14 * vel else 0.0
-        val isSnare = patch.voice == DrumVoice.SNARE
-        val tom = style != null && patch.voice == DrumVoice.TOM
-        val heads = if (expressive && tom && patch.stroke != 3 && patch.bodyMode == HybridBodyMode.MODAL_COMB)
+        private val isSnare = patch.voice == DrumVoice.SNARE
+        private val tom = style != null && patch.voice == DrumVoice.TOM
+        private val heads = if (expressive && tom && patch.stroke != 3 && patch.bodyMode == HybridBodyMode.MODAL_COMB)
             TomHeads(patch, renderRate) else null
-        val hatPair = expressive && (patch.voice == DrumVoice.OPEN_HAT || patch.voice == DrumVoice.CLOSED_HAT)
-        val pedal = hatPair && patch.voice == DrumVoice.CLOSED_HAT && patch.stroke == 2
-        val crash = expressive && patch.voice == DrumVoice.CYMBAL && patch.stroke == 3
-        val wood = style == HybridVoicing.BOOM && isSnare
-        val woodRim = patch.voice == DrumVoice.RIMSHOT && (if (expressive) patch.stroke == 0 else style == HybridVoicing.BOOM)
-        val snareSkin = style != null && isSnare
-        val skin = tom || snareSkin || woodRim
-        val isCowbell = patch.voice == DrumVoice.COWBELL
-        val isHatOrCym = patch.voice == DrumVoice.CLOSED_HAT || patch.voice == DrumVoice.OPEN_HAT ||
+        private val hatPair = expressive && (patch.voice == DrumVoice.OPEN_HAT || patch.voice == DrumVoice.CLOSED_HAT)
+        private val pedal = hatPair && patch.voice == DrumVoice.CLOSED_HAT && patch.stroke == 2
+        private val crash = expressive && patch.voice == DrumVoice.CYMBAL && patch.stroke == 3
+        private val wood = style == HybridVoicing.BOOM && isSnare
+        private val woodRim = patch.voice == DrumVoice.RIMSHOT && (if (expressive) patch.stroke == 0 else style == HybridVoicing.BOOM)
+        private val snareSkin = style != null && isSnare
+        private val skin = tom || snareSkin || woodRim
+        private val isCowbell = patch.voice == DrumVoice.COWBELL
+        private val isHatOrCym = patch.voice == DrumVoice.CLOSED_HAT || patch.voice == DrumVoice.OPEN_HAT ||
             patch.voice == DrumVoice.CYMBAL || patch.voice == DrumVoice.SHAKER
 
-        val seed = patch.seed.toLong()
-        val dynamic = SynthesisRenderProfile.current.dynamicExcitation
-        val bodySource = if (patch.bodyMode == HybridBodyMode.MODAL_COMB)
+        private val seed = patch.seed.toLong()
+        private val dynamic = SynthesisRenderProfile.current.dynamicExcitation
+        private val bodySource = if (patch.bodyMode == HybridBodyMode.MODAL_COMB)
             ExcitationNoise.forRender(seed xor 0x424F4459L, renderRate) else null
-        val noiseGen = HybridNoiseGen(patch, seed, renderRate, rateRatio, noiseRateComp, toneHz, decaySec, style != null || dynamic, surface)
+        private val noiseGen = HybridNoiseGen(patch, seed, renderRate, rateRatio, noiseRateComp, toneHz, decaySec, style != null || dynamic, surface)
 
-        // Layer 1 state: VA phase + auxiliary harmonic/cowbell phase + lazy 4-mode bank + damped comb
-        var vaPhase = 0.0
-        var auxPhase = 0.0
-        val isModalBody = patch.bodyMode == HybridBodyMode.MODAL_COMB
-        val modeBaseQ = patch.modalQ.toDouble()
-        val modalBank = if (isModalBody) {
+        private var vaPhase = 0.0
+        private var auxPhase = 0.0
+        private val isModalBody = patch.bodyMode == HybridBodyMode.MODAL_COMB
+        private val modeBaseQ = patch.modalQ.toDouble()
+        private val modalBank = if (isModalBody) {
             HybridModalBank(patch, style, isSnare, isHatOrCym, baseHz, toneHz, modeBaseQ, renderRate)
         } else null
 
-        val layer2State = HybridLayer2State(
-            patch = patch,
-            style = style,
-            expressive = expressive,
-            dynamic = dynamic,
-            isKick = isKick,
-            skin = skin,
-            tom = tom,
-            wood = wood,
-            woodRim = woodRim,
-            snareSkin = snareSkin,
-            baseHz = baseHz,
-            toneHz = toneHz,
-            decaySec = decaySec,
-            attackMix = attackMix,
-            fmTau = fmTau,
-            delaySamples = delaySamples,
-            seed = seed,
-            renderRate = renderRate,
-            dt = dt,
-            twoPiDt = twoPiDt
+        private val layer2State = HybridLayer2State(
+            patch = patch, style = style, expressive = expressive, dynamic = dynamic,
+            isKick = isKick, skin = skin, tom = tom, wood = wood, woodRim = woodRim,
+            snareSkin = snareSkin, baseHz = baseHz, toneHz = toneHz, decaySec = decaySec,
+            attackMix = attackMix, fmTau = fmTau, delaySamples = delaySamples, seed = seed,
+            renderRate = renderRate, dt = dt, twoPiDt = twoPiDt
         )
 
-        // Tonal bus LPF for Layer 1 body (keeps Layer 2 attack crisp on kicks/snares while TONE sculpts body & filter)
-        val tonalCutoff = (toneHz * if (isKick) 0.95 else 1.25).coerceIn(140.0, renderRate * 0.44)
-        val tonalAlpha = 1.0 - exp(-TWO_PI * tonalCutoff / renderRate)
-        var tonalLp = 0.0
+        private val tonalCutoff = (toneHz * if (isKick) 0.95 else 1.25).coerceIn(140.0, renderRate * 0.44)
+        private val tonalAlpha = 1.0 - exp(-TWO_PI * tonalCutoff / renderRate)
+        private var tonalLp = 0.0
 
-        val layer3State = HybridLayer3State(
-            patch = patch,
-            style = style,
-            expressive = expressive,
-            dynamic = dynamic,
-            isClap = isClap,
-            isSnare = isSnare,
-            isHatOrCym = isHatOrCym,
-            snareSkin = snareSkin,
-            wood = wood,
-            tom = tom,
-            hatPair = hatPair,
-            pedal = pedal,
-            crash = crash,
-            baseHz = baseHz,
-            toneHz = toneHz,
-            noiseMix = noiseMix,
-            noiseDecaySec = noiseDecaySec,
-            modeBaseQ = modeBaseQ,
-            clapMs = clapMs,
-            clapCount = clapCount,
-            delaySamples = delaySamples,
-            vel = vel,
-            sr = sr,
-            oversample = oversample,
-            renderRate = renderRate,
-            dt = dt,
-            seed = seed
+        private val layer3State = HybridLayer3State(
+            patch = patch, style = style, expressive = expressive, dynamic = dynamic,
+            isClap = isClap, isSnare = isSnare, isHatOrCym = isHatOrCym, snareSkin = snareSkin,
+            wood = wood, tom = tom, hatPair = hatPair, pedal = pedal, crash = crash,
+            baseHz = baseHz, toneHz = toneHz, noiseMix = noiseMix, noiseDecaySec = noiseDecaySec,
+            modeBaseQ = modeBaseQ, clapMs = clapMs, clapCount = clapCount,
+            delaySamples = delaySamples, vel = vel, sr = sr, oversample = oversample,
+            renderRate = renderRate, dt = dt, seed = seed
         )
 
-        // Envelopes
-        val effectiveBodyDecaySec = when {
+        private val effectiveBodyDecaySec = when {
             wood -> decaySec * 1.28
             isSnare && style != null -> decaySec * .62
             isSnare -> (decaySec * .58).coerceAtLeast(.025)
             else -> decaySec
         }
-        // Keep the impact intact, then damp the low end faster after the first time constant.
-        val knee = when {
+        private val knee = when {
             wood -> (decaySec * 1.45 * renderRate).roundToInt()
             style != null && (isKick || tom) -> (decaySec * renderRate).roundToInt()
             else -> Int.MAX_VALUE
         }
-        val damping = when {
+        private val damping = when {
             wood -> 4.2
             isKick -> 1.95
             else -> 1.52
         }
-        val releaseStep = exp(-dt * damping / effectiveBodyDecaySec)
-        val bodyStep = exp(-dt / effectiveBodyDecaySec)
-        val pitchStep = exp(-dt / pitchEnvTau)
-        val fmStep = exp(-dt / fmTau)
-        val clickStep = exp(-dt / when {
+        private val releaseStep = exp(-dt * damping / effectiveBodyDecaySec)
+        private val bodyStep = exp(-dt / effectiveBodyDecaySec)
+        private val pitchStep = exp(-dt / pitchEnvTau)
+        private val fmStep = exp(-dt / fmTau)
+        private val clickStep = exp(-dt / when {
             skin -> .0028
             isKick && style != null -> .0036
             isKick -> .0065
             else -> .005
         })
-        // Continuous phase follows the tension drop. Higher skin modes die away first.
-        var skinPhase = 0.0
-        val skinRatio = when {
+        private var skinPhase = 0.0
+        private val skinRatio = when {
             expressive && snareSkin && patch.stroke == 2 -> 2.03
             expressive && snareSkin && patch.stroke == 1 -> 1.64
             wood -> 1.71
@@ -236,52 +230,49 @@ object HybridDrumSynth {
             style == HybridVoicing.EBM || style == HybridVoicing.IDM -> 1.81
             else -> 1.56
         }
-        // Harder strikes excite higher membrane modes, while the fundamental sets the note.
-        val edgeMix = when {
+        private val edgeMix = when {
             expressive && snareSkin && patch.stroke > 0 -> 1.12 + .29 * patch.stroke
             wood -> .94
             style == HybridVoicing.DUB || style == HybridVoicing.DUST -> .49
             style == HybridVoicing.AMA -> .66
             else -> .76 + .58 * vel
         }
-        val shellDepth = if (expressive && snareSkin) .91 + .40 * patch.combMix else 1.0
-        val shellGain = (if (wood) .51 else .39) * shellDepth
-        // At zero offset the old shell envelope is bodyEnv squared.
-        val separateShell = expressive && snareSkin && patch.bodyMode == HybridBodyMode.MODAL_COMB
-        val shellStep = if (separateShell) exp(-dt / (effectiveBodyDecaySec * when {
+        private val shellDepth = if (expressive && snareSkin) .91 + .40 * patch.combMix else 1.0
+        private val shellGain = (if (wood) .51 else .39) * shellDepth
+        private val separateShell = expressive && snareSkin && patch.bodyMode == HybridBodyMode.MODAL_COMB
+        private val shellStep = if (separateShell) exp(-dt / (effectiveBodyDecaySec * when {
             wood -> .72
             patch.stroke == 2 -> .78
             style == HybridVoicing.JAZZ -> 1.24
             else -> .90 + .30 * patch.combMix
         })) else 1.0
-        var shellEnv = 1.0
-        val headGain = when {
+        private var shellEnv = 1.0
+        private val headGain = when {
             wood -> .37
             woodRim -> .23
             snareSkin -> .45
             else -> .67
         }
-        val noiseStep = exp(-dt / noiseDecaySec)
-        val wireRelease = if (wood) exp(-dt * 3.2 / noiseDecaySec) else noiseStep
-        val impulseStep = exp(-dt / 0.0028)
-        val bodyAttackTicks = maxOf(1, ((if (isKick) 0.00035 else 0.0008) * renderRate).roundToInt())
-        val releaseStart = layer3State.releaseStart
+        private val noiseStep = exp(-dt / noiseDecaySec)
+        private val wireRelease = if (wood) exp(-dt * 3.2 / noiseDecaySec) else noiseStep
+        private val impulseStep = exp(-dt / 0.0028)
+        private val bodyAttackTicks = maxOf(1, ((if (isKick) 0.00035 else 0.0008) * renderRate).roundToInt())
+        private val releaseStart = layer3State.releaseStart
 
-        var bodyEnv = 1.0
-        var pitchEnv = 1.0
-        var fmEnv = 1.0
-        var clickEnv = 1.0
-        var noiseEnv = 1.0
-        var impulseEnv = 1.0
+        private var bodyEnv = 1.0
+        private var pitchEnv = 1.0
+        private var fmEnv = 1.0
+        private var clickEnv = 1.0
+        private var noiseEnv = 1.0
+        private var impulseEnv = 1.0
 
-        val postClock = HybridClockDrive(patch, style, grit, isKick, renderRate)
-        val toneBypass = ((toneHz - 15000.0) / 3000.0).coerceIn(0.0, 1.0)
-        val attackToneScale = .45 + .55 * (toneHz / 8000.0).coerceIn(0.0, 1.0)
+        private val postClock = HybridClockDrive(patch, style, grit, isKick, renderRate)
+        private val toneBypass = ((toneHz - 15000.0) / 3000.0).coerceIn(0.0, 1.0)
+        private val attackToneScale = .45 + .55 * (toneHz / 8000.0).coerceIn(0.0, 1.0)
 
-        val postChain = PostChainProcessor(
+        private val postChain = PostChainProcessor(
             drive = grit * 0.72,
             driveCharacter = DriveCharacter.TAPE_WARMTH,
-            // HYB grit controls saturation independently of the SP-1200 output chain.
             vintageMode = VintageMode.CLEAN_16BIT,
             filterType = AntiAliasFilter.BUTTERWORTH_IIR,
             sampleRate = sr,
@@ -294,40 +285,14 @@ object HybridDrumSynth {
             outputHeadroom = 0.90
         }
 
-        val character = style?.let { HybridColor(it, renderRate, grit, patch.seed) }
-        val bellRatio = style?.bellRatio ?: 1.48
-        val gainScale = patch.level.toDouble() * vel
-        val totalTicks = frameCount * oversample
-        var outFrame = 0
-        var actualFrames = frameCount
+        private val character = style?.let { HybridColor(it, renderRate, grit, patch.seed) }
+        private val bellRatio = style?.bellRatio ?: 1.48
+        private val gainScale = patch.level.toDouble() * vel
 
-        for (tick in 0 until totalTicks) {
-            if ((tick and 1023) == 0) {
-                checkCancelled()
-                val envFloor = 1e-100
-                if (bodyEnv < envFloor) bodyEnv = 0.0
-                if (pitchEnv < envFloor) pitchEnv = 0.0
-                if (fmEnv < envFloor) fmEnv = 0.0
-                if (clickEnv < envFloor) clickEnv = 0.0
-                if (noiseEnv < envFloor) noiseEnv = 0.0
-                if (impulseEnv < envFloor) impulseEnv = 0.0
-                layer2State.flushDenormals(envFloor)
-                layer3State.flushDenormals(envFloor)
-            }
-            layer3State.updateFilter(tick)
-
-            // === Noise source (rate-invariant white / pink / brown / LFSR) ===
-            val whiteFilt = noiseGen.nextWhite()
-            val noiseSample = noiseGen.nextColored(patch.noiseMode, whiteFilt, tick)
-
-            // === Layer 1 — Body (VA, SUB_FOLD or compact 4-mode/comb bank) ===
-            // Dust's tape flutter advances in HybridColor.process on every tick.
-            val centerHz = baseHz * (character?.pitchScale ?: 1.0)
-            // LUT-based pitch bend avoids per-sample pow() in the hot loop.
-            val semiBend = pitchEnvSemis * pitchEnv
-            val curHz = (if (semiBend < 1e-6) centerHz else centerHz * VaPitchRatio.at(semiBend)).coerceIn(22.0, renderRate * .42)
+        private fun stepBody(tick: Int, curHz: Double, whiteFilt: Double): Double {
+            if (bodyMix <= 1e-4 || bodyEnv <= 1e-5) return 0.0
             val atkRamp = if (tick < bodyAttackTicks) tick.toDouble() / bodyAttackTicks else 1.0
-            val layer1 = if (bodyMix > 1e-4 && bodyEnv > 1e-5) when (patch.bodyMode) {
+            return when (patch.bodyMode) {
                 HybridBodyMode.VA_SINE -> {
                     vaPhase += twoPiDt * curHz
                     if (vaPhase > TWO_PI) vaPhase -= TWO_PI
@@ -375,39 +340,22 @@ object HybridDrumSynth {
                     } else 0.0
                     FastDspMath.fastTanh(modalRaw * 0.95) * bodyEnv * atkRamp
                 }
-            } * bodyMix else 0.0
+            } * bodyMix
+        }
 
-            // === Layer 2 — Transient / Attack (FM 2-op, HP click, dual-band NOISE_SNAP or CHIRP_ZAP) ===
-            val attack = layer2State.step(tick, curHz, fmEnv, clickEnv, whiteFilt)
+        private fun flushDenormals() {
+            val envFloor = 1e-100
+            if (bodyEnv < envFloor) bodyEnv = 0.0
+            if (pitchEnv < envFloor) pitchEnv = 0.0
+            if (fmEnv < envFloor) fmEnv = 0.0
+            if (clickEnv < envFloor) clickEnv = 0.0
+            if (noiseEnv < envFloor) noiseEnv = 0.0
+            if (impulseEnv < envFloor) impulseEnv = 0.0
+            layer2State.flushDenormals(envFloor)
+            layer3State.flushDenormals(envFloor)
+        }
 
-            // Apply smooth tonal LPF to Layer 1 body (keeps Layer 2 attack crisp on kicks while TONE shapes attack balance)
-            tonalLp += tonalAlpha * (layer1 - tonalLp)
-            val filteredBody = tonalLp * (1.0 - toneBypass) + layer1 * toneBypass
-            val shapedBody = if (compression == 0.0) filteredBody else
-                filteredBody / (1.0 + compression * bodyEnv * abs(filteredBody))
-            val shapedTonal = shapedBody + attack * attackToneScale
-
-            // === Layer 3 — Noise / Texture through ResonantSvf (LP / BP / HP) ===
-            val layer3 = layer3State.step(tick, noiseSample, whiteFilt, layer1, noiseEnv, impulseEnv)
-
-            val summed = (shapedTonal + layer3) * gainScale
-            val postIn = postClock.process(summed)
-
-            val colored = character?.process(postIn) ?: postIn
-            if (postChain.step(tick, colored, 1.0)) {
-                if (outFrame < out.size) {
-                    val raw = postChain.outputSample.toFloat()
-                    val sample = if (raw.isFinite()) raw.coerceIn(-1f, 1f) else 0f
-                    out[outFrame] = sample
-                    if (frameLimit == null && tail.shouldStopMagnitude(outFrame, abs(sample) * 32767.0)) {
-                        actualFrames = outFrame + 1
-                        break
-                    }
-                    outFrame++
-                }
-            }
-
-            // Advance envelopes
+        private fun advanceEnvelopes(tick: Int) {
             if (separateShell) shellEnv *= if (tick >= knee) minOf(shellStep, releaseStep) else shellStep
             bodyEnv *= if (tick >= knee) releaseStep else bodyStep
             pitchEnv *= pitchStep
@@ -421,8 +369,49 @@ object HybridDrumSynth {
                 noiseEnv *= if (tick >= knee) wireRelease else noiseStep
             }
         }
-        val trimmed = if (actualFrames < out.size) out.copyOf(actualFrames) else out
-        return applyEndAndOnsetFades(trimmed, sr, applyTail = frameLimit == null, checkCancelled = checkCancelled)
+
+        fun execute(): FloatArray {
+            val totalTicks = frameCount * oversample
+            var outFrame = 0
+            var actualFrames = frameCount
+            for (tick in 0 until totalTicks) {
+                if ((tick and 1023) == 0) {
+                    checkCancelled()
+                    flushDenormals()
+                }
+                layer3State.updateFilter(tick)
+                val whiteFilt = noiseGen.nextWhite()
+                val noiseSample = noiseGen.nextColored(patch.noiseMode, whiteFilt, tick)
+                val centerHz = baseHz * (character?.pitchScale ?: 1.0)
+                val semiBend = pitchEnvSemis * pitchEnv
+                val curHz = (if (semiBend < 1e-6) centerHz else centerHz * VaPitchRatio.at(semiBend)).coerceIn(22.0, renderRate * .42)
+                val layer1 = stepBody(tick, curHz, whiteFilt)
+                val attack = layer2State.step(tick, curHz, fmEnv, clickEnv, whiteFilt)
+                tonalLp += tonalAlpha * (layer1 - tonalLp)
+                val filteredBody = tonalLp * (1.0 - toneBypass) + layer1 * toneBypass
+                val shapedBody = if (compression == 0.0) filteredBody else
+                    filteredBody / (1.0 + compression * bodyEnv * abs(filteredBody))
+                val shapedTonal = shapedBody + attack * attackToneScale
+                val layer3 = layer3State.step(tick, noiseSample, whiteFilt, layer1, noiseEnv, impulseEnv)
+                val postIn = postClock.process((shapedTonal + layer3) * gainScale)
+                val colored = character?.process(postIn) ?: postIn
+                if (postChain.step(tick, colored, 1.0)) {
+                    if (outFrame < out.size) {
+                        val raw = postChain.outputSample.toFloat()
+                        val sample = if (raw.isFinite()) raw.coerceIn(-1f, 1f) else 0f
+                        out[outFrame] = sample
+                        if (frameLimit == null && tail.shouldStopMagnitude(outFrame, abs(sample) * 32767.0)) {
+                            actualFrames = outFrame + 1
+                            break
+                        }
+                        outFrame++
+                    }
+                }
+                advanceEnvelopes(tick)
+            }
+            val trimmed = if (actualFrames < out.size) out.copyOf(actualFrames) else out
+            return applyEndAndOnsetFades(trimmed, sr, applyTail = frameLimit == null, checkCancelled = checkCancelled)
+        }
     }
 
     private class HybridLayer2State(

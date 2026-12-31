@@ -80,7 +80,11 @@ internal fun RememberSliceEdits(s: SlicerSession, audio: DecodedAudio?) {
                             try {
                                 temp.writeText(requireNotNull(old))
                                 ensureActive()
-                                file.installGrid(temp, null)
+                                try {
+                                    file.installGrid(temp, null)
+                                } catch (_: GridConflict) {
+                                    // Another window already created the migrated file.
+                                }
                             } finally {
                                 temp.delete()
                             }
@@ -99,7 +103,7 @@ internal fun RememberSliceEdits(s: SlicerSession, audio: DecodedAudio?) {
             val unchanged = s.snapshot() == initial.copy(selected = s.selected)
             runCatching {
                 if (csv.startsWith("#grid,")) {
-                    val fields = csv.substringBefore('\n').split(',')
+                    val fields = csv.substringBefore('\n').trimEnd('\r').split(',')
                     require(fields.size == 4)
                     val swing = fields[1].toInt().also { require(it in 50..75) }
                     val snap = fields[2].toInt().also { require(it in listOf(-1, 0, 8, 16, 32)) }

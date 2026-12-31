@@ -31,6 +31,7 @@ class OboeAudioBackend final : public AudioStreamBackend {
     Engine& engine;
     std::shared_ptr<CallbackBridge> callbacksBridge;
     std::shared_ptr<oboe::AudioStream> stream;
+    std::atomic<oboe::AudioStream*> activeStreamRaw{nullptr};
 
 public:
     explicit OboeAudioBackend(Engine& owner)
@@ -42,6 +43,7 @@ public:
     }
 
     void close() override {
+        activeStreamRaw.store(nullptr, std::memory_order_release);
         if (stream) {
             stream->requestStop();
             stream->close();
@@ -77,6 +79,9 @@ public:
             if (status == oboe::Result::OK && (!stream || stream->getSampleRate() != rate)) {
                 close();
                 return oboe::Result::ErrorInvalidRate;
+            }
+            if (status == oboe::Result::OK) {
+                activeStreamRaw.store(stream.get(), std::memory_order_release);
             }
             return status;
         };
@@ -155,7 +160,7 @@ public:
     }
 
     int audioEngineMode() const override {
-        if (!stream) return 10;
+        if (!stream) return -1;
         return stream->getAudioApi() == oboe::AudioApi::OpenSLES ? 11 : 10;
     }
 
@@ -178,7 +183,9 @@ public:
         return oboe::DataCallbackResult::Continue;
     }
 
-    void handleErrorAfterClose(oboe::AudioStream*, oboe::Result) {
+    void handleErrorAfterClose(oboe::AudioStream* s, oboe::Result) {
+        oboe::AudioStream* current = activeStreamRaw.load(std::memory_order_acquire);
+        if (!current || s != current) return;
         engine.handleStreamError();
     }
 };

@@ -39,25 +39,6 @@
       "accent_dark": "#087A89",
       "signal": "#FF704A",
       "screen": "#07191D"
-    },
-    "ASCII Dark": {
-      "enum": "ASCII_DARK",
-      "window": "#111318",
-      "panel": "#171B24",
-      "panel_high": "#20242D",
-      "panel_low": "#0C0E12",
-      "header": "#252A34",
-      "control": "#252A34",
-      "control_hover": "#343B49",
-      "control_press": "#171A20",
-      "border": "#454C5A",
-      "text": "#F2F4F8",
-      "muted": "#AAB3C2",
-      "accent": "#FF7A1A",
-      "accent_hover": "#FF9C4F",
-      "accent_dark": "#B74700",
-      "signal": "#00E5A8",
-      "screen": "#07120E"
     }
   },
   "hardware_pad_colors": [

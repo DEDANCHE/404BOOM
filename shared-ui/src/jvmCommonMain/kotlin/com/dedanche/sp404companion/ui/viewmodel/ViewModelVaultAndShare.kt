@@ -24,6 +24,7 @@ import kotlin.random.Random
 /** Preset Vault CRUD, ZIP backup/restore, kit morphing, and SP404K share-code codecs extracted from [RandomPadGeneratorViewModel]. */
 fun RandomPadGeneratorViewModel.morphWithVaultKitImpl(kit: SavedUserKit) {
     val current = _state.value
+    if (current.isExporting) return
     val tab = current.activeTab
     if (tab !in VALID_ENGINE_TABS || current.activePads.size != 16) return
     viewModelScope.launch(Dispatchers.IO) {
@@ -35,7 +36,7 @@ fun RandomPadGeneratorViewModel.morphWithVaultKitImpl(kit: SavedUserKit) {
         withContext(Dispatchers.Main.immediate) {
             val live = _state.value
             val liveBasePads = live.activePads
-            if (live.activeTab != tab || liveBasePads !== current.activePads) return@withContext
+            if (live.isExporting || live.activeTab != tab || liveBasePads !== current.activePads) return@withContext
             // Blend: Pads 0..3 (Lows) from active kit + Pads 4..11 (Tops/Perc) & 12..15 (Melodic) from donor kit
             val morphed = (0 until 16).map { idx ->
                 val srcSlot = if (idx < 4) liveBasePads[idx] else donorPads[idx]
@@ -319,6 +320,7 @@ fun RandomPadGeneratorViewModel.toggleVaultFavoriteImpl(kitId: String) {
 }
 
 fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
+    if (_state.value.isExporting) return
     if (kit.engineTag.equals("MDL", ignoreCase = true)) {
         _state.update { it.copy(statusMessage = "ERR: MDL KITS ARE NOT SUPPORTED") }
         return

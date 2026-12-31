@@ -316,7 +316,7 @@ private:
                 return;
             }
             currentBufferFrames.store(static_cast<int>(bufFrames), std::memory_order_relaxed);
-            deviceRetries = 0;
+            int cleanCallbacks = 0;
             bool deviceInvalidated = false;
             std::vector<float> convertBuf;
             const bool directStereoFloat = (mixIsFloat && mixBits == 32 && mixChannels == 2);
@@ -405,6 +405,9 @@ private:
                             deviceInvalidated = true;
                             break;
                         }
+                        if (deviceRetries > 0 && ++cleanCallbacks >= 20) {
+                            deviceRetries = 0;
+                        }
                     } else {
                         renderClient->ReleaseBuffer(available, AUDCLNT_BUFFERFLAGS_SILENT);
                         deviceInvalidated = true;
@@ -418,9 +421,14 @@ private:
             }
             releaseSession();
             if (deviceInvalidated && running.load(std::memory_order_acquire)) {
-                if (stopEvent) WaitForSingleObject(stopEvent, 250);
-                else std::this_thread::sleep_for(std::chrono::milliseconds(250));
-                continue;
+                if (++deviceRetries <= maxDeviceRetries) {
+                    if (stopEvent) WaitForSingleObject(stopEvent, 250);
+                    else std::this_thread::sleep_for(std::chrono::milliseconds(250));
+                    continue;
+                }
+                if (SUCCEEDED(comHr)) CoUninitialize();
+                runFallbackLoop();
+                return;
             }
             break;
         }
@@ -607,19 +615,15 @@ private:
         std::vector<float> scratch(static_cast<size_t>(blockFrames) * 2, 0.f);
         const auto period = std::chrono::microseconds(static_cast<int64_t>(blockFrames * 1000000.0 / rate));
         auto nextWake = std::chrono::steady_clock::now();
-#ifdef _WIN32
         const auto retryAt = nextWake + std::chrono::seconds(5);
-#endif
         while (running.load(std::memory_order_acquire)) {
             const auto begin = std::chrono::steady_clock::now();
-#ifdef _WIN32
             if (begin >= retryAt) {
                 // Service owns close/join/reopen. Never reopen or join from this thread.
                 opened.store(false, std::memory_order_release);
                 engine.handleStreamError();
                 return;
             }
-#endif
             engine.renderFloatBlock(scratch.data(), blockFrames, 2);
             recordRenderedFrames(blockFrames);
             const int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(

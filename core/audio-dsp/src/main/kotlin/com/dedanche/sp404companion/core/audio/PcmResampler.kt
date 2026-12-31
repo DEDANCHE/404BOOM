@@ -77,7 +77,13 @@ object PcmResampler {
         }
     }
 
-    fun pitchShiftPcm(pcm: ShortArray, channels: Int, semitones: Float, checkCancelled: () -> Unit = {}): ShortArray {
+    fun pitchShiftPcm(
+        pcm: ShortArray,
+        channels: Int,
+        semitones: Float,
+        checkCancelled: () -> Unit = {},
+        maxOutputFrames: Int = Int.MAX_VALUE
+    ): ShortArray {
         checkCancelled()
         val ch = channels
         require(ch in 1..2 && pcm.size % ch == 0) { "Invalid PCM channel layout" }
@@ -86,7 +92,7 @@ object PcmResampler {
         val ratio = Math.pow(2.0, (clampedSemitones / 12.0).toDouble())
         val srcFrames = pcm.size / ch
         if (srcFrames <= 0) return ShortArray(0)
-        val maxDstFrames = minOf((Int.MAX_VALUE / ch).toLong(), (16_000_000L / ch)).coerceAtLeast(1L)
+        val maxDstFrames = minOf((Int.MAX_VALUE / ch).toLong(), (16_000_000L / ch), maxOutputFrames.toLong()).coerceAtLeast(1L)
         val dstFrames = (srcFrames / ratio).roundToLong().coerceIn(1L, maxDstFrames).toInt()
         if (ratio > 1.0) return resampleFiltered(pcm, ch, srcFrames, dstFrames, ratio, checkCancelled)
         val shifted = OfflineFloatAdmission.shorts(dstFrames * ch)

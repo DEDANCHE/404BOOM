@@ -508,7 +508,7 @@ object VaMachineColorProfiles {
     private val neutral = VaColorProfile()
 
     // Populated by Option C calibration against local 808 & 909 hardware measurements (zero samples stored)
-    var bypassForCalibration: Boolean = false
+    @Volatile var bypassForCalibration: Boolean = false
 
     fun resolve(patch: DrumPatch): VaColorProfile? {
         if (bypassForCalibration) return null

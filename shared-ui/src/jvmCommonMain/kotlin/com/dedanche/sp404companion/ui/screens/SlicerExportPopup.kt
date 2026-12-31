@@ -106,14 +106,18 @@ internal fun SlicerExportPopup(
                     SliceKey("CUE  ${safeCueSlot + 1}", accent, bg, ready, modifier = Modifier.weight(1.6f)) {
                         endCue()
                         val currentAudio = audio ?: return@SliceKey
-                        val plan = SampleSlicer.Plan(currentAudio, "CUE", s.marks,
-                            s.reversedPads, s.assigned, MasterColorMode.CLEAN, 1, 0f, s.normalizeSlices)
+                        val marks = s.marks.toList()
+                        val reversed = s.reversedPads.toSet()
+                        val assigned = s.assigned.toList()
+                        val normalize = s.normalizeSlices
                         val slot = safeCueSlot
                         val two = stereo
                         cueJob = popupScope.launch {
                             try {
                                 val pad = withContext(Dispatchers.Default) {
                                     val ctx = coroutineContext
+                                    val plan = SampleSlicer.Plan(currentAudio, "CUE", marks,
+                                        reversed, assigned, MasterColorMode.CLEAN, 1, 0f, normalize)
                                     vm.sampleChopLock.withLock { plan.render(slot, ctx::ensureActive) }
                                 }
                                 val pair = pad.stereoPcm.takeIf { two }

@@ -46,23 +46,21 @@ object OfflineFloatAdmission {
         liveBytes += bytes
         true
     }
-    private fun ensureCapacityLocked(bytes: Long) {
+    private fun tryCharge(bytes: Long, scanCleared: Boolean = false): Boolean = synchronized(budgetLock) {
         reap()
-        if (bytes > MAX_BYTES - chargedBytes - liveBytes) {
-            System.gc()
-            reap()
-            if (bytes > MAX_BYTES - chargedBytes - liveBytes) {
-                val entries = live.iterator()
-                while (entries.hasNext()) {
-                    val ref = entries.next()
-                    if (ref.get() == null) {
-                        liveBytes -= ref.bytes
-                        entries.remove()
-                    }
+        if (scanCleared && bytes > MAX_BYTES - chargedBytes - liveBytes) {
+            val entries = live.iterator()
+            while (entries.hasNext()) {
+                val ref = entries.next()
+                if (ref.get() == null) {
+                    liveBytes -= ref.bytes
+                    entries.remove()
                 }
             }
-            if (bytes > MAX_BYTES - chargedBytes - liveBytes) throw OfflineAllocationLimitException()
         }
+        if (bytes > MAX_BYTES - chargedBytes - liveBytes) return@synchronized false
+        chargedBytes += bytes
+        true
     }
     private fun <T : Any> allocate(size: Int, width: Int, factory: () -> T): T {
         require(size >= 0)
@@ -87,11 +85,11 @@ object OfflineFloatAdmission {
         require(elements >= 0 && bytesPerElement > 0)
         val current = scope.get() ?: return
         val bytes = elements.toLong() * bytesPerElement
-        synchronized(budgetLock) {
-            ensureCapacityLocked(bytes)
-            chargedBytes += bytes
-            current.bytes += bytes
+        if (!tryCharge(bytes)) {
+            System.gc()
+            if (!tryCharge(bytes, scanCleared = true)) throw OfflineAllocationLimitException()
         }
+        current.bytes += bytes
     }
     fun floats(size: Int) = allocate(size, 4) { FloatArray(size) }
     fun floats(size: Int, init: (Int) -> Float) = allocate(size, 4) { FloatArray(size) { RenderCancellation.checkpoint(it); init(it) } }

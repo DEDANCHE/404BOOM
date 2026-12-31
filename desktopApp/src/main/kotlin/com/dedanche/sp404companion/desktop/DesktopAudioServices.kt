@@ -154,9 +154,18 @@ class JvmAudioDecoder : AudioDecoderBackend {
                 error("Unsupported audio format '$displayName' (install ffmpeg for MP3/FLAC/OGG): ${e.message}")
             }
             val rawBytes = try {
-                val pcm = process.inputStream.use { PcmStorageIo.readBoundedBytes(it, 32 * 1024 * 1024) }
-                    ?: error("Decoded audio exceeds 32 MB limit for '$displayName'")
-                val finished = process.waitFor(30L, java.util.concurrent.TimeUnit.SECONDS)
+                val readFuture = java.util.concurrent.CompletableFuture.supplyAsync {
+                    process.inputStream.use { PcmStorageIo.readBoundedBytes(it, 32 * 1024 * 1024) }
+                }
+                val pcm = try {
+                    readFuture.get(30L, java.util.concurrent.TimeUnit.SECONDS)
+                        ?: error("Decoded audio exceeds 32 MB limit for '$displayName'")
+                } catch (_: java.util.concurrent.TimeoutException) {
+                    if (process.isAlive) process.destroyForcibly()
+                    readFuture.cancel(true)
+                    error("Audio decode timed out for '$displayName'")
+                }
+                val finished = process.waitFor(5L, java.util.concurrent.TimeUnit.SECONDS)
                 check(finished) { "Audio decode timed out for '$displayName'" }
                 val exitCode = process.exitValue()
                 check(exitCode == 0 && pcm.size >= 4 && pcm.size % 4 == 0) { "Audio decode failed for '$displayName' (ffmpeg exit $exitCode)" }
@@ -297,9 +306,16 @@ class JvmTrXsAudioBackend : TrXsAudioBackend {
                         throw IllegalStateException("No audio line available for $monoFormat")
                     }
                 }
-                activeLine = line
+                val accepted = synchronized(this@JvmTrXsAudioBackend) {
+                    if (released || playGen.get() != gen) {
+                        false
+                    } else {
+                        activeLine = line
+                        true
+                    }
+                }
                 try {
-                    if (released || playGen.get() != gen) return@execute
+                    if (!accepted) return@runCatching
                     line.start()
                     streamPreviewPcm(snapshot, safeCh, outCh, safeGain,
                         { !released && playGen.get() == gen }, line::write)
@@ -307,7 +323,9 @@ class JvmTrXsAudioBackend : TrXsAudioBackend {
                 } finally {
                     runCatching { line.stop() }
                     runCatching { line.close() }
-                    if (activeLine === line) activeLine = null
+                    synchronized(this@JvmTrXsAudioBackend) {
+                        if (activeLine === line) activeLine = null
+                    }
                 }
             }.onFailure { err ->
                 if (playGen.get() == gen) {

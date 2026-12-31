@@ -78,9 +78,12 @@ object SynthKnobBank {
             val info = requireNotNull(Tr606Hardware.info(id))
             val range = p.pitchRange
             val minTone = if (p.voice == DrumVoice.KICK || p.voice == DrumVoice.TOM) 180f else 800f
+            val minPitch = maxOf(range.start, info.nominalHz * .5f)
+            val maxPitch = minOf(range.endInclusive, info.nominalHz * 2f)
+            val safeMin = if (minPitch <= maxPitch) minPitch else range.start
+            val safeMax = if (minPitch <= maxPitch) maxPitch else range.endInclusive
             return listOf(
-                spec("pitch", "PITCH", maxOf(range.start, info.nominalHz * .5f),
-                    minOf(range.endInclusive, info.nominalHz * 2f), "Hz", logScale = true),
+                spec("pitch", "PITCH", safeMin, safeMax, "Hz", logScale = true),
                 spec("decay", "DECAY", maxOf(p.minimumDecayMs, info.nominalDecayMs * .1f),
                     info.nominalDecayMs * 1.8f, "ms", logScale = true),
                 spec("tone", "TONE", minTone, 18000f, "Hz", logScale = true),
@@ -1005,6 +1008,7 @@ object SynthKnobBank {
     }
 
     private fun toNormalized(value: Float, spec: SynthKnobSpec): Float {
+        if (!value.isFinite()) return 0f
         val clamped = value.coerceIn(spec.min, spec.max)
         if (spec.logScale && spec.min > 0f && spec.max > spec.min) {
             return (ln(clamped / spec.min) / ln(spec.max / spec.min)).coerceIn(0f, 1f)
@@ -1014,12 +1018,13 @@ object SynthKnobBank {
     }
 
     private fun fromNormalized(normalized: Float, spec: SynthKnobSpec): Float {
-        val n = normalized.coerceIn(0f, 1f)
+        val n = if (normalized.isFinite()) normalized.coerceIn(0f, 1f) else 0f
         val raw = if (spec.logScale && spec.min > 0f && spec.max > spec.min) {
             spec.min * exp(n * ln(spec.max / spec.min))
         } else {
             spec.min + n * (spec.max - spec.min)
         }
+        if (!raw.isFinite()) return spec.min
         return if (spec.isInt) raw.roundToInt().toFloat().coerceIn(spec.min, spec.max) else raw.coerceIn(spec.min, spec.max)
     }
 
@@ -1033,7 +1038,7 @@ object SynthKnobBank {
         formatRaw(fromNormalized(normalized, spec), spec)
 
     private fun formatRaw(raw: Float, spec: SynthKnobSpec): String {
-        val v = raw.coerceIn(spec.min, spec.max)
+        val v = if (raw.isFinite()) raw.coerceIn(spec.min, spec.max) else spec.min
         if (spec.isNote) return Sub808Synth.noteName(v.roundToInt())
         if (spec.isInt) return when (spec.unit) {
             "b" -> "${v.roundToInt()}b"

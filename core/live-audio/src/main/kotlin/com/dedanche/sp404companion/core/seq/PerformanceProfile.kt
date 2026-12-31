@@ -9,7 +9,8 @@ enum class StrikeCurve(val exponent: Double) {
 
     fun forHit(value: Int, pad: KitPad, alternate: Boolean): Int {
         if (this != TOUCH || value !in 1..126 || pad.vintageDrumPatch != null ||
-            pad.chipPatch != null || pad.sub808Patch != null) return apply(value)
+            pad.chipPatch != null || pad.sub808Patch != null ||
+            pad.preserveRenderedAudio || pad.drumPatch?.rhythmModel != null) return apply(value)
         val power = when (pad.voice) {
             DrumVoice.KICK -> .91
             DrumVoice.TOM -> .96

@@ -155,10 +155,12 @@ class JvmPerformanceMidiInputBackend(
     private val _connectedDevices = MutableStateFlow<List<String>>(emptyList())
     override val connectedDevices: StateFlow<List<String>> = _connectedDevices.asStateFlow()
     private val inputs = mutableListOf<() -> Unit>()
+    private var closed = false
 
     @Synchronized
     override fun start() {
-        close()
+        if (closed) return
+        stopInputs()
         val names = mutableListOf<String>()
         for (info in MidiSystem.getMidiDeviceInfo()) {
             runCatching {
@@ -187,11 +189,16 @@ class JvmPerformanceMidiInputBackend(
         _connectedDevices.value = names
     }
 
-    @Synchronized
-    override fun close() {
+    private fun stopInputs() {
         inputs.forEach { it() }
         inputs.clear()
         _connectedDevices.value = emptyList()
+    }
+
+    @Synchronized
+    override fun close() {
+        closed = true
+        stopInputs()
     }
 }
 
@@ -340,10 +347,10 @@ class JvmSp404MidiBackend(
 
     private fun sendNoteWithAutoOff(channel: Int, note: Int, velocity: Int, durationMs: Long = 120L) {
         if (closed) return
+        if (synchronized(deviceLock) { selectedPort == null && !closed }) ensureConnected()
         val key = (channel shl 8) or note
         synchronized(deviceLock) {
             if (closed) return
-            if (selectedPort == null) ensureConnected()
             val port = selectedPort ?: return
             if (openReceiver == null || openDevice?.isOpen != true) openPortLocked(port) ?: return
             noteOffTasks.remove(key)?.cancel(false)
@@ -377,9 +384,9 @@ class JvmSp404MidiBackend(
         val channel = bankIndex.coerceIn(0, 9)
         val note = 36 + padIndex.coerceIn(0, 15)
         val strength = velocity.coerceIn(1, 127)
+        if (synchronized(deviceLock) { selectedPort == null && !closed }) ensureConnected()
         synchronized(deviceLock) {
             if (closed) return
-            if (selectedPort == null) ensureConnected()
             if (selectedPort == null) return
             val delayNs = presentationNs - System.nanoTime()
             if (presentationNs <= 0L || delayNs !in 1L..100_000_000L) {

@@ -104,10 +104,12 @@ object MalletBarSynth {
         }
         checked()
         val samples = if (rate == OfflineRenderRate.HIGH) master else
-            com.dedanche.sp404companion.core.usb.ExportRateConverter.halfRate(master, 1)
+            com.dedanche.sp404companion.core.usb.ExportRateConverter.halfRate(master, 1, checked)
         checked()
-        samples[0] = 0f
-        if (!prefixOnly()) samples[samples.lastIndex] = 0f
+        if (samples.isNotEmpty()) {
+            samples[0] = 0f
+            if (!prefixOnly()) samples[samples.lastIndex] = 0f
+        }
         if (rate != OfflineRenderRate.HIGH) {
             // Resampling can create a new peak. Reduce the whole waveform if needed.
             var peak = 0.999f

@@ -300,8 +300,16 @@ private fun TrRotaryKnobCell(
     val labelFontSize = (knobSize.value * 0.155f).coerceIn(9f, 12f).sp
     var keyboardFocus by remember { mutableStateOf(false) }
     val referenceText = remember(spec, resetValue) { SynthKnobBank.formatNormalized(resetValue, spec) }
-    val changed = abs((if (isDragging) dragNorm else if (pendingNorm.isNaN()) modelNorm else pendingNorm) - resetNorm) > .001f
-    val details = if (changed) "${spec.label} · $displayText · RESET $referenceText" else "${spec.label} · $displayText"
+    val changed by remember(resetNorm, modelNorm) {
+        derivedStateOf {
+            abs((if (isDragging) dragNorm else if (pendingNorm.isNaN()) modelNorm else pendingNorm) - resetNorm) > .001f
+        }
+    }
+    val details by remember(spec.label, referenceText) {
+        derivedStateOf {
+            if (changed) "${spec.label} · $displayText · RESET $referenceText" else "${spec.label} · $displayText"
+        }
+    }
 
     Column(
         modifier = modifier
@@ -315,7 +323,10 @@ private fun TrRotaryKnobCell(
                     else -> return@onPreviewKeyEvent false
                 }
                 val base = if (pendingNorm.isNaN()) modelNorm else pendingNorm
-                val next = (base + delta * (if (event.isShiftPressed) .001f else .01f)).coerceIn(0f, 1f)
+                val step = if ((spec.isInt || spec.isNote) && spec.max > spec.min) {
+                    1f / (spec.max - spec.min)
+                } else if (event.isShiftPressed) .001f else .01f
+                val next = (base + delta * step).coerceIn(0f, 1f)
                 if (next != base) {
                     commitBaseline = modelNorm
                     pendingNorm = next

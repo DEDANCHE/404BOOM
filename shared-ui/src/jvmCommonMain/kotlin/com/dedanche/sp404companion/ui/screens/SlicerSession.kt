@@ -190,7 +190,7 @@ class SlicerSession(val frames: Int) {
         if (marks.size < 2 || unit <= 0 || rate <= 0 || bpm <= 0) return
         val nominal = gridStep(unit, rate)
         val start = marks.first()
-        val end = frames
+        val end = marks.last()
         val follow = snapUnit == -1 && audio != null
         // Distribute small tempo drift across complete beats only in SNAP ATTACK.
         val beats = (end - start) / nominal

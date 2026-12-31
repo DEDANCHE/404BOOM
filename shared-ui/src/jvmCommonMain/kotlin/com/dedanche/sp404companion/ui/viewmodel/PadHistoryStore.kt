@@ -28,7 +28,9 @@ data class UndoPlan(
 data class RedoPlan(
     val key: PadUndoKey,
     val targetPad: KitPad,
-    val keys: PadHistoryKeys
+    val keys: PadHistoryKeys,
+    val addedOriginal: Boolean = false,
+    val previousAbEntry: KitPad? = null
 )
 
 /**
@@ -178,9 +180,12 @@ class PadHistoryStore(private val maxUndoDepth: Int = 10) {
             val undoStack = padUndoStacks.getOrPut(key) { ArrayDeque() }
             if (undoStack.size >= maxUndoDepth) undoStack.removeFirst()
             undoStack.addLast(currentPad.deepCopyAudio())
-            if (key !in padUndoOriginals) padUndoOriginals[key] = currentPad.deepCopyAudio()
-            padAbEdited.remove(key)
-            RedoPlan(key, nextPad, keysLocked())
+            val addedOriginal = if (key !in padUndoOriginals) {
+                padUndoOriginals[key] = currentPad.deepCopyAudio()
+                true
+            } else false
+            val removedAb = padAbEdited.remove(key)
+            RedoPlan(key, nextPad, keysLocked(), addedOriginal, removedAb)
         }
     }
 
@@ -192,6 +197,8 @@ class PadHistoryStore(private val maxUndoDepth: Int = 10) {
             }
             val redoStack = padRedoStacks.getOrPut(plan.key) { ArrayDeque() }
             redoStack.addLast(plan.targetPad)
+            if (plan.addedOriginal) padUndoOriginals.remove(plan.key)
+            if (plan.previousAbEntry != null) padAbEdited[plan.key] = plan.previousAbEntry
         }
     }
 

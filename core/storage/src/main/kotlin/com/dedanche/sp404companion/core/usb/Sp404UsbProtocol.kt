@@ -377,9 +377,6 @@ object Sp404UsbProtocol {
     fun pcmToStandardWav(pcm: ShortArray, sampleRate: Int = 48000, channels: Int = 1): ByteArray =
         pcmToWav(pcm, WavBitFormat.PCM_16BIT, sampleRate, channels)
 
-    fun wavHeader(sampleCount: Int, format: WavBitFormat, sampleRate: Int, channels: Int): ByteArray =
-        allocateWavBuffer(sampleCount, format, sampleRate, channels, headerOnly = true).array()
-
     private fun allocateWavBuffer(
         sampleCount: Int,
         format: WavBitFormat,

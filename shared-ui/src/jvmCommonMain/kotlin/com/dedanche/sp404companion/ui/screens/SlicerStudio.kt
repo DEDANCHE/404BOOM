@@ -274,6 +274,7 @@ internal fun SlicerStudio(
         SliceKey(if (s.normalizeSlices) "LEVEL / NORMALIZE EACH" else "LEVEL / KEEP SOURCE",
             accent, bg, ready, s.normalizeSlices, Modifier.fillMaxWidth()) {
             stop()
+            s.checkpoint()
             s.normalizeSlices = !s.normalizeSlices
         }
     }
@@ -555,7 +556,11 @@ internal fun SlicerStudio(
                     formatPreview = { display(quantize(it)) }, stateKey = "slicer-$title"),
                     fg, tr?.muted ?: fg, accent, Modifier.fillMaxWidth().height(40.dp), ready)
             } else {
-                var dragVal by remember(title, current) { mutableStateOf(current.toFloat()) }
+                var dragVal by remember(title) { mutableStateOf(current.toFloat()) }
+                var dragging by remember(title) { mutableStateOf(false) }
+                LaunchedEffect(current, dragging) {
+                    if (!dragging) dragVal = current.toFloat()
+                }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Box(Modifier.weight(1f)) { SliceLabel(title, fg) }
@@ -578,13 +583,14 @@ internal fun SlicerStudio(
                         inactiveTrackColor = fg.copy(alpha = 0.28f)
                     ),
                     onValueChange = {
+                        dragging = true
                         dragVal = it
-                        val q = ((it / step).roundToInt() * step).coerceIn(low, high)
-                        if (q != current) set(q)
                     },
                     onValueChangeFinished = {
                         val q = ((dragVal / step).roundToInt() * step).coerceIn(low, high)
-                        set(q)
+                        dragging = false
+                        dragVal = q.toFloat()
+                        if (q != current) set(q)
                     }
                 )
             }
@@ -725,8 +731,8 @@ internal fun SlicerStudio(
                     s.bpm *= 2
                 }
             }
-            Adjust("BPM", s.bpm, 30, 300, 1, 120, "") { s.bpm = it }
-            if (!s.triplet) Adjust("SWING", s.swing, 50, 75, 1, 50, "%") { s.swing = it }
+            Adjust("BPM", s.bpm, 30, 300, 1, 120, "") { s.checkpoint(); s.bpm = it }
+            if (!s.triplet) Adjust("SWING", s.swing, 50, 75, 1, 50, "%") { s.checkpoint(); s.swing = it }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 for (unit in listOf(4, 8, 16, 32)) {
                     SliceKey("1/$unit", fg, bg, ready, modifier = Modifier.weight(1f)) {

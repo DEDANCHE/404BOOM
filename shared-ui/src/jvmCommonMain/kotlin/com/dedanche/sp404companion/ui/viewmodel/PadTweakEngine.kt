@@ -79,7 +79,7 @@ object PadTweakEngine {
                     8 -> p.copy(filterQ = (p.filterQ + amount * 0.5f).coerceIn(0.5f, 6.5f))
                     else -> p
                 }
-                kp.copy(hybridPatch = q, pcm = ShortArray(0), stereoPcm = null)
+                kp.copy(hybridPatch = q.validated(), pcm = ShortArray(0), stereoPcm = null)
             }
             kp.modalPatch != null -> {
                 val p = kp.modalPatch ?: return kp
@@ -100,7 +100,7 @@ object PadTweakEngine {
             kp.additivePatch != null -> {
                 val p = kp.additivePatch ?: return kp
                 val q = when (parameter) {
-                    0 -> p.copy(partialCount = (p.partialCount + if (amount > 0f) 1 else -1).coerceIn(4, 24))
+                    0 -> p.copy(partialCount = (p.partialCount + if (amount > 0f) 1 else if (amount < 0f) -1 else 0).coerceIn(4, 24))
                     1 -> p.copy(harmonicStretch = (p.harmonicStretch + amount * 0.12f).coerceIn(-0.35f, 1.5f))
                     2 -> p.copy(oddEvenBalance = (p.oddEvenBalance + amount * 0.18f).coerceIn(-1f, 1f))
                     3 -> p.copy(formantDepth = (p.formantDepth + amount * 0.12f).coerceIn(0f, 1f))
@@ -122,7 +122,7 @@ object PadTweakEngine {
                     3 -> {
                         val arpPresets = listOf(intArrayOf(0), intArrayOf(0, 7), intArrayOf(0, 3, 7), intArrayOf(0, 4, 7), intArrayOf(0, 12))
                         val curIdx = arpPresets.indexOfFirst { it.contentEquals(p.arpSemitones) }.let { if (it < 0) 0 else it }
-                        val nextIdx = (curIdx + if (amount > 0f) 1 else -1).mod(arpPresets.size)
+                        val nextIdx = (curIdx + if (amount > 0f) 1 else if (amount < 0f) -1 else 0).mod(arpPresets.size)
                         p.copy(arpSemitones = arpPresets[nextIdx])
                     }
                     4 -> p.copy(dutyCycleEnd = if (p.dutyCycleEnd >= 0f) (p.dutyCycleEnd + amount * 0.10f).coerceIn(0.05f, 0.95f) else p.dutyCycleEnd)

@@ -16,7 +16,10 @@ object VaVoiceRenderer {
         if (velocity <= 0 || patch.level <= 0f) { checked(); return ShortArray(SAMPLE_RATE / 10) }
         if (patch.rhythmModel == VaRhythmModel.TR606) {
             val f = renderTr606Float(patch, velocity, checked)
-            return ShortArray(f.size) { i -> (f[i].coerceIn(-1f, 1f) * 32767f).roundToInt().toShort() }
+            return ShortArray(f.size) { i ->
+                val sample = f[i]
+                (if (sample.isFinite()) sample.coerceIn(-1f, 1f) * 32767f else 0f).roundToInt().toShort()
+            }
         }
         return DrumSession(patch, velocity, checked).execute()
     }
@@ -39,7 +42,7 @@ object VaVoiceRenderer {
         checked()
         if (velocity <= 0 || patch.level <= 0f) return FloatArray(frames)
         if (patch.rhythmModel == VaRhythmModel.TR606) {
-            return renderTr606Float(patch, velocity, checked, frames)
+            return OfflineFloatAdmission.run { renderTr606Float(patch, velocity, checked, frames) }
         }
         return OfflineFloatAdmission.run {
             FloatRenderCapture.captureNative {
@@ -49,11 +52,12 @@ object VaVoiceRenderer {
     }
 
     private fun renderTr606Float(
-        patch: DrumPatch,
+        rawPatch: DrumPatch,
         velocity: Int,
         checkCancelled: () -> Unit,
         frameLimit: Int = Int.MAX_VALUE
     ): FloatArray {
+        val patch = rawPatch.validated()
         val voiceId = Tr606Hardware.voiceIndex(patch.seed)
         val info = requireNotNull(Tr606Hardware.info(Tr606Hardware.FIRST_ID + voiceId))
         val pitchSemis = if (info.nominalHz > 0f && patch.pitchHz > 0f) {

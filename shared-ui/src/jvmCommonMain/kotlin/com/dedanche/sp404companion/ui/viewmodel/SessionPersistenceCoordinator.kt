@@ -124,7 +124,13 @@ class SessionPersistenceCoordinator(
     }
 
     fun close() {
-        closingWriter = writer
+        val job = writer
+        if (!job.isCompleted) {
+            closingWriter = job
+            job.invokeOnCompletion {
+                if (closingWriter === job) closingWriter = null
+            }
+        }
         requests.close()
         closing.complete(Unit)
     }
