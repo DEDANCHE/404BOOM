@@ -347,7 +347,8 @@ fun RandomPadGeneratorViewModel.rollChipKitImpl(initial: Boolean = false, explic
         val renderPads = emptySet<Int>()
         val rawGenerated = ChipDrumSynth.generateRandomChipKit(resolvedGenre, current.rootNote, current.selectedScale, seededRandom, renderPads) { ensureActive() }
         val shapedGenerated = shapeLiveBank(
-            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked
+            rawGenerated, current.dynamicsMode, current.tailLimitMode, seedInt, current.masterColorMode, unlocked,
+            contextPads = if (initial || explicitSeed != null) emptyList() else current.chipPads
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {

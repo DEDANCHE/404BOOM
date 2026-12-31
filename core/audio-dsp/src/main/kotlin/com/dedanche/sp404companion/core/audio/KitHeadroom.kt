@@ -72,7 +72,7 @@ object KitHeadroom {
         var peakAbs = 0.0
         var hasNonFinite = false
         var onset = -1
-        val window = if (crestDb > 0.0) (sampleRate * .12).toInt().coerceAtLeast(1) else 0
+        val window = if (crestDb.isFinite() && crestDb > 0.0) (sampleRate * .12).toInt().coerceAtLeast(1) else 0
         var frontEnergy = 0.0
         for (i in pcm.indices) {
             RenderCancellation.checkpoint(i)

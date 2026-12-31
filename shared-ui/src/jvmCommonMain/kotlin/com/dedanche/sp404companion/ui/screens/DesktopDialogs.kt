@@ -201,6 +201,7 @@ internal fun DesktopKitExport(
                 if (exportTab != 20) viewModel.recordLastExportBank(bank)
                 onDismiss()
                 viewModel.requestKitExport(bank, exportUsb = direct, exportFile = !direct) {
+                    viewModel.finishKitUsbPermission(bank, null)
                     viewModel.notifyUsbPermissionDenied("USB PORT CHANGED • RECONNECT ONE SP-404MKII")
                 }
             }

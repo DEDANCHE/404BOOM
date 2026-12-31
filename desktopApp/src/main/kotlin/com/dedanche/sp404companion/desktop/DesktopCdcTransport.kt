@@ -58,7 +58,7 @@ internal class DesktopCdcTransport(
         val conn = WindowsSamplerPort.resolve(device)
             ?: return Result.failure(IllegalStateException("SP-404MKII USB port changed or disconnected"))
         if (!conn.openPort()) return Result.failure(IllegalStateException("Cannot open SP-404MKII COM port. Close other sampler apps."))
-        try {
+        return try {
             val session = UsbSession(conn, DesktopBankTransfer.SerialStreamFramer())
             check(conn.setComPortParameters(921600, 8, SerialPort.ONE_STOP_BIT, SerialPort.NO_PARITY) &&
                 conn.setFlowControl(SerialPort.FLOW_CONTROL_DISABLED) &&
@@ -378,9 +378,10 @@ internal class DesktopCdcTransport(
             kotlin.coroutines.coroutineContext.ensureActive()
             if ((System.nanoTime() / 1_000_000L) >= deadline) break
             val n = session.conn.readBytes(buf, buf.size)
-            check(n in 0..buf.size) { "Invalid USB drain length: $n" }
+            if (n < 0 || !session.conn.isOpen) throw IllegalStateException("USB disconnected during endpoint drain ($n)")
+            check(n <= buf.size) { "Invalid USB drain length: $n" }
             kotlin.coroutines.coroutineContext.ensureActive()
-            if (n <= 0) {
+            if (n == 0) {
                 session.framer.clearQueues()
                 return
             }
@@ -430,7 +431,11 @@ internal class DesktopCdcTransport(
         while ((System.nanoTime() / 1_000_000L) < deadline) {
             kotlin.coroutines.coroutineContext.ensureActive()
             val n = session.conn.readBytes(readBuf, readBuf.size)
-            check(n in 0..readBuf.size) { "Invalid USB bulk read length: $n" }
+            if (n < 0 || !session.conn.isOpen) {
+                session.fileRepliesReliable = false
+                throw IllegalStateException("USB disconnected during $operation ($n)")
+            }
+            check(n <= readBuf.size) { "Invalid USB bulk read length: $n" }
             kotlin.coroutines.coroutineContext.ensureActive()
             if (n > 0) {
                 session.framer.push(readBuf, n)
@@ -454,7 +459,8 @@ internal class DesktopCdcTransport(
         while ((System.nanoTime() / 1_000_000L) < deadline) {
             kotlin.coroutines.coroutineContext.ensureActive()
             val n = session.conn.readBytes(readBuf, readBuf.size)
-            check(n in 0..readBuf.size) { "Invalid USB bulk read length: $n" }
+            if (n < 0 || !session.conn.isOpen) throw IllegalStateException("USB disconnected during device control ($n)")
+            check(n <= readBuf.size) { "Invalid USB bulk read length: $n" }
             kotlin.coroutines.coroutineContext.ensureActive()
             if (n > 0) {
                 session.framer.push(readBuf, n)

@@ -98,7 +98,7 @@ object SampleSlicer {
             if (score > maxFlux) maxFlux = score
         }
 
-        if (maxFlux <= 1e-5f) return intArrayOf(0)
+        if (!maxFlux.isFinite() || maxFlux <= 1e-5f) return intArrayOf(0)
 
         val sens = if (sensitivity.isFinite()) sensitivity.coerceIn(.05f, .95f) else .5f
         val thresholdMult = 2.6f - sens * 1.45f // ~1.22 (sensitive) .. ~2.53 (strict)

@@ -392,7 +392,10 @@ private fun DesktopAppRoot(
 
     AsciiGeneratorScreen(
         viewModel = viewModel,
-        onRequestUsbPermission = { _, _ -> viewModel.notifyUsbPermissionDenied("USB PORT CHANGED • RECONNECT ONE SP-404MKII") },
+        onRequestUsbPermission = { _, bank ->
+            viewModel.finishKitUsbPermission(bank, null)
+            viewModel.notifyUsbPermissionDenied("USB PORT CHANGED • RECONNECT ONE SP-404MKII")
+        },
         onRequestBatchUsbPermission = { _ -> viewModel.notifyUsbPermissionDenied("USB PORT CHANGED • RECONNECT ONE SP-404MKII") },
         onLaunchBatchZipExport = {
             val defaultName = viewModel.prepareBatchZipFilename()

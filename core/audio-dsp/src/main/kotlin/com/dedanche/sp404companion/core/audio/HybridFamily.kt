@@ -239,8 +239,8 @@ internal class HybridFamily(shellSeed: Int, private val plateSeed: Int, bpm: Int
             DrumVoice.TOM -> p.copy(noiseDecayRatio = p.noiseDecayRatio * .84f, pitchEnvSemis = sweep(141f, 121f))
             DrumVoice.CLAP -> p.copy(noiseDecayRatio = p.noiseDecayRatio * .91f)
             DrumVoice.CYMBAL -> p.copy(noiseDecayRatio = p.noiseDecayRatio * .93f)
-            else -> p
-        }
+            else -> return p
+        }.validated()
     }
 
     fun voice(input: HybridDrumPatch, slot: Int): HybridDrumPatch {

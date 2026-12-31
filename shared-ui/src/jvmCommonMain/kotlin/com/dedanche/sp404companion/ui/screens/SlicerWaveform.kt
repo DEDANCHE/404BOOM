@@ -38,7 +38,7 @@ internal fun DecodedAudio.bandColors(check: () -> Unit): List<Color> {
 // This is a spectral peak estimate, not a note or fundamental detector.
 internal fun DecodedAudio.strikePeak(first: Int, end: Int, check: () -> Unit): Int? {
     if (channels !in 1..2 || first < 0 || sampleRate <= 0) return null
-    val n = minOf(4096, minOf(end, pcmData.size / channels) - first)
+    val n = minOf(4096, minOf(end, totalFrames, pcmData.size / channels) - first)
     if (n < 256) return null
     val precision = pcmFloat?.takeIf { it.size == pcmData.size }
     val window = DoubleArray(n) { .5 - .5 * cos(2 * PI * it / (n - 1)) }

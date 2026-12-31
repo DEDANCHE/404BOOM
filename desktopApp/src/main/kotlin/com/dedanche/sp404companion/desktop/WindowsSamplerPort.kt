@@ -21,10 +21,10 @@ internal object WindowsSamplerPort {
     }
 
     private fun identity(port: SerialPort): UsbSamplerDevice {
-        val serial = port.serialNumber?.takeUnless { it.isBlank() || it.equals("unknown", true) }
+        val serial = port.serialNumber?.trim()?.takeUnless { it.isBlank() || it.equals("unknown", true) }
         val name = port.systemPortName
-        return UsbSamplerDevice("CDC:$name:${serial ?: port.portLocation}", name.hashCode(),
-            port.getVendorID(), port.getProductID())
+        val id = if (serial != null) "serial:$serial" else "CDC:$name:${port.portLocation}"
+        return UsbSamplerDevice(id, name.hashCode(), port.getVendorID(), port.getProductID())
     }
 
     fun find(): UsbSamplerDevice? = candidate()?.let(::identity)
