@@ -3,7 +3,7 @@ package com.dedanche.sp404companion.core.audio
 import kotlin.random.Random
 
 /** Only edit parameters exposed by the current voice. Keep its excitation seed and tuning. */
-enum class MutationTarget { ALL, BODY, ATTACK, TAIL, TEXTURE, COLOR, MORPH, RESTORE }
+enum class MutationTarget { ALL, BODY, ATTACK, TAIL, TEXTURE, COLOR, MORPH, RESTORE, NOISE }
 
 object PadMutation {
     private val groups = mapOf(
@@ -11,6 +11,7 @@ object PadMutation {
         MutationTarget.ATTACK to "attack atk punch click hard slap sweep bend pdec bms glide glms accent spread",
         MutationTarget.TAIL to "decay ndec damp bloom",
         MutationTarget.TEXTURE to "noise wire grit buzz rattle beads snappy micro lfsr ring op4 fb stretch ombak syahi rad mdep color",
+        MutationTarget.NOISE to "noise wire buzz rattle beads snappy lfsr ndec",
         MutationTarget.COLOR to "tone drive tilt bright fenv"
     ).mapValues { it.value.split(' ').toSet() }
 
@@ -34,9 +35,10 @@ object PadMutation {
         if (target == MutationTarget.RESTORE) return original?.deepCopyAudio()
         val morph = target == MutationTarget.MORPH
         val specs = SynthKnobBank.knobsForPad(pad)
-        if (morph && (original == null || original.voice != pad.voice ||
-                original.drumPatch?.rhythmModel != pad.drumPatch?.rhythmModel ||
-                SynthKnobBank.knobsForPad(original) != specs)) return null
+        val anchor = original?.takeIf { it.voice == pad.voice &&
+            it.drumPatch?.rhythmModel == pad.drumPatch?.rhythmModel &&
+            SynthKnobBank.knobsForPad(it) == specs }
+        if (morph && anchor == null) return null
         val amount = intensity.coerceIn(1, 3)
         // Use one gesture direction for envelope controls and preserve material identity.
         val direction = if (morph || rng.nextBoolean()) 1f else -1f
@@ -74,7 +76,14 @@ object PadMutation {
                     else -> -1f
                 }
                 val step = distance * sign
-                if (current + step in 0f..1f) current + step else current - step
+                // Keep targeted edits near the A/B reference. A manual adjustment beyond
+                // the corridor may move inward but never jumps back to the boundary.
+                val center = SynthKnobBank.readNormalized(anchor ?: pad, spec)
+                val radius = maxOf(quantum, .32f * sensitivity)
+                val low = minOf(current, center - radius).coerceAtLeast(0f)
+                val high = maxOf(current, center + radius).coerceAtMost(1f)
+                val proposed = current + step
+                if (proposed in low..high) proposed else (current - step).coerceIn(low, high)
             }
             if (kotlin.math.abs(current - next) > .00001f)
                 result = SynthKnobBank.applyNormalized(result, spec.id, next.coerceIn(0f, 1f))

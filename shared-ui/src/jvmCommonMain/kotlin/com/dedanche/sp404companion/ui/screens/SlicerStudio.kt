@@ -87,11 +87,16 @@ internal fun SlicerStudio(
             snapshotFlow { s.marks.getOrNull(s.dragIndex) }.conflate().collect { frame ->
                 if (frame == null || !s.draggingMarker) return@collect
                 val endMarker = s.dragIndex == s.count
-                val available = if (endMarker) frame else audio.totalFrames - frame
+                val index = s.dragIndex
+                if (index !in s.marks.indices || audio.channels !in 1..2) return@collect
+                // Keep the cue inside the slice even for very short chops.
+                val available = if (endMarker) frame - (s.marks.getOrNull(index - 1) ?: 0)
+                    else (s.marks.getOrNull(index + 1) ?: audio.totalFrames) - frame
                 val count = minOf(available, audio.sampleRate / 10)
                 if (count < 64) return@collect
                 val start = if (endMarker) frame - count else frame
                 val ch = audio.channels
+                if (start < 0 || start + count > audio.pcmData.size / ch) return@collect
                 val pcm = audio.pcmData.copyOfRange(start * ch, (start + count) * ch)
                 val ramp = minOf(count / 2, audio.sampleRate / 500)
                 for (i in 0 until ramp) for (c in 0 until ch) {
@@ -295,6 +300,7 @@ internal fun SlicerStudio(
                     else SampleSlicer.detectBoundaries(audio, sensitivity = sensitivity, checkCancelled = ctx::ensureActive,
                         focus = focus, fallbackToGrid = false)
                 }
+                if (revision != s.analysisRevision) return@launch
                 if (detected.isEmpty()) {
                     error = if (focus == "SILENCE") "NO AUDIBLE REGION" else "NO ATTACKS · GRID KEPT"
                     return@launch
@@ -601,7 +607,8 @@ internal fun SlicerStudio(
             if (s.selected in 0 until s.count) {
                 val duration = s.marks[s.selected + 1] - s.marks[s.selected]
                 val copies = s.assigned.count { it == s.selected }
-                SliceLabel("${duration} fr · ${"%.3f".format(java.util.Locale.ROOT, duration * 1000.0 / cappedRate)} ms" +
+                val beatLength = "%.2f".format(java.util.Locale.ROOT, duration.toDouble() * s.bpm / (60.0 * cappedRate))
+                SliceLabel("${duration} fr · ${"%.3f".format(java.util.Locale.ROOT, duration * 1000.0 / cappedRate)} ms · $beatLength beats" +
                     if (copies > 1) " · ×$copies" else "", fg, 10)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     SliceKey("FIT HIT", fg, bg, ready, modifier = Modifier.weight(1f)) { s.fitAttack(cappedRate) }

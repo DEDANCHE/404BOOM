@@ -37,6 +37,7 @@ fun chipTriangle4Bit(phase: Double, phaseInc: Double, table: DoubleArray): Doubl
     if (width < 1e-6) return table[pos.toInt() and 31]
     var left = pos - width * 0.5
     val right = pos + width * 0.5
+    if (floor(left) == floor(right)) return table[floor(left).toInt() and 31]
     var sum = 0.0
     while (left < right) {
         val index = floor(left).toInt()
@@ -47,16 +48,19 @@ fun chipTriangle4Bit(phase: Double, phaseInc: Double, table: DoubleArray): Doubl
     return sum / width
 }
 
+private val chipDacScale = tanh(1.08)
+
 /**
  * Hardware-calibrated NES 2A03 / Game Boy DMG resistor-ladder nonlinear DAC curve.
  * Models the Ricoh 2A03 rational resistor network 95.88 / (8128 / (15 * x) + 100) normalized
  * to unit scale, followed by symmetric soft saturation. This is a timbral approximation, not a circuit emulator.
  */
 fun chipNonlinearDac(sample: Double): Double {
+    if (!sample.isFinite()) return 0.0
     val a = abs(sample)
     if (a <= 1e-9) return 0.0
     // Normalized 2A03 rational resistor-ladder compression curve
     val ladder = (a * 1.484) / (1.0 + 0.484 * a)
     val signed = if (sample >= 0.0) ladder else -ladder
-    return tanh(signed * 1.08) / tanh(1.08)
+    return tanh(signed * 1.08) / chipDacScale
 }

@@ -58,11 +58,11 @@ class SlicerSession(val frames: Int) {
     var dragIndex by mutableIntStateOf(-1)
     var auditionDrag by mutableStateOf(false)
     var draggingMarker by mutableStateOf(false)
-    fun nudge(index: Int, delta: Int) {
+    fun nudge(index: Int, delta: Int, center: Boolean = true) {
         if (index !in marks.indices || draggingMarker || analysing || showExport) return
         val next = marks.toMutableList()
         next[index] += delta
-        if (edit(next)) {
+        if (edit(next) && center) {
             zoomAnchor = next[index] to .5f
             focusRevision++
         }
@@ -353,16 +353,21 @@ class SlicerSession(val frames: Int) {
         val radius = if (grid) minOf(reach, (high - low) / 5) else minOf(reach, frames / zoom / 12)
         if (radius < width) return target
         var best = target
-        var strength = .021f - .018f * strengthSetting
+        var strength = 0f
+        var localPeak = 0f
+        if (audio.channels !in 1..2) return target
+        val precision = audio.pcmFloat?.takeIf { it.size == audio.pcmData.size }
         var previous = 0f
         val from = maxOf(low, target - radius)
-        val end = minOf(high, target + radius, audio.totalFrames - width)
+        val end = minOf(high, target + radius, minOf(audio.totalFrames, audio.pcmData.size / audio.channels) - width)
         for (f in from..end step width) {
             var peak = 0f
             for (j in f * audio.channels until (f + width) * audio.channels) {
-                val sample = audio.pcmFloat?.getOrNull(j) ?: (audio.pcmData[j] / 32768f)
-                if (sample.isFinite()) peak = maxOf(peak, abs(sample))
+                val raw = precision?.get(j)
+                val sample = if (raw != null && raw.isFinite()) raw else audio.pcmData[j] / 32768f
+                peak = maxOf(peak, abs(sample))
             }
+            localPeak = maxOf(localPeak, peak)
             val score = (peak - previous * 1.7f) * (1f - .5f * abs(f - target) / radius)
             if (f > from && score > strength) {
                 best = f - width
@@ -370,7 +375,8 @@ class SlicerSession(val frames: Int) {
             }
             previous = peak
         }
-        return best
+        val floor = maxOf(.00015f, localPeak * (.12f - .10f * strengthSetting))
+        return if (strength > floor) best else target
     }
 
     fun move(index: Int, frame: Int, audio: DecodedAudio? = null): List<Int> {

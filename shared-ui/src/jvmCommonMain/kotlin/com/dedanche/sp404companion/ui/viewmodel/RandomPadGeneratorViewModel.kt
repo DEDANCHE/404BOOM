@@ -81,7 +81,8 @@ enum class DesktopPopupRequest { EXPORT, OPTIONS }
 class RandomPadGeneratorViewModel(
     private val services: PlatformServices,
     val viewModelScope: CoroutineScope,
-    internal val localFileExportOnly: Boolean = false
+    internal val localFileExportOnly: Boolean = false,
+    internal val independentMidiPort: Boolean = localFileExportOnly
 ) {
     companion object {
         private const val MAX_HISTORY = 3

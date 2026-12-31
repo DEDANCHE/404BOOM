@@ -1,5 +1,7 @@
 package com.dedanche.sp404companion.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -374,10 +376,10 @@ private fun AsciiPadCell(
         editing = editing,
         lit = isTriggered,
         velocity = strikeVelocity,
-        onMutatePad = if (isDesktopPlatform && canEditPadActions && !isEmptySlot) {
+        onMutatePad = if (isDesktopPlatform && canEditPadActions && !isEmptySlot && !isLocked) {
             { viewModel.mutatePad(idx) }
         } else null,
-        onRerollPad = if (isDesktopPlatform && canEditPadActions && !isEmptySlot) {
+        onRerollPad = if (isDesktopPlatform && canEditPadActions && !isEmptySlot && !isLocked) {
             { viewModel.rerollPad(idx) }
         } else null,
         onOpenPadTweak = if (isDesktopPlatform && canEditPadActions && !isEmptySlot) {
@@ -532,14 +534,20 @@ fun AsciiPadFace(
             }
         }
     }
+    // Read animated state during drawing only, leaving the grid layout untouched.
+    val glow = animateFloatAsState(if (lit) 1f else 0f, tween(if (lit) 0 else 115))
     val padShape = RoundedCornerShape(if (tr != null) 6.dp else if (isDesktopPlatform) 10.dp else 7.dp)
     Box(
         modifier
-            .semantics { contentDescription = "Pad $number, $label" }
+            .semantics { contentDescription = "Pad $number, $label" + if (selected) ", locked" else "" }
             .clip(padShape)
             .background(background)
             .border(if (lit || selected || editing) 2.dp else 1.dp, border, padShape)
             .drawBehind {
+                if (!lit && glow.value > .001f) drawRect(padPrimary.copy(alpha = .24f * glow.value))
+                if (selected && !lit) {
+                    drawRect(padPrimary, Offset(0f, 0f), Size(3.dp.toPx(), size.height))
+                }
                 if (tr != null && !lit) {
                     val stripeH = 4.dp.toPx()
                     drawRect(

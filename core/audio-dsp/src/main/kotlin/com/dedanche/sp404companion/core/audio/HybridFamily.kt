@@ -143,6 +143,20 @@ internal fun HybridVoicing.referenceTouch(p: HybridDrumPatch, slot: Int, vary: B
 
 /** Resolve the room and materials once per roll. Only the resulting patch is persisted.
  * No global EQ, clipping detector, post-render mutation or extra synthesis pass. */
+private class StrikeFamily(short: Float, middle: Float, long: Float, earlyShort: Float, earlyLong: Float) {
+    val spread = (.18f * (long - short) / middle).coerceIn(.08f, .20f)
+    val frontContrast = ((earlyShort - earlyLong) / 400f).coerceIn(0f, .10f)
+}
+private val strikeFamilies = mapOf(
+    DrumVoice.KICK to StrikeFamily(59.24f, 92.44f, 132.9f, 37.77f, 17.34f),
+    DrumVoice.SNARE to StrikeFamily(38.83f, 55.15f, 76.83f, 64.12f, 32.21f),
+    DrumVoice.TOM to StrikeFamily(66.72f, 161.86f, 286.62f, 52.57f, 13.21f),
+    DrumVoice.CLOSED_HAT to StrikeFamily(36.4f, 56.06f, 92.96f, 70.1f, 33.64f),
+    DrumVoice.CYMBAL to StrikeFamily(139.06f, 216.55f, 364.14f, 31.35f, 9.23f),
+    DrumVoice.CLAP to StrikeFamily(47.56f, 66.01f, 96.21f, 43.34f, 24.33f),
+    DrumVoice.SHAKER to StrikeFamily(38.63f, 62.93f, 117.71f, 39.13f, 7.29f)
+)
+
 internal class HybridFamily(shellSeed: Int, private val plateSeed: Int, bpm: Int, private val style: HybridVoicing) {
     private val beatMs = 60000f / bpm.coerceIn(40, 300)
     private val shell = Random(shellSeed xor 0x544f4d).nextFloat() - .5f
@@ -193,8 +207,45 @@ internal class HybridFamily(shellSeed: Int, private val plateSeed: Int, bpm: Int
         return p.copy(attackMix = (p.attackMix * (1f + delta)).coerceIn(0f, 1f))
     }
 
+    // docs/strike-band-survey.csv. Relative trends only: T90 is not a patch time constant.
+    private fun bandBalance(p: HybridDrumPatch): HybridDrumPatch {
+        val boom = style == HybridVoicing.BOOM
+        val trap = style == HybridVoicing.HOODTRAP || style == HybridVoicing.DRILL
+        val baile = style == HybridVoicing.BAILE
+        // First 40 ms vs 30–100 ms peaks (strike-windows.csv). Blend only a small
+        // part of the observed pitch drop. Never retune the settled fundamental.
+        fun sweep(early: Float, late: Float): Float {
+            val semis = 12f * kotlin.math.log2(early / late)
+            return p.pitchEnvSemis * (1f + .12f * (semis / p.pitchEnvSemis.coerceAtLeast(1f) - 1f)
+                .coerceIn(-.6f, .6f))
+        }
+        // Driven kits keep their decay, drive and filters.
+        if (trap || baile) {
+            return when (p.voice) {
+                DrumVoice.SNARE -> p.copy(noiseMix = p.noiseMix * (if (trap) 1.045f else .98f),
+                    attackMix = p.attackMix * (if (trap) 1.02f else 1.04f))
+                DrumVoice.KICK -> p.copy(noiseMix = p.noiseMix * .94f,
+                    pitchEnvSemis = if (trap) sweep(96f, 55f) else sweep(102.5f, 55.5f))
+                DrumVoice.TOM -> p.copy(noiseMix = p.noiseMix * (if (baile) .94f else .91f),
+                    pitchEnvSemis = if (trap) sweep(134f, 123f) else sweep(135f, 100f))
+                DrumVoice.CLAP -> p.copy(attackMix = p.attackMix * (if (trap) .97f else 1.045f))
+                else -> return p
+            }.validated()
+        }
+        if (!boom) return p
+        return when (p.voice) {
+            DrumVoice.SNARE -> p.copy(bodyMix = p.bodyMix * 1.10f, noiseMix = p.noiseMix * .91f)
+            DrumVoice.KICK -> p.copy(pitchEnvSemis = sweep(91f, 50f))
+            DrumVoice.TOM -> p.copy(noiseDecayRatio = p.noiseDecayRatio * .84f, pitchEnvSemis = sweep(141f, 121f))
+            DrumVoice.CLAP -> p.copy(noiseDecayRatio = p.noiseDecayRatio * .91f)
+            DrumVoice.CYMBAL -> p.copy(noiseDecayRatio = p.noiseDecayRatio * .93f)
+            else -> p
+        }
+    }
+
     fun voice(input: HybridDrumPatch, slot: Int): HybridDrumPatch {
-        val p = contactBalance(if (style == HybridVoicing.BOOM) input.boom(slot) else input)
+        val base = contactBalance(if (style == HybridVoicing.BOOM) input.boom(slot) else input)
+        val p = bandBalance(base)
         val pairedHat = p.voice == DrumVoice.CLOSED_HAT || p.voice == DrumVoice.OPEN_HAT
         val metal = p.voice == DrumVoice.CYMBAL || pairedHat
         // One attack balance per kit. Keep paired metal and both toms correlated.
@@ -218,20 +269,11 @@ internal class HybridFamily(shellSeed: Int, private val plateSeed: Int, bpm: Int
             DrumVoice.CLAP -> .94f
             else -> if (metal) .94f else 1f
         }
-        // Keep the stick short while allowing the membrane and metal to ring independently.
-        // T90 interquartile ranges in strike-evolution.csv inform the spread only.
-        val spread = if (style != HybridVoicing.BOOM) .10f else when (p.voice) {
-            DrumVoice.KICK -> .11f
-            DrumVoice.SNARE -> .10f
-            DrumVoice.CLAP -> .14f
-            DrumVoice.CLOSED_HAT -> .11f
-            DrumVoice.OPEN_HAT -> .15f
-            DrumVoice.RIMSHOT -> .15f
-            DrumVoice.TOM -> .18f
-            DrumVoice.CYMBAL -> .20f
-            else -> .10f
-        }
-        val varied = p.decayMs * (1f + damping * spread)
+        // Durations from docs/strike-families.csv. Map the relative distance
+        // between tertiles to one bounded variation, not a second decay multiplier.
+        val profile = strikeFamilies[p.voice]
+        val position = (.68f * damping + .32f * (p.density - .5f)).coerceIn(-.5f, .5f)
+        val varied = p.decayMs * (1f + position * (profile?.spread ?: .10f))
         // BOOMBAP first-channel energy remaining after 120 ms: BD 1.05%,
         // SD .45%, CH .03%. Soften the upper range only, leaving long metal intact.
         val knee = if (style != HybridVoicing.BOOM) null else when (p.voice) {
@@ -242,8 +284,8 @@ internal class HybridFamily(shellSeed: Int, private val plateSeed: Int, bpm: Int
         }
         val decay = if (knee == null || varied <= knee) varied else knee + .35f * (varied - knee)
         val wire = when {
-            p.voice == DrumVoice.SNARE -> .92f
-            p.voice == DrumVoice.KICK -> .90f
+            p.voice == DrumVoice.SNARE -> if (style == HybridVoicing.BOOM) .865f else .92f
+            p.voice == DrumVoice.KICK -> if (style == HybridVoicing.BOOM) .846f else .90f
             p.voice == DrumVoice.CLOSED_HAT && p.stroke == 2 -> .84f
             metal -> 1f + .06f * alloy
             else -> 1f
@@ -257,7 +299,7 @@ internal class HybridFamily(shellSeed: Int, private val plateSeed: Int, bpm: Int
                 DrumVoice.CYMBAL -> .955f
                 else -> 1f
             },
-            attackMix = p.attackMix * contact * (1f + pressure),
+            attackMix = p.attackMix * contact * (1f + pressure - position * (profile?.frontContrast ?: 0f)),
             modalQ = if (style == HybridVoicing.BOOM) p.modalQ else p.modalQ * (1f + color * .13f),
             combMix = p.combMix * (1f + color * .12f) * if (metal && p.stroke != 1) .92f else 1f,
             fmDecayMs = if (skin) p.fmDecayMs * .91f else p.fmDecayMs,

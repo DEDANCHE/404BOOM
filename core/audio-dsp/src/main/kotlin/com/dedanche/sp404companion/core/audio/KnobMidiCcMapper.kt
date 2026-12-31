@@ -17,11 +17,12 @@ object KnobMidiCcMapper {
         value: Int,
         baseCc: Int = DEFAULT_BASE_CC
     ): KnobCcUpdate? {
+        if (ccNumber !in 0..127 || baseCc !in 0..127 || value !in 0..127) return null
         if (pad == null || !SynthKnobBank.supportsPad(pad)) return null
         val slot = ccNumber - baseCc
         if (slot !in 0 until KNOB_COUNT) return null
         val spec = SynthKnobBank.knobsForPad(pad).getOrNull(slot) ?: return null
-        val norm = (value.coerceIn(0, 127) / 127f).coerceIn(0f, 1f)
+        val norm = value / 127f
         return KnobCcUpdate(spec.id, norm)
     }
 }

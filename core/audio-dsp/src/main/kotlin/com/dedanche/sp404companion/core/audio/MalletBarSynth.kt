@@ -805,10 +805,14 @@ object MalletBarSynth {
         private val pulses = p.contacts(malletHertzianContact(contactDurSec, renderRate, dynamic), effHardness, if (isRoll) 4 else 1)
         private var pulse = pulses[0]
         private var pulseIndex = 0
+        // Weaken energy transfer as the tube moves away from the sounding bar.
+        private val tubeMatch = 1.0 / (1.0 + 1.8 * kotlin.math.abs(
+            resonatorHz / (p.fundamentalHz * deadPitchFactor).coerceAtLeast(1.0) - 1.0
+        ).coerceAtMost(.25))
         private val coupled = if (effResMix > 0.001) CoupledMalletModes(
             renderRate, p.fundamentalHz * deadPitchFactor, modeDurations[0],
             resonatorHz, malletTubeT60(resonatorHz, p.resonatorQ.toDouble()),
-            p.fundamentalHz * (if (p.instrument == MalletInstrument.BALAFON) 0.035 else 0.024) * effResMix
+            p.fundamentalHz * (if (p.instrument == MalletInstrument.BALAFON) 0.035 else 0.024) * effResMix * tubeMatch
         ) else null
         private val fundamentalBank = if (coupled == null) ModalIdiophoneCore(renderRate, listOf(
             ModalIdiophoneCore.Mode(modeInc[0] * renderRate * deadPitchFactor, modeDurations[0], modeWeight[0])

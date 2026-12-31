@@ -838,7 +838,7 @@ fun AsciiBatchQueueModal(
             ) {
                 val canClearBatch = state.batchQueue.isNotEmpty() && !state.isExporting
                 val canBatchWav = state.batchQueue.isNotEmpty() && !state.isExporting && state.exportWavFormats.isNotEmpty()
-                val canFlashUsb = !isDesktopPlatform && state.batchQueue.isNotEmpty() && !state.isExporting &&
+                val canFlashUsb = !viewModel.localFileExportOnly && state.batchQueue.isNotEmpty() && !state.isExporting &&
                     state.exportTarget != UsbExportTarget.LOCAL_SD_ZIP
                 Text(
                     text = if (clearBatchArmed) "[CLEAR?]" else "[ CLEAR ]",
@@ -888,7 +888,7 @@ fun AsciiBatchQueueModal(
                         .padding(vertical = 8.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
-                if (!isDesktopPlatform) {
+                if (!viewModel.localFileExportOnly) {
                     Text(
                         text = if (flashUsbArmed) "[FLASH USB?]" else "[ FLASH USB (${state.batchQueue.size}) ]",
                         color = if (canFlashUsb) contrastOnFill(accent, bg) else dim,

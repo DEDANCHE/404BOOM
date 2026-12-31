@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dedanche.sp404companion.core.usb.WavBitFormat
+import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.ui.viewmodel.*
 import java.util.Locale
 
@@ -103,7 +104,9 @@ internal fun DesktopKitExport(
     val exportState = if (exportTab == state.activeTab) state else state.copy(activeTab = exportTab)
     val hasProtectedCollectorPads = exportTab == 20 &&
         exportState.activePads.any { it.collectorRecovery != null || it.collectorMemoryDeferred }
-    val ready = !state.isExporting && state.exportWavFormats.isNotEmpty() && !hasProtectedCollectorPads
+    var usb by remember(exportTab) { mutableStateOf(false) }
+    val direct = usb && state.exportTarget != UsbExportTarget.LOCAL_SD_ZIP
+    val ready = !state.isExporting && (direct || state.exportWavFormats.isNotEmpty()) && !hasProtectedCollectorPads
     val pads = exportState.activePads.count { !it.isEmptyCollectorSlot() && it.kitPad.pcm.isNotEmpty() }
     val size = remember(exportState.activePads, state.exportWavFormats, state.exportStereo, state.exportAsZip) {
         String.format(Locale.ROOT, "%.2f MiB", exportState.estimatedExportBytes() / 1048576.0)
@@ -143,13 +146,28 @@ internal fun DesktopKitExport(
             Text("DESTINATION", color = tr.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("ZIP archive", "WAV folder").forEachIndexed { index, label ->
-                    val active = state.exportAsZip == (index == 0)
+                    val active = !direct && state.exportAsZip == (index == 0)
                     DialogChoice(label, Modifier.weight(1f), active, !state.isExporting) {
-                        if (!active) viewModel.toggleExportAsZip()
+                        usb = false
+                        if (state.exportAsZip != (index == 0)) viewModel.toggleExportAsZip()
                     }
                 }
             }
-            Text(if (state.exportAsZip) "Choose a ZIP filename in the next window."
+            if (!viewModel.localFileExportOnly) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (mode in listOf(UsbExportTarget.DIRECT_BANK, UsbExportTarget.SD_IMPORT_DIR)) {
+                        DialogChoice(if (mode == UsbExportTarget.DIRECT_BANK) "USB · SP-404MKII" else "USB · SD /IMPORT",
+                            Modifier.weight(1f), direct && state.exportTarget == mode, !state.isExporting) {
+                            viewModel.updateOptions(exportTarget = mode)
+                            usb = true
+                        }
+                    }
+                }
+            }
+            Text(if (direct && state.exportTarget == UsbExportTarget.DIRECT_BANK)
+                "Project ${state.targetProject} · 48 kHz · empty destination pads only. Close other sampler apps."
+                else if (direct) "Send WAV files to the sampler SD card via USB."
+                else if (state.exportAsZip) "Choose a ZIP filename in the next window."
                 else "Choose a folder on your PC or the IMPORT folder on your SD card.",
                 color = tr.muted, fontSize = 13.sp)
             Text("TARGET BANK", color = tr.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -177,11 +195,14 @@ internal fun DesktopKitExport(
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DialogChoice("Cancel", Modifier.weight(1f), onClick = onDismiss)
-            DialogChoice("Export bank $bank  ·  " + if (state.exportAsZip) "ZIP" else "WAV folder",
+            DialogChoice(if (direct) "Send USB · ${state.exportTarget.label} · $bank"
+                else "Export bank $bank  ·  " + if (state.exportAsZip) "ZIP" else "WAV folder",
                 Modifier.weight(2f), enabled = ready && pads > 0, primary = true) {
                 if (exportTab != 20) viewModel.recordLastExportBank(bank)
                 onDismiss()
-                viewModel.requestKitExport(bank, exportUsb = false, exportFile = true) { }
+                viewModel.requestKitExport(bank, exportUsb = direct, exportFile = !direct) {
+                    viewModel.notifyUsbPermissionDenied("USB PORT CHANGED • RECONNECT ONE SP-404MKII")
+                }
             }
         }
     }

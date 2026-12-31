@@ -86,49 +86,8 @@ fun AsciiRotaryKnobPanel(
     val idx = state.selectedPadIndex.coerceIn(0, 15)
     val slot = state.activePads.getOrNull(idx)
     val pad = slot?.kitPad?.takeIf { !slot.isEmptyCollectorSlot() }
-    val knobStructureKey = pad?.let {
-        buildString(96) {
-            append(state.activeTab).append('|').append(it.padIndex).append('|')
-            it.drumPatch?.let { p ->
-                append("VA:").append(p.voice.ordinal).append(':').append(p.rhythmModel?.ordinal ?: -1)
-                if (p.rhythmModel == com.dedanche.sp404companion.core.audio.VaRhythmModel.TR606) append(':').append(p.seed)
-                append(';')
-            }
-            it.fmPatch?.let { p -> append("FM:").append(p.voice.ordinal).append(';') }
-            it.modalPatch?.let { p -> append("MDL:").append(p.voice.ordinal).append(';') }
-            it.hybridPatch?.let { p -> append("HYB:").append(p.voice.ordinal).append(':').append(p.bodyMode.ordinal).append(':').append(p.transientMode.ordinal).append(':').append(p.fmIndex > 0f).append(';') }
-            it.chipPatch?.let { p ->
-                append("CHP:").append(p.voice.ordinal)
-                    .append(':').append(p.waveform.ordinal)
-                    .append(':').append(p.hasRegisterNoiseBlend)
-                    .append(':').append(p.dmgApu)
-                    .append(':').append(p.megaDrivePsg)
-                    .append(':').append(p.sid6581)
-                    .append(':').append(p.ay38910)
-                    .append(':').append(p.huc6280)
-                    .append(':').append(p.sid8580)
-                    .append(':').append(p.saa1099)
-                    .append(':').append(p.amigaPaula)
-                    .append(':').append(p.pokeyProgramVersion)
-                    .append(':').append(p.nesProgramVersion)
-                    .append(':').append(p.nesExpansionProfile.ordinal)
-                    .append(';')
-            }
-            it.additivePatch?.let { p -> append("ADD:").append(p.voice.ordinal).append(';') }
-            it.percPatch?.let { p -> append("PRC:").append(p.body.ordinal).append(';') }
-            it.membranePatch?.let { p -> append("MEM:").append(p.role.ordinal).append(';') }
-            it.africanPercPatch?.let { p -> append("AFR:").append(p.voiceType.ordinal).append(';') }
-            it.asianPercPatch?.let { p -> append("ASI:").append(p.voiceType.ordinal).append(':').append(p.supportsOmbak).append(';') }
-            it.malletPatch?.let { p -> append("MLT:").append(p.instrument.ordinal).append(':').append(p.buzzControlAvailable).append(';') }
-            it.vintageDrumPatch?.let { p -> append("OLD:").append(p.presetId).append(':').append(p.isMachineVoice).append(';') }
-            it.sub808Patch?.let { p ->
-                append("808:").append(p.glideFromNote != null)
-                    .append(':').append(p.ladderFilter)
-                    .append(':').append(p.genre?.name).append(';')
-            }
-        }
-    }
-    val knobs = remember(knobStructureKey) { SynthKnobBank.knobsForPad(pad) }
+    // Include all patch-dependent routing (glide source, ladder, operator mode, etc.).
+    val knobs = remember(pad) { SynthKnobBank.knobsForPad(pad) }
     if (pad == null || knobs.isEmpty()) return
     val supportsLivePreview = pad.drumPatch != null || pad.sub808Patch != null
 
@@ -181,13 +140,13 @@ fun AsciiRotaryKnobPanel(
                 ) {
                     for (spec in rowSpecs) {
                         val norm = remember(state.activeTab, pad, spec.id) { SynthKnobBank.readNormalized(pad, spec) }
-                        val formatted = remember(state.activeTab, pad, spec.id) { SynthKnobBank.formatValue(pad, spec) }
+                        val formatted = remember(state.activeTab, pad, spec) { SynthKnobBank.formatValue(pad, spec) }
                         TrRotaryKnobCell(
                             activeTab = state.activeTab,
                             padIndex = idx,
                             spec = spec,
                             modelNorm = norm,
-                            resetValue = if (state.isChipTab) SynthKnobBank.readNormalized(original ?: pad, spec) else SynthKnobBank.defaultNormalized(spec),
+                            resetValue = SynthKnobBank.readNormalized(original ?: pad, spec),
                             modelFormatted = formatted,
                             knobSize = knobSize,
                             compact = isLandscape,

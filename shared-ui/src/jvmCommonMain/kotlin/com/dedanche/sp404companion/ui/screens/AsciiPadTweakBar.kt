@@ -233,13 +233,13 @@ fun AsciiPadTweakBar(
                 )
             }
         }
-        if (samplePatch != null) {
-            val vintageKnobParameters = remember(activePad, state.activeTab, idx) {
+        if (samplePatch != null && activePad != null) {
+            val vintageKnobParameters = remember(activePad, original, state.activeTab, idx) {
                 SynthKnobBank.knobsForPad(activePad).map { spec ->
                     val norm = SynthKnobBank.readNormalized(activePad, spec)
                     val step = if ((spec.isInt || spec.isNote) && spec.max > spec.min) {
                         1f / (spec.max - spec.min)
-                    } else 0.04f
+                    } else 0.01f
                     val zeroNorm = if (spec.bipolar && spec.max > spec.min) {
                         ((0f - spec.min) / (spec.max - spec.min)).coerceIn(0f, 1f)
                     } else 0f
@@ -251,7 +251,7 @@ fun AsciiPadTweakBar(
                         normalized = norm,
                         bipolar = spec.bipolar,
                         zeroNormalized = zeroNorm,
-                        resetNormalized = SynthKnobBank.defaultNormalized(spec),
+                        resetNormalized = SynthKnobBank.readNormalized(original ?: activePad, spec),
                         stepNormalized = step,
                         onSetNormalized = { target -> onSetKnob(spec.id, target.coerceIn(0f, 1f)) },
                         formatPreview = { n -> formatDesktopKnobValue(n, spec) },
@@ -376,7 +376,7 @@ fun AsciiPadTweakBar(
                 val norm = SynthKnobBank.readNormalized(activePad, spec)
                 val step = if ((spec.isInt || spec.isNote) && spec.max > spec.min) {
                     1f / (spec.max - spec.min)
-                } else 0.04f
+                } else 0.01f
                 val zeroNorm = if (spec.bipolar && spec.max > spec.min) {
                     ((0f - spec.min) / (spec.max - spec.min)).coerceIn(0f, 1f)
                 } else 0f
@@ -388,7 +388,7 @@ fun AsciiPadTweakBar(
                     normalized = norm,
                     bipolar = spec.bipolar,
                     zeroNormalized = zeroNorm,
-                        resetNormalized = if (state.isChipTab) SynthKnobBank.readNormalized(original ?: activePad, spec) else SynthKnobBank.defaultNormalized(spec),
+                        resetNormalized = SynthKnobBank.readNormalized(original ?: activePad, spec),
                     stepNormalized = step,
                     onSetNormalized = { target -> onSetKnob(spec.id, target.coerceIn(0f, 1f)) },
                     formatPreview = { n -> formatDesktopKnobValue(n, spec) },

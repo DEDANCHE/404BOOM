@@ -29,6 +29,7 @@ dependencies {
     implementation(project(":core:live-audio"))
     implementation(project(":core:trxs"))
     implementation(compose.desktop.currentOs)
+    implementation("com.fazecast:jSerialComm:2.11.2")
     implementation(compose.material3)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.swing)

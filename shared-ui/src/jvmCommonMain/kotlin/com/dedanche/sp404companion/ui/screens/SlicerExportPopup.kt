@@ -73,7 +73,7 @@ internal fun SlicerExportPopup(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     SliceKey("ZIP / WAV", fg, bg, lit = !usb, modifier = Modifier.weight(1f)) { usb = false }
-                    if (!isDesktopPlatform) {
+                    if (!vm.localFileExportOnly) {
                         SliceKey("USB SP-404MKII", fg, bg, lit = usb, modifier = Modifier.weight(1.5f)) { usb = true }
                     }
                 }

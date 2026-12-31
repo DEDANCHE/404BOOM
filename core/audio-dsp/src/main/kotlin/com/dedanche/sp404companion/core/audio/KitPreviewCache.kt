@@ -16,6 +16,7 @@ class KitPreviewCache {
     private data class Key(val pad: KitPad, val interactive: Boolean)
     private val entries = LinkedHashMap<Key, PreviewPcm>(16, 0.75f, true)
     private var bytes = 0L
+    private var generation = 0L
 
     class PreviewPcm(val mono: ShortArray, val stereo: ShortArray?) {
         val bytes = (mono.size.toLong() + (stereo?.size ?: 0)) * Short.SIZE_BYTES
@@ -26,6 +27,7 @@ class KitPreviewCache {
 
     @Synchronized
     fun clear() {
+        generation++
         entries.clear()
         bytes = 0L
     }
@@ -34,15 +36,19 @@ class KitPreviewCache {
         val size = (pad.pcm.size.toLong() + (pad.stereoPcm?.size ?: 0)) * Short.SIZE_BYTES
         val budget = availableCacheBudget(maxBytes)
         if (budget == 0L) {
-            synchronized(this) { entries.clear(); bytes = 0L }
+            clear()
             return
         }
         if (size == 0L || size > budget) return
         val cacheKey = Key(key, interactive)
-        synchronized(this) { if (entries[cacheKey] != null) return }
+        val ticket = synchronized(this) {
+            if (entries[cacheKey] != null) return
+            generation
+        }
         // Callers can edit their own PCM arrays. A retained entry always owns its copies.
         val preview = PreviewPcm(pad.pcm.copyOf(), pad.stereoPcm?.copyOf())
         synchronized(this) {
+            if (ticket != generation || entries[cacheKey] != null) return
             bytes += preview.bytes - (entries.put(cacheKey, preview)?.bytes ?: 0)
             val oldest = entries.values.iterator()
             while (bytes > budget || entries.size > 128) {
@@ -68,12 +74,14 @@ class RawSynthCache {
     private val maxBytes = minOf(24L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 16)
     private val entries = LinkedHashMap<RawSynthKey, FloatArray>(16, 0.75f, true)
     private var bytes = 0L
+    private var generation = 0L
 
     @Synchronized
     fun get(key: RawSynthKey): FloatArray? = entries[key]
 
     @Synchronized
     fun clear() {
+        generation++
         entries.clear()
         bytes = 0L
     }
@@ -82,13 +90,17 @@ class RawSynthCache {
         val size = samples.size.toLong() * Float.SIZE_BYTES
         val budget = availableCacheBudget(maxBytes)
         if (budget == 0L) {
-            synchronized(this) { entries.clear(); bytes = 0L }
+            clear()
             return
         }
         if (size == 0L || size > budget) return
-        synchronized(this) { if (entries[key] != null) return }
+        val ticket = synchronized(this) {
+            if (entries[key] != null) return
+            generation
+        }
         val copy = samples.copyOf()
         synchronized(this) {
+            if (ticket != generation || entries[key] != null) return
             val prev = entries.put(key, copy)
             bytes += size - ((prev?.size?.toLong() ?: 0L) * Float.SIZE_BYTES)
             val oldest = entries.values.iterator()

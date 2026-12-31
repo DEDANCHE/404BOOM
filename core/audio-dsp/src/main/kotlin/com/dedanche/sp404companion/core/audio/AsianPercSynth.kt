@@ -670,17 +670,22 @@ object AsianPercSynth {
         scale: MusicalScale, activePadIndices: Set<Int>, checked: () -> Unit
     ): List<KitPad> {
         val parts = if (SynthesisRenderProfile.current.expressive) g.acousticParts() else null
-        val render: (Int, Triple<String, Int, AsianPercPatch>) -> KitPad = { idx, (label, muteGroup, rawPatch) ->
+        val prepared = ArrayList<KitPad>(specs.size)
+        specs.forEachIndexed { idx, (label, muteGroup, rawPatch) ->
             checked()
             val alt = parts?.select(idx, rawPatch.seed)
             val voiced = (alt?.asian(rawPatch, subMidi, scale)
                 ?: AsianPercCalibration.forPad(label, rawPatch, g, subMidi, scale)).withGenreProfile(g)
             val patch = if (parts == null) voiced else voiced.acousticStrike(idx, alt?.source ?: voiced.acousticSource(label))
-            val pcm = if (idx in activePadIndices) renderPad(patch, checkCancelled = checked) else ShortArray(0)
-            KitPad(padIndex = idx, name = alt?.name ?: label, pcm = pcm, muteGroup = muteGroup, asianPercPatch = patch)
+            val candidate = KitPad(padIndex = idx, name = alt?.name ?: label, pcm = ShortArray(0), muteGroup = muteGroup, asianPercPatch = patch)
+            prepared.add(if (parts != null) candidate.separateStrike(prepared) else candidate)
+        }
+        val render: (Int, KitPad) -> KitPad = { idx, pad ->
+            checked()
+            if (idx in activePadIndices) pad.copy(pcm = renderPad(requireNotNull(pad.asianPercPatch), checkCancelled = checked)) else pad
         }
         val activeCount = specs.indices.count { it in activePadIndices }
-        val result = if (activeCount >= 4) AudioRenderWorkers.mapIndexed(specs, render) else specs.mapIndexed(render)
+        val result = if (activeCount >= 4) AudioRenderWorkers.mapIndexed(prepared, render) else prepared.mapIndexed(render)
         checked()
         return result
     }

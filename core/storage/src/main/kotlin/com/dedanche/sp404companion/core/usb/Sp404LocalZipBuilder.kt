@@ -36,6 +36,28 @@ object Sp404LocalZipBuilder {
         check()
     }
 
+    private fun validateSequence(start: Long, count: Int): Long {
+        require(count > 0 && start > 0L && start <= Long.MAX_VALUE - (count - 1L)) {
+            "Invalid WAV sequence range"
+        }
+        return start
+    }
+
+    private fun validateWav(bytes: ByteArray, rate: Int, bits: Int) {
+        // Canonical integer PCM produced by Sp404UsbProtocol, before ZIP publication.
+        val header = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        check(bytes.size >= 44 && header.getInt(4) == bytes.size - 8 &&
+            header.getShort(20).toInt() == 1 && header.getInt(24) == rate &&
+            header.getShort(34).toInt() == bits) { "Invalid export WAV header" }
+        val channels = header.getShort(22).toInt()
+        val data = header.getInt(40)
+        val stride = channels * (bits / 8)
+        check(channels in 1..2 && header.getShort(32).toInt() == stride &&
+            data > 0 && data % stride == 0 && data.toLong() + 44 + (data and 1) == bytes.size.toLong()) {
+            "Incomplete export WAV frames"
+        }
+    }
+
     fun validateBank(bank: Char, pads: List<KitPad>) {
         require(bank in 'A'..'J' && pads.size in 1..16) { "Invalid SP-404 bank or pad count" }
         require(pads.any { it.pcm.isNotEmpty() }) { "No audio to export" }
@@ -131,6 +153,7 @@ object Sp404LocalZipBuilder {
                         Sp404UsbProtocol.pcmToWav(frames, fmt, fmt.exportSampleRate, channels)
                     }
                 }
+                if (fmt != WavBitFormat.FLOAT_32BIT) validateWav(wav, fmt.exportSampleRate, fmt.bitsPerSample)
                 put(fmt, wav)
             }
         }
@@ -199,7 +222,7 @@ object Sp404LocalZipBuilder {
         require(entries.isNotEmpty()) { "Empty batch" }
         entries.forEach { validateBank(it.bankChar, it.pads) }
         val totalFiles = entries.sumOf { entry -> entry.pads.count { it.pcm.isNotEmpty() } } * activeFormats.size
-        var seq = reserveExportSequenceStart(totalFiles)
+        var seq = validateSequence(reserveExportSequenceStart(totalFiles), totalFiles)
         ZipOutputStream(outputStream).use { zip ->
             zip.setLevel(Deflater.BEST_SPEED)
             val masterManifest = StringBuilder()
@@ -207,13 +230,17 @@ object Sp404LocalZipBuilder {
             masterManifest.appendLine("FORMATS: ${activeFormats.joinToString(", ") { it.label }} | CHANNELS: ${if (exportStereo) "STEREO (2CH)" else "MONO (1CH)"}")
             masterManifest.appendLine("========================================================================")
 
+            val folders = mutableSetOf<String>()
             entries.forEach { entry ->
                 val cleanGenre = PresetVaultFilter.stripDiacritics(entry.genreLabel)
                     .replace(SAFE_GENRE_REGEX, "").take(12).ifEmpty { "KIT" }
                 val cleanEngine = PresetVaultFilter.stripDiacritics(entry.engineTag)
                     .replace(SAFE_GENRE_REGEX, "").take(8).ifEmpty { "KIT" }
                 val cleanSeed = entry.seedHex.replace(SAFE_GENRE_REGEX, "").take(12).ifEmpty { "0000" }
-                val baseFolder = "BANK_${entry.bankChar}_${cleanEngine}_${cleanGenre}_${cleanSeed}"
+                val base = "BANK_${entry.bankChar}_${cleanEngine}_${cleanGenre}_${cleanSeed}"
+                var baseFolder = base
+                var suffix = 2
+                while (!folders.add(baseFolder.uppercase(Locale.ROOT))) baseFolder = "${base}_${suffix++}"
                 val bankKey = "${entry.bankChar}/${entry.engineTag}_${entry.genreLabel}"
                 masterManifest.appendLine("BANK ${entry.bankChar} : [${entry.engineTag}] ${entry.genreLabel} | #${entry.seedHex} | ${entry.suggestedBpm} BPM -> /$baseFolder/")
 
@@ -275,6 +302,7 @@ object Sp404LocalZipBuilder {
                     }
                 }
                 checkCancelled()
+                if (plan.zipRate != 48000) validateWav(wav, plan.zipRate, 16)
                 zip.putNextEntry(ZipEntry(formatExportWavName("SLICER", pad, i, firstSequence + i)))
                 zip.writeAudio(wav, checkCancelled)
                 zip.closeEntry()
@@ -311,7 +339,7 @@ object Sp404LocalZipBuilder {
         validateBank(bankChar, pads)
         val totalFiles = pads.count { it.pcm.isNotEmpty() } * activeFormats.size
         val bankKey = "$bankChar/$genreTag"
-        var seq = reserveExportSequenceStart(totalFiles)
+        var seq = validateSequence(reserveExportSequenceStart(totalFiles), totalFiles)
 
         ZipOutputStream(outputStream).use { zip ->
             zip.setLevel(Deflater.BEST_SPEED)

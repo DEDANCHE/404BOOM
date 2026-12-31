@@ -152,7 +152,7 @@ Pour passer d’Android à Windows ou inversement, extraire le ZIP, ouvrir le m�
 | Destination | Format | Procédure |
 |---|---|---|
 | ZIP Android ou Windows | WAV PCM 16 bits, 48 kHz par défaut ou 44,1 kHz | Choisir le format avant **SAVE ZIP**. La stéréo est disponible pour une source stéréo. |
-| SP-404MKII par USB sur Android | 48 kHz | Autoriser l’accès USB, vérifier le projet et sélectionner une banque avec des pads libres. Une copie de secours est créée dans PADS. |
+| SP-404MKII par USB sur Android et Windows | 48 kHz | Autoriser l’accès USB, vérifier le projet et sélectionner une banque avec des pads libres. Une copie de secours est créée dans PADS. |
 | Carte SD depuis Windows | WAV extraits du ZIP | Pour le sampler, privilégier 48 kHz. Extraire les WAV dans le dossier `IMPORT` puis les affecter aux pads sur le SP-404MKII. |
 
 Chaque tranche exportée est limitée à huit secondes dans le sens de lecture. Le CSV conserve les positions originales à 48 kHz même si le ZIP contient des WAV à 44,1 kHz.
@@ -164,3 +164,11 @@ Compiler `tools/audio/MeasureEngines.kt` avec le module JVM audio-dsp puis appel
 `python tools/audio/compare_engines.py avant.csv apres.csv` produit le tableau comparatif sur la sortie standard et les alertes sur la sortie d'erreur. Le contrôle signale les banques incomplètes, les sorties muettes, les extrémités au-delà de 512 unités PCM, plus de deux échantillons en butée et les empreintes PCM identiques dans une banque. Une alerte appelle une inspection. Elle ne modifie aucun son.
 
 La métrique T95 est le temps nécessaire pour atteindre 95 % de l'énergie cumulée du rendu brut. Les références de VA, HYB et FM sont regroupées par genre et rôle. ADD est comparé par genre, car les sources décrivent un matériau. Les groupes de moins de quatre références sont exclus. Les chiffres D20 de SDS-V et MLT décrivent une autre grandeur et restent séparés. Le résultat d'une graine de génération ne caractérise pas toute la distribution.
+
+## Transfert direct sous Windows
+
+Sauvegardez le projet avant le premier envoi. Cette fonction expérimentale reste à vérifier sur matériel. Branchez un seul SP-404MKII avec un câble de données et fermez les autres applications utilisant son port série. Windows doit présenter un seul port COM CDC correspondant à `0582:02E7`. Une connexion MIDI seule ne suffit pas.
+
+Dans **OPT**, lancez la détection USB. Vérifiez le projet actif sur le sampler, puis choisissez **EXPORT → USB · SP-404MKII** et une banque dont les pads de destination sont libres. Dans le Slicer, sélectionnez **USB SP-404MKII**. Pour un lot, choisissez d’abord la destination USB puis **FLASH USB**. Gardez le câble branché jusqu’à la fin du transfert.
+
+**USB · SD /IMPORT** dépose les WAV sur la carte du sampler pour une affectation ultérieure. Si le port est indisponible, exportez un ZIP et décompressez-le dans le dossier `IMPORT` de la carte.

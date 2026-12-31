@@ -3,22 +3,48 @@ package com.dedanche.sp404companion.core.audio
 import kotlin.math.abs
 
 private val strikeLengths = floatArrayOf(.80f, 1.24f, .66f)
+private val shortStrikes = floatArrayOf(.84f, .72f, .90f)
 
 /** Resolve close pairs in pad order before dispatch. Never change pitch, RNG or choke assignment. */
 internal fun KitPad.separateStrike(previous: List<KitPad>): KitPad {
     if (previous.none { similarHit(it) }) return this
-    for (length in strikeLengths) {
-        val tone = if (length < 1f) 1.12f else .89f
+    val dry = voice == DrumVoice.KICK || voice == DrumVoice.SNARE || voice == DrumVoice.CLOSED_HAT
+    val choices = if (dry) shortStrikes else strikeLengths
+    for (i in choices.indices) {
+        val length = choices[i]
+        val tone = when (i) { 0 -> 1.12f; 1 -> .89f; else -> .78f }
         val candidate = when {
             drumPatch != null -> copy(drumPatch = drumPatch.copy(
                 decayMs = drumPatch.decayMs * length, noiseDecayMs = drumPatch.noiseDecayMs * length,
                 toneHz = drumPatch.toneHz * tone).validated())
+            hybridPatch != null -> copy(hybridPatch = hybridPatch.copy(
+                toneHz = hybridPatch.toneHz * tone,
+                attackMix = hybridPatch.attackMix * (2f - tone)).validated())
             fmPatch != null -> copy(fmPatch = fmPatch.copy(
                 decayMs = fmPatch.decayMs * length, noiseDecayMs = fmPatch.noiseDecayMs * length,
                 toneHz = fmPatch.toneHz * tone).validated())
             additivePatch != null -> copy(additivePatch = additivePatch.copy(
                 decayMs = additivePatch.decayMs * length, noiseDecayMs = additivePatch.noiseDecayMs * length,
                 toneHz = additivePatch.toneHz * tone).validated())
+            malletPatch != null -> copy(malletPatch = malletPatch.copy(
+                strikePosition = malletPatch.strikePosition + (tone - 1f) * .6f,
+                malletHardness = malletPatch.malletHardness + (1f - tone),
+                decayMs = malletPatch.decayMs * (1f + .5f * (length - 1f))).validated())
+            sub808Patch != null -> copy(sub808Patch = sub808Patch.copy(
+                toneHz = sub808Patch.toneHz * tone,
+                punchSemi = sub808Patch.punchSemi * (2f - tone)).validated())
+            membranePatch != null -> copy(membranePatch = membranePatch.copy(
+                decayMs = membranePatch.decayMs * length,
+                cutoffHz = membranePatch.cutoffHz * tone).validated())
+            africanPercPatch != null -> copy(africanPercPatch = africanPercPatch.copy(
+                decayMs = africanPercPatch.decayMs * length,
+                cutoffHz = africanPercPatch.cutoffHz * tone).validated())
+            asianPercPatch != null -> copy(asianPercPatch = asianPercPatch.copy(
+                decayMs = asianPercPatch.decayMs * length,
+                cutoffHz = asianPercPatch.cutoffHz * tone).validated())
+            percPatch != null -> copy(percPatch = percPatch.copy(
+                decayMs = percPatch.decayMs * length,
+                toneHz = percPatch.toneHz * tone).validated())
             else -> return this
         }
         if (previous.none { candidate.similarHit(it) }) return candidate
@@ -46,7 +72,7 @@ internal fun KitPad.similarHit(other: KitPad): Boolean {
     }
     fmPatch?.let { a ->
         val b = other.fmPatch ?: return false
-        return a.algorithm == b.algorithm && abs(a.noiseMix - b.noiseMix) < .08f &&
+        return a.ghost == b.ghost && a.algorithm == b.algorithm && abs(a.noiseMix - b.noiseMix) < .08f &&
             close(a.carrierHz, b.carrierHz, a.decayMs, b.decayMs, a.toneHz, b.toneHz)
     }
     additivePatch?.let { a ->
@@ -79,7 +105,7 @@ internal fun KitPad.similarHit(other: KitPad): Boolean {
     }
     percPatch?.let { a ->
         val b = other.percPatch ?: return false
-        return a.body == b.body &&
+        return a.body == b.body && a.articulation == b.articulation &&
             close(a.carrierHz, b.carrierHz, a.decayMs, b.decayMs, a.toneHz, b.toneHz)
     }
     africanPercPatch?.let { a ->
@@ -92,11 +118,18 @@ internal fun KitPad.similarHit(other: KitPad): Boolean {
         return a.voiceType == b.voiceType &&
             close(a.fundamentalHz, b.fundamentalHz, a.decayMs, b.decayMs, a.cutoffHz, b.cutoffHz)
     }
+    malletPatch?.let { a ->
+        val b = other.malletPatch ?: return false
+        return a.instrument == b.instrument && a.articulation == b.articulation &&
+            near(a.fundamentalHz, b.fundamentalHz, .025f) && near(a.decayMs, b.decayMs, .09f) &&
+            abs(a.malletHardness - b.malletHardness) < .09f && abs(a.strikePosition - b.strikePosition) < .05f
+    }
     sub808Patch?.let { a ->
         val b = other.sub808Patch ?: return false
+        if (a.rootNote != b.rootNote || a.glideFromNote != b.glideFromNote || abs(a.glideMs - b.glideMs) > 10f) return false
         val fa = (440.0 * Math.pow(2.0, (a.rootNote + a.tuneCents / 100.0 - 69.0) / 12.0)).toFloat()
         val fb = (440.0 * Math.pow(2.0, (b.rootNote + b.tuneCents / 100.0 - 69.0) / 12.0)).toFloat()
-        return a.rootNote == b.rootNote && a.ladderFilter == b.ladderFilter &&
+        return a.ladderFilter == b.ladderFilter &&
             abs(a.waveShapeMix - b.waveShapeMix) < .08f &&
             close(fa, fb, a.decayMs, b.decayMs, a.toneHz, b.toneHz)
     }

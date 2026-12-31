@@ -96,7 +96,9 @@ fun main() = application {
                 JvmPerformanceMidiInputBackend(onPerformance)
             }
         )
-        RandomPadGeneratorViewModel(services, scope, localFileExportOnly = true)
+        RandomPadGeneratorViewModel(services, scope,
+            localFileExportOnly = !System.getProperty("os.name").startsWith("Windows", ignoreCase = true),
+            independentMidiPort = true)
     }
 
     var closing by remember { mutableStateOf(false) }
@@ -390,8 +392,8 @@ private fun DesktopAppRoot(
 
     AsciiGeneratorScreen(
         viewModel = viewModel,
-        onRequestUsbPermission = { _, _ -> viewModel.notifyUsbPermissionDenied("USB DIRECT MODE IS ANDROID-ONLY; USE ZIP / FOLDER EXPORT") },
-        onRequestBatchUsbPermission = { _ -> viewModel.notifyUsbPermissionDenied("USB DIRECT MODE IS ANDROID-ONLY; USE ZIP / FOLDER EXPORT") },
+        onRequestUsbPermission = { _, _ -> viewModel.notifyUsbPermissionDenied("USB PORT CHANGED • RECONNECT ONE SP-404MKII") },
+        onRequestBatchUsbPermission = { _ -> viewModel.notifyUsbPermissionDenied("USB PORT CHANGED • RECONNECT ONE SP-404MKII") },
         onLaunchBatchZipExport = {
             val defaultName = viewModel.prepareBatchZipFilename()
             val file = pickSaveFile("Export Batch SP-404 ZIP", defaultName)
@@ -428,7 +430,7 @@ private fun DesktopAppRoot(
             val dir = pickFolder("Select SP-404 SD Export Folder")
             viewModel.pullSp404SmpBankFromFolder(dir?.let(::FileFolderDestination))
         },
-        onRequestHardwareScanUsbPermission = { _, _ -> viewModel.notifyUsbPermissionDenied("USB SCAN IS ANDROID-ONLY; USE SD PULL") },
+        onRequestHardwareScanUsbPermission = { _, _ -> viewModel.notifyUsbPermissionDenied("USB SCAN • RECONNECT ONE SP-404MKII") },
         onLaunchTrXsOpenKit = {},
         onLaunchTrXsSaveKit = {},
         onLaunchTrXsExportSdZip = {},

@@ -39,7 +39,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the latest refactor, genre, reliability and
 
 [Android CI](https://github.com/DEDANCHE/404BOOM/actions/workflows/android-ci.yml) publishes a debug APK. [Windows Desktop Portable](https://github.com/DEDANCHE/404BOOM/actions/workflows/build-android-windows.yml) publishes a Windows x64 portable ZIP. Both use standard GitHub-hosted runners. Open a successful run and download the appropriate artifact. From an Android SDK checkout, run `bash ./gradlew :app:assembleDebug`. To build the Windows portable distribution locally with JDK 21, CMake, and MSVC, run `gradlew.bat :desktopApp:buildDesktopNativeAudio :desktopApp:createDistributable`.
 
-The Windows app supports local kit ZIP and folder exports, active kit packs, and SP-404 SD sample import. For SD import, select a single project's `SMPL` directory if multiple projects contain the same bank. The TR‑Xs tab, including `.t8k` and `.t6k` import and SD ZIP export, is currently available only on Android. The native desktop mixer supports audible hardware output via WASAPI (Windows), CoreAudio (macOS), and ALSA (Linux).
+The Windows app supports local kit ZIP and folder exports, active kit packs, SP-404 SD sample import and experimental direct USB export. For SD import, select a single project's `SMPL` directory if multiple projects contain the same bank. The TR‑Xs tab, including `.t8k` and `.t6k` import and SD ZIP export, is currently available only on Android. The native desktop mixer supports audible hardware output via WASAPI (Windows), CoreAudio (macOS), and ALSA (Linux).
 
 ### Windows controls
 
@@ -111,7 +111,7 @@ On Windows, hold **Shift** and press **←/→** to move IN by one frame. Hold *
 1. Choose an equal grid or use **MULTI** to detect attacks across frequency bands. Increase **SENS** for quieter hits.
 2. Zoom with a pinch or the mouse wheel. Drag a marker, then use **IN −1/+1** or **OUT −1/+1** to move an edge by one source frame. **SCRUB** plays short excerpts of the source as you drag.
 3. Audition the 16 square pads. **TRIM** removes outer silence. **SORT** reorders pads by estimated family and energy. An ≈ marker suggests a similar slice. Review it by ear before changing the layout.
-4. Choose **NORMALIZE EACH** or **KEEP SOURCE**. Export a **16-bit PCM WAV ZIP** at **48 kHz** (default) or **44.1 kHz**. Direct USB transfer to the SP-404MKII is available on Android at 48 kHz. On Windows, extract the ZIP to the SD card’s `IMPORT` folder.
+4. Choose **NORMALIZE EACH** or **KEEP SOURCE**. Export a **16-bit PCM WAV ZIP** at **48 kHz** (default) or **44.1 kHz**. Direct USB transfer uses 48 kHz on Android and Windows. Windows support is experimental and has not been verified on hardware. It requires a single matching CDC COM port (0582:02E7). If unavailable, extract the ZIP to the SD card’s `IMPORT` folder.
 
 The app saves edit decisions locally. Reimport the same decoded audio to restore them. Keep the original file. To transfer edits, open the same source on the other device, copy the contents of `SLICES.csv` from the ZIP and use **PASTE CSV**. Frame numbers always refer to the 48 kHz source, even for a 44.1 kHz ZIP.
 

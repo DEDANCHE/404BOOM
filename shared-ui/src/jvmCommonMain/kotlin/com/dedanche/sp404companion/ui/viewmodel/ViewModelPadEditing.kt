@@ -194,7 +194,7 @@ fun RandomPadGeneratorViewModel.cycleMutationTarget() {
         val next = choices[(choices.indexOf(state.mutationTarget) + 1) % choices.size]
         val hint = when (next) {
             MutationTarget.RESTORE -> "RESTORE ORIGINAL ON NEXT MUTATE"
-            MutationTarget.MORPH -> "MORPH TOWARD ORIGINAL • 25 / 50 / 75%"
+            MutationTarget.MORPH -> "MORPH TOWARD ORIGINAL • 20 / 50 / 80%"
             else -> "MUTATE • ${next.name}"
         }
         state.copy(mutationMode = next, mutationHistoryKey = state.activeUndoKey, statusMessage = hint)
@@ -1005,6 +1005,10 @@ fun RandomPadGeneratorViewModel.rerollSelectedPad() {
     }
     val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
     val originalSlot = snap.activePads.getOrNull(padIdx) ?: return
+    if (originalSlot.isLocked) {
+        _state.update { it.copy(statusMessage = "UNLOCK PAD ${padIdx + 1} TO REROLL") }
+        return
+    }
     reshapeJobs.remove(tab)?.cancel()
     tweakJob?.cancel()
     tweakJob = launchRender launch@{
@@ -1114,6 +1118,7 @@ fun RandomPadGeneratorViewModel.rerollSelectedPad() {
 
 fun RandomPadGeneratorViewModel.mutateSelectedPad() {
     val snap = _state.value
+    if (snap.isExporting) return
     if (!isPadGridTab(snap.activeTab)) return
     val tab = snap.activeTab
     if (tab == VintageDrumSynth.TAB) {
@@ -1124,6 +1129,10 @@ fun RandomPadGeneratorViewModel.mutateSelectedPad() {
     val padIdx = snap.selectedPadIndex.coerceIn(0, 15)
     val slot = snap.activePads.getOrNull(padIdx) ?: return
     if (slot.isEmptyCollectorSlot()) return
+    if (slot.isLocked) {
+        _state.update { it.copy(statusMessage = "UNLOCK PAD ${padIdx + 1} TO MUTATE") }
+        return
+    }
     tweakJob?.cancel()
     tweakJob = launchRender launch@{
         val rng = Random(System.nanoTime())
@@ -1135,8 +1144,7 @@ fun RandomPadGeneratorViewModel.mutateSelectedPad() {
             return@launch
         }
         if (target != MutationTarget.ALL) {
-            val original = if (target == MutationTarget.MORPH || target == MutationTarget.RESTORE)
-                padHistory.comparePair(tab, collectorBankIdx, padIdx, slot.kitPad)?.first else null
+            val original = padHistory.comparePair(tab, collectorBankIdx, padIdx, slot.kitPad)?.first
             var candidate = PadMutation.edit(slot.kitPad, target, passes, rng, original)
             // A rounded/discrete knob can land on the same value. Retry before rendering.
             if (candidate == null && target != MutationTarget.MORPH && target != MutationTarget.RESTORE) {

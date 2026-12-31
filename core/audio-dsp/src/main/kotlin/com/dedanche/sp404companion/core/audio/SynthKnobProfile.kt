@@ -315,7 +315,8 @@ object SynthKnobBank {
     }
 
     private fun hybridKnobs(p: HybridDrumPatch): List<SynthKnobSpec> {
-        val isHatFamily = p.voice in setOf(DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL, DrumVoice.SHAKER)
+        val isHatFamily = p.voice == DrumVoice.CLOSED_HAT || p.voice == DrumVoice.OPEN_HAT ||
+            p.voice == DrumVoice.CYMBAL || p.voice == DrumVoice.SHAKER
         val minPitch = if (isHatFamily) 400f else 28f
         val maxPitch = if (isHatFamily) 14000f else 2400f
         val head = listOf(
@@ -839,7 +840,6 @@ object SynthKnobBank {
                 "hyb.grit" -> p.grit * 100f
                 "hyb.fenv" -> p.filterEnvSemi
                 "hyb.micro" -> p.microDelayMs
-                "hyb.clock" -> p.sampleRateReductionHz
                 else -> 0f
             }
         }
@@ -1014,12 +1014,13 @@ object SynthKnobBank {
             return (ln(clamped / spec.min) / ln(spec.max / spec.min)).coerceIn(0f, 1f)
         }
         val span = spec.max - spec.min
+        if (spec.id == "808.glide") return kotlin.math.sqrt(clamped / spec.max)
         return if (span > 0f) ((clamped - spec.min) / span).coerceIn(0f, 1f) else 0f
     }
 
     private fun fromNormalized(normalized: Float, spec: SynthKnobSpec): Float {
         val n = if (normalized.isFinite()) normalized.coerceIn(0f, 1f) else 0f
-        val raw = if (spec.logScale && spec.min > 0f && spec.max > spec.min) {
+        val raw = if (spec.id == "808.glide") n * n * spec.max else if (spec.logScale && spec.min > 0f && spec.max > spec.min) {
             spec.min * exp(n * ln(spec.max / spec.min))
         } else {
             spec.min + n * (spec.max - spec.min)
@@ -1052,7 +1053,12 @@ object SynthKnobBank {
             else -> "${v.roundToInt()}"
         }
         return when (spec.unit) {
-            "Hz" -> if (v >= 1000f) "%.1fk".format(Locale.ROOT, v / 1000f) else "${v.roundToInt()}"
+            "Hz" -> when {
+                v >= 1000f -> "%.2fk".format(Locale.ROOT, v / 1000f)
+                v < 10f -> "%.2f".format(Locale.ROOT, v)
+                v < 100f -> "%.1f".format(Locale.ROOT, v)
+                else -> "${v.roundToInt()}"
+            }
             "ms" -> when {
                 v >= 1000f -> "%.1fs".format(Locale.ROOT, v / 1000f)
                 v < 10f -> "%.1f".format(Locale.ROOT, v)
@@ -1076,11 +1082,12 @@ object SynthKnobBank {
         }
     }
 
-    /** Returns the default/reset normalized value (center for bipolar, current min for unipolar). */
+    /** Returns the default/reset normalized value (zero for bipolar, midpoint for unipolar). */
     fun defaultNormalized(spec: SynthKnobSpec): Float = if (spec.bipolar) toNormalized(0f, spec) else 0.5f
 
     /** Applies a normalized [0f..1f] value for [specId] directly onto the matching patch field. */
     fun applyNormalized(pad: KitPad, specId: String, normalized: Float): KitPad {
+        if (!normalized.isFinite()) return pad
         val spec = knobsForPad(pad).firstOrNull { it.id == specId } ?: return pad
         val value = fromNormalized(normalized, spec)
         pad.drumPatch?.let { p ->
@@ -1188,7 +1195,6 @@ object SynthKnobBank {
                 "hyb.grit" -> p.copy(grit = (value / 100f).coerceIn(0f, 1f))
                 "hyb.fenv" -> p.copy(filterEnvSemi = value.coerceIn(-36f, 48f))
                 "hyb.micro" -> p.copy(microDelayMs = value.coerceIn(0f, 18f))
-                "hyb.clock" -> p.copy(sampleRateReductionHz = value.coerceIn(10000f, 48000f))
                 else -> return pad
             }.validated()
             return pad.copy(hybridPatch = q, pcm = ShortArray(0), stereoPcm = null, preserveRenderedAudio = false)

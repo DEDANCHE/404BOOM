@@ -33,7 +33,7 @@ class EngineHistory<G>(private val maxEntries: Int = 3) {
         while (entries.size > cursor + 1) entries.removeAt(entries.lastIndex)
         if (entries.size >= maxEntries) entries.removeAt(0)
         entries.add(KitHistoryEntry(seedHex, genre, pads, rootNote, scale))
-        recentRolls = recentRolls.takeLast(7) + (seedHex to genre)
+        recentRolls = recentRolls.takeLast(11) + (seedHex to genre)
         cursor = entries.lastIndex
         return (cursor > 0) to (cursor < entries.lastIndex)
     }

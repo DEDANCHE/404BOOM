@@ -100,10 +100,25 @@ object SampleSlicer {
 
         if (maxFlux <= 1e-5f) return intArrayOf(0)
 
-        val sens = sensitivity.coerceIn(0.05f, 0.95f)
+        val sens = if (sensitivity.isFinite()) sensitivity.coerceIn(.05f, .95f) else .5f
         val thresholdMult = 2.6f - sens * 1.45f // ~1.22 (sensitive) .. ~2.53 (strict)
         val noiseFloor = maxFlux * (0.08f - sens * 0.07f).coerceAtLeast(0.015f)
         val quietFloor = noiseFloor * (1f - 3f * (sens - .8f).coerceAtLeast(0f))
+        val background = FloatArray(numHops)
+        var envelope = 0f
+        // Track the local peak in both directions. Avoid using a loud intro as a
+        // permanent gate for a quieter phrase. Half-life is roughly 350 ms.
+        for (i in flux.indices) {
+            if ((i and 1023) == 0) checkCancelled()
+            envelope = maxOf(flux[i], envelope * .99015f)
+            background[i] = envelope
+        }
+        envelope = 0f
+        for (i in flux.lastIndex downTo 0) {
+            if ((i and 1023) == 0) checkCancelled()
+            envelope = maxOf(flux[i], envelope * .99015f)
+            background[i] = maxOf(background[i], envelope, maxFlux * .10f) / maxFlux
+        }
         val minSpacingHops = (minimumSpacing(sens) * sampleRate / hop).roundToInt().coerceAtLeast(2)
         val avgWindow = 16 // ~80 ms
 
@@ -116,7 +131,8 @@ object SampleSlicer {
         for (h in 0 until numHops) {
             if (h % 64 == 0) checkCancelled()
             val cur = flux[h]
-            if (cur <= quietFloor || cur < flux.getOrElse(h - 1) { 0f } || h != 0 && cur < flux.getOrElse(h + 1) { 0f }) continue
+            val localFloor = noiseFloor * background[h]
+            if (cur <= quietFloor * background[h] || cur < flux.getOrElse(h - 1) { 0f } || h != 0 && cur < flux.getOrElse(h + 1) { 0f }) continue
             // Estimate the background before the peak. Including the strike itself
             // in a short opening window can suppress the first hit after silence.
             val lo = (h - avgWindow).coerceAtLeast(0)
@@ -125,25 +141,29 @@ object SampleSlicer {
             val localMean = localSum / (h - lo).coerceAtLeast(1)
             val isolated = h >= 3 && cur > 4f * localMean &&
                 cur > 2.5f * maxOf(flux[h - 1], flux[h - 2]) && h - lastAcceptedHop >= 2 * minSpacingHops
-            if (cur <= noiseFloor && !isolated) continue
+            if (cur <= localFloor && !isolated) continue
             val openingHit = h == 0
             val gap = h - lastAcceptedHop
-            val flam = sens > .85f && lastAcceptedHop >= 0 && gap in minSpacingHops..8 &&
-                cur > noiseFloor * 2 && cur > 1.8f * minOf(flux[h - 1], flux[h - 2])
+            val flam = sens > .85f && h >= 3 && lastAcceptedHop >= 0 && gap in minSpacingHops..9 &&
+                cur > localFloor * 2 && cur > 1.8f * minOf(flux[h - 1], flux[h - 2], flux[h - 3]) &&
+                cur > flux[h - 1] * 1.12f
             // In dense material accept a small but abrupt rise over a stable bed.
             // A lone impulse without energy in either adjacent hop is usually a click.
             val preceding = if (h > 0) flux[h - 1] else 0f
             val following = if (h + 1 < numHops) flux[h + 1] else 0f
             val supported = maxOf(preceding, following) >= cur * .085f
-            val overBed = sens >= .65f && h >= 4 && localMean > noiseFloor &&
+            val fastRoll = sens >= .90f && gap in minSpacingHops..12 && lastAcceptedHop >= 0 &&
+                h >= 3 && cur > localFloor * 2f && cur > preceding * 1.32f &&
+                cur > minOf(flux[h - 2], flux[h - 3]) * 1.55f && following > .25f * cur
+            val overBed = sens >= .65f && h >= 4 && localMean > localFloor &&
                 cur > localMean * 1.24f && cur > preceding * 1.22f &&
                 following > localMean * 1.06f && gap >= minSpacingHops
             if (!openingHit && !supported && cur < .12f * maxFlux && !isolated) continue
-            if ((openingHit || flam || overBed || cur > localMean * thresholdMult) && gap >= minSpacingHops) {
+            if ((openingHit || flam || fastRoll || overBed || cur > localMean * thresholdMult) && gap >= minSpacingHops) {
                 // Lift isolated ghost notes after quiet gaps, keeping some absolute level weighting.
-                val contrast = (cur / maxOf(noiseFloor, localMean)).coerceAtMost(6f)
+                val contrast = (cur / maxOf(localFloor, localMean)).coerceAtMost(6f)
                 val bonus = if (isolated && sens > .75f && cur < .18f * maxFlux) 1f + (sens - .75f) else 1f
-                val strength = cur * (1f + sens * .25f * contrast) * bonus
+                val strength = cur * (1f + sens * .25f * contrast) * bonus / (1f - .6f * sens * (1f - background[h]))
                 if (firstHit == null) firstHit = Candidate(h, strength)
                 else if (maxSlices > 1 && (peaks.size < maxSlices - 1 || strength > peaks.element().strength)) {
                     if (peaks.size == maxSlices - 1) peaks.remove()
@@ -166,10 +186,29 @@ object SampleSlicer {
 
         val chosen = (listOf(requireNotNull(firstHit)) + peaks).sortedBy { it.hopIdx }
 
-        val snapRadius = (sampleRate / 400).coerceAtLeast(16) // 2.5 ms zero-crossing snap
+        val snapRadius = (sampleRate / 1000).coerceAtLeast(1) // Keep the crossing before the attack
         val result = IntArray(chosen.size)
         for (i in chosen.indices) {
-            val rawFrame = (chosen[i].hopIdx * hop - hop / 2).coerceIn(0, mono.lastIndex)
+            // Refine each 5 ms peak with a short energy rise, preserving the original
+            // timing of swung hits instead of quantizing to a grid.
+            val peakFrame = chosen[i].hopIdx * hop
+            val sub = (hop / 5).coerceAtLeast(1)
+            var rawFrame = (peakFrame - hop / 2).coerceIn(0, mono.lastIndex)
+            var previous = 0.0
+            var best = 0.0
+            for (start in maxOf(0, peakFrame - 2 * hop) until minOf(mono.size, peakFrame + hop) step sub) {
+                var power = 0.0
+                for (j in start until minOf(mono.size, start + sub)) {
+                    val sample = mono[j].toDouble()
+                    if (sample.isFinite()) power += sample * sample
+                }
+                val rise = power - previous
+                if ((start == 0 || start >= peakFrame - hop) && rise > best && power > previous * 1.65) {
+                    rawFrame = (start - sub).coerceAtLeast(0)
+                    best = rise
+                }
+                previous = power
+            }
             result[i] = findNearestZeroCrossing(mono, rawFrame, snapRadius)
         }
         return result.distinct().sorted().toIntArray()
@@ -209,6 +248,10 @@ object SampleSlicer {
         probes.sort()
         val threshold = (probes[probes.size / 10] * 1.45f)
             .coerceIn(.0005f, (probes.last() * .025f).coerceIn(.0005f, .012f))
+        // Preserve quiet, coherent bass tails even if wide-band hiss raises the gate.
+        // Track the two channels separately so opposite polarities cannot cancel.
+        val bass = FloatArray(channels)
+        val bassGate = threshold * .55f
         val cuts = IntArray(15)
         val lengths = IntArray(15)
         var first = -1
@@ -216,7 +259,14 @@ object SampleSlicer {
         var weakest = 0
         for (frame in 0 until frames) {
             if (frame % 4096 == 0) check()
-            if (frameAmplitude(audio.pcmData, high, channels, frame) <= threshold) continue
+            var active = false
+            for (c in 0 until channels) {
+                val x = sourceSample(audio.pcmData, high, frame * channels + c)
+                bass[c] += .0284f * (x - bass[c])
+                if (abs(x) > threshold || abs(bass[c]) > bassGate ||
+                    abs(x - bass[c]) > threshold * 1.15f) active = true
+            }
+            if (!active) continue
             val gap = frame - last - 1
             if (last < 0) first = maxOf(0, frame - lead)
             else if (gap >= minGap && gap > lengths[weakest]) {
@@ -262,15 +312,16 @@ object SampleSlicer {
             ChopMode.EQUAL_8 -> equalGridBoundaries(totalFrames, min(8, maxSliceCount))
             ChopMode.EQUAL_16 -> equalGridBoundaries(totalFrames, min(16, maxSliceCount))
             ChopMode.TRANSIENT_AUTO -> {
-                val spacing = (decoded.sampleRate * minimumSpacing(sensitivity)).roundToInt()
+                val sens = if (sensitivity.isFinite()) sensitivity.coerceIn(0f, 1f) else .5f
+                val spacing = (decoded.sampleRate * minimumSpacing(sens)).roundToInt()
+                // Keep a reserve before merging coincident stereo and multi-band attacks.
+                val budget = if (focus == "MULTI" || ch == 2) maxSliceCount * 2 else maxSliceCount
                 val bands = if (focus == "MULTI") listOf("KICK", "SNARE", "HIGH") else listOf(focus)
                 // The detector only retains frame indices, so all six stereo scans can share one buffer.
                 val signal = FloatArray(totalFrames)
-                // Preserve the 48 kHz band edges for other source clocks.
-                fun pole(step: Float) = if (decoded.sampleRate == 48000) step else
-                    (1.0 - Math.pow(1.0 - step, 48000.0 / decoded.sampleRate)).toFloat()
-                val lowStep = pole(.025f)
-                val highStep = pole(.48f)
+                // Imports have already been converted to the required 48 kHz clock.
+                val lowStep = .025f
+                val highStep = .48f
                 val bandOnsets = bands.map { band -> (0 until ch).flatMap { channel ->
                     checkCancelled()
                     var hasSignal = false
@@ -281,7 +332,7 @@ object SampleSlicer {
                     val highBand = band == "HIGH"
                     for (frame in signal.indices) {
                         if (frame % 4096 == 0) checkCancelled()
-                        val sample = high?.get(frame * ch + channel) ?: (decoded.pcmData[frame * ch + channel] / 32768.0f)
+                        val sample = sourceSample(decoded.pcmData, high, frame * ch + channel)
                         if (lowBand || midBand) low += lowStep * (sample - low)
                         if (highBand || midBand) upper += highStep * (sample - upper)
                         val filtered = when {
@@ -293,7 +344,7 @@ object SampleSlicer {
                         if (abs(filtered) > 1e-5f) hasSignal = true
                         signal[frame] = filtered
                     }
-                    if (hasSignal) detectTransientFrames(signal, decoded.sampleRate, sensitivity, maxSliceCount, checkCancelled).toList()
+                    if (hasSignal) detectTransientFrames(signal, decoded.sampleRate, sens, budget, checkCancelled).toList()
                     else emptyList()
                 } }
                 val onsets = mutableListOf<Int>()
@@ -317,14 +368,32 @@ object SampleSlicer {
                     // Compress the rank of loud hits at high sensitivity so that
                     // a quiet, well-separated onset can compete with sustained peaks.
                     val contrast = ((attack - prior) / (attack + prior + 1e-10)).coerceIn(0.0, 1.0)
-                    val lift = sensitivity.coerceIn(0f, 1f) * contrast
+                    val lift = sens * contrast
                     val score = rise + lift * (sqrt(rise) - rise) * .28
                     // Boost closely aligned attacks from multiple bands, but cap stereo votes.
                     val support = if (focus == "MULTI") {
                         val radius = decoded.sampleRate / 250
                         bandOnsets.count { hits -> hits.any { abs(it - frame) <= radius } } - 1
                     } else 0
-                    frame to score * (1.0 + .075 * support) * (if (afterSilence) 1.6 else 1.0)
+                    // A bass onset can be masked in full-band RMS by an ongoing melody.
+                    // Measure its local rise on each channel without summing opposite phases.
+                    val bassLift = if (focus == "MULTI" && frame >= window &&
+                        bandOnsets.first().any { abs(it - frame) <= decoded.sampleRate / 250 }) {
+                        var best = 0.0
+                        for (channel in 0 until ch) {
+                            var bass = 0f
+                            var before = 0.0
+                            var after = 0.0
+                            for (i in maxOf(0, frame - 2 * window) until min(totalFrames, frame + window)) {
+                                bass += lowStep * (sourceSample(decoded.pcmData, high, i * ch + channel) - bass)
+                                if (i >= frame) after += bass * bass
+                                else if (i >= frame - window) before += bass * bass
+                            }
+                            best = maxOf(best, (after - before) / (after + before + window * 1e-5))
+                        }
+                        .32 * sens * best
+                    } else 0.0
+                    frame to score * (1.0 + .075 * support + bassLift) * (if (afterSilence) 1.6 else 1.0)
                 }.sortedByDescending { it.second }
                 scored.minOfOrNull { it.first }?.let { onsets.add(it) }
                 for ((frame, _) in scored) {
@@ -419,9 +488,12 @@ object SampleSlicer {
 
             if (high != null) {
                 val semitones = pitchSemitones
-                val slice = if (!reverse) FloatArray(sliceFrames * ch) { high[start * ch + it] } else {
+                val slice = if (!reverse) FloatArray(sliceFrames * ch) {
+                    if ((it and 4095) == 0) checkCancelled()
+                    sourceSample(decoded.pcmData, high, start * ch + it)
+                } else {
                     val result = FloatArray(sliceFrames * ch)
-                    copyBackwards(start, end, ch, checkCancelled) { dst, src -> result[dst] = high[src] }
+                    copyBackwards(start, end, ch, checkCancelled) { dst, src -> result[dst] = sourceSample(decoded.pcmData, high, src) }
                     result
                 }
                 val pitched = if (semitones.isFinite() && abs(semitones) >= 0.05f) {
@@ -451,7 +523,7 @@ object SampleSlicer {
                     else -> MasterColorProcessor.processFloat(pitched, colorMode, decoded.sampleRate, checkCancelled)
                 }
                 checkCancelled()
-                val normalized = if (normalizeSlices) KitHeadroom.matchHeadroomFloat(colored, -14f, checkCancelled = checkCancelled) else colored
+                val normalized = if (normalizeSlices) KitHeadroom.matchHeadroomFloat(colored, -14f, checkCancelled = checkCancelled, inPlace = true) else colored
                 // Produce the Float and PCM views together. Downmix before rounding.
                 val stereoFloat = if (ch == 2) normalized else null
                 val stereoPcm = if (ch == 2) ShortArray(normalized.size) else null
@@ -567,8 +639,14 @@ object SampleSlicer {
         return bestFrame
     }
 
+    private fun sourceSample(pcm: ShortArray, high: FloatArray?, i: Int): Float {
+        val x = high?.get(i)
+        return if (x != null && x.isFinite()) x.coerceIn(-1f, 1f) else pcm[i] / 32768f
+    }
+
     private fun frameAmplitude(pcm: ShortArray, high: FloatArray?, channels: Int, frame: Int): Float {
-        if (high != null) return maxOf(abs(high[frame * channels]), abs(high[frame * channels + channels - 1]))
+        if (high != null) return maxOf(abs(sourceSample(pcm, high, frame * channels)),
+            abs(sourceSample(pcm, high, frame * channels + channels - 1)))
         val left = abs(pcm[frame * channels].toInt())
         val right = if (channels == 2) abs(pcm[frame * channels + 1].toInt()) else left
         return maxOf(left, right) / 32768.0f
@@ -585,7 +663,15 @@ object SampleSlicer {
     private fun trimTrailingSilenceFrame(pcm: ShortArray, high: FloatArray?, channels: Int, totalFrames: Int, minFrame: Int, checkCancelled: () -> Unit): Int {
         for (i in (totalFrames - 1) downTo minFrame) {
             if (i % 4096 == 0) checkCancelled()
-            if (frameAmplitude(pcm, high, channels, i) > 0.002f) return (i + 240).coerceAtMost(totalFrames)
+            if (frameAmplitude(pcm, high, channels, i) > 0.002f) {
+                // Follow the decay for up to 60 ms while it remains above the quiet floor.
+                var last = i
+                for (j in i + 1 until minOf(totalFrames, i + 2881)) {
+                    if (j - last > 240) break
+                    if (frameAmplitude(pcm, high, channels, j) > .00035f) last = j
+                }
+                return (last + 240).coerceAtMost(totalFrames)
+            }
         }
         return totalFrames
     }
@@ -602,7 +688,7 @@ object SampleSlicer {
         val high = audio.pcmFloat?.takeIf { it.size == audio.pcmData.size }
         fun edge(f: Int) = edgePeak(ch) { c ->
             val i = f * ch + c
-            high?.get(i) ?: (audio.pcmData[i] / 32768f)
+            sourceSample(audio.pcmData, high, i)
         }
         val ms = (audio.sampleRate / 1000).coerceAtLeast(1)
         return fadeFrames(frames, ms, !reverse, edge(start)) to
@@ -610,8 +696,9 @@ object SampleSlicer {
     }
 
     private fun fadeFrames(frames: Int, framesPerMs: Int, attack: Boolean, edge: Float): Int {
-        val ms = if (attack) .25f + 0.75f * (edge * 4f).coerceIn(0f, 1f)
-            else 1f + 7f * (edge * 4f).coerceIn(0f, 1f)
+        val amplitude = if (edge.isFinite()) (edge * 4f).coerceIn(0f, 1f) else 1f
+        val ms = if (attack) .12f + .88f * amplitude * amplitude
+            else .5f + 7.5f * amplitude
         return min((framesPerMs * ms).roundToInt(), frames / if (attack) 100 else 12).coerceAtLeast(1)
     }
 

@@ -64,7 +64,9 @@ object Sub808KitGenerator {
             extraPunch: Float = 0f,
             decayScale: Float = 1f
         ): Sub808Patch {
-            val centsDrift = random.nextDouble(-3.5, 3.5).toFloat()
+            // Keep the lowest octave stable while preserving drift up the keyboard.
+            val centsDrift = random.nextDouble(-3.5, 3.5).toFloat() *
+                (.45f + (note - 24) * .55f / 24f).coerceIn(.45f, 1f)
             val toneJitter = random.nextDouble(0.94, 1.06).toFloat()
             val minOctaveCutoff = (Sub808Synth.noteToHz(note) * 2.2).toFloat()
             val notePunchCap = if (note > 48) (22f - (note - 48) * 0.7f).coerceAtLeast(10f) else 24f

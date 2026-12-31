@@ -670,7 +670,8 @@ object AfricanPercSynth {
             ))
         )
 
-        val render: (Int, Triple<String, Int, AfricanPercPatch>) -> KitPad = { idx, (label, muteGroup, rawPatch) ->
+        val prepared = ArrayList<KitPad>(specs.size)
+        specs.forEachIndexed { idx, (label, muteGroup, rawPatch) ->
             checkCancelled()
             // The Shona kit uses the shaker renderer for hosho, a different gourd instrument.
             val alt = parts?.select(idx, rawPatch.seed)
@@ -681,10 +682,14 @@ object AfricanPercSynth {
             }
             val voiced = instrument.withGenreProfile(g)
             val patch = if (parts == null) voiced else voiced.acousticStrike(idx, alt?.source ?: voiced.acousticSource(label))
-            val pcm = if (idx in activePadIndices) renderPad(patch, checkCancelled = checkCancelled) else ShortArray(0)
-            KitPad(padIndex = idx, name = alt?.name ?: label, pcm = pcm, muteGroup = muteGroup, africanPercPatch = patch)
+            val candidate = KitPad(padIndex = idx, name = alt?.name ?: label, pcm = ShortArray(0), muteGroup = muteGroup, africanPercPatch = patch)
+            prepared.add(if (parts != null) candidate.separateStrike(prepared) else candidate)
         }
-        return if (activePadIndices.size >= 4) AudioRenderWorkers.mapIndexed(specs, render) else specs.mapIndexed(render)
+        val render: (Int, KitPad) -> KitPad = { idx, pad ->
+            checkCancelled()
+            if (idx in activePadIndices) pad.copy(pcm = renderPad(requireNotNull(pad.africanPercPatch), checkCancelled = checkCancelled)) else pad
+        }
+        return if (activePadIndices.size >= 4) AudioRenderWorkers.mapIndexed(prepared, render) else prepared.mapIndexed(render)
     }
 
     fun renderPad(patch: AfricanPercPatch, velocity: Int = 127, checkCancelled: () -> Unit = {}): ShortArray {

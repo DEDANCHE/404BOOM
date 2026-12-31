@@ -45,10 +45,13 @@ object GenerationCoordinator {
             if (!usedSeed) {
                 if (genre == selected) return roll
                 val last = recent.indexOfLast { it.second == genre }
+                val related = if (similar == null) -1 else recent.indexOfLast { similar(genre, it.second) }
                 val penalty = when {
                     genre == previous -> 100
                     similar?.invoke(genre, previous) == true -> 20 + last + 1
-                    else -> last + 1
+                    last >= 0 -> 10 + last
+                    related >= 0 -> related + 1
+                    else -> 0
                 }
                 if (penalty == 0) return roll
                 if (penalty < bestPenalty) {

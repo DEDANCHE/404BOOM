@@ -90,7 +90,7 @@ fun AsciiOptionsTab(
                 OptionRow(
                     label = "EXPORT MODE",
                     value = when {
-                        !isDesktopPlatform -> "[${state.exportTarget.label}]"
+                        !viewModel.localFileExportOnly -> "[${state.exportTarget.label}]"
                         state.exportAsZip -> "[ZIP ARCHIVE]"
                         else -> "[WAV FOLDER]"
                     },
@@ -98,7 +98,7 @@ fun AsciiOptionsTab(
                     valueColor = accent,
                     dim = dim
                 ) {
-                    if (isDesktopPlatform) {
+                    if (viewModel.localFileExportOnly) {
                         viewModel.toggleExportAsZip()
                     } else {
                         val modes = UsbExportTarget.entries
@@ -147,7 +147,7 @@ fun AsciiOptionsTab(
                     viewModel.updateOptions(masterColorMode = next)
                 }
             }
-            if (!isDesktopPlatform) {
+            if (!viewModel.localFileExportOnly) {
                 OptionRow(
                     label = "BUS FX ROUTING",
                     value = "[${state.busFxMode.label}]",
@@ -192,7 +192,7 @@ fun AsciiOptionsTab(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = if (isDesktopPlatform) "SP-404MKII  /  MIDI & SD" else "+-- 404MKII HARDWARE LIVE MIDI & INSPECTOR --+",
+                        text = if (isDesktopPlatform) "SP-404MKII  /  USB, MIDI & SD" else "+-- 404MKII HARDWARE LIVE MIDI & INSPECTOR --+",
                         color = accent,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
@@ -321,7 +321,7 @@ fun AsciiOptionsTab(
                                 }
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                         )
-                        if (!isDesktopPlatform) {
+                        if (!viewModel.localFileExportOnly) {
                             Text(
                                 text = "[SCAN 404 USB]",
                                 color = bg,

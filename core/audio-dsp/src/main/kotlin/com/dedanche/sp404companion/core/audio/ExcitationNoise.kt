@@ -70,12 +70,15 @@ internal class ContactNoise private constructor(
 internal class RideBell(seed: Int, rate: Int, pitch: Double, decay: Double, spread: Boolean = false) {
     private class Mode(frequency: Double, rate: Int, tau: Double, gain: Double) {
         private val pole = exp(-1.0 / (rate * tau))
+        private var remaining = (rate * tau * 13.0).toInt().coerceAtLeast(1)
         private val angle = 2 * PI * frequency / rate
         private val a = 2.0 * pole * cos(angle)
         private val b = pole * pole
         private var previous = 0.0
         private var current = gain * pole * sin(angle)
         fun next(): Double {
+            if (remaining <= 0) return 0.0
+            remaining--
             val value = current
             current = a * current - b * previous
             previous = value

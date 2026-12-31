@@ -35,6 +35,11 @@ class VoiceRefinement(
         ExcitationNoise.forRender(seed.toLong() xor 0x47455354L, sampleRate) else null
     private val ride = if (SynthesisRenderProfile.current.dynamicExcitation && articulation == VoiceArticulation.RIDE)
         RideBell(seed, sampleRate, nominalPitch, decay, spreadRide) else null
+    private val needsNoise = voice == DrumVoice.SHAKER || articulation == VoiceArticulation.PEDAL ||
+        articulation == VoiceArticulation.SLAP || articulation == VoiceArticulation.FORWARD ||
+        articulation == VoiceArticulation.BACKWARD
+    private val pedalDelay = if (SynthesisRenderProfile.current.expressive)
+        .0048 + .0024 * ((seed ushr 8) and 255) / 255.0 else .006
     private val collisionProbability = 220.0 / sampleRate
     private val collisionStep = exp(-1.0 / (sampleRate * .0018))
     private var collision = 0.0
@@ -50,9 +55,11 @@ class VoiceRefinement(
         if (articulation == VoiceArticulation.STANDARD && voice != DrumVoice.SHAKER) return input
         if (ride != null) return input * .86 + ride.next() * .092
         // The gesture filters were voiced against 48 kHz white noise.
-        val noise = if (gesture != null) gesture.next() * sqrt(2.0) else rng.nextSignedDouble() * noiseScale
-        low += noiseAlpha * (noise - low)
-        brightLp += brightLpAlpha * ((noise - low) - brightLp)
+        if (needsNoise) {
+            val noise = if (gesture != null) gesture.next() * sqrt(2.0) else rng.nextSignedDouble() * noiseScale
+            low += noiseAlpha * (noise - low)
+            brightLp += brightLpAlpha * ((noise - low) - brightLp)
+        }
         val bright = brightLp
         var signal = input
         if (voice == DrumVoice.SHAKER) {
@@ -68,8 +75,8 @@ class VoiceRefinement(
             VoiceArticulation.MUTED -> signal * exp(-t / (decay * .32).coerceAtLeast(.012))
             VoiceArticulation.SLAP -> signal * (.65 + .35 * exp(-t / .025)) + bright * exp(-t / .0025) * .12
             VoiceArticulation.PEDAL -> {
-                val bounce = if (t >= .006) {
-                    val dt = t - .006
+                val bounce = if (t >= pedalDelay) {
+                    val dt = t - pedalDelay
                     val ramp = (dt / .0006).coerceIn(0.0, 1.0)
                     .45 * ramp * exp(-dt / .004)
                 } else 0.0

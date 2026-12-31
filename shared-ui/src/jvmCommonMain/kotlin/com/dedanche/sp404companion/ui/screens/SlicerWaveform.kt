@@ -33,3 +33,39 @@ internal fun DecodedAudio.bandColors(check: () -> Unit): List<Color> {
         Color(.3f + bass * scale, .3f + mid * scale, .3f + high * scale)
     }
 }
+
+// Semitone-spaced Goertzel probes over the first 85 ms, independent channel powers.
+// This is a spectral peak estimate, not a note or fundamental detector.
+internal fun DecodedAudio.strikePeak(first: Int, end: Int, check: () -> Unit): Int? {
+    if (channels !in 1..2 || first < 0 || sampleRate <= 0) return null
+    val n = minOf(4096, minOf(end, pcmData.size / channels) - first)
+    if (n < 256) return null
+    val precision = pcmFloat?.takeIf { it.size == pcmData.size }
+    val window = DoubleArray(n) { .5 - .5 * cos(2 * PI * it / (n - 1)) }
+    val power = DoubleArray(97)
+    val samples = DoubleArray(n)
+    for (ch in 0 until channels) {
+        for (i in 0 until n) {
+            val j = (first + i) * channels + ch
+            val x = precision?.get(j)
+            samples[i] = window[i] * (if (x != null && x.isFinite()) x.coerceIn(-1f, 1f) else pcmData[j] / 32768f)
+        }
+        for (k in power.indices) {
+            check()
+            val hz = 40.0 * 2.0.pow(k / 12.0)
+            if (hz < sampleRate.toDouble() / n || hz >= sampleRate * .49) continue
+            val coeff = 2 * cos(2 * PI * hz / sampleRate)
+            var a = 0.0
+            var b = 0.0
+            for (x in samples) {
+                val y = x + coeff * a - b
+                b = a
+                a = y
+            }
+            power[k] += a * a + b * b - coeff * a * b
+        }
+    }
+    val best = power.indices.maxByOrNull { power[it] } ?: return null
+    if (power[best] < 1e-9 * n * n) return null
+    return (40.0 * 2.0.pow(best / 12.0)).roundToInt()
+}

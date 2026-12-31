@@ -110,17 +110,21 @@ internal fun DrumPatch.varyVaStrike(slot: Int, factory: Boolean = false): DrumPa
         toneHz = toneHz * (1f + v.brightness * if (metal) .095f else .145f),
         attackMs = attackMs * (1f - .24f * v.force),
         transientPunch = transientPunch + v.force * if (metal) .065f else .115f,
-        noiseDecayMs = noiseDecayMs * time * (1f + .085f * v.texture),
+        // Shorter noisy contact on hard tom strokes, independent of the tuned tail.
+        noiseDecayMs = noiseDecayMs * time * (1f + .085f * v.texture) *
+            (if (!factory && voice == DrumVoice.TOM) .94f - .055f * v.force else 1f),
         noise = if (noisy) noise * (1f + .095f * v.texture) else noise,
         snareSnappy = snappy,
-        clapSpreadMs = if (voice == DrumVoice.CLAP) clapSpreadMs * (1f + .18f * v.texture) else clapSpreadMs,
+        clapSpreadMs = if (voice == DrumVoice.CLAP) clapSpreadMs * (1f + .18f * v.texture - (if (factory) 0f else .06f * v.force)) else clapSpreadMs,
         pitchDecayMs = when (voice) {
-            DrumVoice.KICK, DrumVoice.TOM, DrumVoice.PERC -> pitchDecayMs * (1f - .15f * v.force)
+            DrumVoice.KICK, DrumVoice.TOM, DrumVoice.PERC -> pitchDecayMs *
+                (1f - .15f * v.force + if (factory) 0f else .045f * v.length)
             else -> pitchDecayMs
         },
         bellDamping = if (voice == DrumVoice.COWBELL || voice == DrumVoice.CYMBAL)
             bellDamping - .08f * v.length else bellDamping,
-        clickLevel = if (voice == DrumVoice.KICK) clickLevel * (1f + .16f * v.brightness) else clickLevel
+        clickLevel = if (voice == DrumVoice.KICK) clickLevel *
+            (1f + .16f * v.brightness + (if (factory) 0f else .045f * v.force)) else clickLevel
     ).validated()
 }
 

@@ -200,7 +200,7 @@ internal fun TweakSliderRow(
         val direct = latestSet
         val step = latestStep
         if (direct != null && step != null) {
-            val base = if (!pendingNorm.isNaN()) pendingNorm else dragNorm
+            val base = if (!pendingNorm.isNaN()) pendingNorm else latestNorm
             val next = (base + dir * step).coerceIn(0f, 1f)
             commitBaseline = latestNorm
             pendingNorm = next
@@ -228,7 +228,8 @@ internal fun TweakSliderRow(
     ) {
         Text(
             text = parameter.label,
-            color = tr?.muted ?: dim,
+            color = if (enabled && parameter.resetNormalized?.let { kotlin.math.abs(normalized - it) > .001f } == true)
+                valueColor else tr?.muted ?: dim,
             fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
             fontSize = if (isDesktopPlatform) 12.sp else 11.sp,
             fontWeight = FontWeight.Bold,
@@ -246,31 +247,29 @@ internal fun TweakSliderRow(
                 .then(
                     if (enabled) {
                         Modifier
-                            .pointerInput(rowKey) {
-                                var lastTapMs = 0L
+                            .pointerInput(rowKey, parameter.resetNormalized != null) {
                                 detectTapGestures(
-                                    onTap = { offset ->
-                                        val now = PlatformClock.uptimeMillis()
-                                        val isDouble = (now - lastTapMs) in 1L..300L
-                                        lastTapMs = if (isDouble) 0L else now
-                                        val direct = latestSet
+                                    onDoubleTap = if (parameter.resetNormalized == null) null else { _ ->
                                         val reset = latestReset
-                                        if (isDouble && direct != null && reset != null) {
+                                        val direct = latestSet
+                                        if (direct != null && reset != null) {
                                             commitBaseline = latestNorm
                                             pendingNorm = reset
                                             commitSeq++
                                             dragNorm = reset
                                             direct(reset)
-                                        } else {
-                                            val target = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                            if (direct != null) {
-                                                commitBaseline = latestNorm
-                                                pendingNorm = target
-                                                commitSeq++
-                                                dragNorm = target
-                                                direct(target)
-                                            } else if (target >= latestNorm) latestPlus() else latestMinus()
                                         }
+                                    },
+                                    onTap = { offset ->
+                                        val direct = latestSet
+                                        val target = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                        if (direct != null) {
+                                            commitBaseline = latestNorm
+                                            pendingNorm = target
+                                            commitSeq++
+                                            dragNorm = target
+                                            direct(target)
+                                        } else if (target >= latestNorm) latestPlus() else latestMinus()
                                     }
                                 )
                             }

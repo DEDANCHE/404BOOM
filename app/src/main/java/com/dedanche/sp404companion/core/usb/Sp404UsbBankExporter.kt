@@ -373,6 +373,7 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
         if (count <= 0) return 1L
         synchronized(exportSeqLock) {
             val previous = exportPrefs.getLong("export_wav_seq", 0L)
+            check(previous >= 0L) { "Invalid WAV sequence" }
             val last = Math.addExact(previous, count.toLong())
             check(exportPrefs.edit().putLong("export_wav_seq", last).commit()) {
                 "Cannot reserve WAV export numbers"
@@ -1062,6 +1063,7 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
                     check(statFileSize(session, samplePath) == null) {
                         "Pad $bankChar${padOffset + 1} was filled during export"
                     }
+                    kotlin.coroutines.coroutineContext.ensureActive()
                     attempt.publishStarted = true
                     saveFlashReceipt(target, receipt)
                     renameRemotePath(session, attempt.stagingPath, samplePath)
@@ -1284,6 +1286,7 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
             }
             check(readSdCardIdentity(session) == card) { "SD card changed during export" }
             check(statFileSize(session, dirPath) == null) { "SD import directory is already in use" }
+            kotlin.coroutines.coroutineContext.ensureActive()
             saveSdStage(stageKey, stage.copy(destination = dirPath, receiptKey = receiptKey))
             publicationStarted = true
             renameRemotePath(session, stage.path, dirPath)

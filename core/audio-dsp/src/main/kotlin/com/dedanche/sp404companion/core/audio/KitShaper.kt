@@ -327,6 +327,8 @@ object KitShaper {
         previewStandardRate: Boolean = false,
         onPadReady: ((KitPad) -> Unit)? = null,
         priorityPad: Int? = null,
+        heldPads: List<KitPad> = emptyList(),
+        previousPads: List<KitPad> = emptyList(),
         checkCancelled: () -> Unit = {}
     ): List<KitPad> {
         checkCancelled()
@@ -337,8 +339,49 @@ object KitShaper {
         val velocities = IntArray(pads.size) { i ->
             pickVelocityForPad(pads[i], dynamics, rng, profile.expressive)
         }
+        // Resolve held-pad collisions once in slot order, before cost sorting and parallel work.
+        val prepared = if (!profile.expressive || heldPads.isEmpty()) pads else {
+            val result = pads.toMutableList()
+            val chosen = heldPads.filterTo(ArrayList<KitPad>()) { it.padIndex !in activePadIndices }
+            for (i in order) {
+                checkCancelled()
+                val pad = pads[i]
+                // Only partial rolls have external context. A full seed remains replayable.
+                val previous = previousPads.getOrNull(pad.padIndex)?.takeIf { it.padIndex == pad.padIndex }
+                if (!pad.preserveRenderedAudio && pad.pcm.isEmpty() &&
+                    pad.vintageDrumPatch == null && pad.chipPatch == null) {
+                    if (previous != null && pad.similarHit(previous)) {
+                        chosen.add(previous)
+                        result[i] = pad.separateStrike(chosen)
+                        chosen.removeAt(chosen.lastIndex)
+                    } else if (pad.hybridPatch == null && heldPads.any { pad.similarHit(it) }) {
+                        result[i] = pad.separateStrike(chosen)
+                    }
+                }
+                chosen.add(result[i])
+            }
+            result
+        }
+        // Preserve the seed stream. Borrow only a bounded dynamic offset from held strokes.
+        if (profile.expressive && heldPads.isNotEmpty() && dynamics != KitDynamicsMode.HARD_127) {
+            for (i in order) {
+                val pad = pads[i]
+                if (pad.vintageDrumPatch != null || pad.chipPatch != null) continue
+                var weight = 0
+                var sum = 0
+                for (held in heldPads) {
+                    val velocity = held.renderRecipe?.velocity ?: continue
+                    val j = pads.indexOfFirst { it.padIndex == held.padIndex }
+                    if (j < 0 || held.padIndex in activePadIndices || velocity !in 1..127) continue
+                    val w = if (held.voice != null && held.voice == pad.voice) 3 else 1
+                    sum += (velocity - velocities[j]).coerceIn(-18, 18) * w
+                    weight += w
+                }
+                if (weight > 0) velocities[i] = (velocities[i] + sum / (3 * weight)).coerceIn(1, 127)
+            }
+        }
         if (order.size >= 4 && maxParallelism > 1) {
-            order.sortByDescending { estimatedRenderCost(pads[it]) }
+            order.sortByDescending { estimatedRenderCost(prepared[it]) }
         }
         if (priorityPad != null) {
             val at = order.indexOfFirst { pads[it].padIndex == priorityPad }
@@ -347,7 +390,7 @@ object KitShaper {
         val shaped = AudioRenderWorkers.mapIndexed(order, maxParallelism) { _, index ->
             checkCancelled()
             shapePreviewPad(
-                pads[index],
+                prepared[index],
                 PadRenderRecipe(velocities[index], tailLimit, masterColor, profile,
                     referenceBalance = profile.expressive, interactive = previewStandardRate,
                     attackDb = pads[index].renderRecipe?.attackDb ?: 0,
@@ -633,6 +676,40 @@ object KitShaper {
         pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.membranePatch?.level ?:
         pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?:
         pad.vintageDrumPatch?.level ?: pad.sub808Patch?.level ?: 1f
+
+    // Peak relative to the first 120 ms including silence. See docs/strike-dynamics.csv.
+    private fun crestReference(pad: KitPad): Double {
+        if (pad.vintageDrumPatch != null || pad.chipPatch != null || pad.sub808Patch != null ||
+            pad.drumPatch?.rhythmModel != null || pad.articulation == VoiceArticulation.MUTED) return 0.0
+        pad.percPatch?.let {
+            if (it.articulation != HandPercArticulation.OPEN) return 0.0
+            return when (it.body) {
+                HandPercBody.CONGA -> 12.8
+                HandPercBody.BONGO -> 16.5
+                else -> 0.0
+            }
+        }
+        if (pad.africanPercPatch?.voiceType == AfricanPercVoice.SHEKERE_RATTLE) return 17.8
+        val id = pad.hybridPatch?.voicingId
+        val boom = id == HybridVoicing.BOOM.id
+        val trap = id == HybridVoicing.HOODTRAP.id || id == HybridVoicing.DRILL.id
+        return when (pad.voice) {
+            DrumVoice.KICK -> if (boom) 6.6 else if (trap) 6.4 else 7.2
+            DrumVoice.SNARE -> when {
+                pad.fmPatch?.ghost == true || pad.hybridPatch?.stroke == 2 || pad.additivePatch != null && pad.padIndex == 12 -> 0.0
+                boom -> 11.4
+                trap -> 13.7
+                else -> 12.5
+            }
+            DrumVoice.TOM -> if (trap) 9.9 else 10.5
+            DrumVoice.CLAP -> if (boom) 13.5 else 12.9
+            DrumVoice.CLOSED_HAT -> if (boom) 16.1 else 16.5
+            DrumVoice.SHAKER -> 14.7
+            DrumVoice.CYMBAL -> if (pad.articulation == VoiceArticulation.RIDE || pad.hybridPatch?.stroke == 1)
+                (if (trap) 11.6 else 15.1) else 0.0
+            else -> 0.0
+        }
+    }
 
     private fun referenceGain(pad: KitPad): Double = when {
         pad.asianPercPatch != null -> .750  // -2.5 dB
@@ -1007,7 +1084,8 @@ object KitShaper {
         val balanced = recipe?.referenceBalance ?: (pad.pcm.isEmpty() && SynthesisRenderProfile.current.expressive)
         val trim = if (balanced) referenceGain(pad) else 1.0
         val scaled = KitHeadroom.matchHeadroomFloat(colored, targetRmsDbfs = targetDbfs,
-            postGain = padGain.toDouble().coerceIn(0.0, 1.0) * trim, checkCancelled = checkCancelled, inPlace = true)
+            postGain = padGain.toDouble().coerceIn(0.0, 1.0) * trim, checkCancelled = checkCancelled, inPlace = true,
+            crestDb = if (recipe?.ensembleBalance == true) crestReference(pad) else 0.0, sampleRate = sampleRate)
         pad.fmPatch?.takeIf { it.refined }?.let { fm ->
             val ceiling = fm.previewHeadroom.peak
             var peak = ceiling

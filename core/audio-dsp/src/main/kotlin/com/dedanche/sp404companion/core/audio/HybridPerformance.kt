@@ -43,13 +43,17 @@ internal fun HybridDrumPatch.balancePair(slot: Int, earlier: List<KitPad>): Hybr
             copy(decayMs = minOf(decayMs, main.decayMs * .91f))
         slot == 10 && voice == DrumVoice.SNARE && main.voice == voice ->
             copy(attackMix = minOf(attackMix, main.attackMix * .76f),
-                combMix = minOf(combMix, main.combMix * .82f))
+                combMix = minOf(combMix, main.combMix * .82f),
+                decayMs = minOf(decayMs, main.decayMs * .88f))
         slot == 9 && voice == DrumVoice.TOM && main.voice == voice && baseHz > main.baseHz ->
             copy(decayMs = minOf(decayMs, main.decayMs * .94f),
                 roughness = roughness * .7f + main.roughness * .3f)
-        slot in 5..6 && main.voice == DrumVoice.CLOSED_HAT ->
+        slot in 5..6 && main.voice == DrumVoice.CLOSED_HAT &&
+            (voice == DrumVoice.CLOSED_HAT || voice == DrumVoice.OPEN_HAT) ->
             copy(roughness = roughness * .54f + main.roughness * .46f,
-                density = density * .74f + main.density * .26f)
+                density = density * .74f + main.density * .26f,
+                decayMs = if (voice == DrumVoice.CLOSED_HAT)
+                    minOf(decayMs, main.decayMs * .85f) else decayMs)
         else -> return this
     }.validated()
 }
@@ -157,6 +161,9 @@ internal class TomHeads(p: HybridDrumPatch, rate: Int) {
     private val rack = p.stroke == 1
     private val ratio = (if (rack) 1.29 else 1.16) + Random(p.familySeed).nextDouble(-.045, .045)
     private val damped = p.stroke == 2
+    // Tension changes during contact, then settles to the common shell ratio.
+    private var tension = if (damped) 0.0 else .035 * p.attackMix
+    private val relax = exp(-1.0 / (rate * if (rack) .009 else .015))
     private val ratioSquared = ratio * ratio
     private val coupling = (.065 + .18 * p.combMix) * if (damped) .78 else 1.0
     private val loss = exp(-1.0 / (rate * when {
@@ -165,7 +172,8 @@ internal class TomHeads(p: HybridDrumPatch, rate: Int) {
         else -> .060
     }))
     // Off-centre rack hits initially excite more of the lower membrane.
-    private val lowerMix = when { damped -> .24; rack -> .41; else -> .38 }
+    private val lowerMix = (when { damped -> .24; rack -> .41; else -> .38 }) *
+        (1.0 + .16 * (p.roughness - .5))
     private var top = 0.0
     private var bottom = 0.0
     private var topSpeed = 1.0
@@ -177,7 +185,8 @@ internal class TomHeads(p: HybridDrumPatch, rate: Int) {
         val w = phaseStep.coerceIn(0.0, .48)
         val transfer = coupling * (top - bottom)
         topSpeed -= w * (top + transfer)
-        bottomSpeed = (bottomSpeed - w * (ratioSquared * bottom - transfer)) * loss
+        bottomSpeed = (bottomSpeed - w * ((ratioSquared + tension) * bottom - transfer)) * loss
+        tension *= relax
         top += w * topSpeed
         bottom += w * bottomSpeed
         return .86 * top + lowerMix * bottom
@@ -203,7 +212,13 @@ internal class SurfaceNoise(p: HybridDrumPatch, private val rate: Int, decay: Do
     private val grain = p.noiseMode == HybridNoiseMode.GRAIN || shaker
     private val hat = SynthesisRenderProfile.current.expressive &&
         (p.voice == DrumVoice.CLOSED_HAT || p.voice == DrumVoice.OPEN_HAT)
-    private val plateRate = if (p.voice == DrumVoice.OPEN_HAT) 510.0 else 910.0
+    private val plateRate = when {
+        p.voice == DrumVoice.OPEN_HAT -> 510.0
+        p.stroke == 2 -> 1080.0
+        else -> 910.0
+    }
+    private val rebound = (if (p.voice == DrumVoice.OPEN_HAT) .62 else .28) *
+        (1.0 + .32 * (p.roughness - .5))
     private val contactChance = (plateRate / rate) * stride
     private var contact = 0.0
     private val center = (p.toneHz * .77).coerceIn(900.0, 8300.0)
@@ -217,7 +232,12 @@ internal class SurfaceNoise(p: HybridDrumPatch, private val rate: Int, decay: Do
             }
             else -> metalDefault
         }
-        Array(ratios.size) { i -> ResonantSvf(center * ratios[i], 4.0 + 9.0 * depth, rate) }
+        val ring = when (ratios) {
+            metalBell -> 1.14
+            metalEdge -> .89
+            else -> 1.0
+        }
+        Array(ratios.size) { i -> ResonantSvf(center * ratios[i], (4.0 + 9.0 * depth) * ring, rate) }
     } else emptyArray()
     // The grain contacts excite a small cavity before reaching the patch high-pass.
     private val cavity = if (shaker && p.noiseMode == HybridNoiseMode.GRAIN)
@@ -260,8 +280,8 @@ internal class SurfaceNoise(p: HybridDrumPatch, private val rate: Int, decay: Do
     fun move(input: Double, tick: Int): Double {
         if (tick % stride == 0) {
             if (tick % interval == 0) target = rng.nextSignedDouble()
-            if (grain && rng.nextUnitDouble() < probability) impact = minOf(1.85, impact + rng.nextDouble(.3, 1.2))
-            if (hat && rng.nextUnitDouble() < contactChance * (.36 + .64 * env))
+            if (grain && rng.nextUnitDouble() < probability * (if (shaker) .86 + .28 * env else 1.0)) impact = minOf(1.85, impact + rng.nextDouble(.3, 1.2))
+            if (hat && rng.nextUnitDouble() < contactChance * (.36 + .64 * env) * (1.0 - rebound * contact))
                 contact = minOf(1.0, contact + rng.nextDouble(.25, .92))
         }
         wander += smoothing * (target - wander)

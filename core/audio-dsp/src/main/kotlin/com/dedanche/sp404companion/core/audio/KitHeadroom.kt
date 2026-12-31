@@ -57,7 +57,9 @@ object KitHeadroom {
     fun matchHeadroomFloat(
         pcm: FloatArray, targetRmsDbfs: Float = -15f, postGain: Double = 1.0,
         checkCancelled: () -> Unit = {},
-        inPlace: Boolean = false
+        inPlace: Boolean = false,
+        crestDb: Double = 0.0,
+        sampleRate: Int = DrumSynth.SAMPLE_RATE
     ): FloatArray {
         if (pcm.isEmpty() || !targetRmsDbfs.isFinite()) return pcm
         val safePostGain = if (postGain.isFinite()) postGain.coerceIn(0.0, 1.0) else 1.0
@@ -69,6 +71,9 @@ object KitHeadroom {
         }
         var peakAbs = 0.0
         var hasNonFinite = false
+        var onset = -1
+        val window = if (crestDb > 0.0) (sampleRate * .12).toInt().coerceAtLeast(1) else 0
+        var frontEnergy = 0.0
         for (i in pcm.indices) {
             RenderCancellation.checkpoint(i)
             if ((i and 1023) == 0) checkCancelled()
@@ -110,6 +115,10 @@ object KitHeadroom {
             val s = pcm[i]
             val v = if (s.isFinite()) s.toDouble() else 0.0
             val a = kotlin.math.abs(v)
+            if (window > 0) {
+                if (onset < 0 && a >= peakAbs * .03) onset = i
+                if (onset >= 0 && i - onset < window) frontEnergy += v * v
+            }
             if (a >= activeThreshold) {
                 sumSq += v * v
                 activeCount++
@@ -120,7 +129,12 @@ object KitHeadroom {
         if (currentRms <= 1e-5) return finishUnscaled()
 
         val currentDbfs = 20.0 * kotlin.math.log10(currentRms)
-        val gainDb = (targetRmsDbfs - currentDbfs).coerceIn(-18.0, 12.0)
+        // Small density trim before limiting. Leave patch gain and velocity relationships intact.
+        val trimDb = if (frontEnergy > 0.0 && crestDb.isFinite()) {
+            val measured = 10.0 * kotlin.math.log10(peakAbs * peakAbs * window / frontEnergy)
+            ((measured - crestDb) * .16).coerceIn(-.85, .60)
+        } else 0.0
+        val gainDb = (targetRmsDbfs - currentDbfs + trimDb).coerceIn(-18.0, 12.0)
         val maxLinearBeforeSoftLimit = 1.15 / peakAbs
         val gain = minOf(Math.pow(10.0, gainDb / 20.0), maxLinearBeforeSoftLimit)
 

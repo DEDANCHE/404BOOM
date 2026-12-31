@@ -92,8 +92,11 @@ class JvmSp404UsbBackend(
     private fun reserveSeq(count: Int): Long {
         if (count <= 0) return 1L
         synchronized(seqLock) {
-            val start = ((prefs.all()["export_wav_seq"] as? Number)?.toLong() ?: 0L) + 1L
-            check(prefs.commit(mapOf("export_wav_seq" to (start + count - 1L)))) { "Failed to persist WAV export sequence" }
+            val previous = (prefs.all()["export_wav_seq"] as? Number)?.toLong() ?: 0L
+            check(previous >= 0L) { "Invalid WAV sequence" }
+            val last = Math.addExact(previous, count.toLong())
+            val start = previous + 1L
+            check(prefs.commit(mapOf("export_wav_seq" to last))) { "Failed to persist WAV export sequence" }
             return start
         }
     }
@@ -156,18 +159,19 @@ class JvmSp404UsbBackend(
 
     override suspend fun discardUnusedZip(destination: PlatformZipDestination): Boolean = false
 
-    override fun findSp404SamplerDevice(): UsbSamplerDevice? = null
-    override fun hasPermission(device: UsbSamplerDevice): Boolean = false
+    private val transfer = DesktopBankTransfer(TransferReceipts(prefs))
+    override fun findSp404SamplerDevice(): UsbSamplerDevice? = WindowsSamplerPort.find()
+    override fun hasPermission(device: UsbSamplerDevice): Boolean = WindowsSamplerPort.resolve(device) != null
 
     override suspend fun inspectHardwareBank(
         device: UsbSamplerDevice, projectNum1Based: Int, bankChar: Char
-    ): Result<List<Sp404UsbProtocol.ParsedPadBlockMetadata>> = Result.failure(UnsupportedOperationException("Desktop USB direct mode unavailable; use SD folder/ZIP"))
+    ): Result<List<Sp404UsbProtocol.ParsedPadBlockMetadata>> = transfer.inspectHardwareBank(device, projectNum1Based, bankChar)
 
     override suspend fun exportBatchBanks(
         device: UsbSamplerDevice, projectNum1Based: Int, entries: List<BatchBankEntry>,
         mode: UsbExportTarget, busFxMode: BusFxRoutingMode, exportStereo: Boolean,
         batchExportId: String, onSdBankVerified: (Char, String) -> Unit, onProgress: (Int, Int, String) -> Unit
-    ): Result<Unit> = Result.failure(UnsupportedOperationException("Desktop USB direct mode unavailable; use Batch ZIP/Folder export"))
+    ): Result<Unit> = transfer.exportBatchBanks(device, projectNum1Based, entries, mode, busFxMode, exportStereo, batchExportId, onSdBankVerified, onProgress)
 
     override suspend fun exportBank(
         device: UsbSamplerDevice, projectNum1Based: Int, targetBank: Char, pads: List<KitPad>,
@@ -175,7 +179,7 @@ class JvmSp404UsbBackend(
         suggestedBpm: Int, genreTag: String,
         exportStereo: Boolean,
         onSdBankVerified: (Char, String) -> Unit, onProgress: (Int, Int, String) -> Unit
-    ): Result<Unit> = Result.failure(UnsupportedOperationException("Desktop USB direct mode unavailable; use ZIP/Folder export"))
+    ): Result<Unit> = transfer.exportBank(device, projectNum1Based, targetBank, pads, mode, busFxMode, is808Kit, suggestedBpm, genreTag, exportStereo, onSdBankVerified, onProgress)
 
     override fun exportBatchLocalZip(
         outputStream: OutputStream, projectNum1Based: Int, entries: List<BatchBankEntry>,
@@ -228,12 +232,13 @@ class JvmSp404UsbBackend(
         require(targetDir.canonicalFile.toPath().startsWith(rootCanon)) { "Export folder escapes destination root" }
         val stagingDir = File(root, ".tmp_${safeName}_${java.util.UUID.randomUUID()}")
         require(stagingDir.canonicalFile.toPath().startsWith(rootCanon)) { "Staging folder escapes destination root" }
-        check(stagingDir.mkdir()) { "Cannot create export staging folder" }
         val activeFormats = WavBitFormat.normalizeExports(formats).ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
         val multiFmt = activeFormats.size > 1
         val createdSubDirs = linkedSetOf<File>()
         var seq = reserveSeq(pads.count { it.pcm.isNotEmpty() } * activeFormats.size)
         var written = 0
+        ensureActive()
+        check(stagingDir.mkdir()) { "Cannot create export staging folder" }
         try {
             pads.forEachIndexed { idx, pad ->
                 ensureActive()
@@ -242,7 +247,11 @@ class JvmSp404UsbBackend(
                 for (fmt in activeFormats) {
                     val outDir = if (multiFmt) File(stagingDir, fmt.folderName).apply { mkdirs(); createdSubDirs.add(this) } else stagingDir
                     val name = Sp404LocalZipBuilder.formatExportWavName(engineTag, pad, idx, seq++)
-                    writeFileSynced(File(outDir, name), checkNotNull(wavs[fmt]))
+                    ensureActive()
+                    val file = File(outDir, name)
+                    val bytes = checkNotNull(wavs[fmt])
+                    writeFileSynced(file, bytes)
+                    check(file.length() == bytes.size.toLong()) { "Incomplete WAV export: $name" }
                     written++
                 }
             }

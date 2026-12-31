@@ -195,7 +195,7 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                                 )
                                 AsciiRotaryKnobPanel(
                                     state = state,
-                                    original = if (isChip) viewModel.comparePair(state)?.first else null,
+                                    original = viewModel.comparePair(state)?.first,
                                     haptics = haptics,
                                     isLandscape = true,
                                     bg = bg,
@@ -339,7 +339,7 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                             Spacer(modifier = Modifier.height(4.dp))
                             AsciiRotaryKnobPanel(
                                 state = state,
-                                original = if (isChip) viewModel.comparePair(state)?.first else null,
+                                original = viewModel.comparePair(state)?.first,
                                 haptics = haptics,
                                 isLandscape = false,
                                 bg = bg,

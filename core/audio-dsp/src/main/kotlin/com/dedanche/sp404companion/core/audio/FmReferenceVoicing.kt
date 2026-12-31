@@ -81,22 +81,29 @@ internal fun FmDrumPatch.calibrateFm(genre: FmDrumGenre, slot: Int): FmDrumPatch
         transientPunch = transientPunch + strike * if (ghost) .05f else .14f,
         transientIndexBoost = transientIndexBoost * (1f + .24f * strike),
         pitchDecayMs = if (voice == DrumVoice.KICK || voice == DrumVoice.TOM)
-            pitchDecayMs * (1f - .15f * strike) else pitchDecayMs,
+            pitchDecayMs * (1f - .15f * strike + (if (ring) 0f else .045f * v.length)) else pitchDecayMs,
         decayMs = body,
         noiseDecayMs = noise,
         noiseMix = noiseMix * (1f + .13f * v.texture),
         noiseHpHz = noiseHpHz * (1f + .12f * air),
         toneHz = toneHz * (1f + .16f * air),
-        mod1DecayMs = mod1DecayMs * if (voice == DrumVoice.KICK) minOf(1f, length) else length,
+        mod1DecayMs = mod1DecayMs * when {
+            voice == DrumVoice.KICK -> minOf(1f, length)
+            voice == DrumVoice.SNARE && !ghost -> length * (1f - .065f * strike)
+            else -> length
+        },
         // Keep a brief bright contact above the sustained carrier on hats and rides.
         mod2DecayMs = mod2DecayMs * (1f - .18f * strike) * when {
             hat -> .87f
             metal && ring -> .94f
+            voice == DrumVoice.TOM && !ring -> .89f
+            voice == DrumVoice.SNARE && ghost -> .90f
             else -> 1f
         },
         op4DecayMs = op4DecayMs * (1f + .16f * v.texture),
         mod1Index = mod1Index * (1f + (if (metal && !ring) .095f else .13f) * air),
-        mod2Index = mod2Index * (1f + .18f * v.texture),
+        mod2Index = mod2Index * (1f + .18f * v.texture +
+            (if (voice == DrumVoice.TOM && !ring) .08f * strike else 0f)),
         snareShellGain = snareShellGain?.times(1f - .15f * v.texture),
         snareWireGain = snareWireGain?.times(1f + .17f * v.texture),
         // Only a small density correction. Preserve the relative level of ghost notes.

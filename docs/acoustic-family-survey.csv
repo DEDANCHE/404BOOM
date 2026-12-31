@@ -1,0 +1,34 @@
+bank,voice,count,T90_ms,E10_pct,centroid_50ms_hz
+AfroLATIN,grain,24,92,3,7200
+AfroLATIN,hat,13,22,72,621
+AfroLATIN,skin,24,70,27,422
+AfroLATIN,wood,24,27,61,1841
+Afrobeat,grain,22,46,3,7412
+Afrobeat,hat,22,46,38,7040
+Afrobeat,kick,24,64,14,95
+Afrobeat,ride,9,108,15,7228
+Afrobeat,skin,24,80,22,356
+Afrobeat,snare,24,37,48,1524
+Afrobeat,tom,15,93,25,175
+Afrobeat,wood,24,22,65,2308
+Twerk,hat,24,76,64,8718
+Twerk,kick,24,174,6,139
+Twerk,snare,24,49,31,3784
+BOOM BAP,grain,24,95,1,6030
+BOOM BAP,hat,24,42,32,6239
+BOOM BAP,kick,24,92,9,105
+BOOM BAP,open,24,183,10,7065
+BOOM BAP,ride,24,202,18,5555
+BOOM BAP,skin,6,36,41,422
+BOOM BAP,snare,24,53,20,1194
+BOOM BAP,tom,24,144,16,254
+BOOM BAP,wood,24,31,47,1798
+Brazilian Phonk,grain,16,49,7,8876
+Brazilian Phonk,hat,24,36,35,7692
+Brazilian Phonk,kick,24,141,6,114
+Brazilian Phonk,open,24,233,5,6232
+Brazilian Phonk,ride,24,318,4,8699
+Brazilian Phonk,skin,24,43,43,466
+Brazilian Phonk,snare,24,38,30,2886
+Brazilian Phonk,tom,24,135,7,266
+Brazilian Phonk,wood,24,27,45,2172

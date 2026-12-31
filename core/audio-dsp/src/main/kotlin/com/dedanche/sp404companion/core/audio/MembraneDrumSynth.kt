@@ -201,7 +201,8 @@ object MembraneDrumSynth {
         val parts = if (SynthesisRenderProfile.current.expressive) g.acousticParts() else null
         val musicalRoot = 24 + Math.floorMod(rootNote, 12)
         val scalePool = List(24) { musicalRoot + (it / scale.intervals.size) * 12 + scale.intervals[it % scale.intervals.size] }
-        val pads = blueprint.slots.mapIndexed { idx, slot ->
+        val pads = ArrayList<KitPad>(blueprint.slots.size)
+        blueprint.slots.forEachIndexed { idx, slot ->
             checked()
             val jitter = if (idx > 0 && random.nextFloat() < 0.35f) 1 else 0
             val midi = scalePool[(slot.scaleDegree + jitter).coerceIn(0, scalePool.lastIndex)]
@@ -213,7 +214,8 @@ object MembraneDrumSynth {
                 instrument.acousticStrike(idx, alt?.source ?: instrument.acousticSource(slot.label))
             val renderedMidi = (69.0 + 12.0 * log2(patch.fundamentalHz / 440.0)).roundToInt()
             val name = "${alt?.name ?: slot.label} ${Sub808Synth.noteName(renderedMidi)}"
-            KitPad(padIndex = idx, name = name, pcm = ShortArray(0), membranePatch = patch)
+            val candidate = KitPad(padIndex = idx, name = name, pcm = ShortArray(0), membranePatch = patch)
+            pads.add(if (parts != null) candidate.separateStrike(pads) else candidate)
         }
         val render: (Int, KitPad) -> KitPad = { _, pad ->
             checked()
