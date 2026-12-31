@@ -126,8 +126,14 @@ internal object MalletCalibration {
             malletHardness = p.malletHardness + contact,
             strikePosition = p.strikePosition + gesture.texture * (if (muted) .006f else .018f),
             toneHz = p.toneHz * (1f + contact * 1.25f),
-            woodDamping = p.woodDamping - contact * .55f,
-            resonatorMix = p.resonatorMix + v.body + (if (muted) 0f else .024f * gesture.length),
+            woodDamping = p.woodDamping - contact * .55f + when {
+                muted -> 0f
+                curve == marimba -> .018f
+                curve == kalimba -> .026f
+                else -> 0f
+            },
+            resonatorMix = p.resonatorMix + v.body + (if (muted) 0f else .024f * gesture.length) +
+                (if (curve == marimba) .018f else 0f),
             buzzAmount = when {
                 muted -> p.buzzAmount * .65f
                 mbira -> p.buzzAmount * 1.07f

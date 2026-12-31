@@ -72,7 +72,8 @@ internal fun FmDrumPatch.calibrateFm(genre: FmDrumGenre, slot: Int): FmDrumPatch
         noiseDecayMs <= 0f -> 0f // inherited carrier time
         voice == DrumVoice.SNARE -> minOf(noiseDecayMs * length * (1f + .14f * v.texture),
             body * if (ghost) .84f else 1.14f)
-        voice == DrumVoice.KICK -> minOf(noiseDecayMs * (1f - .17f * strike), body * .50f)
+        voice == DrumVoice.KICK -> minOf(noiseDecayMs * (1f - .17f * strike), body * .46f)
+        voice == DrumVoice.TOM && !ring -> minOf(noiseDecayMs * length * (1f + .10f * v.texture), body * .67f)
         else -> noiseDecayMs * length * (1f + .10f * v.texture)
     }
     return copy(
@@ -102,7 +103,9 @@ internal fun FmDrumPatch.calibrateFm(genre: FmDrumGenre, slot: Int): FmDrumPatch
         },
         op4DecayMs = op4DecayMs * (1f + .16f * v.texture),
         mod1Index = mod1Index * (1f + (if (metal && !ring) .095f else .13f) * air),
-        mod2Index = mod2Index * (1f + .18f * v.texture +
+        // Avoid stacking a hard strike, bright upper operator and long metal tail.
+        mod2Index = mod2Index * (if (metal && !ring && genre != FmDrumGenre.GABBER_DIST_FM)
+            1f - .065f * (strike + air).coerceIn(0f, 1f) else 1f) * (1f + .18f * v.texture +
             (if (voice == DrumVoice.TOM && !ring) .08f * strike else 0f)),
         snareShellGain = snareShellGain?.times(1f - .15f * v.texture),
         snareWireGain = snareWireGain?.times(1f + .17f * v.texture),

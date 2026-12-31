@@ -146,6 +146,7 @@ fun AsciiRotaryKnobPanel(
                             padIndex = idx,
                             spec = spec,
                             modelNorm = norm,
+                            mutationLocked = spec.id in state.mutationLocks[state.activeUndoKey].orEmpty(),
                             resetValue = SynthKnobBank.readNormalized(original ?: pad, spec),
                             modelFormatted = formatted,
                             knobSize = knobSize,
@@ -184,6 +185,7 @@ private fun TrRotaryKnobCell(
     padIndex: Int,
     spec: SynthKnobSpec,
     modelNorm: Float,
+    mutationLocked: Boolean,
     resetValue: Float,
     modelFormatted: String,
     knobSize: Dp,
@@ -264,10 +266,13 @@ private fun TrRotaryKnobCell(
             abs((if (isDragging) dragNorm else if (pendingNorm.isNaN()) modelNorm else pendingNorm) - resetNorm) > .001f
         }
     }
-    val details by remember(spec.label, referenceText) {
-        derivedStateOf {
-            if (changed) "${spec.label} · $displayText · RESET $referenceText" else "${spec.label} · $displayText"
-        }
+    val pitch = SynthKnobBank.pitchNote(if (isDragging) dragNorm else if (pendingNorm.isNaN()) modelNorm else pendingNorm, spec)
+    val caption = (if (mutationLocked) "L " else "") + (pitch ?: spec.label)
+    val details = buildString {
+        append("${spec.label} · $displayText")
+        if (pitch != null) append(" Hz · $pitch")
+        if (mutationLocked) append(" · MUTATION LOCKED")
+        if (changed) append(" · RESET $referenceText")
     }
 
     Column(
@@ -417,7 +422,11 @@ private fun TrRotaryKnobCell(
 
         DesktopTooltip(text = details) {
             Text(
-                text = if (!isDesktopPlatform && isDragging && changed) "↺ $referenceText" else spec.label,
+                text = when {
+                    changed && (isDragging || keyboardFocus) -> "↺ $referenceText"
+                    changed -> "• $caption"
+                    else -> caption
+                },
                 color = if (enabled) labelColor else labelColor.copy(alpha = 0.42f),
                 fontFamily = FontFamily.SansSerif,
                 fontWeight = FontWeight.Bold,

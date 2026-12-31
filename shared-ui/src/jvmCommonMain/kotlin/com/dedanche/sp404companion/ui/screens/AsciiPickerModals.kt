@@ -1,5 +1,7 @@
 package com.dedanche.sp404companion.ui.screens
 
+import com.dedanche.sp404companion.ui.viewmodel.DirectRouting
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -879,7 +881,14 @@ fun AsciiExportBankModal(
                 exportState.activePads.any { it.collectorRecovery != null || it.collectorMemoryDeferred }
             val canExportNow = padCount > 0 && !hasProtectedCollectorPads &&
                 ((!localSd && state.exportUsb404Banks) || state.exportWavFormats.isNotEmpty()) && !state.isExporting
-            var armedUsbBank by remember { mutableStateOf<Char?>(null) }
+            var directSlots by remember { mutableStateOf<DirectRouting?>(null) }
+            var armedUsbBank by remember(directSlots, state.exportTarget, state.targetProject) { mutableStateOf<Char?>(null) }
+            if (state.exportUsb404Banks && state.exportTarget == UsbExportTarget.DIRECT_BANK) {
+                UsbPadSelection(exportState, null, directSlots) {
+                    directSlots = it
+                    armedUsbBank = null
+                }
+            }
             LaunchedEffect(armedUsbBank) {
                 if (armedUsbBank != null) {
                     kotlinx.coroutines.delay(3000L)
@@ -895,12 +904,15 @@ fun AsciiExportBankModal(
                     if (recordBank) viewModel.recordLastExportBank(bank)
                     onDismiss()
                     val doWav = hasWavSelection
-                    viewModel.requestKitExport(bank, exportUsb = doUsb, exportFile = doWav) { device ->
+                    viewModel.requestKitExport(bank, exportUsb = doUsb, exportFile = doWav, directSlots = directSlots) { device ->
                         onRequestUsbPermission(device, bank)
                     }
                 }
             }
 
+            val boundBank = directSlots?.scannedBank?.takeIf {
+                state.exportUsb404Banks && state.exportTarget == UsbExportTarget.DIRECT_BANK
+            }
             val banks = SP404_BANKS
             banks.chunked(5).forEachIndexed { rIdx, rowBanks ->
                 Row(
@@ -911,8 +923,9 @@ fun AsciiExportBankModal(
                         val bIdx = rIdx * 5 + cIdx
                         val isLastBank = state.lastExportBank == bank
                         val isArmed = armedUsbBank == bank
+                        val bankEnabled = canExportNow && (boundBank == null || bank == boundBank)
                         val bankColor = when {
-                            !canExportNow -> dim
+                            !bankEnabled -> dim
                             isArmed || isLastBank -> accent
                             isPrism -> prismColors[bIdx % prismColors.size]
                             else -> fg
@@ -923,7 +936,7 @@ fun AsciiExportBankModal(
                                 .heightIn(min = 44.dp)
                                 .background(if (isArmed) accent else Color.Transparent)
                                 .border(if ((isLastBank || isArmed) && canExportNow) 2.dp else 1.dp, bankColor)
-                                .clickable(enabled = canExportNow) {
+                                .clickable(enabled = bankEnabled) {
                                     if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     triggerBankExport(bank, exportTab != 20)
                                 },
@@ -984,7 +997,7 @@ fun AsciiExportBankModal(
                 }
             }
 
-            val defaultTargetBank = if (exportTab == 20) {
+            val defaultTargetBank = boundBank ?: if (exportTab == 20) {
                 ('A' + state.activeCollectorBankIndex.coerceIn(0, 9))
             } else {
                 state.lastExportBank ?: 'A'

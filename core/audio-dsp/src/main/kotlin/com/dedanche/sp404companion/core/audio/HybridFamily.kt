@@ -36,6 +36,45 @@ fun shareHybridReference(a: HybridDrumGenre, b: HybridDrumGenre): Boolean {
     return left.referenceFor(1) == right.referenceFor(1) && left.referenceFor(2) == right.referenceFor(2)
 }
 
+// Medians from docs/genre-contact.csv. Rows use the same voice order as
+// referenceTouch, with crash separated from ride. Zero means no measured group.
+private class ContactProfile(val duration: FloatArray, val front: FloatArray)
+private val contactProfiles = mapOf(
+    StrikeReference.BOOM to ContactProfile(
+        floatArrayOf(102.91f, 60.06f, 58.54f, 236.0f, 151.93f, 0f, 192.96f, 372.94f),
+        floatArrayOf(22.93f, 42.02f, 51.39f, 12.93f, 18.56f, 0f, 31.32f, 4.79f)),
+    StrikeReference.TRAP to ContactProfile(
+        floatArrayOf(87.83f, 55.31f, 41.63f, 237.37f, 151.95f, 0f, 217.53f, 508.63f),
+        floatArrayOf(25.36f, 48.25f, 57.07f, 13.75f, 24.52f, 0f, 17.2f, 4.91f)),
+    StrikeReference.BRAZIL to ContactProfile(
+        floatArrayOf(179.69f, 66.47f, 0f, 195.27f, 118.61f, 0f, 322.13f, 584.42f),
+        floatArrayOf(12.71f, 32.57f, 0f, 10.88f, 22.39f, 0f, 11.83f, 2.47f)),
+    StrikeReference.MEMPHIS to ContactProfile(
+        floatArrayOf(74.59f, 52.71f, 48.31f, 255.45f, 116.3f, 0f, 300.27f, 465.58f),
+        floatArrayOf(29.49f, 43.03f, 49.04f, 12.06f, 27.82f, 0f, 27.57f, 3.8f)),
+    StrikeReference.HIPHOP to ContactProfile(
+        floatArrayOf(57.99f, 50.45f, 23.89f, 191.78f, 131.5f, 0f, 267.12f, 431.6f),
+        floatArrayOf(59.18f, 53.51f, 83.94f, 16.39f, 44.44f, 0f, 24.42f, 4.04f)),
+    StrikeReference.REGGAETON to ContactProfile(
+        floatArrayOf(70.95f, 60.74f, 0f, 120.66f, 0f, 0f, 145.1f, 371.45f),
+        floatArrayOf(30.86f, 38.94f, 0f, 29.0f, 0f, 0f, 46.8f, 21.25f)),
+    StrikeReference.AFRO to ContactProfile(
+        floatArrayOf(69.76f, 47.15f, 37.6f, 258.98f, 122.85f, 0f, 0f, 0f),
+        floatArrayOf(46.0f, 57.31f, 68.33f, 11.28f, 33.91f, 0f, 0f, 0f))
+)
+// Source names are imperfect labels. Shrink sparse results toward the existing family.
+private class StrikeWindow(val n: Int, val ms: Float, val front: Float, val high: Float)
+private val styleWindows = mapOf(
+    HybridVoicing.JAZZ to arrayOf<StrikeWindow?>(StrikeWindow(31, 64.54f, 46.66f, 0.0f), StrikeWindow(22, 73.21f, 56.45f, 5.09f), null, null, StrikeWindow(11, 230.75f, 17.57f, 0.39f), null, StrikeWindow(7, 161.97f, 49.44f, 93.17f)),
+    HybridVoicing.UKG to arrayOf<StrikeWindow?>(StrikeWindow(5, 98.0f, 17.41f, 0.01f), null, null, null, null, null, null),
+    HybridVoicing.EBM to arrayOf<StrikeWindow?>(StrikeWindow(8, 146.45f, 21.16f, 0.29f), null, null, null, null, null, null),
+    HybridVoicing.JUNGLE to arrayOf<StrikeWindow?>(StrikeWindow(8, 119.16f, 25.11f, 0.1f), StrikeWindow(10, 54.1f, 49.61f, 17.02f), null, null, null, StrikeWindow(3, 80.14f, 18.08f, 9.01f), null),
+    HybridVoicing.DUB to arrayOf<StrikeWindow?>(StrikeWindow(60, 86.22f, 18.8f, 0.04f), StrikeWindow(58, 52.24f, 52.85f, 7.47f), null, null, StrikeWindow(31, 115.17f, 20.33f, 0.12f), StrikeWindow(8, 70.77f, 24.83f, 9.99f), StrikeWindow(3, 276.24f, 10.29f, 90.08f)),
+    HybridVoicing.DETROIT to arrayOf<StrikeWindow?>(StrikeWindow(28, 73.21f, 30.75f, 0.0f), StrikeWindow(28, 24.6f, 79.76f, 47.5f), null, null, null, StrikeWindow(13, 43.92f, 42.2f, 28.28f), null),
+)
+private val contactTime = floatArrayOf(86f, 56f, 48f, 204f, 138f, 55f, 207f, 394f)
+private val contactFront = floatArrayOf(25f, 44f, 59f, 15f, 22f, 0f, 27f, 6f)
+
 internal fun HybridVoicing.referenceTouch(p: HybridDrumPatch, slot: Int, vary: Boolean): HybridDrumPatch {
     val index = when (p.voice) {
         DrumVoice.KICK -> 0
@@ -93,7 +132,22 @@ internal fun HybridVoicing.referenceTouch(p: HybridDrumPatch, slot: Int, vary: B
         else -> 1f
     }
     val wireShift = ((wireSlope - 1f) * .045f).coerceIn(0f, .05f)
-    val excitation = front * (1f + contactSpread * contact)
+    val column = if (index == 6 && p.stroke == 3) 7 else index
+    val profile = if (drive >= 2.0 || this == HybridVoicing.DUST) null else contactProfiles[ref]
+    val window = styleWindows[this]?.getOrNull(column)
+    val weight = if (window == null || drive >= 2.0) 0f else window.n / (window.n + 24f)
+    val familyTime = profile?.duration?.get(column) ?: 0f
+    val baseTime = if (familyTime > 0f) familyTime else contactTime[column]
+    val observed = if (window == null) familyTime else baseTime + weight * (window.ms - baseTime)
+    val timeBias = if (observed > 0f)
+        ((observed / contactTime[column] - 1f) * .10f).coerceIn(-.055f, if (shortBody) .025f else .06f)
+        else 0f
+    val familyFront = if (familyTime > 0f && profile != null) profile.front[column] else contactFront[column]
+    val measuredFront = familyFront + weight * ((window?.front ?: familyFront) - familyFront)
+    val frontBias = ((measuredFront - contactFront[column]) * .002f).coerceIn(-.045f, .045f)
+    val wireTint = if (index == 1 && window != null)
+        1f + weight * ((window.high - 14f) * .002f).coerceIn(-.04f, .04f) else 1f
+    val excitation = front * (1f + contactSpread * contact + frontBias)
     // Only nudge the noise band, never force the oscillator to a spectral peak.
     val band = when (index) {
         2 -> when (ref) {
@@ -126,8 +180,8 @@ internal fun HybridVoicing.referenceTouch(p: HybridDrumPatch, slot: Int, vary: B
         else (1f - .012f * dense) / (1f + .24f * p.attackMix * (excitation - 1f).coerceAtLeast(0f))
     return p.copy(
         level = p.level * trim,
-        decayMs = p.decayMs * time * (1f - .04f * damping),
-        toneHz = p.toneHz * tone * resonance * (1f + .025f * contact) *
+        decayMs = p.decayMs * time * (1f - .04f * damping + timeBias),
+        toneHz = p.toneHz * tone * resonance * wireTint * (1f + .025f * contact) *
             when {
                 index == 1 && ref == StrikeReference.BOOM -> .96f
                 index == 2 && ref == StrikeReference.TRAP -> 1.035f
@@ -273,6 +327,8 @@ internal class HybridFamily(shellSeed: Int, private val plateSeed: Int, bpm: Int
         // between tertiles to one bounded variation, not a second decay multiplier.
         val profile = strikeFamilies[p.voice]
         val position = (.68f * damping + .32f * (p.density - .5f)).coerceIn(-.5f, .5f)
+        // Share shell damping but keep tom contact shorter than the pitched body.
+        // T90 is an energy percentile, not an exponential time constant.
         val varied = p.decayMs * (1f + position * (profile?.spread ?: .10f))
         // BOOMBAP first-channel energy remaining after 120 ms: BD 1.05%,
         // SD .45%, CH .03%. Soften the upper range only, leaving long metal intact.
@@ -287,6 +343,7 @@ internal class HybridFamily(shellSeed: Int, private val plateSeed: Int, bpm: Int
             p.voice == DrumVoice.SNARE -> if (style == HybridVoicing.BOOM) .865f else .92f
             p.voice == DrumVoice.KICK -> if (style == HybridVoicing.BOOM) .846f else .90f
             p.voice == DrumVoice.CLOSED_HAT && p.stroke == 2 -> .84f
+            p.voice == DrumVoice.TOM -> .89f + .035f * shell
             metal -> 1f + .06f * alloy
             else -> 1f
         }
@@ -302,7 +359,11 @@ internal class HybridFamily(shellSeed: Int, private val plateSeed: Int, bpm: Int
             attackMix = p.attackMix * contact * (1f + pressure - position * (profile?.frontContrast ?: 0f)),
             modalQ = if (style == HybridVoicing.BOOM) p.modalQ else p.modalQ * (1f + color * .13f),
             combMix = p.combMix * (1f + color * .12f) * if (metal && p.stroke != 1) .92f else 1f,
-            fmDecayMs = if (skin) p.fmDecayMs * .91f else p.fmDecayMs,
+            fmDecayMs = when {
+                p.voice == DrumVoice.TOM -> p.fmDecayMs * .81f
+                skin -> p.fmDecayMs * .91f
+                else -> p.fmDecayMs
+            },
             decayMs = decay, noiseDecayRatio = p.noiseDecayRatio * wire,
             microDelayMs = if (p.voice == DrumVoice.CLAP) p.microDelayMs * (1f + .25f * shell) else p.microDelayMs
         ).validated()

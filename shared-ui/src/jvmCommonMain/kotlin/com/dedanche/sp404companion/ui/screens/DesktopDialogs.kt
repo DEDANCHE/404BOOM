@@ -1,5 +1,7 @@
 package com.dedanche.sp404companion.ui.screens
 
+import com.dedanche.sp404companion.ui.viewmodel.DirectRouting
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -116,6 +118,7 @@ internal fun DesktopKitExport(
             else state.lastExportBank ?: 'A')
     }
     val queued = state.batchQueue.containsKey(bank)
+    var directSlots by remember { mutableStateOf<DirectRouting?>(null) }
     Column(
         Modifier.fillMaxSize().background(tr.window).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -164,6 +167,17 @@ internal fun DesktopKitExport(
                     }
                 }
             }
+            if (direct && state.exportTarget == UsbExportTarget.DIRECT_BANK) {
+                UsbPadSelection(exportState, bank, directSlots) { directSlots = it }
+                val snapshot = state.hardwareInspectResults
+                val caption = if (bank == state.hardwareInspectBank && snapshot.size == 16) {
+                    val occupied = snapshot.mapIndexedNotNull { i, pad -> if (pad.isEmpty) null else i + 1 }
+                    if (occupied.isEmpty()) "Last scan • all empty" else "Last scan • used " + occupied.joinToString(", ")
+                } else "Read pad occupancy"
+                DialogChoice("Scan $bank  ·  $caption", Modifier.fillMaxWidth(), enabled = !state.isExporting) {
+                    viewModel.scanHardwareBank(bank) { /* Windows uses COM access directly. */ }
+                }
+            }
             Text(if (direct && state.exportTarget == UsbExportTarget.DIRECT_BANK)
                 "Project ${state.targetProject} · 48 kHz · empty destination pads only. Close other sampler apps."
                 else if (direct) "Send WAV files to the sampler SD card via USB."
@@ -197,10 +211,12 @@ internal fun DesktopKitExport(
             DialogChoice("Cancel", Modifier.weight(1f), onClick = onDismiss)
             DialogChoice(if (direct) "Send USB · ${state.exportTarget.label} · $bank"
                 else "Export bank $bank  ·  " + if (state.exportAsZip) "ZIP" else "WAV folder",
-                Modifier.weight(2f), enabled = ready && pads > 0, primary = true) {
+                Modifier.weight(2f), enabled = ready && pads > 0 &&
+                    (!direct || state.exportTarget != UsbExportTarget.DIRECT_BANK ||
+                        directSlots?.scannedBank?.let { it == bank } != false), primary = true) {
                 if (exportTab != 20) viewModel.recordLastExportBank(bank)
                 onDismiss()
-                viewModel.requestKitExport(bank, exportUsb = direct, exportFile = !direct) {
+                viewModel.requestKitExport(bank, exportUsb = direct, exportFile = !direct, directSlots = directSlots) {
                     viewModel.finishKitUsbPermission(bank, null)
                     viewModel.notifyUsbPermissionDenied("USB PORT CHANGED • RECONNECT ONE SP-404MKII")
                 }

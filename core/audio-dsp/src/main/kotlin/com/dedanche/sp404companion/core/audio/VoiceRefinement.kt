@@ -41,6 +41,9 @@ class VoiceRefinement(
     private val pedalDelay = if (SynthesisRenderProfile.current.expressive)
         .0048 + .0024 * ((seed ushr 8) and 255) / 255.0 else .006
     private val collisionProbability = 220.0 / sampleRate
+    private val grainTau = (decay * .65).coerceAtLeast(.018)
+    private val strokeTau = (decay * if (articulation == VoiceArticulation.FORWARD) .16 else .48).coerceAtLeast(.006)
+    private val tailTau = (decay * .55).coerceAtLeast(.015)
     private val collisionStep = exp(-1.0 / (sampleRate * .0018))
     private var collision = 0.0
     private var low = 0.0
@@ -63,7 +66,7 @@ class VoiceRefinement(
         val bright = brightLp
         var signal = input
         if (voice == DrumVoice.SHAKER) {
-            val grainGate = exp(-t / (decay * 0.65).coerceAtLeast(0.018))
+            val grainGate = if (t >= 9.211 * grainTau) 0.0 else exp(-t / grainTau)
             if (grainGate > 1e-4 && rng.nextUnitDouble() < collisionProbability * (0.25 + 0.75 * grainGate)) {
                 collision += rng.nextDouble(.3, 1.0) * grainGate
             }
@@ -96,10 +99,9 @@ class VoiceRefinement(
                 signal * .82 + (sin(2 * PI * 3100 * t) + .42 * sin(2 * PI * 4813 * t)) * bellEnv
             }
             VoiceArticulation.FORWARD, VoiceArticulation.BACKWARD -> {
-                val peak = if (articulation == VoiceArticulation.FORWARD) .16 else .48
-                val u = t / (decay * peak).coerceAtLeast(.006)
+                val u = t / strokeTau
                 val stroke = if (u > 0.0) u.pow(0.85) * exp(0.85 * (1.0 - u)) else 0.0
-                val tailGate = exp(-t / (decay * 0.55).coerceAtLeast(0.015))
+                val tailGate = exp(-t / tailTau)
                 val strokeEnv = 0.35 * tailGate + 0.65 * stroke
                 (signal * .82 + bright * collision.coerceAtMost(1.0) * .16 * tailGate) * strokeEnv
             }

@@ -198,7 +198,9 @@ object Sub808KitGenerator {
                 drive = slideDrive,
                 accent = slideAccent,
                 punchSemi = retainedKnock,
-                glideMs = random.nextDouble(slideMinMs, slideMaxMs).toFloat(),
+                // Smooth octave jumps without extending small portamentos.
+                glideMs = maxOf(random.nextDouble(slideMinMs, slideMaxMs).toFloat(),
+                    (kotlin.math.abs(toN - fromN) * 3.5f).coerceAtMost(slideMaxMs.toFloat())),
                 glideCurve = curve,
                 glideFromNote = fromN
             )

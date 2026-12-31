@@ -99,6 +99,7 @@ fun AsciiGeneratorTweakPanel(
     dim: Color,
     accent: Color
 ) {
+                    val openMutation = mutationPicker(state, viewModel)
                     var showPerformance by remember(state.activeTab) { mutableStateOf(false) }
                     if (showPerformance) PerformanceDialog(viewModel, state, fg, bg, accent, dim) { showPerformance = false }
                     val audioPerformance by viewModel.previewPerformance.collectAsState()
@@ -160,7 +161,7 @@ fun AsciiGeneratorTweakPanel(
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.redoSelectedPadEdit()
                         },
-                        onCycleMutationTarget = { viewModel.cycleMutationTarget() },
+                        onCycleMutationTarget = { openMutation() },
                         onCycleMutateIntensity = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleMutateIntensity()

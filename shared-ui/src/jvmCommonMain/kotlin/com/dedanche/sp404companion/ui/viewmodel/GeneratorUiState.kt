@@ -351,6 +351,7 @@ data class GeneratorUiState(
     val hardwareBus1FxOn: Boolean = true,
     val hardwareBus2FxOn: Boolean = true,
     val hardwareBankVolume: Int = 100,
+    val usbJournal: List<String> = emptyList(),
     val hardwareInspectBank: Char = 'A',
     val hardwareInspectResults: List<Sp404UsbProtocol.ParsedPadBlockMetadata> = emptyList(),
     // Sample Import & Auto-Chop State
@@ -373,8 +374,10 @@ data class GeneratorUiState(
     val bankSnapshotTabsB: Set<Int> = emptySet(),
     val bankSnapshotActiveB: Set<Int> = emptySet(),
     val mutateIntensity: MutateIntensity = MutateIntensity.SUBTLE,
+    val mutationPercent: Int? = null,
     val mutationMode: MutationTarget = MutationTarget.ALL,
     val mutationHistoryKey: PadUndoKey? = null,
+    val mutationLocks: Map<PadUndoKey, Set<String>> = emptyMap(),
     val lastMidiCcReadout: String? = null,
     // In-memory last dropped slot index per collector bank
     val lastDroppedCollectorSlots: Map<Int, Int> = emptyMap(),

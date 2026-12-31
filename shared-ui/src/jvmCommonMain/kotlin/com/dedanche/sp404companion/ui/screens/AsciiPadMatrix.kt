@@ -539,7 +539,13 @@ fun AsciiPadFace(
     val padShape = RoundedCornerShape(if (tr != null) 6.dp else if (isDesktopPlatform) 10.dp else 7.dp)
     Box(
         modifier
-            .semantics { contentDescription = "Pad $number, $label" + if (selected) ", locked" else "" }
+            .semantics { contentDescription = buildString {
+                    append("Pad $number, $label")
+                    if (empty) append(", empty")
+                    if (selected) append(", locked")
+                    if (editing) append(", editing")
+                    if (lit) append(", playing")
+                } }
             .clip(padShape)
             .background(background)
             .border(if (lit || selected || editing) 2.dp else 1.dp, border, padShape)
@@ -562,8 +568,10 @@ fun AsciiPadFace(
                     val stride = size.width * .84f / silhouette.size
                     for (i in silhouette.indices) {
                         val x = size.width * .08f + (i + .5f) * stride
-                        val half = silhouette[i] * size.height * .105f
-                        if (half > .2f) drawLine(ink, Offset(x, mid - half), Offset(x, mid + half), stride * .78f)
+                        val amplitude = silhouette[i]
+                        val half = kotlin.math.sqrt(amplitude) * size.height * .105f
+                        val barInk = if (amplitude >= .999f && !lit) Color(0xFFFF7043) else ink
+                        if (half > .2f) drawLine(barInk, Offset(x, mid - half), Offset(x, mid + half), stride * .78f)
                     }
                 }
                 if (!empty && velocity > 0) {

@@ -1032,6 +1032,15 @@ object SynthKnobBank {
     fun readNormalized(pad: KitPad, spec: SynthKnobSpec): Float = toNormalized(readRaw(pad, spec.id), spec)
 
     /** Compact value formatted specifically to sit cleanly inside the circular rotary gauge. */
+    /** Return a note only for an oscillator pitch, never a filter frequency. */
+    fun pitchNote(normalized: Float, spec: SynthKnobSpec): String? {
+        if (spec.id != "pitch" || spec.unit != "Hz" || !normalized.isFinite()) return null
+        val hz = fromNormalized(normalized.coerceIn(0f, 1f), spec)
+        if (!hz.isFinite() || hz <= 0f) return null
+        val midi = (69.0 + 12.0 * kotlin.math.log2(hz / 440.0)).roundToInt()
+        return if (midi in 0..127) Sub808Synth.noteName(midi) else null
+    }
+
     fun formatValue(pad: KitPad, spec: SynthKnobSpec): String =
         formatRaw(readRaw(pad, spec.id), spec)
 

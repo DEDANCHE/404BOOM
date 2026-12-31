@@ -9,6 +9,18 @@ import java.nio.ByteOrder
 import java.security.MessageDigest
 
 object Sp404UsbProtocol {
+    /** Both transports must verify staged bytes before publishing the pad. */
+    suspend fun verifyStagedPad(
+        label: String, size: Long?, header: ByteArray, pcm: ByteArray,
+        matches: suspend (ByteArray, ByteArray) -> Boolean
+    ) {
+        val expected = header.size.toLong() + pcm.size
+        check(size == expected && header.size == SMP_HEADER_LEN && pcm.isNotEmpty()) {
+            "Flash size mismatch on $label (got $size, expected $expected)"
+        }
+        check(matches(header, pcm)) { "Flash verification failed on $label before publication" }
+    }
+
     const val VENDOR_ID = 0x0582
     const val PRODUCT_ID = 0x02E7
     const val AUDIO_MIDI_PRODUCT_ID = 0x0281

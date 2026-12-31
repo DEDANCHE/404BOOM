@@ -111,6 +111,8 @@ fun RandomPadGeneratorViewModel.selectHardwareInspectBankImpl(bankChar: Char) {
 }
 
 fun RandomPadGeneratorViewModel.scanHardwareBankImpl(bankChar: Char, authorizedDevice: UsbSamplerDevice? = null, onNeedUsbPermission: (UsbSamplerDevice) -> Unit) {
+    if (bankChar !in 'A'..'J' || _state.value.isExporting) return
+    _state.update { it.copy(hardwareInspectResults = emptyList()) }
     val device = authorizedDevice ?: exporter.findSp404SamplerDevice()
     if (device == null) {
         _state.update { it.copy(usbConnected = false, statusMessage = "ERR: SP-404MKII NOT FOUND ON USB") }
@@ -139,6 +141,8 @@ fun RandomPadGeneratorViewModel.scanHardwareBankImpl(bankChar: Char, authorizedD
             _state.update { st ->
                 res.fold(
                     onSuccess = { list ->
+                        if (st.targetProject != proj || st.hardwareInspectBank != bankChar || list.size != 16)
+                            return@update st.copy(hardwareInspectResults = emptyList(), statusMessage = "BANK CHANGED OR INCOMPLETE • RESCAN")
                         val populated = list.count { !it.isEmpty }
                         st.copy(
                             hardwareInspectBank = bankChar,

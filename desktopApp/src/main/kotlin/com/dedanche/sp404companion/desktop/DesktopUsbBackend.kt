@@ -178,8 +178,9 @@ class JvmSp404UsbBackend(
         mode: UsbExportTarget, busFxMode: BusFxRoutingMode, is808Kit: Boolean,
         suggestedBpm: Int, genreTag: String,
         exportStereo: Boolean,
+        padsOnly: Boolean,
         onSdBankVerified: (Char, String) -> Unit, onProgress: (Int, Int, String) -> Unit
-    ): Result<Unit> = transfer.exportBank(device, projectNum1Based, targetBank, pads, mode, busFxMode, is808Kit, suggestedBpm, genreTag, exportStereo, onSdBankVerified, onProgress)
+    ): Result<Unit> = transfer.exportBank(device, projectNum1Based, targetBank, pads, mode, busFxMode, is808Kit, suggestedBpm, genreTag, exportStereo, padsOnly, onSdBankVerified, onProgress)
 
     override fun exportBatchLocalZip(
         outputStream: OutputStream, projectNum1Based: Int, entries: List<BatchBankEntry>,

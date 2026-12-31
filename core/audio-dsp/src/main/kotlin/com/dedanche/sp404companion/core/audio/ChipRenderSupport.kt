@@ -37,7 +37,13 @@ fun chipTriangle4Bit(phase: Double, phaseInc: Double, table: DoubleArray): Doubl
     if (width < 1e-6) return table[pos.toInt() and 31]
     var left = pos - width * 0.5
     val right = pos + width * 0.5
-    if (floor(left) == floor(right)) return table[floor(left).toInt() and 31]
+    val first = floor(left).toInt()
+    if (right <= first + 1.0) return table[first and 31]
+    // The usual low-register case spans only one DAC transition.
+    if (right <= first + 2.0) {
+        val edge = first + 1.0
+        return (table[first and 31] * (edge - left) + table[(first + 1) and 31] * (right - edge)) / width
+    }
     var sum = 0.0
     while (left < right) {
         val index = floor(left).toInt()

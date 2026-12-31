@@ -105,6 +105,7 @@ interface Sp404UsbBackend {
         suggestedBpm: Int = 120,
         genreTag: String = "SP404KIT",
         exportStereo: Boolean = false,
+        padsOnly: Boolean = false,
         onSdBankVerified: (Char, String) -> Unit = { _, _ -> },
         onProgress: (Int, Int, String) -> Unit
     ): Result<Unit>

@@ -87,3 +87,85 @@ strikes without changing the note, mute group or random draw order.
 [strike-families.csv](strike-families.csv) summarizes 1,678 external one-shots from six local banks in G:\SAMPLES. The survey considered up to 220 per voice with duplicate filtering, using the first channel and a 3% peak onset threshold. For each of nine voices, strikes sorted by time to 90% cumulative energy were split into three nearly equal groups. Short, middle and long are relative to that voice. They do not identify materials or vintage machines.
 
 Rows give counts and medians for T90 in milliseconds, energy percentage in the first 20 ms, spectral power percentage above 4 kHz in a Hann-windowed first 50 ms, and peak level relative to initial RMS in dB (up to 50 ms). These statistics guide HYB decay and contact variation. They describe the source files, not measured synthesizer output.
+
+## Contact and sustained energy
+
+From six local G:/SAMPLES folders (BOOM BAP, HIP HOP, TRAP, Afrobeat,
+Reggaeton and Brazilian Phonk), the survey retained at most 24 WAV files
+per label and folder. Labels come from filename tokens, not manual listening.
+Loop, BPM, fill and roll names were excluded. First-channel duplicate audio
+was removed. The selection used 40 ms to 4 s sources, peak at least 0.01,
+and at least 30 ms remaining after the first 3% peak crossing.
+
+| Filename group | Count | T90 ms | First difference T90 ms | Initial 20 ms energy % |
+|---|---:|---:|---:|---:|
+| Closed / CH / CHH | 99 | 48.42 | 39.86 | 58.71 |
+| Open / OH / OHH | 123 | 203.99 | 204.83 | 14.69 |
+| Ride | 92 | 206.88 | 179.58 | 26.67 |
+| Crash | 118 | 393.59 | 387.89 | 5.57 |
+| Tom | 122 | 138.45 | 49.88 | 22.41 |
+| Kick | 144 | 96.00 | 49.88 | 24.82 |
+| Snare | 144 | 59.09 | 62.79 | 44.00 |
+
+Values are group medians. First differences emphasize fast changes and
+depend on sample rate. They are a proxy for brightness duration. The
+shorter relative duration on closed hats and rides motivates damping the
+upper three HYB plate modes, leaving the open hat unchanged and applying
+very little damping to crashes. Tom contact decays faster than the body.
+Coefficients are design choices. No rendered output or timing was measured.
+
+## Attack and body spectra
+
+[Contact bands](contact-bands.csv) summarizes 1,768 WAV observations in 12
+filename groups under G:/SAMPLES. These may overlap earlier surveys. Up to
+18 per group per top-level bank were used, excluding underscore folders,
+quarantaine, and names containing loop, BPM, fill or roll. First-channel
+duplicates were removed. Rates were at least 22.05 kHz. The read was capped
+at 384,001 frames. Files over four seconds in the read window were excluded.
+
+After aligning to 3% peak, windows cover 0-40 and 40-80 ms. Both must be
+present and the latter must contain at least 0.001% of the total energy.
+Percentages are independent medians of Hann-windowed FFT power within
+0-300 Hz, 300-3000 Hz and 3000-24000 Hz relative to full-spectrum power.
+They need not sum to 100. T90 measures cumulative energy in milliseconds.
+Filename groups may contain processed or mislabelled sounds. These are
+reference observations, not measurements of rendered kits.
+
+The conga group gains low-band share after impact, while bongo stays
+midrange-heavy. LAT shifts cavity balance accordingly. Tom energy is
+mostly low after impact, motivating shorter FM noise and faster upper ADD
+partial decay on non-tonal toms. The marimba and kalimba groups have few
+observations, so MLT only adjusts damping and resonator balance slightly.
+
+## Genre-specific contact
+
+[Genre contact](genre-contact.csv) contains 1,839 observations across seven
+local folders. The selection follows the contact and sustained energy survey
+above with up to 50 files per filename group per bank. Groups with fewer
+than eight observations were omitted. Earlier surveys may contain the same
+files. Counts refer to this table only. Difference T90 is measured on the
+first difference of the original-rate signal. No sample audio is bundled.
+
+HYB uses the existing reference-family mapping. For example, BOOM, JAZZ and
+SOUL share the Boom Bap reference. BAILE uses Brazilian Phonk and PHONK uses
+Memphis. The tables are proxies when a dedicated genre bank is missing.
+The extra decay correction is bounded between -5.5% and +6%, or +2.5% at
+most on kicks and snares. Attack variation is limited to 4.5 percentage
+points in either direction. Missing groups and driven or clocked styles
+receive no additional correction. These are tuning decisions, not measured
+changes to the synthesized audio.
+
+## Supplementary genre coverage
+
+[Supplementary measurements](genre-supplement.csv) covers 491 observations
+across 29 groups. Genre tokens came from local paths and instrument tokens
+from filenames. Up to 80 unique first-channel WAVs per group were retained,
+50 ms to 3 s long, excluding loop, BPM, fill and roll names. Medians use a
+3% peak onset, T90, first 20 ms energy and the proportion of FFT power above
+4 kHz in the first 40 ms with a Hann window. Counts overlap earlier surveys.
+
+HYB blends matching kick, snare, tom, clap and ride groups into existing
+references with weight n/(n+24). Generic hats and DnB are documented only.
+UKG and industrial kicks have only five and eight observations respectively.
+The names are provisional labels. Strongly driven profiles bypass this extra
+adjustment. The data describe sources, not rendered output.

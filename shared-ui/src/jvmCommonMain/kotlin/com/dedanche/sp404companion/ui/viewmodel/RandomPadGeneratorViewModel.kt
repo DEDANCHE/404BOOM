@@ -56,6 +56,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
+/** Source and destination slots are zero based. Automatic allocation is bank-specific. */
+data class DirectRouting(val destinations: Map<Int, Int>, val scannedBank: Char? = null, val project: Int)
+
 data class PendingKitFileExport(
     val state: GeneratorUiState,
     val bank: Char,
@@ -65,7 +68,8 @@ data class PendingKitFileExport(
     val usbExported: Boolean = false,
     val usbFailure: String? = null,
     val usbTempo: Int? = null,
-    val slicePlan: SampleSlicer.Plan? = null
+    val slicePlan: SampleSlicer.Plan? = null,
+    val directSlots: DirectRouting? = null
 ) {
     val usbNote: String get() = usbFailure?.let { " | USB: $it" }.orEmpty()
 }
@@ -1327,8 +1331,9 @@ class RandomPadGeneratorViewModel(
         bank: Char,
         exportUsb: Boolean,
         exportFile: Boolean,
+        directSlots: DirectRouting? = null,
         onNeedUsbPermission: (UsbSamplerDevice) -> Unit
-    ) = requestKitExportImpl(bank, exportUsb, exportFile, onNeedUsbPermission)
+    ) = requestKitExportImpl(bank, exportUsb, exportFile, directSlots, onNeedUsbPermission)
     fun finishKitUsbPermission(bank: Char, device: UsbSamplerDevice?) = finishKitUsbPermissionImpl(bank, device)
     fun writeUnzippedKitToFolder(folder: PlatformFolderDestination?) = writeUnzippedKitToFolderImpl(folder)
     fun writeBatchUnzippedToFolder(folder: PlatformFolderDestination?) = writeBatchUnzippedToFolderImpl(folder)
@@ -1420,7 +1425,7 @@ class RandomPadGeneratorViewModel(
         _state.update { cur ->
             val idx = banks.indexOf(cur.hardwareInspectBank).coerceAtLeast(0)
             val next = banks[(idx + 1) % banks.size]
-            cur.copy(hardwareInspectBank = next, statusMessage = "SD PULL BANK: [$next]")
+            cur.copy(hardwareInspectBank = next, hardwareInspectResults = emptyList(), statusMessage = "SD PULL BANK: [$next]")
         }
     }
     fun selectCollectorBank(bankIndex: Int) = selectCollectorBankImpl(bankIndex)
@@ -1502,6 +1507,7 @@ class RandomPadGeneratorViewModel(
                 dynamicsMode = if (it.isExporting) it.dynamicsMode else dynamicsMode,
                 masterColorMode = if (it.isExporting) it.masterColorMode else masterColorMode,
                 orientationMode = orientationMode,
+                hardwareInspectResults = if (!it.isExporting && targetProject != it.targetProject) emptyList() else it.hardwareInspectResults,
                 targetProject = if (it.isExporting) it.targetProject else targetProject.coerceIn(1, 16),
                 rootNote = if (it.isExporting) it.rootNote else clampedRoot,
                 selectedScale = if (it.isExporting) it.selectedScale else selectedScale,

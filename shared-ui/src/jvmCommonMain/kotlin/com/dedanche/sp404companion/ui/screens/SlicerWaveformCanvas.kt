@@ -97,7 +97,7 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
     var start by remember(s.zoom, s.focusRevision, s) {
         val middle = when {
             s.cursor >= 0 -> s.cursor
-            s.count > 0 -> (s.marks[s.selected] + s.marks[s.selected + 1]) / 2
+            s.count > 0 -> s.marks[s.selected] + (s.marks[s.selected + 1] - s.marks[s.selected]) / 2
             else -> 0
         }
         val anchor = s.zoomAnchor
@@ -215,7 +215,9 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                             else zoomAt(point.position.x, point.scrollDelta.y < 0f)
                             point.consume()
                         } else if (event.type == PointerEventType.Scroll && s.zoom > 1 && point.scrollDelta.x != 0f) {
-                            val delta = (point.scrollDelta.x * currentSpan.value / 8f).roundToInt()
+                            val delta = (point.scrollDelta.x * currentSpan.value / 8f).roundToInt().let {
+                                if (it != 0) it else if (point.scrollDelta.x > 0f) 1 else -1
+                            }
                             start = (currentStart.value.toLong() + delta)
                                 .coerceIn(0L, (s.frames - currentSpan.value).coerceAtLeast(0).toLong()).toInt()
                             point.consume()

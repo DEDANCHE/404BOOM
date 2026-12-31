@@ -381,7 +381,8 @@ fun AsciiPadTweakBar(
                     ((0f - spec.min) / (spec.max - spec.min)).coerceIn(0f, 1f)
                 } else 0f
                 TweakParameter(
-                    label = spec.label,
+                    label = (if (spec.id in state.mutationLocks[state.activeUndoKey].orEmpty()) "L " else "") +
+                        (SynthKnobBank.pitchNote(norm, spec) ?: spec.label),
                     value = formatDesktopKnobValue(norm, spec),
                     minus = { onSetKnob(spec.id, (norm - step).coerceIn(0f, 1f)) },
                     plus = { onSetKnob(spec.id, (norm + step).coerceIn(0f, 1f)) },
@@ -601,7 +602,7 @@ fun AsciiPadTweakBar(
                 onClick = onToggleMuteGroup,
                 fill = if (canTweak && isChoke) accent else Color.Transparent
             )
-            PadTimbreControl("[${state.mutationTarget.name}]", accent, dim, canTweak, onCycleMutationTarget)
+            PadTimbreControl("[${state.mutationCaption()}]", accent, dim, canTweak, onCycleMutationTarget)
             PadTimbreControl("[MUTATE]", if (canTweak) fg else disabledColor,
                 if (canTweak) dim else disabledColor, canTweak, onMutatePad)
             if (!state.isPadsTab) {
@@ -619,7 +620,7 @@ fun AsciiPadTweakBar(
             if (state.canRedoSelectedPad && canTweak) {
                 PadTimbreControl("[RDO]", fg, accent, true, onRedoPad)
             }
-            PadTimbreControl("[${state.mutateIntensity.label}]", if (canTweak) accent else disabledColor, if (canTweak) dim else disabledColor, canTweak, onCycleMutateIntensity)
+            PadTimbreControl(state.mutationPercent?.let { "[$it%]" } ?: "[${state.mutateIntensity.label}]", if (canTweak) accent else disabledColor, if (canTweak) dim else disabledColor, canTweak, onCycleMutateIntensity)
             PadTimbreControl(
                 label = if (state.hasBankSnapshotA) "[+A*]" else "[+A]",
                 color = if (state.hasBankSnapshotA && !state.isBankSnapshotShowingB) contrastOnFill(accent, bg) else fg,

@@ -374,6 +374,7 @@ fun RandomPadGeneratorViewModel.requestKitExportImpl(
     bank: Char,
     exportUsb: Boolean,
     exportFile: Boolean,
+    directSlots: DirectRouting?,
     onNeedUsbPermission: (UsbSamplerDevice) -> Unit
 ) {
     if (_state.value.isExporting || pendingKitUsbExport != null || pendingKitFileExport != null) return
@@ -394,7 +395,20 @@ fun RandomPadGeneratorViewModel.requestKitExportImpl(
         _state.update { it.copy(statusMessage = "ERR: KIT HAS NO AUDIO TO EXPORT") }
         return
     }
-    val kit = PendingKitFileExport(current, bank, tab, collectorIndex, pads)
+    val selected = directSlots?.takeIf { exportUsb && current.exportTarget == UsbExportTarget.DIRECT_BANK }
+        ?.let { it.copy(destinations = it.destinations.toMap()) }
+    val routes = selected?.destinations
+    if (selected != null && (selected.project != current.targetProject ||
+            (selected.scannedBank != null && selected.scannedBank != bank))) {
+        _state.update { it.copy(statusMessage = "USB DESTINATION CHANGED • RESELECT PADS") }
+        return
+    }
+    if (routes != null && (routes.isEmpty() || routes.values.toSet().size != routes.size ||
+            routes.any { (src, dst) -> src !in pads.indices || dst !in pads.indices || pads[src].kitPad.pcm.isEmpty() })) {
+        _state.update { it.copy(statusMessage = "INVALID USB SELECTION • RESELECT PADS") }
+        return
+    }
+    val kit = PendingKitFileExport(current, bank, tab, collectorIndex, pads, directSlots = selected)
     if (!exportUsb || current.exportTarget == UsbExportTarget.LOCAL_SD_ZIP) {
         if (exportFile) launchKitFilePicker(kit)
         return
@@ -463,6 +477,9 @@ fun RandomPadGeneratorViewModel.launchKitFilePicker(kit: PendingKitFileExport) {
 }
 
 fun RandomPadGeneratorViewModel.cleanKitAfterExport(kit: PendingKitFileExport) {
+    // An explicit USB selection is never permission to clear the source bank,
+    // including when a simultaneous full local backup succeeds.
+    if (kit.directSlots != null) return
     if (kit.collectorIndex >= 0) {
         cleanExportedCollectorBanks(listOf(kit.collectorIndex to kit.pads.map { it.kitPad }))
     }
@@ -1088,12 +1105,24 @@ fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsbExport, d
         try {
             val result = runCatchingCancellable {
                 persistKitForUsb(request.kit)
+                val routeLog = request.kit.directSlots?.destinations?.map { (src, dst) ->
+                    "PAD ${src + 1} → $bankChar${dst + 1}"
+                }.orEmpty()
+                _state.update { it.copy(usbJournal = listOf("PROJECT ${current.targetProject} • BANK $bankChar") + routeLog) }
                 exporter.exportBank(
                     device = device,
                     projectNum1Based = current.targetProject,
                     targetBank = bankChar,
-                    pads = pads.map { it.kitPad },
+                    // Preserve pad numbers, source persistence and any simultaneous local ZIP.
+                    pads = request.kit.directSlots?.let { selection ->
+                        val mapped = MutableList(16) { KitPad(it, "---", ShortArray(0)) }
+                        for ((src, dst) in selection.destinations) {
+                            mapped[dst] = pads[src].kitPad.copy(padIndex = dst)
+                        }
+                        mapped
+                    } ?: pads.map { it.kitPad },
                     mode = current.exportTarget,
+                    padsOnly = request.kit.directSlots != null,
                     busFxMode = current.busFxMode,
                     is808Kit = (tab == 1 || tab == MalletBarSynth.TAB),
                     suggestedBpm = bpm,
@@ -1101,14 +1130,17 @@ fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsbExport, d
                     exportStereo = current.exportStereo,
                     onSdBankVerified = ::recordVerifiedSdFolder
                 ) { cur, total, msg ->
-                    _state.update { it.copy(statusMessage = "[$cur/$total] $msg") }
+                    _state.update { it.copy(statusMessage = "[$cur/$total] $msg", usbJournal = (it.usbJournal + msg).takeLast(96)) }
                 }.getOrThrow()
             }
 
             _state.update {
                 it.copy(
+                    usbJournal = (it.usbJournal + (result.exceptionOrNull()?.message ?: if (result.isSuccess) "DONE" else "USB FAILED")).takeLast(96),
                     statusMessage = result.fold(
-                        onSuccess = { "OK: $kindTag BANK $bankChar ($bpm BPM) EXPORTED" },
+                        onSuccess = { request.kit.directSlots?.let { selected ->
+                            "USB $bankChar • ${selected.destinations.size} PADS SENT • SOURCE KEPT"
+                        } ?: "OK: $kindTag BANK $bankChar ($bpm BPM) EXPORTED" },
                         onFailure = { err -> "ERR: ${err.message ?: "USB FAIL"}" }
                     )
                 )

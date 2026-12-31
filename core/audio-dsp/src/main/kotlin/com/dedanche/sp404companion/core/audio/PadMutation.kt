@@ -3,7 +3,7 @@ package com.dedanche.sp404companion.core.audio
 import kotlin.random.Random
 
 /** Only edit parameters exposed by the current voice. Keep its excitation seed and tuning. */
-enum class MutationTarget { ALL, BODY, ATTACK, TAIL, TEXTURE, COLOR, MORPH, RESTORE, NOISE }
+enum class MutationTarget { ALL, BODY, ATTACK, TAIL, TEXTURE, COLOR, MORPH, RESTORE, NOISE, MATERIAL, GESTURE }
 
 object PadMutation {
     private val groups = mapOf(
@@ -11,9 +11,13 @@ object PadMutation {
         MutationTarget.ATTACK to "attack atk punch click hard slap sweep bend pdec bms glide glms accent spread",
         MutationTarget.TAIL to "decay ndec damp bloom",
         MutationTarget.TEXTURE to "noise wire grit buzz rattle beads snappy micro lfsr ring op4 fb stretch ombak syahi rad mdep color",
+        MutationTarget.MATERIAL to "shell barrel cavmix resmix resq bridge stiff stretch odev odd harm2 ombak syahi buzz comb",
+        MutationTarget.GESTURE to "attack atk punch click hard slap pos accent spread beads bend sweep rad snappy",
         MutationTarget.NOISE to "noise wire buzz rattle beads snappy lfsr ndec",
         MutationTarget.COLOR to "tone drive tilt bright fenv"
     ).mapValues { it.value.split(' ').toSet() }
+
+    private val soundControls = groups.values.flatten().toSet()
 
     private fun matches(spec: SynthKnobSpec, target: MutationTarget): Boolean =
         spec.id.substringAfterLast('.') in groups[target].orEmpty()
@@ -30,8 +34,8 @@ object PadMutation {
         }
     }
 
-    fun edit(pad: KitPad, target: MutationTarget, intensity: Int, rng: Random, original: KitPad?): KitPad? {
-        if (pad.vintageDrumPatch != null || target == MutationTarget.ALL) return null
+    fun edit(pad: KitPad, target: MutationTarget, intensity: Int, rng: Random, original: KitPad?, locked: Set<String> = emptySet(), percent: Int? = null): KitPad? {
+        if (pad.vintageDrumPatch != null || (target == MutationTarget.ALL && locked.isEmpty())) return null
         if (target == MutationTarget.RESTORE) return original?.deepCopyAudio()
         val morph = target == MutationTarget.MORPH
         val specs = SynthKnobBank.knobsForPad(pad)
@@ -42,15 +46,19 @@ object PadMutation {
         val amount = intensity.coerceIn(1, 3)
         // Use one gesture direction for envelope controls and preserve material identity.
         val direction = if (morph || rng.nextBoolean()) 1f else -1f
-        val depth = when (amount) { 1 -> .045f; 2 -> .115f; else -> .21f }
+        val fraction = percent?.coerceIn(1, 100)?.div(100f)
+        val depth = fraction?.let { .21f * it } ?: when (amount) { 1 -> .045f; 2 -> .115f; else -> .21f }
         var result = pad
         for (spec in specs) {
-            if (!morph && !matches(spec, target)) continue
+            if (spec.id in locked) continue
+            if (target == MutationTarget.ALL) {
+                if (spec.id.substringAfterLast('.') !in soundControls) continue
+            } else if (!morph && !matches(spec, target)) continue
             val current = SynthKnobBank.readNormalized(pad, spec)
             val next = if (morph) {
                 val reference = SynthKnobBank.readNormalized(requireNotNull(original), spec)
                 val delta = reference - current
-                val blend = when (amount) { 1 -> .20f; 2 -> .50f; else -> .80f }
+                val blend = fraction ?: when (amount) { 1 -> .20f; 2 -> .50f; else -> .80f }
                 // Reach adjacent discrete choices instead of rounding back to the same knob.
                 val minStep = if (spec.isInt) 1f / (spec.max - spec.min).coerceAtLeast(1f) else 0f
                 val move = minOf(kotlin.math.abs(delta), maxOf(minStep, kotlin.math.abs(delta) * blend))
@@ -88,6 +96,8 @@ object PadMutation {
             if (kotlin.math.abs(current - next) > .00001f)
                 result = SynthKnobBank.applyNormalized(result, spec.id, next.coerceIn(0f, 1f))
         }
+        // Some controls are coupled. Reject a change that moved a protected value.
+        if (specs.any { it.id in locked && SynthKnobBank.readNormalized(result, it) != SynthKnobBank.readNormalized(pad, it) }) return null
         if (specs.none { SynthKnobBank.readNormalized(result, it) != SynthKnobBank.readNormalized(pad, it) }) return null
         return result.copy(pcm = ShortArray(0), stereoPcm = null, preserveRenderedAudio = false)
     }

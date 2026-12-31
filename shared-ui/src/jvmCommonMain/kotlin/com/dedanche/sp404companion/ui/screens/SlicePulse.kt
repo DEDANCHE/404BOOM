@@ -3,7 +3,7 @@ package com.dedanche.sp404companion.ui.screens
 import com.dedanche.sp404companion.core.audio.*
 import kotlin.math.*
 
-internal data class SlicePulse(val bpm: Int?, val confidence: Int, val note: String?, val hz: Int? = null)
+internal data class SlicePulse(val bpm: Int?, val confidence: Int, val note: String?, val hz: Int? = null, val firstBeat: Int? = null)
 
 /** Bounded analysis of the source. Never changes the marks or the playback rate. */
 internal fun estimatePulse(
@@ -43,8 +43,13 @@ internal fun estimatePulse(
     }
     if (loudest < hop * 1e-8) return SlicePulse(null, 0, null)
     // Smooth by one bin on either side to tolerate off-grid hits.
-    for (i in 0 until attacks.size - 2)
-        attacks[i] = attacks[i] + 2 * attacks[i + 1] + attacks[i + 2]
+    // Centre the smoothing kernel. A one-bin shift used to erase an attack at frame 0.
+    var leftAttack = 0.0
+    for (i in attacks.indices) {
+        val raw = attacks[i]
+        attacks[i] = leftAttack + 2 * raw + attacks.getOrElse(i + 1) { 0.0 }
+        leftAttack = raw
+    }
     fun similarity(x: DoubleArray, lag: Int): Double {
         var dot = 0.0
         var power = 0.0
@@ -61,12 +66,19 @@ internal fun estimatePulse(
     val minLag = ceil(ticks / 3).toInt()
     val maxLag = min((ticks * 60 / 65).toInt(), attacks.size / 3)
     val beatScores = DoubleArray(maxLag + 1)
+    // Octave candidates reuse the same correlations.
+    val correlations = DoubleArray(maxLag * 2 + 1) { -1.0 }
+    fun correlation(lag: Int): Double {
+        val cached = correlations[lag]
+        if (cached >= 0.0) return cached
+        return similarity(attacks, lag).also { correlations[lag] = it }
+    }
     var best = .24
     var winner = 0
     var bpm: Int? = null
     for (lag in minLag..maxLag) {
         check()
-        val score = .75 * similarity(attacks, lag) + .25 * similarity(attacks, 2 * lag)
+        val score = .75 * correlation(lag) + .25 * correlation(2 * lag)
         beatScores[lag] = score
         if (score > best) {
             best = score
@@ -132,5 +144,36 @@ internal fun estimatePulse(
             break
         }
     }
-    return SlicePulse(bpm, confidence, note, frequency)
+    // Estimate phase from repeated attacks, not from the loudest individual hit.
+    // Abstain on ambiguous phases. This estimates a beat, not the meter.
+    var firstBeat: Int? = null
+    if (winner > 0 && confidence >= 35 && from == 0) {
+        val phase = DoubleArray(winner)
+        val limit = minOf(attacks.size, 16 * winner)
+        for (i in 0 until limit) phase[i % winner] += attacks[i]
+        val strongest = phase.indices.maxByOrNull { phase[it] } ?: 0
+        val score = phase[strongest]
+        val tolerance = maxOf(2, winner / 20)
+        var alternative = 0.0
+        for (i in phase.indices) {
+            val d = abs(i - strongest)
+            if (minOf(d, winner - d) > tolerance) alternative = maxOf(alternative, phase[i])
+        }
+        if (score > alternative * 1.08) {
+            val floor = .25 * score / maxOf(1, limit / winner)
+            var hit = if (strongest > winner - tolerance) strongest - winner else strongest
+            while (hit < limit) {
+                val lo = maxOf(0, hit - tolerance)
+                val hi = minOf(limit - 1, hit + tolerance)
+                val peak = (lo..hi).maxByOrNull { attacks[it] }
+                if (peak != null && attacks[peak] > floor) {
+                    firstBeat = peak * hop
+                    break
+                }
+                hit += winner
+            }
+        }
+        check()
+    }
+    return SlicePulse(bpm, confidence, note, frequency, firstBeat)
 }

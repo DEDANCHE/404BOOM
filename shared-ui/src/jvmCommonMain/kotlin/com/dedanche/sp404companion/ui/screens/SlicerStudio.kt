@@ -720,6 +720,20 @@ internal fun SlicerStudio(
                 }
                 SliceLabel("F0 ${result?.note ?: "—"}", fg, 11, true)
             }
+            result?.firstBeat?.takeIf { ready && it >= s.marks.first() && it < s.marks.last() }?.let { frame ->
+                SliceKey("FIRST BEAT · ${frame * 1000L / cappedRate} ms", accent, bg, ready,
+                    modifier = Modifier.fillMaxWidth()) {
+                    stop()
+                    s.locate(frame)
+                    s.fitAttack(cappedRate)
+                }
+                if (tempo != null && audio != null && s.regionLength >= cappedRate * 60 / tempo) {
+                    SliceKey("BREAK GRID · $tempo BPM", fg, bg, ready, modifier = Modifier.fillMaxWidth()) {
+                        stop()
+                        s.breakGrid(audio, frame, tempo)
+                    }
+                }
+            }
             val measuredBars = (tempo ?: 0) * s.frames.toDouble() / (240.0 * cappedRate)
             val loop = if (result != null && result.confidence >= 45 && s.frames <= cappedRate * 45)
                 listOf(1, 2, 4, 8).firstOrNull { abs(measuredBars - it) <= .015 * it } else null

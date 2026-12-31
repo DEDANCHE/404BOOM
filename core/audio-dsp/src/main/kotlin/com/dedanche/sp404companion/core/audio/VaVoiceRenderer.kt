@@ -462,7 +462,7 @@ object VaVoiceRenderer {
         var kick909SweepEnv = 1.0
         var kick909FastEnv = 1.0
         val kick808Accent = minOf(1.0, velSweep / .20) * (0.52 + 0.48 * dynamic * dynamic)
-        val snareWireRiseStep = exp(-dt / if (calibrated909) 0.013 else 0.0014)
+        val snareWireRiseStep = exp(-dt / if (calibrated909) 0.013 else if (is808 || isSdsV) .0014 else .0021)
 
         val noiseDecayStep = exp(-dt / noiseDecay)
         // Velocity-coupled snare wire decay: soft ghost hits decay tighter, hard hits bloom open

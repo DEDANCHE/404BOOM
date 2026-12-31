@@ -18,7 +18,6 @@ import java.nio.ByteOrder
 import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.ArrayDeque
 import java.util.Locale
 
 private typealias UsbSession = DesktopCdcTransport.UsbSession
@@ -386,6 +385,7 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         suggestedBpm: Int,
         genreTag: String,
         exportStereo: Boolean = false,
+        padsOnly: Boolean = false,
         onSdBankVerified: (Char, String) -> Unit = { _, _ -> },
         onProgress: (currentPad: Int, totalPads: Int, statusText: String) -> Unit
     ): Result<Unit> {
@@ -415,6 +415,7 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
                     busFxMode = busFxMode,
                     is808Kit = is808Kit,
                     suggestedBpm = suggestedBpm,
+                    padsOnly = padsOnly,
                     exportStereo = exportStereo,
                     onProgress = onProgress
                 )
@@ -527,22 +528,16 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         require(bankChar in 'A'..'J') { "Invalid bank: $bankChar" }
         val results = ArrayList<Sp404UsbProtocol.ParsedPadBlockMetadata>(16)
         val res = withSp404Session(device) { session ->
-            ensureProjectSelected(session, projectNum1Based - 1)
-            val bankIdx = bankChar - 'A'
-            for (padOffset in 0 until 16) {
+            // A scan is read-only. Never switch the active project just to display occupancy.
+            requireActiveFlashProject(session, projectNum1Based - 1)
+            for (offset in 0 until 16) {
                 kotlin.coroutines.coroutineContext.ensureActive()
-                val padId = (bankIdx shl 4) or padOffset
-                val padLo = (padId and 0xFF).toByte()
-                val padHi = ((padId shr 8) and 0xFF).toByte()
-                session.framer.discardControl { p -> p.size >= 3 && p[0] == Sp404UsbProtocol.REPLY_PAD_BLOCK && p[1] == padLo && p[2] == padHi }
-                sendRawLocked(session, Sp404UsbProtocol.padBlockRequest(padId))
-                val rawBlock = awaitControlReply(session, timeoutMs = 3000L) { p ->
-                    p.size >= Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN &&
-                        p[0] == Sp404UsbProtocol.REPLY_PAD_BLOCK &&
-                        p[1] == padLo && p[2] == padHi
-                } ?: throw IllegalStateException("Timeout reading pad $bankChar${padOffset + 1}")
-                Sp404UsbProtocol.parsePadBlockMetadata(rawBlock)?.let { results.add(it) }
+                val raw = readFlashPad(session, bankChar, offset)
+                results.add(checkNotNull(Sp404UsbProtocol.parsePadBlockMetadata(raw)) {
+                    "Invalid metadata on $bankChar${offset + 1}"
+                })
             }
+            requireActiveFlashProject(session, projectNum1Based - 1)
         }
         return res.map { results }
     }
@@ -585,9 +580,11 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
     private suspend fun selectProjectAndCheckProtect(
         session: UsbSession,
         targetProj0: Int,
-        banksToCheck: List<Char>
+        banksToCheck: List<Char>,
+        activeOnly: Boolean = false
     ) {
-        ensureProjectSelected(session, targetProj0)
+        if (activeOnly) requireActiveFlashProject(session, targetProj0)
+        else ensureProjectSelected(session, targetProj0)
         val settings7D = readProjectSettings(session, targetProj0)
         val protectedBanks = banksToCheck.filter { bank ->
             Sp404UsbProtocol.isBankProtectedIn7D(settings7D, bank - 'A')
@@ -713,6 +710,7 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         busFxMode: BusFxRoutingMode,
         is808Kit: Boolean,
         suggestedBpm: Int,
+        padsOnly: Boolean = false,
         skipProjectInit: Boolean = false,
         exportStereo: Boolean = false,
         onProgress: (Int, Int, String) -> Unit
@@ -721,7 +719,7 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         val targetProj0 = projectNum - 1
 
         if (!skipProjectInit) {
-            selectProjectAndCheckProtect(session, targetProj0, listOf(bankChar))
+            selectProjectAndCheckProtect(session, targetProj0, listOf(bankChar), activeOnly = padsOnly)
             preflightFlashBank(session, projectNum, bankChar, pads, mutableSetOf(), receipt)
         }
 
@@ -814,10 +812,10 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
                     }
 
                     val statSize = statFileSize(session, attempt.stagingPath)
-                    if (statSize == null || statSize != totalFileSize.toLong()) {
-                        throw IllegalStateException(
-                            "Flash size mismatch on $bankChar${padOffset + 1} (got $statSize, expected $totalFileSize)"
-                        )
+                    kotlin.coroutines.coroutineContext.ensureActive()
+                    onProgress(padOffset + 1, 16, "BANK $bankChar • VERIFY ${padOffset + 1}/16")
+                    Sp404UsbProtocol.verifyStagedPad("$bankChar${padOffset + 1}", statSize, rfwvHeader, pcmBE) { header, pcm ->
+                        remoteFileMatches(session, attempt.stagingPath, header, pcm)
                     }
 
                     requireActiveFlashProject(session, targetProj0)
@@ -875,6 +873,7 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
                 committedPads.add(padOffset)
                 receipt.confirmed.add(padOffset)
                 saveFlashReceipt(target, receipt)
+                onProgress(padOffset + 1, 16, "BANK $bankChar • CONFIRMED ${padOffset + 1}/16")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -898,6 +897,13 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
             }
         }
 
+        if (padsOnly) {
+            // Each selected pad has been read back. Preserve the existing bank's
+            // tempo and the sampler's selected pad and bank.
+            requireActiveFlashProject(session, targetProj0)
+            onProgress(16, 16, "BANK $bankChar • SELECTED PADS VERIFIED")
+            return
+        }
         // Auto-set Bank Tempo (0x21 + bankIdx = BPM * 100) and select target bank/pad
         val tempoParamId = Sp404UsbProtocol.BANK_TEMPO_BASE + bankIdx
         try {
@@ -1179,150 +1185,5 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         }
     }
 
-    internal class SerialStreamFramer {
-        private var raw = ByteArray(4096)
-        private var rawLen = 0
-        private val controlQueue = ArrayDeque<ByteArray>()
-        private val fileReplyQueue = ArrayDeque<Sp404UsbProtocol.FileApiReply>()
-        private val deviceErrorQueue = ArrayDeque<Int>()
-        private val queueLock = Any()
-
-        fun clearQueues() {
-            synchronized(queueLock) {
-                controlQueue.clear()
-                fileReplyQueue.clear()
-                deviceErrorQueue.clear()
-                rawLen = 0
-            }
-        }
-
-        fun clearFileReplies() {
-            synchronized(queueLock) {
-                fileReplyQueue.clear()
-            }
-        }
-
-        fun discardControl(predicate: (ByteArray) -> Boolean) {
-            synchronized(queueLock) {
-                val it = controlQueue.iterator()
-                while (it.hasNext()) {
-                    if (predicate(it.next())) it.remove()
-                }
-            }
-        }
-
-        private fun enqueueControlLocked(payload: ByteArray) {
-            val devErr = Sp404UsbProtocol.parseDeviceErrorCodeOrNull(payload)
-            if (devErr != null) {
-                if (deviceErrorQueue.size >= 32) deviceErrorQueue.removeFirst()
-                deviceErrorQueue.addLast(devErr)
-                return
-            }
-            if (payload.isNotEmpty() && payload[0] == Sp404UsbProtocol.REPLY_STATUS) {
-                // Keep only the latest keepalive 0x7E status so background polls never crowd controlQueue
-                val it = controlQueue.iterator()
-                while (it.hasNext()) {
-                    val existing = it.next()
-                    if (existing.isNotEmpty() && existing[0] == Sp404UsbProtocol.REPLY_STATUS) it.remove()
-                }
-            }
-            if (controlQueue.size >= 256) {
-                controlQueue.removeFirst()
-            }
-            controlQueue.addLast(payload)
-        }
-
-        fun push(chunk: ByteArray, length: Int) {
-            if (length <= 0) return
-            synchronized(queueLock) {
-                val required = rawLen + length
-                if (required > raw.size) {
-                    val newCap = maxOf(required, raw.size * 2)
-                    raw = raw.copyOf(newCap)
-                }
-                System.arraycopy(chunk, 0, raw, rawLen, length)
-                rawLen = required
-                parseFramesLocked()
-            }
-        }
-
-        private fun parseFramesLocked() {
-            var pos = 0
-            while (pos < rawLen) {
-                val kind = raw[pos]
-                if ((kind != Sp404UsbProtocol.KIND_SHORT && kind != Sp404UsbProtocol.KIND_LONG) ||
-                    (pos + 1 < rawLen && raw[pos + 1] != Sp404UsbProtocol.ADDR_DEVICE)
-                ) {
-                    pos++
-                    continue
-                }
-                if (pos + 4 > rawLen) break
-                val channel = raw[pos + 3]
-                // The destination is consistent on the file channel, but varies on control replies.
-                if (channel != Sp404UsbProtocol.CH_CONTROL &&
-                    (channel != Sp404UsbProtocol.CH_FILE || raw[pos + 2] != Sp404UsbProtocol.ADDR_HOST)
-                ) {
-                    pos++
-                    continue
-                }
-
-                if (kind == Sp404UsbProtocol.KIND_SHORT) {
-                    if (pos + 12 > rawLen) break
-                    val payloadLen = (raw[pos + 11].toInt() and 0xFF).coerceAtMost(7)
-                    val payload = raw.copyOfRange(pos + 4, pos + 4 + payloadLen)
-                    if (channel == Sp404UsbProtocol.CH_CONTROL) {
-                        enqueueControlLocked(payload)
-                    }
-                    // Short CH_FILE frames are notifications, never replies (SparkyMK2 files.rs)
-                    pos += 12
-                } else {
-                    if (pos + 16 > rawLen) break
-                    val payloadLen = ByteBuffer.wrap(raw, pos + 12, 4).order(ByteOrder.LITTLE_ENDIAN).int
-                    val maxPayload = if (channel == Sp404UsbProtocol.CH_CONTROL) 64 * 1024 else 256 * 1024
-                    if (payloadLen < 0 || payloadLen > maxPayload) {
-                        pos++
-                        continue
-                    }
-                    if (pos + 16 + payloadLen > rawLen) break
-                    val payload = raw.copyOfRange(pos + 16, pos + 16 + payloadLen)
-                    if (channel == Sp404UsbProtocol.CH_CONTROL) {
-                        enqueueControlLocked(payload)
-                    } else {
-                        Sp404UsbProtocol.parseFileApiReplyOrNull(payload)?.let {
-                            if (fileReplyQueue.size == 128) fileReplyQueue.removeFirst()
-                            fileReplyQueue.addLast(it)
-                        }
-                    }
-                    pos += 16 + payloadLen
-                }
-            }
-            if (pos > 0) {
-                val remaining = rawLen - pos
-                if (remaining > 0) {
-                    System.arraycopy(raw, pos, raw, 0, remaining)
-                }
-                rawLen = remaining
-            }
-        }
-
-        fun pollDeviceError(): Int? = synchronized(queueLock) {
-            if (deviceErrorQueue.isEmpty()) null else deviceErrorQueue.removeFirst()
-        }
-
-        fun pollFileReply(): Sp404UsbProtocol.FileApiReply? = synchronized(queueLock) {
-            if (fileReplyQueue.isEmpty()) null else fileReplyQueue.removeFirst()
-        }
-
-        fun pollControl(predicate: (ByteArray) -> Boolean): ByteArray? = synchronized(queueLock) {
-            val it = controlQueue.iterator()
-            while (it.hasNext()) {
-                val msg = it.next()
-                if (predicate(msg)) {
-                    it.remove()
-                    return@synchronized msg
-                }
-            }
-            null
-        }
-    }
+    internal class SerialStreamFramer : Sp404StreamFramer()
 }

@@ -39,10 +39,17 @@ class KitPreviewCache {
             clear()
             return
         }
-        if (size == 0L || size > budget) return
         val cacheKey = Key(key, interactive)
         val ticket = synchronized(this) {
-            if (entries[cacheKey] != null) return
+            // Reclaim excess entries even on a duplicate or oversized insertion.
+            if (bytes > budget) {
+                val oldest = entries.values.iterator()
+                while (bytes > budget && oldest.hasNext()) {
+                    bytes -= oldest.next().bytes
+                    oldest.remove()
+                }
+            }
+            if (size == 0L || size > budget || entries[cacheKey] != null) return
             generation
         }
         // Callers can edit their own PCM arrays. A retained entry always owns its copies.
@@ -93,9 +100,16 @@ class RawSynthCache {
             clear()
             return
         }
-        if (size == 0L || size > budget) return
         val ticket = synchronized(this) {
-            if (entries[key] != null) return
+            // Reclaim excess entries even on a duplicate or oversized insertion.
+            if (bytes > budget) {
+                val oldest = entries.values.iterator()
+                while (bytes > budget && oldest.hasNext()) {
+                    bytes -= oldest.next().size.toLong() * Float.SIZE_BYTES
+                    oldest.remove()
+                }
+            }
+            if (size == 0L || size > budget || entries[key] != null) return
             generation
         }
         val copy = samples.copyOf()

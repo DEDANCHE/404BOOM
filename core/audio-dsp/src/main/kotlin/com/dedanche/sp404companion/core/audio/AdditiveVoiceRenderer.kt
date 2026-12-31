@@ -95,6 +95,9 @@ object AdditiveVoiceRenderer {
         val velGain = 0.28 + 0.72 * dynamic.pow(1.25)
         // Velocity brightens upper partials, hardens mallet impact, and opens the tone filter
         val tilt = (rawTilt * (0.62 + 0.38 * dynamic)).coerceIn(0.0, 1.0)
+        // Light contacts shed high partials sooner. Keep the fundamental duration.
+        val upperLoss = if (SynthesisRenderProfile.current.expressive)
+            .08 * (1.0 - dynamic) * (1.0 - .65 * malletHardness) else 0.0
         val effMalletHardness = (malletHardness * (0.68 + 0.32 * dynamic)).coerceIn(0.05, 1.0)
         val baseCutoffHz = patch.toneHz.bounded(12000f, 400f, 18500f).toDouble() * (0.72 + 0.28 * dynamic)
         val resonanceQ = patch.resonance.bounded(1f, 0.5f, 8f).toDouble()
@@ -362,7 +365,8 @@ object AdditiveVoiceRenderer {
                 }
                 else -> (decaySec / (1.0 + specIdx * upperDecaySlope * highDecayExp)).coerceAtLeast(0.0025)
             }
-            partialDecayStep[activeCount] = exp(-1.0 / (renderRate * pTau))
+            val loss = if (specIdx == 0) 1.0 else 1.0 + upperLoss * minOf(1.0, specIdx / 5.0)
+            partialDecayStep[activeCount] = exp(-loss / (renderRate * pTau))
             if (effBloomSec > 0.0 && specIdx >= 1) {
                 val bloomTau = (effBloomSec * (0.18 + 0.82 * (specIdx.toDouble() / maxOf(1, partialCount - 1)))).coerceAtLeast(0.0015)
                 partialBloomState[activeCount] = 1.0

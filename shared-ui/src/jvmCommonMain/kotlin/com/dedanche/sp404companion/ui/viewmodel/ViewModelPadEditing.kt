@@ -30,6 +30,32 @@ fun RandomPadGeneratorViewModel.clearPadUndoForTab(
 }
 
 /** Toggles A (original before edit) / B (current edited pad) for the selected pad. */
+// Match the louder preview down to the quieter pad. Bound work on long imported
+// samples and ignore silence below -60 dBFS. Never change stored PCM or export gain.
+private fun abPreviewVelocity(previous: KitPad, next: KitPad): Int {
+    fun power(pad: KitPad): Double {
+        val samples = pad.stereoPcm ?: pad.pcm
+        val frames = if (pad.stereoPcm != null) samples.size / 2 else samples.size
+        val stride = (frames / 8192).coerceAtLeast(1)
+        var energy = 0.0
+        var count = 0
+        for (frame in 0 until frames step stride) {
+            val x = if (pad.stereoPcm == null) samples[frame].toDouble() else samples[2 * frame].toDouble()
+            val y = if (pad.stereoPcm == null) x else samples[2 * frame + 1].toDouble()
+            val square = (x * x + y * y) * .5
+            if (square >= 1024.0) {
+                energy += square
+                count++
+            }
+        }
+        return if (count < 4) 0.0 else energy / count
+    }
+    val a = power(previous)
+    val b = power(next)
+    if (a <= 0.0 || b <= a) return 127
+    return (127.0 * kotlin.math.sqrt(a / b) + .5).toInt().coerceIn(32, 127)
+}
+
 fun RandomPadGeneratorViewModel.toggleSelectedPadAB() {
     val snap = _state.value
     if (!isPadGridTab(snap.activeTab)) return
@@ -45,7 +71,7 @@ fun RandomPadGeneratorViewModel.toggleSelectedPadAB() {
         padAbKeysOverride = plan.abKeys
     )
     if (applied) {
-        previewPlayer.playPad(plan.targetPad)
+        previewPlayer.playPad(plan.targetPad, velocity = abPreviewVelocity(currentSlot.kitPad, plan.targetPad))
     } else {
         padHistory.rollbackAbToggle(plan)
     }
@@ -186,25 +212,26 @@ fun RandomPadGeneratorViewModel.toggleBankAB() {
     recallBankSnapshot(nextIsB)
 }
 
-/** Cycles mutate intensity: SUBTLE (1 pass) -> MEDIUM (2 passes) -> WILD (3 passes). */
-fun RandomPadGeneratorViewModel.cycleMutationTarget() {
+fun RandomPadGeneratorViewModel.setMutationOptions(key: PadUndoKey, next: MutationTarget, locks: Set<String>, percent: Int?) {
     _state.update { state ->
+        if (state.activeUndoKey != key) return@update state
         val pad = state.activePads.getOrNull(state.selectedPadIndex)?.kitPad ?: return@update state
-        val choices = PadMutation.targets(pad, state.canUndoSelectedPad)
-        val next = choices[(choices.indexOf(state.mutationTarget) + 1) % choices.size]
+        if (next !in PadMutation.targets(pad, state.canUndoSelectedPad)) return@update state
+        val held = SynthKnobBank.knobsForPad(pad).map { it.id }.intersect(locks)
+        val updated = if (held.isEmpty()) state.mutationLocks - key else state.mutationLocks + (key to held)
         val hint = when (next) {
             MutationTarget.RESTORE -> "RESTORE ORIGINAL ON NEXT MUTATE"
-            MutationTarget.MORPH -> "MORPH TOWARD ORIGINAL • 20 / 50 / 80%"
+            MutationTarget.MORPH -> if (percent == null) "MORPH TOWARD ORIGINAL • 20 / 50 / 80%" else "MORPH • $percent%"
             else -> "MUTATE • ${next.name}"
         }
-        state.copy(mutationMode = next, mutationHistoryKey = state.activeUndoKey, statusMessage = hint)
+        state.copy(mutationMode = next, mutationPercent = percent?.coerceIn(1, 100), mutationLocks = updated, mutationHistoryKey = state.activeUndoKey, statusMessage = hint)
     }
 }
 
 fun RandomPadGeneratorViewModel.cycleMutateIntensity() {
     _state.update { st ->
         val next = st.mutateIntensity.next()
-        st.copy(mutateIntensity = next, statusMessage = "MUTATE: ${next.label}")
+        st.copy(mutateIntensity = next, mutationPercent = null, statusMessage = "MUTATE: ${next.label}")
     }
 }
 
@@ -1143,17 +1170,19 @@ fun RandomPadGeneratorViewModel.mutateSelectedPad() {
             _state.update { it.copy(statusMessage = "OLD KITS ARE FIXED HARDWARE BANKS") }
             return@launch
         }
-        if (target != MutationTarget.ALL) {
+        val held = snap.mutationLocks[snap.activeUndoKey].orEmpty()
+        val locks = if (held.isEmpty()) held else SynthKnobBank.knobsForPad(slot.kitPad).map { it.id }.intersect(held)
+        if (target != MutationTarget.ALL || locks.isNotEmpty()) {
             val original = padHistory.comparePair(tab, collectorBankIdx, padIdx, slot.kitPad)?.first
-            var candidate = PadMutation.edit(slot.kitPad, target, passes, rng, original)
+            var candidate = PadMutation.edit(slot.kitPad, target, passes, rng, original, locks, snap.mutationPercent)
             // A rounded/discrete knob can land on the same value. Retry before rendering.
             if (candidate == null && target != MutationTarget.MORPH && target != MutationTarget.RESTORE) {
                 ensureActive()
-                candidate = PadMutation.edit(slot.kitPad, target, passes, rng, original)
+                candidate = PadMutation.edit(slot.kitPad, target, passes, rng, original, locks, snap.mutationPercent)
             }
             val edit = candidate
             if (edit == null) {
-                _state.update { it.copy(statusMessage = "${target.name} UNAVAILABLE • SELECT ALL OR ANOTHER TARGET") }
+                _state.update { it.copy(statusMessage = "${target.name} UNAVAILABLE • CHECK LOCKS OR CHANGE TARGET") }
                 return@launch
             }
             val result = if (target == MutationTarget.RESTORE) edit else KitShaper.shapeEditedPad(

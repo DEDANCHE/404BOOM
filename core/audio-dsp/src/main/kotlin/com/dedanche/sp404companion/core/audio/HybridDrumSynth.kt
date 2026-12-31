@@ -583,9 +583,16 @@ object HybridDrumSynth {
         private var lastNoiseCutoff = -1.0
         private val tension = if (expressive && snareSkin) ((patch.modalQ - 8.0) / 32.0).coerceIn(0.0, 1.0) else .5
         private val wires = if (snareSkin && noiseMix > 0.0) HybridSnareWires(toneHz, renderRate, vel, tension) else null
-        private val settleWire = expressive && wood
-        private val wireRise = if (settleWire) 1.0 - exp(-dt / (.005 - .002 * tension)) else 0.0
-        private var wireGain = if (settleWire) .80 else 1.0
+        // Let the membrane lead the snare wires, especially on soft strokes.
+        private val settleWire = expressive && snareSkin && style != null &&
+            style.drive < 2.0 && style != HybridVoicing.DUST
+        private val wireRise = if (settleWire) 1.0 - exp(-dt /
+            (if (wood) .005 - .002 * tension else .0036 - .0014 * tension)) else 0.0
+        private var wireGain = when {
+            !settleWire -> 1.0
+            wood -> .74 + .06 * vel
+            else -> .84 + .09 * vel
+        }
         private val skinNoise = if (tom && noiseMix > 1e-4) ResonantSvf((baseHz * 8.0).coerceIn(480.0, 3400.0), 1.4, renderRate) else null
         private val handSource = if (isClap && style != null && noiseMix > 1e-4) ExcitationNoise.forRender(seed xor 0x48414E44L, renderRate) else null
         private val clapState = if (isClap) HybridClapState(
@@ -604,6 +611,20 @@ object HybridDrumSynth {
         private val boomCymbal = style == HybridVoicing.BOOM && patch.voice == DrumVoice.CYMBAL
         private val metalMix = if (boomCymbal) .48 + patch.combMix * .51
             else (style?.metal ?: 0.0) * (if (patch.voice == DrumVoice.CYMBAL) 1.0 else .52)
+        // Relative high-band damping from the external strike survey. Never retune
+        // the driven or clocked styles. The six modes are ordered by frequency.
+        private val upperStep = if (!expressive || style == null || style.drive >= 2.0 || style == HybridVoicing.DUST) 1.0
+            else when (patch.voice) {
+                DrumVoice.CLOSED_HAT -> exp(-dt * .21 / noiseDecaySec)
+                DrumVoice.CYMBAL -> exp(-dt * when (patch.stroke) {
+                    1 -> .10
+                    2 -> .18
+                    3 -> .015
+                    else -> .15
+                } / noiseDecaySec)
+                else -> 1.0
+            }
+        private var upperGain = 1.0
         private val metalModes = if (style != null && noiseMix > 0.0 && isHatOrCym && patch.voice != DrumVoice.SHAKER) {
             val ratios = plateRatios
             val tuning = Random((if (hatPair) patch.familySeed else patch.seed) xor 0x484154)
@@ -674,7 +695,11 @@ object HybridDrumSynth {
             } else if (metalModes == null) filteredNoise else {
                 var ringing = 0.0
                 val strike = filteredNoise + whiteFilt * impulseEnv * .42
-                for (mode in metalModes) ringing += mode.process(strike)
+                for (i in metalModes.indices) {
+                    val band = metalModes[i].process(strike)
+                    ringing += if (i < 3) band else band * upperGain
+                }
+                upperGain *= upperStep
                 filteredNoise * (1.0 - metalMix) + ringing * (.95 * metalMix)
             }
             if (brush) brushEnv += brushStep * (1.0 - brushEnv)
@@ -1286,7 +1311,16 @@ object HybridDrumSynth {
             HybridVoicing.IDM -> 48
             else -> 44
         }
-        val lowTom = tomNotes.minBy { abs(it - floorNote) }
+        // Keep the requested scale and choose a nearby degree away from kick unison.
+        // Leave the log-drum and clocked voicings on their original notes.
+        val separate = SynthesisRenderProfile.current.expressive && style.drive < 2.0 &&
+            style != HybridVoicing.AMA && style != HybridVoicing.DUST
+        val kickFundamental = kick0.third.baseHz
+        val lowTom = tomNotes.minBy { note ->
+            val distance = abs(note - floorNote)
+            if (separate && distance <= 3 && abs(noteHz(note) - kickFundamental) < kickFundamental * .075f)
+                distance + 3 else distance
+        }
         val highTom = tomNotes.minBy { abs(it - (lowTom + 7)) }
         val patches: List<Triple<String, Int, HybridDrumPatch>> = listOf(
             kick0,

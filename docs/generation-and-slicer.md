@@ -109,7 +109,7 @@ Les changements de calibration ciblent les durées des nouvelles générations V
 
 ## Modifier un pad
 
-Choisir la cible à côté de MUTATE, puis la force SUBTLE, MUSICAL ou WILD. Les cibles disponibles dépendent des paramètres exposés par la voix. Le bouton ALL retrouve la mutation complète. Le mode ciblé conserve la graine de frappe et la recette de rendu du pad quand elle existe.
+Choisir la cible à côté de MUTATE, puis la force SUBTLE, MUSICAL ou WILD. Les cibles disponibles dépendent des paramètres exposés par la voix. Le bouton de cible ouvre un sélecteur. Cochez les commandes à protéger puis choisissez **APPLY**. Une étoile signale les verrous mémorisés pour cet emplacement pendant la session. Ils concernent les mutations et MORPH. Les réglages manuels, REROLL et RESTORE restent indépendants. Avec des verrous actifs, ALL varie les commandes sonores libres. **UNLOCK ALL → APPLY** rétablit la mutation complète. Le mode ciblé conserve la graine de frappe et la recette de rendu du pad quand elle existe.
 
 | Intensité | Passages en mode ALL | Usage |
 |---|---:|---|
@@ -124,7 +124,7 @@ Choisir la cible à côté de MUTATE, puis la force SUBTLE, MUSICAL ou WILD. Les
 | TAIL | Agit sur la décroissance et les paramètres d'amortissement disponibles. |
 | TEXTURE | Modifie le bruit, les timbres de caisse claire, le grain ou les vibrations parasites. |
 | COLOR | Modifie la tonalité du filtre, la saturation ou la pente spectrale. |
-| MORPH | Rapproche les potentiomètres de leur état initial de 25, 50 ou 75 % sur leur échelle normalisée. Il faut une même voix et les mêmes commandes. |
+| MORPH | Rapproche les potentiomètres de leur état initial de 20, 50 ou 80 % sur leur échelle normalisée. Il faut une même voix et les mêmes commandes. |
 | RESTORE | Recharge le pad d'origine avec ses données audio puis revient à ALL. Cette opération peut être annulée. |
 
 L'original correspond au début de l'historique local du pad. Les effets d'un paramètre peuvent se chevaucher, par exemple la résonance agit sur le spectre et la durée. Les contrôles ciblés exigent un patch de synthèse. Les banques OLD restent fixes.
@@ -169,6 +169,38 @@ La métrique T95 est le temps nécessaire pour atteindre 95 % de l'énergie cumu
 
 Sauvegardez le projet avant le premier envoi. Cette fonction expérimentale reste à vérifier sur matériel. Branchez un seul SP-404MKII avec un câble de données et fermez les autres applications utilisant son port série. Windows doit présenter un seul port COM CDC correspondant à `0582:02E7`. Une connexion MIDI seule ne suffit pas.
 
-Dans **OPT**, lancez la détection USB. Vérifiez le projet actif sur le sampler, puis choisissez **EXPORT → USB · SP-404MKII** et une banque dont les pads de destination sont libres. Dans le Slicer, sélectionnez **USB SP-404MKII**. Pour un lot, choisissez d’abord la destination USB puis **FLASH USB**. Gardez le câble branché jusqu’à la fin du transfert.
+Dans **OPT**, lancez la détection USB. Vérifiez le projet actif sur le sampler, puis choisissez **EXPORT → USB · SP-404MKII** et une banque dont les pads de destination sont libres. Dans le Slicer, sélectionnez **USB SP-404MKII**. Pour un lot, choisissez d’abord la destination USB puis **FLASH USB**. Gardez le câble branché jusqu’à la fin du transfert. Sur les deux plateformes, le transfert direct relit le fichier temporaire avant son affectation au pad puis vérifie la version publiée. Cette seconde lecture peut rallonger le transfert.
 
 **USB · SD /IMPORT** dépose les WAV sur la carte du sampler pour une affectation ultérieure. Si le port est indisponible, exportez un ZIP et décompressez-le dans le dossier `IMPORT` de la carte.
+
+## Profondeur, comparaison et lecture USB
+
+Sur Android et Windows, ouvrez la cible de mutation puis choisissez **DEPTH** de 1 à 100 % pour une cible sonore, MORPH ou ALL avec verrous. Le curseur règle la profondeur maximale du geste. Les commandes discrètes avancent au minimum d'un cran si elles changent. Pour MORPH, la valeur représente la fraction de retour vers la référence. Changer de préréglage d'intensité efface le pourcentage personnalisé.
+
+Lors d'une bascule A/B, la préécoute atténue le son entrant s'il est plus fort, dans une limite d'environ 12 dB. Le calcul utilise une estimation de la puissance des trames actives. Les données du pad et le niveau exporté restent inchangés.
+
+**SCAN** exige le projet déjà actif sur le SP-404MKII. Sous Windows, le dialogue d'envoi direct affiche les numéros occupés lors de la dernière lecture. Sur Android, consultez la grille de lecture dans les options. Relancez la lecture après toute modification de banque. Le contrôle avant écriture reste indépendant de cet aperçu.
+
+La miniature des pads utilise une échelle en racine carrée et signale en orange les crêtes échantillonnées proches du maximum numérique. Cet aperçu ne permet pas de conclure à une saturation. Dans le Slicer, le défilement horizontal avance au moins d'une trame au zoom maximal.
+
+## Envoi de pads individuels
+
+Pour un kit, sélectionnez **EXPORT → USB · SP-404MKII → USB PADS**. Activez les numéros voulus sur la grille puis choisissez **APPLY**. Par défaut, le pad 7 arrive en position 7, même si les six premiers ne sont pas envoyés. La banque de destination est choisie dans le dialogue d'export. Le symbole **!** reprend la dernière lecture de la banque indiquée. Sur Android, contrôlez la lettre de banque avant confirmation. Le logiciel vérifie les emplacements sur le sampler avant l'écriture.
+
+Une sélection explicite exige le projet déjà actif. Elle conserve le tempo de la banque et évite les commandes finales de sélection de banque et de pad. La banque source PADS est conservée. Un export local simultané contient le kit entier. Pour reprendre après interruption, gardez le même kit, les mêmes réglages et la même sélection. Cette sélection concerne uniquement l'envoi direct d'un kit, hors Slicer, lots et dossier SD. Sauvegardez le projet avant utilisation. Le transfert partiel reste à valider sur matériel.
+
+## Commandes de mutation
+
+**GESTURE** agit sur les paramètres de frappe disponibles. **MATERIAL** regroupe les paramètres de caisse, de résonance et de texture compatibles. Les cibles dépendent des commandes présentes sur le pad. **LOCK DECAY** protège les commandes de décroissance, d'amortissement et de résonance temporelle exposées. La durée audible peut encore varier avec le timbre. Le repère sur la glissière et le point sur le potentiomètre indiquent un écart avec la référence A/B. Un double appui restaure la valeur de référence lorsque celle-ci est disponible.
+
+## Routage et journal USB
+
+Dans **USB PADS**, choisissez les sources puis touchez une correspondance pour changer son numéro de destination. Deux destinations déjà attribuées sont échangées. **1:1** rétablit les numéros d'origine. Après lecture de la banque, **FIRST FREE** propose les premiers emplacements libres dans l'ordre des sources. Vérifiez la lettre de banque, les numéros et le projet avant de valider. Une affectation automatique est liée à la banque lue. Une nouvelle lecture est nécessaire si le contenu du sampler a changé.
+
+**LAST TRANSFER** affiche jusqu'à 96 lignes du dernier envoi de kit en mémoire. Pour reprendre après interruption, rétablissez exactement les mêmes correspondances. Ne relancez pas FIRST FREE après un envoi partiel, car les pads déjà reçus ne sont plus libres.
+
+## Repères sonores
+
+Dans le Slicer, **FIRST BEAT** place le curseur sur la première pulsation estimée quand une phase se distingue. Il ne garantit pas le premier temps de la mesure. **BREAK GRID** propose jusqu'à 16 tranches sur la région active, en rapprochant les coupes des attaques. Vérifiez la grille à l'écoute. UNDO restaure les marqueurs précédents.
+
+Sur les commandes de hauteur en Hz, le nom de note indique le demi-ton le plus proche. **L** signale un verrou de mutation. Le réglage manuel reste possible.

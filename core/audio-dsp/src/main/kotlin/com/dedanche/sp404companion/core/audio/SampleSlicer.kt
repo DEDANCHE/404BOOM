@@ -155,11 +155,17 @@ object SampleSlicer {
             val fastRoll = sens >= .90f && gap in minSpacingHops..12 && lastAcceptedHop >= 0 &&
                 h >= 3 && cur > localFloor * 2f && cur > preceding * 1.32f &&
                 cur > minOf(flux[h - 2], flux[h - 3]) * 1.55f && following > .25f * cur
+            // In a dense phrase the trailing mean still contains the previous hit.
+            // Look for a new, sustained rise after a short trough, not a lone click.
+            val recovery = sens >= .78f && lastAcceptedHop >= 0 && h >= 4 &&
+                gap in minSpacingHops..avgWindow && cur > 1.4f * localFloor &&
+                cur > 2.2f * maxOf(preceding, flux[h - 2]) &&
+                following >= .32f * cur && cur > .57f * localMean
             val overBed = sens >= .65f && h >= 4 && localMean > localFloor &&
                 cur > localMean * 1.24f && cur > preceding * 1.22f &&
                 following > localMean * 1.06f && gap >= minSpacingHops
             if (!openingHit && !supported && cur < .12f * maxFlux && !isolated) continue
-            if ((openingHit || flam || fastRoll || overBed || cur > localMean * thresholdMult) && gap >= minSpacingHops) {
+            if ((openingHit || flam || fastRoll || recovery || overBed || cur > localMean * thresholdMult) && gap >= minSpacingHops) {
                 // Lift isolated ghost notes after quiet gaps, keeping some absolute level weighting.
                 val contrast = (cur / maxOf(localFloor, localMean)).coerceAtMost(6f)
                 val bonus = if (isolated && sens > .75f && cur < .18f * maxFlux) 1f + (sens - .75f) else 1f
@@ -257,16 +263,24 @@ object SampleSlicer {
         var first = -1
         var last = -1
         var weakest = 0
+        // Short hysteresis protects soft tails around the gate. Do not let
+        // low-level noise sustain the open gate after the release interval.
+        var lastStrong = -rate
+        val release = rate / 125
         for (frame in 0 until frames) {
             if (frame % 4096 == 0) check()
             var active = false
+            var tail = false
             for (c in 0 until channels) {
                 val x = sourceSample(audio.pcmData, high, frame * channels + c)
                 bass[c] += .0284f * (x - bass[c])
-                if (abs(x) > threshold || abs(bass[c]) > bassGate ||
+                val level = abs(x)
+                if (level > threshold || abs(bass[c]) > bassGate ||
                     abs(x - bass[c]) > threshold * 1.15f) active = true
+                if (level > threshold * .64f) tail = true
             }
-            if (!active) continue
+            if (active) lastStrong = frame
+            else if (!tail || frame - lastStrong > release) continue
             val gap = frame - last - 1
             if (last < 0) first = maxOf(0, frame - lead)
             else if (gap >= minGap && gap > lengths[weakest]) {
@@ -348,7 +362,17 @@ object SampleSlicer {
                     else emptyList()
                 } }
                 val onsets = mutableListOf<Int>()
-                val candidates = bandOnsets.flatten().distinct()
+                // Keep insertion order for equal scores. Index stereo hits only in MULTI.
+                val candidates = linkedSetOf<Int>()
+                for (hits in bandOnsets) candidates.addAll(hits)
+                val indexed = if (focus == "MULTI") bandOnsets.map { it.toIntArray().apply { sort() } } else emptyList()
+                fun IntArray.supports(frame: Int): Boolean {
+                    val radius = decoded.sampleRate / 250
+                    val lower = binarySearch(frame - radius)
+                    if (lower >= 0) return true
+                    val next = -lower - 1
+                    return next < size && this[next] <= frame + radius
+                }
                 val scored = candidates.map { frame ->
                     checkCancelled()
                     // Favor sustained energy rises over a single noisy sample.
@@ -372,13 +396,12 @@ object SampleSlicer {
                     val score = rise + lift * (sqrt(rise) - rise) * .28
                     // Boost closely aligned attacks from multiple bands, but cap stereo votes.
                     val support = if (focus == "MULTI") {
-                        val radius = decoded.sampleRate / 250
-                        bandOnsets.count { hits -> hits.any { abs(it - frame) <= radius } } - 1
+                        indexed.count { it.supports(frame) } - 1
                     } else 0
                     // A bass onset can be masked in full-band RMS by an ongoing melody.
                     // Measure its local rise on each channel without summing opposite phases.
                     val bassLift = if (focus == "MULTI" && frame >= window &&
-                        bandOnsets.first().any { abs(it - frame) <= decoded.sampleRate / 250 }) {
+                        indexed.first().supports(frame)) {
                         var best = 0.0
                         for (channel in 0 until ch) {
                             var bass = 0f
@@ -621,22 +644,32 @@ object SampleSlicer {
         }
 
     private fun findNearestZeroCrossing(mono: FloatArray, frame: Int, radius: Int): Int {
-        val lo = (frame - radius).coerceAtLeast(1)
-        val hi = (frame + radius).coerceAtMost(mono.lastIndex)
-        var bestFrame = frame.coerceIn(0, mono.lastIndex)
-        var bestDist = Int.MAX_VALUE
-        for (i in lo..hi) {
-            val prev = mono[i - 1]
-            val cur = mono[i]
-            if ((prev <= 0f && cur >= 0f) || (prev >= 0f && cur <= 0f)) {
-                val dist = abs(i - frame)
-                if (dist < bestDist) {
-                    bestDist = dist
-                    bestFrame = i
+        if (mono.size < 2) return 0
+        val center = frame.coerceIn(0, mono.lastIndex)
+        val limit = radius.coerceIn(0, mono.lastIndex)
+        // Prefer a quiet boundary just before the attack over a steep crossing
+        // just after it. Stop once distance alone exceeds the best score.
+        var best = center
+        var score = Float.POSITIVE_INFINITY
+        for (distance in 0..limit) {
+            if (distance.toFloat() > score) break
+            for (side in 0..1) {
+                if (distance == 0 && side == 1) continue
+                val i = if (side == 0) center - distance else center + distance
+                if (i !in 1..mono.lastIndex) continue
+                val left = mono[i - 1]
+                val right = mono[i]
+                if (!left.isFinite() || !right.isFinite()) continue
+                if ((left <= 0f && right >= 0f) || (left >= 0f && right <= 0f)) {
+                    val cost = distance + minOf(8, limit).toFloat() * (abs(left) + abs(right)).coerceAtMost(1f)
+                    if (cost < score) {
+                        score = cost
+                        best = i
+                    }
                 }
             }
         }
-        return bestFrame
+        return best
     }
 
     private fun sourceSample(pcm: ShortArray, high: FloatArray?, i: Int): Float {

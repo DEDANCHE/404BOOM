@@ -55,7 +55,7 @@ internal fun MembraneDrumPatch.acousticStrike(
         bloomMs = bloomMs * (1f - .14f * v.hit + (if (roll) 0f else .045f * v.body)),
         shellResonance = shellResonance + .085f * v.body,
         wireBuzz = wireBuzz * (1f + .19f * v.grain),
-        wireDecayMs = wireDecayMs * (1f + .16f * v.body - (if (roll) 0f else .065f * v.hit)),
+        wireDecayMs = wireDecayMs * (if (!roll && wireBuzz > 0f) 1.035f else 1f) * (1f + .16f * v.body - (if (roll) 0f else .065f * v.hit)),
         rollStrength = if (roll) rollStrength + .095f * v.hit else rollStrength,
         decayMs = v.decay(decayMs, if (roll || bass) .10f else .17f),
         cutoffHz = cutoffHz * (1f + .16f * v.color),
@@ -67,6 +67,12 @@ internal fun HandPercPatch.acousticStrike(slot: Int, source: AcousticSource): Ha
     val v = AcousticStrike(source, seed, slot)
     val shaker = body == HandPercBody.SHAKER_GUIRO || body == HandPercBody.PANDEIRO_FRAME
     val palm = body == HandPercBody.CONGA || body == HandPercBody.BONGO
+    // External 40–80 ms window: conga has more low-band support than bongo.
+    val cavityOffset = when (body) {
+        HandPercBody.CONGA -> if (articulation == HandPercArticulation.OPEN) .038f else .015f
+        HandPercBody.BONGO -> -.019f
+        else -> 0f
+    }
     val damping = if (!palm) 1f else when (articulation) {
         HandPercArticulation.MUFFLED -> .88f
         HandPercArticulation.HEEL_TOE -> .92f
@@ -77,10 +83,10 @@ internal fun HandPercPatch.acousticStrike(slot: Int, source: AcousticSource): Ha
         decayMs = v.decay(decayMs, if (shaker) .26f else if (body == HandPercBody.CLAVE_WOOD) .12f else .17f) * damping,
         slapSnap = slapSnap + .13f * v.hit - (if (shaker) 0f else .035f * v.body) +
             (if (body == HandPercBody.BONGO && articulation == HandPercArticulation.OPEN) .035f else 0f),
-        cavityMix = cavityMix + .085f * v.body - (if (shaker) 0f else .035f * v.hit),
+        cavityMix = cavityMix + cavityOffset + .085f * v.body - (if (shaker) 0f else .035f * v.hit),
         squeezeSemi = squeezeSemi * (1f + .19f * v.hit),
-        beadDensity = if (shaker) beadDensity + .17f * v.grain else beadDensity,
-        toneHz = toneHz * (1f + .17f * v.color),
+        beadDensity = if (shaker) beadDensity + .17f * v.grain + .035f * v.hit else beadDensity,
+        toneHz = toneHz * (1f + .17f * v.color) * (if (body == HandPercBody.SHAKER_GUIRO) 1.035f else 1f),
         resonanceQ = resonanceQ * (1f + .12f * v.grain)
     ).validated()
 }
@@ -93,7 +99,7 @@ internal fun AfricanPercPatch.acousticStrike(slot: Int, source: AcousticSource):
         cavityMix = cavityMix + .08f * v.body - (if (shaker) 0f else .03f * v.hit),
         decayMs = v.decay(decayMs, if (shaker) .26f else .17f),
         pitchBendMs = pitchBendMs * (1f - .16f * v.hit + .05f * v.body),
-        buzzAmount = buzzAmount * (1f + .22f * v.grain + (if (shaker) 0f else .045f * v.hit)),
+        buzzAmount = buzzAmount * (1f + .22f * v.grain + (if (shaker) .06f * v.hit else 0f) + (if (shaker) 0f else .045f * v.hit)),
         rattleDensity = if (shaker) rattleDensity + .16f * v.grain + .055f * v.hit else rattleDensity,
         cutoffHz = cutoffHz * (1f + .15f * v.color + .05f * v.hit),
         resonanceQ = resonanceQ * (1f + .11f * v.grain)
@@ -109,7 +115,7 @@ internal fun AsianPercPatch.acousticStrike(slot: Int, source: AcousticSource): A
         ombakBeatHz = if (supportsOmbak) ombakBeatHz * (1f + .075f * v.grain + .035f * v.body - .025f * v.hit) else ombakBeatHz,
         barrelResonance = if (source == AcousticSource.GHATAM)
             (barrelResonance * (1f + .08f * v.body)).coerceAtLeast(.75f)
-        else barrelResonance * (1f + .08f * v.body),
+        else barrelResonance * (1f + .08f * v.body + (if (voiceType == AsianPercVoice.TAIKO_BARREL) .035f * v.hit else 0f)),
         brightness = brightness + (if (supportsOmbak) .065f else .11f) * v.hit + .05f * v.color,
         cutoffHz = cutoffHz * (1f + .14f * v.color),
         resonanceQ = resonanceQ * (1f + .10f * v.grain)

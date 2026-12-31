@@ -26,7 +26,10 @@ class SlicerSession(val frames: Int) {
         val hi = minOf(frames - 1, last, if (manual) target + radius else target)
         var best = target
         var bestScore = Float.POSITIVE_INFINITY
-        fun sample(index: Int) = audio.pcmFloat?.getOrNull(index) ?: (audio.pcmData[index] / 32768f)
+        fun sample(index: Int): Float {
+            val raw = audio.pcmFloat?.getOrNull(index)
+            return if (raw != null && raw.isFinite()) raw else audio.pcmData[index] / 32768f
+        }
         for (f in lo..hi) {
             var crossings = 0
             var jump = 0f
@@ -186,6 +189,37 @@ class SlicerSession(val frames: Int) {
         checkpoint()
         order = order.toMutableList().apply { set(a, order[b]); set(b, order[a]) }
     }
+    /** Retain the whole selection, including pickup and release. */
+    fun breakGrid(audio: DecodedAudio, firstBeat: Int, tempo: Int) {
+        if (count < 1 || regionLength < 128 || tempo !in 30..300 || audio.sampleRate <= 0) return
+        val start = marks.first()
+        val end = marks.last()
+        val beat = audio.sampleRate * 60.0 / tempo
+        var step = beat / 4.0
+        val cuts = ArrayList<Int>(17)
+        while (true) {
+            cuts.clear()
+            cuts.add(start)
+            val index = ceil((start - firstBeat) / step).toInt()
+            for (i in index..index + 16) {
+                val point = (firstBeat + i * step).roundToInt()
+                if (point >= end - 64) break
+                if (point - cuts.last() >= maxOf(64, (step * .12).roundToInt())) cuts.add(point)
+            }
+            if (cuts.size <= 16) break
+            step *= 2.0
+        }
+        cuts.add(end)
+        if (cuts.size < 3) return
+        for (i in 1 until cuts.lastIndex) {
+            val low = cuts[i - 1] + 64
+            val high = cuts[i + 1] - 64
+            val hit = nearAttack(audio, cuts[i], low, high, grid = true)
+            cuts[i] = snapFrame(audio, hit, low, hit, manual = false)
+        }
+        replaceGrid(cuts.toList())
+    }
+
     fun beatGrid(unit: Int, rate: Int, audio: DecodedAudio? = null) {
         if (marks.size < 2 || unit <= 0 || rate <= 0 || bpm <= 0) return
         val nominal = gridStep(unit, rate)
@@ -370,7 +404,21 @@ class SlicerSession(val frames: Int) {
             localPeak = maxOf(localPeak, peak)
             val score = (peak - previous * 1.7f) * (1f - .5f * abs(f - target) / radius)
             if (f > from && score > strength) {
-                best = f - width
+                // Refine to the first rising sample in the winning half-millisecond
+                // bin. Preserve a small lead but do not cross the marker bounds.
+                val gate = maxOf(previous * 1.25f, peak * .16f)
+                var onset = f
+                while (onset < f + width - 1) {
+                    var level = 0f
+                    for (c in 0 until audio.channels) {
+                        val j = onset * audio.channels + c
+                        val x = precision?.get(j)
+                        level = maxOf(level, abs(if (x != null && x.isFinite()) x else audio.pcmData[j] / 32768f))
+                    }
+                    if (level >= gate) break
+                    onset++
+                }
+                best = (onset - width / 4).coerceIn(low, high)
                 strength = score
             }
             previous = peak

@@ -34,7 +34,6 @@ import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
 import com.dedanche.sp404companion.ui.viewmodel.comparePair
 import com.dedanche.sp404companion.ui.viewmodel.cycleMutateIntensity
-import com.dedanche.sp404companion.ui.viewmodel.cycleMutationTarget
 import com.dedanche.sp404companion.ui.viewmodel.isEmptyCollectorSlot
 import com.dedanche.sp404companion.ui.viewmodel.redoSelectedPadEdit
 import com.dedanche.sp404companion.ui.viewmodel.setSelectedPadKnob
@@ -445,6 +444,7 @@ private fun AndroidPadQuickBar(
     val padName = slot?.kitPad?.name?.uppercase(Locale.ROOT)?.ifBlank { "EMPTY" } ?: "EMPTY"
     val canTwk = !isEmpty && !state.isExporting
     val canEdit = canTwk && !state.isVintageDrumTab
+    val openMutation = mutationPicker(state, viewModel)
 
     Row(
         modifier = Modifier
@@ -534,16 +534,16 @@ private fun AndroidPadQuickBar(
                     .padding(horizontal = 5.dp, vertical = 7.dp)
             )
             Text(
-                text = state.mutationTarget.name,
+                text = state.mutationCaption(),
                 color = if (canEdit) accent else dim.copy(alpha = .45f),
                 fontFamily = FontFamily.Monospace, fontSize = 9.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, softWrap = false,
                 modifier = Modifier.heightIn(min = 32.dp).border(1.dp, dim)
-                    .clickable(enabled = canEdit, role = Role.Button) { viewModel.cycleMutationTarget() }
+                    .clickable(enabled = canEdit, role = Role.Button) { openMutation() }
                     .padding(horizontal = 5.dp, vertical = 7.dp)
             )
             Text(
-                text = state.mutateIntensity.label.take(3),
+                text = state.mutationPercent?.let { "$it%" } ?: state.mutateIntensity.label.take(3),
                 color = if (canEdit) accent else dim.copy(alpha = 0.45f),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 9.sp,

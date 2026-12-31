@@ -44,18 +44,28 @@ object Sp404LocalZipBuilder {
     }
 
     private fun validateWav(bytes: ByteArray, rate: Int, bits: Int) {
-        // Canonical integer PCM produced by Sp404UsbProtocol, before ZIP publication.
+        // Canonical PCM and IEEE float produced by Sp404UsbProtocol, before ZIP publication.
         val header = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        check(bytes.size >= 44 && header.getInt(4) == bytes.size - 8 &&
-            header.getShort(20).toInt() == 1 && header.getInt(24) == rate &&
+        val floating = bits == 32
+        val start = if (floating) 58 else 44
+        val fmtSize = if (floating) 18 else 16
+        val code = if (floating) 3 else 1
+        check(bytes.size >= start && header.getInt(0) == 0x46464952 && // RIFF
+            header.getInt(8) == 0x45564157 && header.getInt(12) == 0x20746D66 && // WAVE, fmt
+            header.getInt(16) == fmtSize && header.getInt(start - 8) == 0x61746164 && // data
+            header.getInt(4) == bytes.size - 8 &&
+            header.getShort(20).toInt() == code && header.getInt(24) == rate &&
             header.getShort(34).toInt() == bits) { "Invalid export WAV header" }
         val channels = header.getShort(22).toInt()
-        val data = header.getInt(40)
+        val data = header.getInt(start - 4)
         val stride = channels * (bits / 8)
-        check(channels in 1..2 && header.getShort(32).toInt() == stride &&
-            data > 0 && data % stride == 0 && data.toLong() + 44 + (data and 1) == bytes.size.toLong()) {
+        check(channels in 1..2 && stride > 0 && header.getInt(28).toLong() == rate.toLong() * stride &&
+            header.getShort(32).toInt() == stride &&
+            data > 0 && data % stride == 0 && data.toLong() + start + (data and 1) == bytes.size.toLong()) {
             "Incomplete export WAV frames"
         }
+        if (floating) check(header.getShort(36).toInt() == 0 && header.getInt(38) == 0x74636166 &&
+            header.getInt(42) == 4 && header.getInt(46) == data / stride) { "Invalid WAV fact chunk" }
     }
 
     fun validateBank(bank: Char, pads: List<KitPad>) {
@@ -153,7 +163,7 @@ object Sp404LocalZipBuilder {
                         Sp404UsbProtocol.pcmToWav(frames, fmt, fmt.exportSampleRate, channels)
                     }
                 }
-                if (fmt != WavBitFormat.FLOAT_32BIT) validateWav(wav, fmt.exportSampleRate, fmt.bitsPerSample)
+                validateWav(wav, fmt.exportSampleRate, fmt.bitsPerSample)
                 put(fmt, wav)
             }
         }

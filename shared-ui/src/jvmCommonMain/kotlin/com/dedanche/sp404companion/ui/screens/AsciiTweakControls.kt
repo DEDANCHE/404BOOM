@@ -375,7 +375,7 @@ internal fun TweakSliderRow(
                     // Subtle zero-point center marker for bipolar sliders
                     drawRect(
                         color = (tr?.muted ?: dim).copy(alpha = if (enabled) 0.75f else 0.3f),
-                        topLeft = Offset((zeroX - 1.dp.toPx()).coerceIn(0f, size.width - 2.dp.toPx()), trackY - 3.dp.toPx()),
+                        topLeft = Offset((zeroX - 1.dp.toPx()).coerceIn(0f, (size.width - 2.dp.toPx()).coerceAtLeast(0f)), trackY - 3.dp.toPx()),
                         size = Size(2.dp.toPx(), trackH + 6.dp.toPx())
                     )
                 } else {
@@ -393,6 +393,11 @@ internal fun TweakSliderRow(
                             size = Size(fillX, trackH)
                         )
                     }
+                }
+                parameter.resetNormalized?.takeIf { it.isFinite() && kotlin.math.abs(it - normalized) > .001f }?.let { reference ->
+                    val x = reference.coerceIn(0f, 1f) * size.width
+                    drawLine((tr?.muted ?: dim).copy(alpha = .92f),
+                        Offset(x, trackY - 4.dp.toPx()), Offset(x, trackY + trackH + 4.dp.toPx()), 2.dp.toPx())
                 }
                 val thumbW = if (tr != null) 12.dp.toPx() else 10.dp.toPx()
                 val thumbX = (fillX - thumbW / 2f).coerceIn(0f, (size.width - thumbW).coerceAtLeast(0f))

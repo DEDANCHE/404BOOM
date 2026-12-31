@@ -6,7 +6,7 @@ import kotlin.random.Random
 
 /** Density, surface texture and preferred plate gesture. The patch stores the resolved values. */
 private data class Feel(val density: Float, val rough: Float, val plate: Int, val rim: Int, val clap: Int)
-private val HybridVoicing.feel: Feel get() = when (this) {
+private val feels = HybridVoicing.entries.map { style -> when (style) {
     HybridVoicing.BOOM -> Feel(.59f, .38f, 0, 0, 1)
     HybridVoicing.GRIME -> Feel(.74f, .78f, 1, 1, 1)
     HybridVoicing.DUST -> Feel(.43f, .28f, 2, 0, 1)
@@ -26,7 +26,8 @@ private val HybridVoicing.feel: Feel get() = when (this) {
     HybridVoicing.BAILE -> Feel(.74f, .66f, 1, 2, 1)
     HybridVoicing.SHATTA -> Feel(.68f, .52f, 0, 2, 1)
     HybridVoicing.RAGE -> Feel(.76f, .86f, 2, 1, 2)
-}
+} }
+private val HybridVoicing.feel: Feel get() = feels[ordinal]
 
 internal fun HybridDrumPatch.balancePair(slot: Int, earlier: List<KitPad>): HybridDrumPatch {
     // Match related strokes after genre shaping without retuning notes or drawing RNG.
@@ -38,22 +39,34 @@ internal fun HybridDrumPatch.balancePair(slot: Int, earlier: List<KitPad>): Hybr
         else -> return this
     }
     val main = earlier.getOrNull(anchor)?.hybridPatch ?: return this
+    val style = HybridVoicing.entries.firstOrNull { it.id == voicingId }
+    val naturalPair = style != null && style.drive < 2.0 && style != HybridVoicing.DUST &&
+        main.voicingId == voicingId
     return when {
         slot == 1 && voice == DrumVoice.KICK && main.voice == voice ->
-            copy(decayMs = minOf(decayMs, main.decayMs * .91f))
+            copy(decayMs = minOf(decayMs, main.decayMs * .91f),
+                level = if (naturalPair) minOf(level, main.level * .97f) else level)
         slot == 10 && voice == DrumVoice.SNARE && main.voice == voice ->
-            copy(attackMix = minOf(attackMix, main.attackMix * .76f),
+            copy(level = if (naturalPair) minOf(level, main.level * .87f) else level,
+                attackMix = minOf(attackMix, main.attackMix * .76f),
                 combMix = minOf(combMix, main.combMix * .82f),
                 decayMs = minOf(decayMs, main.decayMs * .88f))
         slot == 9 && voice == DrumVoice.TOM && main.voice == voice && baseHz > main.baseHz ->
             copy(decayMs = minOf(decayMs, main.decayMs * .94f),
+                noiseDecayRatio = if (naturalPair) .75f * noiseDecayRatio + .25f * main.noiseDecayRatio else noiseDecayRatio,
                 roughness = roughness * .7f + main.roughness * .3f)
         slot in 5..6 && main.voice == DrumVoice.CLOSED_HAT &&
             (voice == DrumVoice.CLOSED_HAT || voice == DrumVoice.OPEN_HAT) ->
-            copy(roughness = roughness * .54f + main.roughness * .46f,
+            copy(level = if (naturalPair && voice == DrumVoice.CLOSED_HAT)
+                    minOf(level, main.level * .92f) else level,
+                roughness = roughness * .54f + main.roughness * .46f,
                 density = density * .74f + main.density * .26f,
-                decayMs = if (voice == DrumVoice.CLOSED_HAT)
-                    minOf(decayMs, main.decayMs * .85f) else decayMs)
+                decayMs = when {
+                    voice == DrumVoice.CLOSED_HAT -> minOf(decayMs, main.decayMs * .85f)
+                    // Separate an unusually short open hat without stretching long tails.
+                    naturalPair -> maxOf(decayMs, minOf(decayMs * 1.12f, main.decayMs * 2.2f))
+                    else -> decayMs
+                })
         else -> return this
     }.validated()
 }
@@ -166,6 +179,12 @@ internal class TomHeads(p: HybridDrumPatch, rate: Int) {
     private val relax = exp(-1.0 / (rate * if (rack) .009 else .015))
     private val ratioSquared = ratio * ratio
     private val coupling = (.065 + .18 * p.combMix) * if (damped) .78 else 1.0
+    // Stronger head transfer during contact, relaxing over the same short
+    // tension transient without changing the tuned steady-state interval.
+    private val contactCoupling = if (rack) .32 else .48
+    // A repeatable strike position changes the sympathetic head impulse,
+    // without advancing the generator RNG or changing the tuning.
+    private val offset = ((p.seed ushr 16) and 255) / 255.0 - .5
     private val loss = exp(-1.0 / (rate * when {
         damped -> .024
         rack -> .038
@@ -178,12 +197,16 @@ internal class TomHeads(p: HybridDrumPatch, rate: Int) {
     private var bottom = 0.0
     private var topSpeed = 1.0
     // The second membrane receives a small sympathetic impulse on off-centre strokes.
-    private var bottomSpeed = if (rack) .065 else if (damped) 0.0 else .028
+    private var bottomSpeed = when {
+        damped -> 0.0
+        rack -> .065 + .024 * offset
+        else -> .028 + .016 * offset
+    }
 
     fun step(phaseStep: Double): Double {
         // Bound the integration step even for extreme pitch sweeps.
         val w = phaseStep.coerceIn(0.0, .48)
-        val transfer = coupling * (top - bottom)
+        val transfer = (coupling + contactCoupling * tension) * (top - bottom)
         topSpeed -= w * (top + transfer)
         bottomSpeed = (bottomSpeed - w * ((ratioSquared + tension) * bottom - transfer)) * loss
         tension *= relax
