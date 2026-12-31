@@ -527,10 +527,12 @@ fun AsciiPadFace(
                 val from = (i.toLong() * pcm.size / 48).toInt()
                 val end = maxOf(from + 1, ((i + 1L) * pcm.size / 48).toInt())
                 var peak = 0
-                for (n in from until end step ((end - from + 15) / 16)) {
+                // Resolve the attack more finely and include both edges of each bin.
+                val budget = if (i < 6) 48 else 20
+                for (n in from until end step ((end - from + budget - 1) / budget)) {
                     peak = maxOf(peak, abs(pcm[n].toInt()))
                 }
-                peak / 32768f
+                kotlin.math.sqrt(maxOf(peak, abs(pcm[end - 1].toInt())) / 32768f)
             }
         }
     }
@@ -569,8 +571,8 @@ fun AsciiPadFace(
                     for (i in silhouette.indices) {
                         val x = size.width * .08f + (i + .5f) * stride
                         val amplitude = silhouette[i]
-                        val half = kotlin.math.sqrt(amplitude) * size.height * .105f
-                        val barInk = if (amplitude >= .999f && !lit) Color(0xFFFF7043) else ink
+                        val half = amplitude * size.height * .105f
+                        val barInk = if (amplitude >= .9995f && !lit) Color(0xFFFF7043) else ink
                         if (half > .2f) drawLine(barInk, Offset(x, mid - half), Offset(x, mid + half), stride * .78f)
                     }
                 }

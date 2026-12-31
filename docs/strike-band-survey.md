@@ -169,3 +169,11 @@ references with weight n/(n+24). Generic hats and DnB are documented only.
 UKG and industrial kicks have only five and eight observations respectively.
 The names are provisional labels. Strongly driven profiles bypass this extra
 adjustment. The data describe sources, not rendered output.
+
+## Genre and attack survey
+
+[Aggregated measurements](genre-band-decay.csv) cover 362 observations across 19 groups from the local G:/SAMPLES library. Genre and voice labels come from paths and may be inaccurate. Counts may overlap previous surveys. No source audio is bundled.
+
+The survey used first-channel audio from WAV, AIFF and FLAC files of 0.1–2 seconds at 22.05 kHz or higher. It excluded common loop and fill names, deduplicated by hash, aligned at 3% of peak and required a usable second window. Groups contain 4–100 observations. Columns report median energy shares above 4 kHz in consecutive 40 ms Hann windows and the median first 10 ms energy share.
+
+UKG snares (37) fell from 5.01% to 3.55% above 4 kHz. Jungle snares (84) rose from 17.77% to 29.73%. These trends guide modest HYB snare attack and wire duration adjustments. Eight Industrial kicks alone do not justify a genre-wide change. These measurements do not establish perceptual similarity.

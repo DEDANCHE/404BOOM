@@ -36,6 +36,8 @@ internal fun HybridDrumPatch.balancePair(slot: Int, earlier: List<KitPad>): Hybr
         5, 6 -> 4
         9 -> 8
         10 -> 2
+        14 -> 13
+        15 -> 6
         else -> return this
     }
     val main = earlier.getOrNull(anchor)?.hybridPatch ?: return this
@@ -43,6 +45,16 @@ internal fun HybridDrumPatch.balancePair(slot: Int, earlier: List<KitPad>): Hybr
     val naturalPair = style != null && style.drive < 2.0 && style != HybridVoicing.DUST &&
         main.voicingId == voicingId
     return when {
+        // Preserve the note choices. Give the shorter percussion response its
+        // own spectral space when both voices land in the same band.
+        slot == 14 && naturalPair && voice == DrumVoice.PERC && main.voice == voice &&
+            toneHz > main.toneHz * .84f ->
+            copy(toneHz = maxOf(toneHz * .90f, main.toneHz * .80f),
+                decayMs = minOf(decayMs, main.decayMs * .90f))
+        slot == 15 && naturalPair && voice == DrumVoice.CYMBAL &&
+            main.voice == DrumVoice.OPEN_HAT && decayMs >= main.decayMs &&
+            toneHz in (main.toneHz * .90f)..(main.toneHz * 1.10f) ->
+            copy(noiseMix = noiseMix * .94f, toneHz = toneHz * .955f)
         slot == 1 && voice == DrumVoice.KICK && main.voice == voice ->
             copy(decayMs = minOf(decayMs, main.decayMs * .91f),
                 level = if (naturalPair) minOf(level, main.level * .97f) else level)

@@ -204,3 +204,9 @@ Dans **USB PADS**, choisissez les sources puis touchez une correspondance pour c
 Dans le Slicer, **FIRST BEAT** place le curseur sur la première pulsation estimée quand une phase se distingue. Il ne garantit pas le premier temps de la mesure. **BREAK GRID** propose jusqu'à 16 tranches sur la région active, en rapprochant les coupes des attaques. Vérifiez la grille à l'écoute. UNDO restaure les marqueurs précédents.
 
 Sur les commandes de hauteur en Hz, le nom de note indique le demi-ton le plus proche. **L** signale un verrou de mutation. Le réglage manuel reste possible.
+
+## Édition Android et Windows
+
+- Dans la mutation, LOCK PITCH protège les commandes de hauteur. ART varie uniquement l’articulation des voix compatibles. HEAR A et HEAR B permettent de comparer deux états disponibles sans remplacer le pad actif. COPY ONE CONTROL applique immédiatement le réglage choisi depuis un pad compatible. Annuler permet de revenir en arrière.
+- Dans le Slicer, les repères vert menthe indiquent les attaques détectées. Au-dessus de 65 % de sensibilité, le détecteur tient aussi compte des changements de brillance à niveau stable. MATCH LOOP END cherche une fin proche qui réduit la rupture de niveau et de pente sur chaque canal, puis joue quatre passages. La recherche est limitée à 4 ms et au douzième de la durée, pour les tranches de 128 images audio à 8 secondes. Vérifier également la tranche suivante si la limite est commune. Annuler restaure la découpe.
+- Pour le transfert USB, lire la banque cible avant de choisir les destinations. Le signe ! signale les pads occupés lors de la lecture. SAVE remplace la mémoire choisie parmi trois emplacements locaux. LOAD rappelle le routage pour le projet et la banque compatibles, sans envoyer de son ni autoriser un écrasement. Le temps restant est indicatif, surtout après une reprise. Après interruption, relire la banque avant tout nouvel envoi.

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Android and Windows show both USB pad grids, store three local routing presets and estimate remaining time from confirmed transfers.
+- Added mutation pitch protection, articulation changes on compatible voices, individual control copying and A/B audition.
+- Slicer highlights detected attacks and offers reversible loop-end alignment. High sensitivity also considers brightness changes.
+- Updated HYB UKG and Jungle snares using measured attack spectra. Refined velocity response, preview cache eviction and chip noise processing.
+
 - HYB links related strikes across the 16 pads and uses five additional reference banks. Expressive kicks, shells, toms, hats and rides have separate contact and decay refinements.
 - FM, VA, membrane, hand percussion, African, Asian and mallet models refine the relationship between strike and material. OLD factory data and CHP register programs are unchanged.
 - Slicer adds dense-background onset detection, single-frame zoom, shaded fades and boundary-aligned marker audition.

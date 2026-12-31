@@ -436,12 +436,17 @@ internal fun TweakSliderRow(
             text = displayValue,
             color = valueColor,
             fontFamily = FontFamily.Monospace,
-            fontSize = if (isDesktopPlatform) 13.sp else 12.sp,
+            fontSize = when {
+                displayValue.length >= 9 -> 10.sp
+                displayValue.length >= 8 -> 11.sp
+                isDesktopPlatform -> 13.sp
+                else -> 12.sp
+            },
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.End,
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.width(if (isDesktopPlatform) 66.dp else 56.dp)
+            modifier = Modifier.width(if (isDesktopPlatform) 72.dp else 56.dp)
         )
     }
 }

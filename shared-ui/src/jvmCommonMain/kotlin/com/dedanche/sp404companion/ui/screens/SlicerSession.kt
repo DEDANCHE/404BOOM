@@ -61,6 +61,48 @@ class SlicerSession(val frames: Int) {
     var dragIndex by mutableIntStateOf(-1)
     var auditionDrag by mutableStateOf(false)
     var draggingMarker by mutableStateOf(false)
+    /** Adjust only the outgoing boundary. Both channels must agree at the join. */
+    fun fitLoopEnd(audio: DecodedAudio): Boolean {
+        if (draggingMarker || analysing || showExport || selected !in 0 until count) return false
+        val ch = audio.channels
+        if (ch !in 1..2 || audio.sampleRate <= 0) return false
+        val first = marks[selected]
+        val end = marks[selected + 1]
+        val length = end - first
+        if (length < 128 || end > minOf(audio.totalFrames, audio.pcmData.size / ch) ||
+            length > audio.sampleRate * 8) return false
+        val radius = minOf(audio.sampleRate / 250, length / 12).coerceAtLeast(1)
+        val floatPcm = audio.pcmFloat?.takeIf { it.size == audio.pcmData.size }
+        fun sample(f: Int, c: Int): Float {
+            val i = f * ch + c
+            val x = floatPcm?.get(i)
+            return if (x != null && x.isFinite()) x.coerceIn(-1f, 1f) else audio.pcmData[i] / 32768f
+        }
+        var best = end
+        var bestCost = Float.POSITIVE_INFINITY
+        for (candidate in end downTo end - radius) {
+            var worst = 0f
+            for (c in 0 until ch) {
+                val a = sample(first, c)
+                val b = sample(candidate - 1, c)
+                val rise = sample(first + 1, c) - a
+                val fall = b - sample(candidate - 2, c)
+                val jump = a - b
+                worst = maxOf(worst, abs(jump - (rise + fall) * .5f) +
+                    .4f * abs(rise - fall) + .1f * abs(b))
+            }
+            val cost = worst + .012f * (end - candidate) / radius
+            if (cost < bestCost) {
+                best = candidate
+                bestCost = cost
+            }
+        }
+        if (best == end) return false
+        val updated = marks.toMutableList()
+        updated[selected + 1] = best
+        return edit(updated)
+    }
+
     fun nudge(index: Int, delta: Int, center: Boolean = true) {
         if (index !in marks.indices || draggingMarker || analysing || showExport) return
         val next = marks.toMutableList()

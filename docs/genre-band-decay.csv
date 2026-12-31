@@ -1,0 +1,20 @@
+group,voice,count,above4k_0_40_pct,above4k_40_80_pct,energy10_pct
+breakbeat,kick,26,0.49,0.01,8.5
+dnb,hat,7,67.01,66.89,39.58
+dnb,kick,15,0.19,0.0,7.59
+dnb,snare,22,6.87,32.63,21.35
+dnb,tom,5,0.04,0.01,6.78
+drum bass,ch,4,96.44,86.46,28.93
+drum bass,kick,17,0.0,0.0,25.84
+drum bass,oh,6,99.56,99.58,8.34
+drum bass,snare,29,24.12,37.44,52.87
+garage,hat,23,76.48,68.45,29.31
+garage,kick,18,0.07,0.04,10.48
+garage,snare,28,15.79,30.45,15.18
+garage,tom,13,0.14,0.01,18.44
+industrial,kick,8,0.29,0.28,8.56
+jungle,hat,7,95.35,94.59,16.79
+jungle,kick,8,0.1,0.0,11.83
+jungle,snare,84,17.77,29.73,21.81
+ukg,kick,5,0.01,0.0,6.44
+ukg,snare,37,5.01,3.55,36.34

@@ -884,7 +884,7 @@ fun AsciiExportBankModal(
             var directSlots by remember { mutableStateOf<DirectRouting?>(null) }
             var armedUsbBank by remember(directSlots, state.exportTarget, state.targetProject) { mutableStateOf<Char?>(null) }
             if (state.exportUsb404Banks && state.exportTarget == UsbExportTarget.DIRECT_BANK) {
-                UsbPadSelection(exportState, null, directSlots) {
+                UsbPadSelection(viewModel.storage, exportState, null, directSlots) {
                     directSlots = it
                     armedUsbBank = null
                 }

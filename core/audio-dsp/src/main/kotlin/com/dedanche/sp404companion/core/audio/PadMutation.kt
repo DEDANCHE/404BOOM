@@ -3,7 +3,7 @@ package com.dedanche.sp404companion.core.audio
 import kotlin.random.Random
 
 /** Only edit parameters exposed by the current voice. Keep its excitation seed and tuning. */
-enum class MutationTarget { ALL, BODY, ATTACK, TAIL, TEXTURE, COLOR, MORPH, RESTORE, NOISE, MATERIAL, GESTURE }
+enum class MutationTarget { ALL, BODY, ATTACK, TAIL, TEXTURE, COLOR, MORPH, RESTORE, NOISE, MATERIAL, GESTURE, ART }
 
 object PadMutation {
     private val groups = mapOf(
@@ -19,6 +19,31 @@ object PadMutation {
 
     private val soundControls = groups.values.flatten().toSet()
 
+    private fun strokeCount(p: HybridDrumPatch): Int = when {
+        p.voice != DrumVoice.TOM -> p.strokes.size
+        p.stroke == 3 -> 0 // The tuned log drum has its own pitch and body.
+        else -> minOf(3, p.strokes.size)
+    }
+
+    private fun changeArt(pad: KitPad, rng: Random): KitPad? {
+        val hybrid = pad.hybridPatch
+        if (hybrid != null) {
+            val n = strokeCount(hybrid)
+            if (n < 2) return null
+            return pad.copy(hybridPatch = hybrid.copy(stroke = (hybrid.stroke + rng.nextInt(1, n)) % n))
+        }
+        val choices = pad.voice?.articulations()?.filterNot { it == pad.articulation }.orEmpty()
+        if (choices.isEmpty()) return null
+        val art = choices.random(rng)
+        return pad.copy(
+            drumPatch = pad.drumPatch?.copy(articulation = art),
+            fmPatch = pad.fmPatch?.copy(articulation = art),
+            chipPatch = pad.chipPatch?.copy(articulation = art),
+            modalPatch = pad.modalPatch?.copy(articulation = art),
+            additivePatch = pad.additivePatch?.copy(articulation = art)
+        )
+    }
+
     private fun matches(spec: SynthKnobSpec, target: MutationTarget): Boolean =
         spec.id.substringAfterLast('.') in groups[target].orEmpty()
 
@@ -28,6 +53,8 @@ object PadMutation {
         return MutationTarget.entries.filter { target ->
             when (target) {
                 MutationTarget.ALL -> true
+                MutationTarget.ART -> pad.hybridPatch?.let { strokeCount(it) > 1 }
+                    ?: (pad.voice?.articulations()?.size ?: 0).let { it > 1 }
                 MutationTarget.MORPH, MutationTarget.RESTORE -> history
                 else -> specs.any { matches(it, target) }
             }
@@ -37,6 +64,9 @@ object PadMutation {
     fun edit(pad: KitPad, target: MutationTarget, intensity: Int, rng: Random, original: KitPad?, locked: Set<String> = emptySet(), percent: Int? = null): KitPad? {
         if (pad.vintageDrumPatch != null || (target == MutationTarget.ALL && locked.isEmpty())) return null
         if (target == MutationTarget.RESTORE) return original?.deepCopyAudio()
+        if (target == MutationTarget.ART) return changeArt(pad, rng)?.copy(
+            pcm = ShortArray(0), stereoPcm = null, preserveRenderedAudio = false
+        )
         val morph = target == MutationTarget.MORPH
         val specs = SynthKnobBank.knobsForPad(pad)
         val anchor = original?.takeIf { it.voice == pad.voice &&

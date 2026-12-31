@@ -15,6 +15,8 @@ import com.dedanche.sp404companion.core.audio.*
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 import com.dedanche.sp404companion.ui.viewmodel.RandomPadGeneratorViewModel
 import com.dedanche.sp404companion.ui.viewmodel.setMutationOptions
+import com.dedanche.sp404companion.ui.viewmodel.listenToComparison
+import com.dedanche.sp404companion.ui.viewmodel.setSelectedPadKnob
 
 internal fun GeneratorUiState.mutationCaption(): String =
     mutationTarget.name + if (mutationLocks[activeUndoKey].isNullOrEmpty()) "" else "*"
@@ -36,6 +38,12 @@ internal fun mutationPicker(state: GeneratorUiState, vm: RandomPadGeneratorViewM
             title = { Text("MUTATE  /  PAD ${key.padIndex + 1}") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (state.canUndoSelectedPad) {
+                        Row {
+                            TextButton(onClick = { vm.listenToComparison(key, true) }) { Text("HEAR A") }
+                            TextButton(onClick = { vm.listenToComparison(key, false) }) { Text("HEAR B") }
+                        }
+                    }
                     options.chunked(2).forEach { pair ->
                         Row(Modifier.fillMaxWidth()) {
                             pair.forEach { option ->
@@ -45,7 +53,9 @@ internal fun mutationPicker(state: GeneratorUiState, vm: RandomPadGeneratorViewM
                             }
                         }
                     }
-                    if (target == MutationTarget.RESTORE) {
+                    if (target == MutationTarget.ART) {
+                        Text("Change only the articulation. Keep tuning, seed and knob values.")
+                    } else if (target == MutationTarget.RESTORE) {
                         Text("Restore replaces the whole pad, including locked values.")
                     } else if (knobs.isNotEmpty()) {
                         if (target != MutationTarget.ALL || held.isNotEmpty()) {
@@ -72,6 +82,14 @@ internal fun mutationPicker(state: GeneratorUiState, vm: RandomPadGeneratorViewM
                                 Text(knob.label, Modifier.padding(start = 12.dp))
                             }
                         }
+                        val pitch = knobs.filter { it.isNote || it.id == "pitch" ||
+                            it.id.substringAfterLast('.') in listOf("tune", "fine", "cents") }.map { it.id }.toSet()
+                        if (pitch.isNotEmpty()) {
+                            val protectedPitch = held.containsAll(pitch)
+                            TextButton(onClick = { held = if (protectedPitch) held - pitch else held + pitch }) {
+                                Text(if (protectedPitch) "UNLOCK PITCH" else "LOCK PITCH")
+                            }
+                        }
                         val lengths = knobs.map { it.id }.filter {
                             it.substringAfterLast('.') in setOf("decay", "ndec", "damp", "bloom")
                         }
@@ -82,12 +100,45 @@ internal fun mutationPicker(state: GeneratorUiState, vm: RandomPadGeneratorViewM
                             }
                         }
                         TextButton(onClick = { held = emptySet() }) { Text("UNLOCK ALL") }
+                        // A single copied control is a normal undoable edit.
+                        if (state.activePads.getOrNull(key.padIndex)?.isLocked == false && !state.isExporting) {
+                            val compatible = state.activePads.indices.filter { i ->
+                                val other = state.activePads[i].kitPad
+                                i != key.padIndex && other.pcm.isNotEmpty() && other.voice == pad.voice &&
+                                    other.vintageDrumPatch == null &&
+                                    other.percPatch?.body == pad.percPatch?.body &&
+                                    other.membranePatch?.role == pad.membranePatch?.role &&
+                                    other.africanPercPatch?.voiceType == pad.africanPercPatch?.voiceType &&
+                                    other.asianPercPatch?.voiceType == pad.asianPercPatch?.voiceType &&
+                                    other.malletPatch?.instrument == pad.malletPatch?.instrument &&
+                                    other.drumPatch?.rhythmModel == pad.drumPatch?.rhythmModel &&
+                                    SynthKnobBank.knobsForPad(other) == knobs
+                            }
+                            if (compatible.isNotEmpty()) {
+                                var src by remember(key, compatible) { mutableIntStateOf(0) }
+                                var control by remember(key, knobs) { mutableIntStateOf(0) }
+                                val chosen = compatible[src]
+                                val spec = knobs[control]
+                                val other = state.activePads[chosen].kitPad
+                                Text("COPY ONE CONTROL • APPLIES NOW")
+                                Row {
+                                    TextButton(onClick = { src = (src + 1) % compatible.size }) { Text("PAD ${chosen + 1}") }
+                                    TextButton(onClick = { control = (control + 1) % knobs.size }) { Text(spec.label) }
+                                }
+                                TextButton(enabled = spec.id !in held, onClick = {
+                                    if (vm._state.value.activeUndoKey == key) {
+                                        vm.setSelectedPadKnob(spec.id, SynthKnobBank.readNormalized(other, spec))
+                                        visible = false
+                                    }
+                                }) { Text("COPY ${SynthKnobBank.formatValue(other, spec)}") }
+                            }
+                        }
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { vm.setMutationOptions(key, target, held,
-                        percent.takeUnless { target == MutationTarget.RESTORE || (target == MutationTarget.ALL && held.isEmpty()) })
+                        percent.takeUnless { target == MutationTarget.ART || target == MutationTarget.RESTORE || (target == MutationTarget.ALL && held.isEmpty()) })
                     visible = false }) { Text("APPLY") }
             },
             dismissButton = { TextButton(onClick = { visible = false }) { Text("CANCEL") } }

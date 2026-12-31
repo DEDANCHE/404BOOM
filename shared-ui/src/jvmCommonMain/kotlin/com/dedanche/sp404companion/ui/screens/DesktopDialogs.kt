@@ -168,7 +168,7 @@ internal fun DesktopKitExport(
                 }
             }
             if (direct && state.exportTarget == UsbExportTarget.DIRECT_BANK) {
-                UsbPadSelection(exportState, bank, directSlots) { directSlots = it }
+                UsbPadSelection(viewModel.storage, exportState, bank, directSlots) { directSlots = it }
                 val snapshot = state.hardwareInspectResults
                 val caption = if (bank == state.hardwareInspectBank && snapshot.size == 16) {
                     val occupied = snapshot.mapIndexedNotNull { i, pad -> if (pad.isEmpty) null else i + 1 }

@@ -37,6 +37,46 @@ import java.io.File
 import java.util.Locale
 
 class LocalKitStorage(private val filesDir: File) {
+    // Store only the proposed slot numbers, never audio, permission or scan results.
+    private fun routingFile(slot: Int): File {
+        require(slot in 1..3)
+        return File(filesDir, "usb-routing-$slot.bin")
+    }
+
+    @Synchronized
+    fun saveRouting(slot: Int, routes: Map<Int, Int>, bank: Char?, project: Int) {
+        require(routes.isNotEmpty() && routes.values.toSet().size == routes.size)
+        require(project in 1..16 && (bank == null || bank in 'A'..'J'))
+        val bytes = ByteArray(19)
+        bytes[0] = 1
+        bytes[1] = project.toByte()
+        bytes[2] = (bank?.code ?: 0).toByte()
+        for ((src, dst) in routes) {
+            require(src in 0..15 && dst in 0..15)
+            bytes[3 + src] = (dst + 1).toByte()
+        }
+        PcmStorageIo.writeAtomicBytes(routingFile(slot), bytes)
+    }
+
+    @Synchronized
+    fun loadRouting(slot: Int, project: Int): Pair<Char?, Map<Int, Int>> {
+        val file = routingFile(slot)
+        check(file.length() == 19L) { "Empty or invalid preset" }
+        val bytes = file.readBytes()
+        check(bytes.size == 19 && bytes[0].toInt() == 1)
+        check(bytes[1].toInt() == project) { "Preset belongs to project ${bytes[1]}" }
+        val bank = bytes[2].toInt().takeIf { it != 0 }?.toChar()
+        check(bank == null || bank in 'A'..'J')
+        val routes = mutableMapOf<Int, Int>()
+        for (src in 0..15) {
+            val dst = bytes[src + 3].toInt()
+            check(dst in 0..16)
+            if (dst > 0) routes[src] = dst - 1
+        }
+        check(routes.isNotEmpty() && routes.values.toSet().size == routes.size)
+        return bank to routes
+    }
+
     companion object {
         // Serialize storage transactions across windows of the same process.
         private val ioLock = Any()

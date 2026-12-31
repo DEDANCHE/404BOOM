@@ -76,6 +76,11 @@ object SampleSlicer {
         if (numHops < 4) return intArrayOf(0)
 
         val flux = FloatArray(numHops)
+        // Compressed breaks can change brightness without a large level rise.
+        // Require an established signal so a lone click cannot earn the bonus.
+        val detail = if (sensitivity.isFinite()) ((sensitivity - .65f) / .30f).coerceIn(0f, 1f) else 0f
+        var lastRms = 0f
+        var lastDifference = 0f
         var maxFlux = 0f
         for (h in 0 until numHops) {
             if (h % 64 == 0) checkCancelled()
@@ -93,7 +98,11 @@ object SampleSlicer {
             val n = (end - start).coerceAtLeast(1)
             val rms = sqrt(sumSq / n).toFloat()
             val hfFlux = (diffSum / n).toFloat()
-            val score = rms + 0.5f * hfFlux
+            val brightRise = if (detail > 0f && lastRms > .001f && rms >= lastRms * .80f && rms <= lastRms * 1.4f)
+                (hfFlux - lastDifference * 1.25f).coerceIn(0f, rms * .85f) else 0f
+            val score = rms + 0.5f * hfFlux + detail * brightRise * .60f
+            lastRms = rms
+            lastDifference = hfFlux
             flux[h] = score
             if (score > maxFlux) maxFlux = score
         }

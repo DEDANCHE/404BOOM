@@ -678,19 +678,21 @@ object ChipDrumSynth {
             }
         }
 
+        private val useShortRegister = patch.waveform == ChipWaveform.LFSR_7BIT ||
+            (patch.waveform != ChipWaveform.LFSR_15BIT && patch.lfsr7Bit)
         private fun stepLfsr(): Double {
+            if (!needsLfsr) return lfsrOut
             val lfsrPitchMult = if (noiseOnly) {
                 steppedPitchMult
             } else if (isSnare && sweepSemi != 0.0) {
                 (1.0 + 0.35 * (steppedPitchMult - 1.0)).coerceIn(0.5, 2.5)
             } else 1.0
-            val lfsrStep = if (needsLfsr) (lfsrRateHz * lfsrPitchMult)
-                .coerceIn(300.0, 48000.0) / renderRate else 0.0
+            val lfsrStep = (lfsrRateHz * lfsrPitchMult).coerceIn(300.0, 48000.0) / renderRate
             lfsrPhase += lfsrStep
-            return if (needsLfsr && lfsrPhase >= 1.0) {
+            return if (lfsrPhase >= 1.0) {
                 val prevLfsr = lfsrOut
                 lfsrPhase -= 1.0
-                if (patch.waveform == ChipWaveform.LFSR_7BIT || (patch.waveform != ChipWaveform.LFSR_15BIT && patch.lfsr7Bit)) {
+                if (useShortRegister) {
                     val b0 = lfsr7Reg and 1
                     val b6 = (lfsr7Reg shr 6) and 1
                     lfsr7Reg = ((lfsr7Reg shr 1) or ((b0 xor b6) shl 6)) and 0x7F

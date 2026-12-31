@@ -703,6 +703,14 @@ internal fun SlicerStudio(
                 }
             }
             SliceKey("SPLIT AT SILENCE", fg, bg, ready, modifier = Modifier.fillMaxWidth()) { detect("SILENCE") }
+            SliceKey("MATCH LOOP END", fg, bg, ready && !s.capped(s.selected, cappedRate),
+                modifier = Modifier.fillMaxWidth()) {
+                if (audio != null) {
+                    stop()
+                    s.fitLoopEnd(audio)
+                    listen(s.selected, repeatFour = true)
+                }
+            }
             val result = pulse
             val tempo = result?.bpm
             val caption = when {

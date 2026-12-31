@@ -67,7 +67,8 @@ internal fun MalletBarPatch.response(velocity: Int): MalletBarPatch {
         else -> 1f
     }
     return copy(
-        malletHardness = (malletHardness + m.hardness).coerceIn(.05f, 1f),
+        malletHardness = (malletHardness + m.hardness -
+            (1f - energy) * (if (instrument.usesWoodDecay()) .062f else .038f)).coerceIn(.05f, 1f),
         woodDamping = (woodDamping + m.loss + .065f * (1f - energy)).coerceIn(.08f, .95f),
         toneHz = (toneHz * (1f - m.loss) * (.86f + .14f * energy)).coerceIn(900f, 18000f),
         decayMs = (decayMs * m.sustain).coerceIn(24f, if (instrument.usesWoodDecay()) 5500f / WOOD_T60_FACTOR else 4000f),

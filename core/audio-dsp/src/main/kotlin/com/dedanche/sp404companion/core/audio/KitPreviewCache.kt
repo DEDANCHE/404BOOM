@@ -56,7 +56,9 @@ class KitPreviewCache {
         val preview = PreviewPcm(pad.pcm.copyOf(), pad.stereoPcm?.copyOf())
         synchronized(this) {
             if (ticket != generation || entries[cacheKey] != null) return
-            bytes += preview.bytes - (entries.put(cacheKey, preview)?.bytes ?: 0)
+            entries[cacheKey] = preview
+            bytes += preview.bytes
+            if (bytes <= budget && entries.size <= 128) return
             val oldest = entries.values.iterator()
             while (bytes > budget || entries.size > 128) {
                 bytes -= oldest.next().bytes
@@ -115,8 +117,9 @@ class RawSynthCache {
         val copy = samples.copyOf()
         synchronized(this) {
             if (ticket != generation || entries[key] != null) return
-            val prev = entries.put(key, copy)
-            bytes += size - ((prev?.size?.toLong() ?: 0L) * Float.SIZE_BYTES)
+            entries[key] = copy
+            bytes += size
+            if (bytes <= budget && entries.size <= 64) return
             val oldest = entries.values.iterator()
             while (bytes > budget || entries.size > 64) {
                 bytes -= oldest.next().size.toLong() * Float.SIZE_BYTES

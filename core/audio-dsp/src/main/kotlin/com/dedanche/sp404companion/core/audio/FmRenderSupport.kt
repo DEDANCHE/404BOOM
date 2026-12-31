@@ -28,7 +28,11 @@ object FmPitchRatio {
 /** Output-rate guard, independent of internal oversampling. */
 object FmSpectralGuard {
     fun carrier(hz: Double, ceiling: Double, width: Double): Double {
-        return smoothSpectralTransition((ceiling - kotlin.math.abs(hz)) / width)
+        if (!hz.isFinite() || !ceiling.isFinite() || ceiling <= 0.0) return 0.0
+        val room = ceiling - kotlin.math.abs(hz)
+        if (room <= 0.0) return 0.0
+        if (!width.isFinite() || width <= 0.0 || room >= width) return 1.0
+        return smoothSpectralTransition(room / width)
     }
 }
 

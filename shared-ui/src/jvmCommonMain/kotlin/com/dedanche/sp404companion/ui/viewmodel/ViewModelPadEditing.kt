@@ -56,6 +56,16 @@ private fun abPreviewVelocity(previous: KitPad, next: KitPad): Int {
     return (127.0 * kotlin.math.sqrt(a / b) + .5).toInt().coerceIn(32, 127)
 }
 
+/** Audition either side without committing or moving the undo cursor. */
+internal fun RandomPadGeneratorViewModel.listenToComparison(key: PadUndoKey, original: Boolean) {
+    val state = _state.value
+    if (state.activeUndoKey != key || state.isExporting) return
+    val (a, b) = comparePair(state) ?: return
+    val target = if (original) a else b
+    if (target.pcm.isEmpty()) return
+    previewPlayer.playPad(target, velocity = abPreviewVelocity(if (original) b else a, target))
+}
+
 fun RandomPadGeneratorViewModel.toggleSelectedPadAB() {
     val snap = _state.value
     if (!isPadGridTab(snap.activeTab)) return

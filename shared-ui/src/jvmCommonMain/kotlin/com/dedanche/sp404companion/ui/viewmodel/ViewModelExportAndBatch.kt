@@ -1108,7 +1108,10 @@ fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsbExport, d
                 val routeLog = request.kit.directSlots?.destinations?.map { (src, dst) ->
                     "PAD ${src + 1} → $bankChar${dst + 1}"
                 }.orEmpty()
-                _state.update { it.copy(usbJournal = listOf("PROJECT ${current.targetProject} • BANK $bankChar") + routeLog) }
+                _state.update { it.copy(hardwareInspectResults = emptyList(), usbJournal = listOf("PROJECT ${current.targetProject} • BANK $bankChar") + routeLog) }
+                val startedAt = System.nanoTime()
+                val padTotal = request.kit.directSlots?.destinations?.size ?: pads.count { it.kitPad.pcm.isNotEmpty() }
+                var verified = 0
                 exporter.exportBank(
                     device = device,
                     projectNum1Based = current.targetProject,
@@ -1130,7 +1133,12 @@ fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsbExport, d
                     exportStereo = current.exportStereo,
                     onSdBankVerified = ::recordVerifiedSdFolder
                 ) { cur, total, msg ->
-                    _state.update { it.copy(statusMessage = "[$cur/$total] $msg", usbJournal = (it.usbJournal + msg).takeLast(96)) }
+                    if (msg.startsWith("BANK $bankChar • CONFIRMED ")) verified++
+                    val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000L
+                    val estimate = if (verified in 1 until padTotal && elapsed >= 2)
+                        " • ~${elapsed * (padTotal - verified) / verified}s" else ""
+                    _state.update { it.copy(statusMessage = "[$cur/$total] $msg$estimate",
+                        usbJournal = (it.usbJournal + "+${elapsed}s $msg").takeLast(96)) }
                 }.getOrThrow()
             }
 
@@ -1146,6 +1154,10 @@ fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsbExport, d
                 )
             }
             finishKitUsbExport(request, result.exceptionOrNull()?.let { it.message ?: "TRANSFER FAILED" })
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            _state.update { it.copy(statusMessage = "USB INTERRUPTED • CHECK DESTINATION",
+                usbJournal = (it.usbJournal + "INTERRUPTED").takeLast(96)) }
+            throw cancelled
         } finally {
             withContext(NonCancellable) { _state.update { it.copy(isExporting = false) } }
         }

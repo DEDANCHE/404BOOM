@@ -384,6 +384,14 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                 val color = waveInk(start + (span.toLong() * px / width).toInt(), px.toFloat() in left..right)
                 drawLine(color, Offset(px.toFloat(), mid - h), Offset(px.toFloat(), mid + h), 1.2f)
             }
+            // The original detections stay visible when a cut is moved.
+            for (hit in s.detectedHits) {
+                val pos = x(hit)
+                if (pos in 0f..size.width) {
+                    val y = size.height - 6.dp.toPx()
+                    drawCircle(Color(0xFF63E7D1), 2.5.dp.toPx(), Offset(pos, y))
+                }
+            }
             if (audio != null && fades != null) {
                 val a = s.marks[active]
                 val b = s.marks[active + 1]

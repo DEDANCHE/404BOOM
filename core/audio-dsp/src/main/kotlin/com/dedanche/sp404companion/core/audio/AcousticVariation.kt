@@ -16,7 +16,9 @@ private class AcousticStrike(source: AcousticSource, seed: Int, slot: Int) {
     val hit = (.76f * v.force + .30f * source.impact + onset).coerceIn(-1f, 1f)
     // Pooled references: skin concentrates energy at 150–1000 Hz,
     // while grain instruments retain substantial energy above 8 kHz.
-    val color = .72f * v.brightness + .42f * source.brightness +
+    // Tie a small part of the high-frequency contact to strike energy.
+    val color = .68f * v.brightness + .42f * source.brightness +
+        (if (grainOnly || bell) .025f else .075f) * hit +
         when { grainOnly -> .06f; wood -> -.045f; bell -> -.025f; else -> -.015f }
     val body = .73f * v.length - .32f * source.damping - when {
         wood -> .28f

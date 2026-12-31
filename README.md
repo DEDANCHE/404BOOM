@@ -21,6 +21,8 @@ See [HYB reference measurements](docs/hyb-reference-touch.md) for the nine sourc
 
 Slicer offers one-frame IN/OUT adjustments at every zoom level. CANCEL ANALYSIS stops boundary detection. If SESSION CHANGED appears, another editor has changed the saved grid. Copy your cuts before reopening the sample to avoid losing unsaved work.
 
+Android and Windows share the USB routing memories, mutation audition and Slicer loop controls. See the [editing guide](docs/generation-and-slicer.md) and [acoustic survey](docs/strike-band-survey.md).
+
 The next version targets Android 1.0.3-ascii and Windows 1.0.3. CI artifact names are
 `404BOOM-android-debug-apk` and `404BOOM-windows-x64-portable`.
 

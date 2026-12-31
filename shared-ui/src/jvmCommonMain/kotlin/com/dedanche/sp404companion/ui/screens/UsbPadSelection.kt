@@ -9,11 +9,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.dedanche.sp404companion.core.storage.LocalKitStorage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 
 /** Allocation is a proposal. Device preflight remains authoritative. */
 @Composable
-internal fun UsbPadSelection(state: GeneratorUiState, bank: Char?, selected: DirectRouting?, change: (DirectRouting) -> Unit) {
+internal fun UsbPadSelection(storage: LocalKitStorage, state: GeneratorUiState, bank: Char?, selected: DirectRouting?, change: (DirectRouting) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val available = state.activePads.mapIndexedNotNull { i, slot ->
         i.takeIf { slot.kitPad.pcm.isNotEmpty() && !slot.collectorMemoryDeferred && slot.collectorRecovery == null }
@@ -37,7 +42,11 @@ internal fun UsbPadSelection(state: GeneratorUiState, bank: Char?, selected: Dir
     var linked by remember(stale, binding) { mutableStateOf(if (stale) null else binding) }
     var source by remember { mutableStateOf<Int?>(null) }
     var log by remember { mutableStateOf(false) }
-    val free = snapshot?.indices?.filter { snapshot[it].isEmpty }.orEmpty()
+    val free = snapshot?.let { pads -> pads.indices.filter { pads[it].isEmpty } }.orEmpty()
+    val scope = rememberCoroutineScope()
+    var slot by remember { mutableIntStateOf(1) }
+    var busy by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf("") }
     val conflict = draft.values.distinct().size != draft.size
     AlertDialog(
         onDismissRequest = { open = false },
@@ -51,7 +60,7 @@ internal fun UsbPadSelection(state: GeneratorUiState, bank: Char?, selected: Dir
                     state.usbJournal.forEach { Text(it) }
                 } else {
                     if (stale) Text("Destination or source changed • review the new 1:1 mapping")
-                    Text("Sources • tap to include or remove")
+                    Text("SOURCE  •  number → destination")
                     repeat(4) { row ->
                         Row(Modifier.fillMaxWidth()) {
                             repeat(4) { col ->
@@ -61,9 +70,29 @@ internal fun UsbPadSelection(state: GeneratorUiState, bank: Char?, selected: Dir
                                     source = null
                                 }
                                 val cell = Modifier.weight(1f).padding(2.dp).aspectRatio(1f)
-                                if (i in draft) Button(onClick = toggle, modifier = cell, contentPadding = PaddingValues(0.dp)) { Text("${i+1}") }
+                                if (i in draft) Button(onClick = toggle, modifier = cell, contentPadding = PaddingValues(0.dp)) {
+                                    val dst = draft.getValue(i)
+                                    Text(if (i == dst) "${i+1}" else "${i+1}→${dst+1}", maxLines = 1)
+                                }
                                 else OutlinedButton(onClick = toggle, enabled = i in available, modifier = cell,
                                     contentPadding = PaddingValues(0.dp)) { Text("${i+1}") }
+                            }
+                        }
+                    }
+                    Text(if (snapshot == null) "DESTINATION ${linked ?: bank ?: ""}  •  NOT SCANNED" else "DESTINATION $scanned  •  ! occupied at last scan")
+                    val reverse = draft.entries.associate { it.value to it.key }
+                    repeat(4) { row ->
+                        Row(Modifier.fillMaxWidth()) {
+                            repeat(4) { col ->
+                                val dst = row * 4 + col
+                                val src = reverse[dst]
+                                val used = snapshot?.get(dst)?.isEmpty == false
+                                val label = if (src == null) "${dst+1}" else "←${src+1}"
+                                OutlinedButton(enabled = src != null, onClick = { source = src },
+                                    modifier = Modifier.weight(1f).padding(1.dp).aspectRatio(1f),
+                                    contentPadding = PaddingValues(0.dp)) {
+                                    Text(label + if (used) "!" else "", maxLines = 1)
+                                }
                             }
                         }
                     }
@@ -79,6 +108,41 @@ internal fun UsbPadSelection(state: GeneratorUiState, bank: Char?, selected: Dir
                             source = null
                         }) { Text("FIRST FREE • $scanned • ${free.size} OPEN") }
                     }
+                    Row {
+                        TextButton(enabled = !busy, onClick = { slot = slot % 3 + 1; feedback = "" }) { Text("MEM $slot") }
+                        TextButton(enabled = !busy && draft.isNotEmpty() && !conflict, onClick = {
+                            val routes = draft.toMap()
+                            val target = linked
+                            busy = true
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { storage.saveRouting(slot, routes, target, state.targetProject) }
+                                    feedback = "Saved MEM $slot"
+                                } catch (e: CancellationException) { throw e }
+                                catch (e: Exception) { feedback = e.message ?: "Save failed" }
+                                finally { busy = false }
+                            }
+                        }) { Text("SAVE") }
+                        TextButton(enabled = !busy, onClick = {
+                            val before = draft
+                            busy = true
+                            scope.launch {
+                                try {
+                                    val (target, routes) = withContext(Dispatchers.IO) { storage.loadRouting(slot, state.targetProject) }
+                                    check(target == null || bank == null || bank == target) { "Select bank $target" }
+                                    check(available.containsAll(routes.keys)) { "Source pad missing" }
+                                    check(before == draft) { "Routing changed • retry" }
+                                    draft = routes
+                                    linked = target
+                                    source = null
+                                    feedback = "Loaded MEM $slot • review before applying"
+                                } catch (e: CancellationException) { throw e }
+                                catch (e: Exception) { feedback = e.message ?: "Load failed" }
+                                finally { busy = false }
+                            }
+                        }) { Text("LOAD") }
+                    }
+                    if (feedback.isNotEmpty()) Text(feedback)
                     Text("Tap a route to change destination")
                     draft.keys.sorted().chunked(3).forEach { group ->
                         Row {
@@ -99,7 +163,7 @@ internal fun UsbPadSelection(state: GeneratorUiState, bank: Char?, selected: Dir
                 }
             }
         },
-        confirmButton = { TextButton(enabled = !log && !conflict && draft.isNotEmpty(), onClick = {
+        confirmButton = { TextButton(enabled = !busy && !log && !conflict && draft.isNotEmpty(), onClick = {
             change(DirectRouting(draft.toMap(), linked, state.targetProject))
             open = false
         }) { Text("APPLY  ${draft.size}") } },

@@ -147,7 +147,21 @@ internal fun HybridVoicing.referenceTouch(p: HybridDrumPatch, slot: Int, vary: B
     val frontBias = ((measuredFront - contactFront[column]) * .002f).coerceIn(-.045f, .045f)
     val wireTint = if (index == 1 && window != null)
         1f + weight * ((window.high - 14f) * .002f).coerceIn(-.04f, .04f) else 1f
-    val excitation = front * (1f + contactSpread * contact + frontBias)
+    // External 0–40 vs 40–80 ms windows. Separate the wire tail from the shell.
+    // UKG loses treble after contact (5.01 → 3.55%), Jungle gains it (17.77 → 29.73%).
+    val wireDuration = when {
+        index != 1 || drive >= 2.0 -> 1f
+        this == HybridVoicing.UKG -> .958f
+        this == HybridVoicing.JUNGLE -> 1.048f
+        else -> 1f
+    }
+    val onsetBias = when {
+        index != 1 || drive >= 2.0 -> 0f
+        this == HybridVoicing.UKG -> .032f
+        this == HybridVoicing.JUNGLE -> -.012f
+        else -> 0f
+    }
+    val excitation = front * (1f + contactSpread * contact + frontBias + onsetBias)
     // Only nudge the noise band, never force the oscillator to a spectral peak.
     val band = when (index) {
         2 -> when (ref) {
@@ -189,7 +203,7 @@ internal fun HybridVoicing.referenceTouch(p: HybridDrumPatch, slot: Int, vary: B
                 else -> 1f
             },
         attackMix = p.attackMix * excitation,
-        noiseDecayRatio = p.noiseDecayRatio * tail * (1f - .05f * damping) * (1f + wireShift),
+        noiseDecayRatio = p.noiseDecayRatio * wireDuration * tail * (1f - .05f * damping) * (1f + wireShift),
         noiseMix = p.noiseMix * (1f - .5f * wireShift) *
             (if (this == HybridVoicing.BOOM && index == 1) .93f else 1f)
     ).validated()
