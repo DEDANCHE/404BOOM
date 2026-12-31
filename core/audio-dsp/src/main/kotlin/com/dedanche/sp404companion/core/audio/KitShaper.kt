@@ -507,12 +507,17 @@ object KitShaper {
             }
             checkCancelled()
             val worldPercussion = pad.isWorldPercussion()
-            val pcm = if (!directRate && !worldPercussion) {
+            val refinedFm = pad.fmPatch?.takeIf { it.refined }
+            val pcm = if (!directRate && !worldPercussion && refinedFm == null) {
                 ExportRateConverter.halfRatePreview(raw, channels, checkCancelled)
             } else {
-                // Percussion needs its peak measured after decimation, before quantization.
+                // Percussion and refined FM need their peak measured after decimation, before quantization.
                 val samples = if (directRate) raw else ExportRateConverter.halfRate(raw, channels, checkCancelled)
-                val preview = if (worldPercussion) reservePercussionHeadroomFloat(samples) else samples
+                val preview = when {
+                    worldPercussion -> reservePercussionHeadroomFloat(samples)
+                    refinedFm != null -> clampFmCeilingFloat(samples, refinedFm, checkCancelled)
+                    else -> samples
+                }
                 val output = OfflineFloatAdmission.shorts(preview.size)
                 for (i in preview.indices) {
                     RenderCancellation.checkpoint(i)
@@ -1087,19 +1092,7 @@ object KitShaper {
             postGain = padGain.toDouble().coerceIn(0.0, 1.0) * trim, checkCancelled = checkCancelled, inPlace = true,
             crestDb = if (recipe?.ensembleBalance == true) crestReference(pad) else 0.0, sampleRate = sampleRate)
         pad.fmPatch?.takeIf { it.refined }?.let { fm ->
-            val ceiling = fm.previewHeadroom.peak
-            var peak = ceiling
-            for (i in scaled.indices) {
-                if ((i and 1023) == 0) checkCancelled()
-                peak = maxOf(peak, kotlin.math.abs(scaled[i]))
-            }
-            if (peak > ceiling) {
-                val gain = ceiling / peak
-                for (i in scaled.indices) {
-                    if ((i and 1023) == 0) checkCancelled()
-                    scaled[i] *= gain
-                }
-            }
+            clampFmCeilingFloat(scaled, fm, checkCancelled)
         }
         val monoFloat = if (pad.isWorldPercussion()) reservePercussionHeadroomFloat(scaled, inPlace = true) else scaled
         val result = if (!exportStereo || monoFloat.isEmpty()) monoFloat to 1 else {
@@ -1108,6 +1101,28 @@ object KitShaper {
         }
         checkCancelled()
         return@at result
+    }
+
+    private fun clampFmCeilingFloat(
+        samples: FloatArray,
+        fm: FmDrumPatch,
+        checkCancelled: () -> Unit
+    ): FloatArray {
+        val ceiling = fm.previewHeadroom.peak
+        var peak = ceiling
+        for (i in samples.indices) {
+            if ((i and 1023) == 0) checkCancelled()
+            val a = kotlin.math.abs(samples[i])
+            if (a.isFinite() && a > peak) peak = a
+        }
+        if (peak > ceiling) {
+            val gain = ceiling / peak
+            for (i in samples.indices) {
+                if ((i and 1023) == 0) checkCancelled()
+                samples[i] *= gain
+            }
+        }
+        return samples
     }
 
 }
