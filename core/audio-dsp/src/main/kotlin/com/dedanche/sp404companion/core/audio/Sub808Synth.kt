@@ -790,16 +790,18 @@ object Sub808Synth {
                 )
                 return ShortArray(0)
             }
-            return previewCache.getOrRender(
-                validated,
-                overrideNote,
-                velocity,
-                fromNote,
-                offlineRate,
-                RENDER_VERSION,
-                SynthesisRenderProfile.current
-            ) {
-                Sub808RenderSession(validated, overrideNote, velocity, fromNote, checked, null).render()
+            if (!FloatRenderCapture.isActive()) {
+                return previewCache.getOrRender(
+                    validated,
+                    overrideNote,
+                    velocity,
+                    fromNote,
+                    offlineRate,
+                    RENDER_VERSION,
+                    SynthesisRenderProfile.current
+                ) {
+                    Sub808RenderSession(validated, overrideNote, velocity, fromNote, checked, null).render()
+                }
             }
         }
         return Sub808RenderSession(patch, overrideNote, velocity, fromNote, checked, null).render()

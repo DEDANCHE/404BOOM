@@ -65,15 +65,16 @@ class ReggaeSkankMetricsTest {
         val rendering = Thread {
             cache.getOrRender(patch, 48_000, 127) {
                 renderStarted.countDown()
-                finishRender.await()
+                check(finishRender.await(5, java.util.concurrent.TimeUnit.SECONDS)) { "Timed out waiting to finish render" }
                 floatArrayOf(0.5f)
             }
         }
         rendering.start()
-        renderStarted.await()
+        assertTrue("Timed out waiting for render start", renderStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
         cache.clear()
         finishRender.countDown()
-        rendering.join()
+        rendering.join(5_000)
+        assertTrue("Render thread did not exit in time", !rendering.isAlive)
 
         assertEquals(0, cache.stats().entries)
     }
@@ -81,15 +82,19 @@ class ReggaeSkankMetricsTest {
     @Test
     fun interactiveSynthPreviewUsesTheSkCache() {
         ReggaeSkankSynth.clearPreviewCache()
-        val patch = ReggaeSkankPatch(seed = 404)
-        val (first, second) = OfflineRenderRate.withInteractivePreview(true) {
-            ReggaeSkankSynth.renderFloat(patch, 48_000) to
-                ReggaeSkankSynth.renderFloat(patch, 48_000)
+        try {
+            val patch = ReggaeSkankPatch(seed = 404)
+            val (first, second) = OfflineRenderRate.withInteractivePreview(true) {
+                ReggaeSkankSynth.renderFloat(patch, 48_000) to
+                    ReggaeSkankSynth.renderFloat(patch, 48_000)
+            }
+            assertTrue(first.contentEquals(second))
+            assertEquals(1L, ReggaeSkankSynth.previewCacheStats().misses)
+            assertEquals(1L, ReggaeSkankSynth.previewCacheStats().hits)
+            assertEquals(1, ReggaeSkankSynth.previewCacheStats().entries)
+        } finally {
+            ReggaeSkankSynth.clearPreviewCache()
         }
-        assertTrue(first.contentEquals(second))
-        assertEquals(1L, ReggaeSkankSynth.previewCacheStats().misses)
-        assertEquals(1L, ReggaeSkankSynth.previewCacheStats().hits)
-        assertEquals(1, ReggaeSkankSynth.previewCacheStats().entries)
     }
 
     @Test

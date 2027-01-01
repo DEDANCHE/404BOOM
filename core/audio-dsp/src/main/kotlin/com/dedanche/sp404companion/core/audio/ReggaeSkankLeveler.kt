@@ -15,25 +15,29 @@ internal object ReggaeSkankLeveler {
         if (patch.articulation == ReggaeSkankArticulation.DOUBLE ||
             patch.articulation == ReggaeSkankArticulation.MUTED
         ) return
-        val windowFrames = minOf(samples.size, (sampleRate * windowMs / 1000).coerceAtLeast(1))
+        val windowFrames = minOf(samples.size, ((sampleRate.toLong() * windowMs) / 1000L).toInt().coerceAtLeast(1))
         val referenceCrestDb = ReggaeSkankCalibration.curveFor(patch.style, patch.articulation)
             .crestDb
             .toDouble()
         repeat(3) {
             var sumSquares = 0.0
-            var peak = 0.0
+            var windowPeak = 0.0
             for (index in 0 until windowFrames) {
                 val value = samples[index].takeIf { it.isFinite() }?.toDouble() ?: 0.0
                 sumSquares += value * value
-                peak = maxOf(peak, abs(value))
+                windowPeak = maxOf(windowPeak, abs(value))
+            }
+            var fullPeak = windowPeak
+            for (index in windowFrames until samples.size) {
+                val value = samples[index].takeIf { it.isFinite() }?.toDouble() ?: 0.0
+                fullPeak = maxOf(fullPeak, abs(value))
             }
             val rms = kotlin.math.sqrt(sumSquares / windowFrames)
-            if (peak <= 1e-8 || rms <= 1e-12) return
-            val currentCrestDb = 20.0 * log10(peak / rms)
+            if (windowPeak <= 1e-8 || rms <= 1e-12) return
+            val currentCrestDb = 20.0 * log10(windowPeak / rms)
             val error = currentCrestDb - referenceCrestDb
             if (abs(error) < 0.05) return
             val exponent = (1.0 - error / 24.0).coerceIn(0.70, 1.30)
-            val originalPeak = peak
             var leveledPeak = 0.0
             for (index in samples.indices) {
                 val value = samples[index].takeIf { it.isFinite() }?.toDouble() ?: 0.0
@@ -43,7 +47,7 @@ internal object ReggaeSkankLeveler {
                 leveledPeak = maxOf(leveledPeak, abs(leveled))
             }
             if (leveledPeak > 1e-8) {
-                val peakGain = (originalPeak / leveledPeak).toFloat()
+                val peakGain = (fullPeak / leveledPeak).toFloat()
                 for (index in samples.indices) samples[index] *= peakGain
             }
         }

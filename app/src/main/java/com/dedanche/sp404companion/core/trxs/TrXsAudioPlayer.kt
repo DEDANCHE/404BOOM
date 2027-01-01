@@ -29,6 +29,7 @@ class TrXsAudioPlayer(
     }
 
     private val executor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val playGeneration = AtomicInteger(0)
     private var currentFuture: Future<*>? = null
     private var currentTrack: AudioTrack? = null
@@ -250,7 +251,7 @@ class TrXsAudioPlayer(
                 } else audio
                 val writeCount = if (writeBuffer === audio) totalShorts else writeBuffer.size
                 val written = built.write(writeBuffer, 0, writeCount)
-                if (written < 0) {
+                if (written < writeCount) {
                     built.release()
                     track = null
                     return
@@ -266,12 +267,12 @@ class TrXsAudioPlayer(
                     built.setPlaybackPositionUpdateListener(
                         object : AudioTrack.OnPlaybackPositionUpdateListener {
                             override fun onMarkerReached(track: AudioTrack) {
-                                releaseCompletedStaticTrack(track, generation)
+                                executor.execute { releaseCompletedStaticTrack(track, generation) }
                             }
 
                             override fun onPeriodicNotification(track: AudioTrack) = Unit
                         },
-                        Handler(Looper.getMainLooper())
+                        mainHandler
                     )
                     check(built.setNotificationMarkerPosition(totalShorts / channels) == AudioTrack.SUCCESS) {
                         "Failed to schedule static AudioTrack completion."
@@ -341,6 +342,7 @@ class TrXsAudioPlayer(
             currentTrack = null
             currentTrackIsStreaming = false
         }
+        runCatching { track.setPlaybackPositionUpdateListener(null) }
         runCatching { track.release() }
     }
 
@@ -359,6 +361,7 @@ class TrXsAudioPlayer(
         // Only release non-streaming tracks immediately; streaming tracks release in playInternal() finally
         // to avoid concurrent release() while AudioTrack.write() is unblocking.
         if (!isStreaming) {
+            runCatching { t.setPlaybackPositionUpdateListener(null) }
             runCatching { t.release() }
         }
     }

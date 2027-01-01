@@ -441,6 +441,7 @@ object ReggaeSkankSynth {
         if (timing != null) timing.filtersNanos += System.nanoTime() - filtersStart
 
         val finalizationStart = if (timing != null) System.nanoTime() else 0L
+        ReggaeSkankLeveler.apply(buf, sr, effPatch)
         val dcCoef = exp(-TWO_PI * 26.0 / sr)
         var dcX = 0.0
         var dcY = 0.0
@@ -469,7 +470,6 @@ object ReggaeSkankSynth {
             val scale = (0.90 * velNorm.coerceAtMost(1.0) * effPatch.level / peak).toFloat()
             for (i in buf.indices) buf[i] *= scale
         }
-        ReggaeSkankLeveler.apply(buf, sr, effPatch)
         if (timing != null) timing.finalizationNanos += System.nanoTime() - finalizationStart
         return buf
     }

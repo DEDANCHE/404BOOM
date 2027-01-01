@@ -87,6 +87,7 @@ object ReggaeSkankAnalyzer {
         minHz: Double = 20.0,
         maxHz: Double = sampleRate * 0.45
     ): Float {
+        require(sampleRate > 0) { "Sample rate must be positive" }
         if (samples.size < 2) return 0f
         val fftSize = largestPowerOfTwoAtMost(minOf(samples.size, 8192)).coerceAtLeast(2)
         val real = DoubleArray(fftSize)

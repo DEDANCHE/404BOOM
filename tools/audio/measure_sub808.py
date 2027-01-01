@@ -27,9 +27,9 @@ def band_pct(power, hz, lo, hi):
 
 def decode(path):
     raw = subprocess.check_output([
-        "ffmpeg", "-v", "error", "-nostdin", "-i", str(path),
+        "ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file", "-i", str(path),
         "-ac", "1", "-ar", str(SR), "-f", "f32le", "pipe:1"
-    ])
+    ], timeout=30)
     samples = np.frombuffer(raw, dtype="<f4").astype(np.float64)
     if samples.size == 0 or not np.isfinite(samples).all() or not np.any(samples):
         raise ValueError(f"invalid or silent signal: {path}")
@@ -123,7 +123,7 @@ def main(root, manifest_path):
         actual = marker.read_text(encoding="ascii").strip()
         if actual != expected:
             raise RuntimeError("Reference generation does not match the requested manifest.")
-        manifest = json.loads(manifest_path.read_text())
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     rows = []
     for genre in manifest["genres"]:
         files = matched_files(root, genre["patterns"])
@@ -134,9 +134,11 @@ def main(root, manifest_path):
         if len(files) < required_count:
             raise RuntimeError(f"{genre['genre']} matched only {len(files)} files: {genre['patterns']}")
         measured = []
+        valid_archives = set()
         for path in files:
             try:
                 measured.append(measure(path))
+                valid_archives.add(path.relative_to(root).parts[0])
             except Exception as error:
                 print(f"SKIP {path}: {error}", file=sys.stderr)
         if len(measured) < required_count:
@@ -144,7 +146,7 @@ def main(root, manifest_path):
         med = np.median(np.array(measured), axis=0)
         patterns = " + ".join(genre["patterns"])
         rows.append([
-            genre["genre"], genre["evidence"], len(measured),             len({path.relative_to(root).parts[0] for path in files}),
+            genre["genre"], genre["evidence"], len(measured), len(valid_archives),
             patterns,
             *[round(float(value), 3) for value in med],
         ])

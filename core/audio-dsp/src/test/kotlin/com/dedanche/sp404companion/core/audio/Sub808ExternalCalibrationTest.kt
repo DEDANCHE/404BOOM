@@ -61,7 +61,7 @@ class Sub808ExternalCalibrationTest {
             assertTrue("$genre non-finite D20", metrics.d20Ms.isFinite())
             assertTrue("$genre invalid D20", metrics.d20Ms >= metrics.d10Ms)
             assertTrue("$genre invalid peak", metrics.peakMs >= 0f)
-            assertFalse("$genre has a non-finite output profile", metrics.rmsDbfs.isNaN())
+            assertTrue("$genre has a non-finite output profile", metrics.rmsDbfs.isFinite())
         }
     }
 

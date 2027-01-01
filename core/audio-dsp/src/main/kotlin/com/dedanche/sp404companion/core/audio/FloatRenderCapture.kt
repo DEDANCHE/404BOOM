@@ -171,6 +171,7 @@ object FloatRenderCapture {
     fun replayNative(samples: FloatArray) {
         val buffer = checkNotNull(threadBuffer.get())
         check(!buffer.finalized && buffer.size == 0) { "Native capture is already populated" }
+        buffer.hintCapacity(samples.size)
         for (sample in samples) record(sample.toDouble())
         finishNative(samples.size, exactLength = true, fadeEnd = false)
     }

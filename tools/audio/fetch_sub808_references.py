@@ -44,11 +44,12 @@ def private_directory(path):
     if path.exists():
         if not path.is_dir():
             raise ValueError(f"expected directory: {path}")
-        if path.stat().st_uid != os.getuid():
+        if hasattr(os, "getuid") and path.stat().st_uid != os.getuid():
             raise PermissionError(f"directory is not owned by the current user: {path}")
     else:
         path.mkdir(parents=True, mode=0o700)
-    os.chmod(path, 0o700)
+    if hasattr(os, "getuid"):
+        os.chmod(path, 0o700)
     return path
 
 
@@ -67,12 +68,24 @@ def fetch_archive(key, source, destination):
     archive = destination / "_archives" / f"{key}.zip"
     private_directory(archive.parent)
     if not archive.exists() or digest(archive) != source["sha256"]:
+        url = source["url"]
+        if not url.startswith("https://"):
+            raise ValueError(f"refusing non-HTTPS URL for {key}: {url}")
         print(f"Downloading {key}...")
         descriptor, temporary_name = tempfile.mkstemp(prefix=f".{key}.", suffix=".part", dir=archive.parent)
         temporary = Path(temporary_name)
+        max_download_bytes = 512 * 1024 * 1024
+        downloaded = 0
         try:
-            with os.fdopen(descriptor, "wb") as output, urllib.request.urlopen(source["url"]) as response:
-                shutil.copyfileobj(response, output)
+            with os.fdopen(descriptor, "wb") as output, urllib.request.urlopen(url, timeout=60) as response:
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    downloaded += len(chunk)
+                    if downloaded > max_download_bytes:
+                        raise ValueError(f"download exceeds {max_download_bytes} byte limit for {key}")
+                    output.write(chunk)
             actual = digest(temporary)
             if actual != source["sha256"]:
                 raise ValueError(f"SHA-256 mismatch for {key}: {actual}")
@@ -87,11 +100,20 @@ def fetch_archive(key, source, destination):
     elif staging.exists():
         shutil.rmtree(staging)
     staging.mkdir(parents=True)
+    max_members = 20_000
+    max_extracted_bytes = 2 * 1024 * 1024 * 1024
+    extracted_bytes = 0
     with zipfile.ZipFile(archive) as bundle:
-        for member in bundle.infolist():
+        members = bundle.infolist()
+        if len(members) > max_members:
+            raise ValueError(f"archive exceeds {max_members} member limit: {key}")
+        for member in members:
             path = verify_member(member.filename)
             if member.is_dir() or not relevant(path):
                 continue
+            extracted_bytes += member.file_size
+            if extracted_bytes > max_extracted_bytes:
+                raise ValueError(f"extracted archive exceeds {max_extracted_bytes} byte limit: {key}")
             output = staging.joinpath(*path.parts)
             if not output.resolve().is_relative_to(staging.resolve()):
                 raise ValueError(f"archive path escapes staging directory: {member.filename}")
@@ -111,7 +133,7 @@ def main(destination, manifest_path):
     marker = destination / GENERATION_MARKER
     if marker.is_symlink() or marker.exists():
         marker.unlink()
-    manifest = json.loads(manifest_path.read_text())
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     for key, source in manifest["archives"].items():
         fetch_archive(key, source, destination)
     descriptor, marker_name = tempfile.mkstemp(prefix=".manifest.", suffix=".tmp", dir=destination)

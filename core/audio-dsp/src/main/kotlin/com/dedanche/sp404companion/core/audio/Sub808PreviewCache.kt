@@ -136,20 +136,23 @@ internal class Sub808PreviewCache {
     private fun evictTo(limit: Long) {
         if (limit < 0L) {
             entries.clear()
+            floatEntries.clear()
             bytes = 0L
             return
         }
         val iterator = entries.entries.iterator()
-        while (bytes > limit && iterator.hasNext()) {
-            val eldest = iterator.next()
-            bytes -= eldest.value.size.toLong() * Short.SIZE_BYTES
-            iterator.remove()
-        }
         val floatIterator = floatEntries.entries.iterator()
-        while (bytes > limit && floatIterator.hasNext()) {
-            val eldest = floatIterator.next()
-            bytes -= eldest.value.size.toLong() * Float.SIZE_BYTES
-            floatIterator.remove()
+        while (bytes > limit && (iterator.hasNext() || floatIterator.hasNext())) {
+            if (iterator.hasNext()) {
+                val eldest = iterator.next()
+                bytes -= eldest.value.size.toLong() * Short.SIZE_BYTES
+                iterator.remove()
+            }
+            if (bytes > limit && floatIterator.hasNext()) {
+                val eldest = floatIterator.next()
+                bytes -= eldest.value.size.toLong() * Float.SIZE_BYTES
+                floatIterator.remove()
+            }
         }
     }
 }

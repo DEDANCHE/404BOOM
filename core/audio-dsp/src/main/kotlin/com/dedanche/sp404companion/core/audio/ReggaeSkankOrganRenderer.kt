@@ -159,10 +159,14 @@ internal object ReggaeSkankOrganRenderer {
             val perc = if (percHz < nyquist) {
                 exp(-t / 0.034) * pns * (0.34 + 0.24 * bright)
             } else 0.0
-            val lnc = leakC * leakDC - leakS * leakDS
-            val lns = leakS * leakDC + leakC * leakDS
-            leakC = lnc; leakS = lns
-            val sample = drawbars * 0.36 + perc + lns * 0.035
+            val leakFreq = drawbarFreqs[2] * 1.498
+            val leak = if (leakFreq < nyquist) {
+                val lnc = leakC * leakDC - leakS * leakDS
+                val lns = leakS * leakDC + leakC * leakDS
+                leakC = lnc; leakS = lns
+                lns * 0.035
+            } else 0.0
+            val sample = drawbars * 0.36 + perc + leak
 
             buf[start + i] += (((sample + mechHit) * amp + relClick) * voiceGain).toFloat()
         }

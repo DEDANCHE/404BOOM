@@ -14,8 +14,10 @@ def ratio(target, current, fallback=1.0):
 
 
 def main(reference_path, synthetic_path):
-    reference = {row["genre"]: row for row in csv.DictReader(reference_path.open())}
-    synthetic = {row["genre"]: row for row in csv.DictReader(synthetic_path.open())}
+    with reference_path.open(encoding="utf-8", newline="") as ref_file:
+        reference = {row["genre"]: row for row in csv.DictReader(ref_file)}
+    with synthetic_path.open(encoding="utf-8", newline="") as syn_file:
+        synthetic = {row["genre"]: row for row in csv.DictReader(syn_file)}
     rows = []
     for genre, current in synthetic.items():
         external = reference[genre]

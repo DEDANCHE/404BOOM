@@ -25,7 +25,7 @@ class RenderSub808Calibration {
         var pcm = new ByteArrayOutputStream(samples.length * 2);
         var frame = ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN);
         for (var sample : samples) {
-            var value = Math.round(Float.isFinite(sample) ? Math.clamp(sample, -1f, 1f) * 32767f : 0f);
+            var value = Math.round(Float.isFinite(sample) ? Math.max(-1f, Math.min(1f, sample)) * 32767f : 0f);
             frame.clear();
             frame.putShort((short) value);
             pcm.writeBytes(frame.array());

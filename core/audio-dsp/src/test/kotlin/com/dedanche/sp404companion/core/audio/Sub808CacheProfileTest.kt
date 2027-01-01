@@ -68,15 +68,16 @@ class Sub808CacheProfileTest {
         val rendering = Thread {
             cache.getOrRender(Sub808Patch(), 36, 127, null, 48_000, 1, SynthesisRenderProfile.ORIGINAL) {
                 started.countDown()
-                finish.await()
+                check(finish.await(5, java.util.concurrent.TimeUnit.SECONDS)) { "Timed out waiting to finish render" }
                 shortArrayOf(1)
             }
         }
         rendering.start()
-        started.await()
+        assertTrue("Timed out waiting for render start", started.await(5, java.util.concurrent.TimeUnit.SECONDS))
         cache.clear()
         finish.countDown()
-        rendering.join()
+        rendering.join(5_000)
+        assertTrue("Render thread did not exit in time", !rendering.isAlive)
 
         assertEquals(0, cache.stats().entries)
         assertEquals(0L, cache.stats().misses)
@@ -85,38 +86,44 @@ class Sub808CacheProfileTest {
     @Test
     fun interactiveRenderUsesCacheButOfflineRenderDoesNot() {
         Sub808Synth.clearPreviewCache()
-        val patch = Sub808Patch(decayMs = 50f, releaseMs = 10f)
-        val interactive = OfflineRenderRate.withInteractivePreview(true) {
-            Sub808Synth.render(patch) to Sub808Synth.render(patch)
-        }
-        assertTrue(interactive.first.contentEquals(interactive.second))
-        assertEquals(1L, Sub808Synth.previewCacheStats().misses)
-        assertEquals(1L, Sub808Synth.previewCacheStats().hits)
+        try {
+            val patch = Sub808Patch(decayMs = 50f, releaseMs = 10f)
+            val interactive = OfflineRenderRate.withInteractivePreview(true) {
+                Sub808Synth.render(patch) to Sub808Synth.render(patch)
+            }
+            assertTrue(interactive.first.contentEquals(interactive.second))
+            assertEquals(1L, Sub808Synth.previewCacheStats().misses)
+            assertEquals(1L, Sub808Synth.previewCacheStats().hits)
 
-        Sub808Synth.render(patch)
-        assertEquals(1L, Sub808Synth.previewCacheStats().misses)
-        Sub808Synth.clearPreviewCache()
+            Sub808Synth.render(patch)
+            assertEquals(1L, Sub808Synth.previewCacheStats().misses)
+        } finally {
+            Sub808Synth.clearPreviewCache()
+        }
     }
 
     @Test
     fun interactiveFloatCaptureUsesOwnedFloatCache() {
         Sub808Synth.clearPreviewCache()
-        val patch = Sub808Patch(decayMs = 50f, releaseMs = 10f)
-        val first = SynthesisRenderProfile.at(SynthesisRenderProfile.EXPRESSIVE) {
-            OfflineRenderRate.withInteractivePreview(true) {
-                FloatRenderCapture.direct { Sub808Synth.render(patch) }
+        try {
+            val patch = Sub808Patch(decayMs = 50f, releaseMs = 10f)
+            val first = SynthesisRenderProfile.at(SynthesisRenderProfile.EXPRESSIVE) {
+                OfflineRenderRate.withInteractivePreview(true) {
+                    FloatRenderCapture.direct { Sub808Synth.render(patch) }
+                }
             }
-        }
-        val second = SynthesisRenderProfile.at(SynthesisRenderProfile.EXPRESSIVE) {
-            OfflineRenderRate.withInteractivePreview(true) {
-                FloatRenderCapture.direct { Sub808Synth.render(patch) }
+            val second = SynthesisRenderProfile.at(SynthesisRenderProfile.EXPRESSIVE) {
+                OfflineRenderRate.withInteractivePreview(true) {
+                    FloatRenderCapture.direct { Sub808Synth.render(patch) }
+                }
             }
+            assertTrue(first.contentEquals(second))
+            assertEquals(1L, Sub808Synth.previewCacheStats().misses)
+            assertEquals(1L, Sub808Synth.previewCacheStats().hits)
+            assertTrue(Sub808Synth.previewCacheStats().bytes >= first.size.toLong() * Float.SIZE_BYTES)
+        } finally {
+            Sub808Synth.clearPreviewCache()
         }
-        assertTrue(first.contentEquals(second))
-        assertEquals(1L, Sub808Synth.previewCacheStats().misses)
-        assertEquals(1L, Sub808Synth.previewCacheStats().hits)
-        assertTrue(Sub808Synth.previewCacheStats().bytes >= first.size.toLong() * Float.SIZE_BYTES)
-        Sub808Synth.clearPreviewCache()
     }
 
     @Test
