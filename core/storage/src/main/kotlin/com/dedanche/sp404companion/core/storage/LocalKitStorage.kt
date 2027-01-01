@@ -10,6 +10,7 @@ import com.dedanche.sp404companion.core.audio.ChokeGroups
 import com.dedanche.sp404companion.core.audio.DrumHitBank
 import com.dedanche.sp404companion.core.audio.MalletBarSynth
 import com.dedanche.sp404companion.core.audio.MalletGenre
+import com.dedanche.sp404companion.core.audio.ReggaeSkankGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 import com.dedanche.sp404companion.core.audio.FmDrumGenre

@@ -11,6 +11,7 @@ import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.KitFlavor
 import com.dedanche.sp404companion.core.audio.KitTuning
 import com.dedanche.sp404companion.core.audio.MalletGenre
+import com.dedanche.sp404companion.core.audio.ReggaeSkankGenre
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MembraneDrumGenre
 import com.dedanche.sp404companion.core.audio.ModalDrumGenre
