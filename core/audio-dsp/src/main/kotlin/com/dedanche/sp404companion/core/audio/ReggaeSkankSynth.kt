@@ -947,7 +947,7 @@ object ReggaeSkankSynth {
         if (mix <= 0.02f) return
         val maxDelay = (sr * 0.009).toInt().coerceAtLeast(24)
         val base = buf.copyOf()
-        val depth = (0.20 + 0.42 * mix).coerceIn(0.0, 0.65)
+        val depth = (0.20f + 0.42f * mix).coerceIn(0f, 0.65f)
         for (i in buf.indices) {
             if ((i and 4095) == 0) checkCancelled()
             val t = i.toDouble() / sr
