@@ -1,0 +1,98 @@
+{
+  "license": "CC0-1.0",
+  "catalog_url": "https://github.com/Faderhaus-vst/soundpacks",
+  "license_url": "https://github.com/Faderhaus-vst/soundpacks/blob/main/LICENSE",
+  "archives": {
+    "afrobeats": {
+      "url": "https://github.com/Faderhaus-vst/soundpacks/releases/download/vol-1/afrobeats-vol-1-1.0.0.zip",
+      "sha256": "ee6d25545c7782f7eddfd2e4ced4269d6ee3c7e25d51655f3986c9ea28d78593"
+    },
+    "amapiano": {
+      "url": "https://github.com/Faderhaus-vst/soundpacks/releases/download/vol-1/amapiano-vol-1-1.0.0.zip",
+      "sha256": "8956830fc22016847693c4946a24cd9c892846d929d182141c2dffee4affd0c7"
+    },
+    "boom-bap": {
+      "url": "https://github.com/Faderhaus-vst/soundpacks/releases/download/vol-1/boom-bap-vol-1-1.0.0.zip",
+      "sha256": "55c7baaa90542ec758a1cada787b3196ad6e1f34ed22d4b4fe7e66e25bff76e3"
+    },
+    "brazilian-funk": {
+      "url": "https://github.com/Faderhaus-vst/soundpacks/releases/download/vol-1/brazilian-funk-vol-1-1.0.0.zip",
+      "sha256": "0fec893fdd5a386b640bfd6ae64b6021f97de35fc36ef5abd91424234277210a"
+    },
+    "dancehall": {
+      "url": "https://github.com/Faderhaus-vst/soundpacks/releases/download/vol-1/dancehall-vol-1-1.0.0.zip",
+      "sha256": "d5c74164165e42c8693d05119f7ef380b3badd40b26ad0f60b66c9b3fea78d46"
+    },
+    "drill": {
+      "url": "https://github.com/Faderhaus-vst/soundpacks/releases/download/vol-1/drill-vol-1-1.0.0.zip",
+      "sha256": "0ce2448db9a1a41fb7290855d9f17e4670afa3a3560a8e66174969552e42fccc"
+    },
+    "drum-and-bass": {
+      "url": "https://github.com/Faderhaus-vst/soundpacks/releases/download/vol-1/drum-and-bass-vol-1-1.0.0.zip",
+      "sha256": "610fea5f04e2e91748df42978ed116d9f395a4a63b0d461acaf23712e986fa57"
+    },
+    "hip-hop": {
+      "url": "https://github.com/Faderhaus-vst/soundpacks/releases/download/vol-1/hip-hop-vol-1-1.0.0.zip",
+      "sha256": "9314aa92b3d5e4cfdd004aa32238b58bf0afa28a6fd67273e689f99d05db9c9c"
+    },
+    "house": {
+      "url": "https://github.com/Faderhaus-vst/soundpacks/releases/download/vol-1/house-vol-1-1.0.0.zip",
+      "sha256": "10d422cf598edf1d93830d11d94732a792e126a3c5425b79c196c5287011e1ae"
+    },
+    "jersey-club": {
+      "url": "https://github.com/Faderhaus-vst/soundpacks/releases/download/vol-1/jersey-club-vol-1-1.0.0.zip",
+      "sha256": "68037e19a3db3198b37cce4ba979e9e44acb2788acef636c1244185efdd280cc"
+    },
+    "phonk": {
+      "url": "https://github.com/Faderhaus-vst/soundpacks/releases/download/vol-1/phonk-vol-1-1.0.0.zip",
+      "sha256": "98718fcb2a76d6f898324bf61a67bbc9d787d6346c9f7afc21d5d3ea47e65987"
+    },
+    "r-and-b": {
+      "url": "https://github.com/Faderhaus-vst/soundpacks/releases/download/vol-1/r-and-b-vol-1-1.0.0.zip",
+      "sha256": "19179bac89e41a984a349ef95fbd54111e82b6de68210bb47e6d260306bc272b"
+    },
+    "reggaeton": {
+      "url": "https://github.com/Faderhaus-vst/soundpacks/releases/download/vol-1/reggaeton-vol-1-1.0.0.zip",
+      "sha256": "2c0df0fad4747389ba615586ecfd67cab0b8be85c74012d4a1d32ca2638d561b"
+    },
+    "techno": {
+      "url": "https://github.com/Faderhaus-vst/soundpacks/releases/download/vol-1/techno-vol-1-1.0.0.zip",
+      "sha256": "3ab6cd47c5cb323c8e1e23776e284b9d74c7727a2703b79600b465f2b04dd343"
+    },
+    "trap": {
+      "url": "https://github.com/Faderhaus-vst/soundpacks/releases/download/vol-1/trap-vol-1-1.0.0.zip",
+      "sha256": "4f99a106fa7fdfa7005ed1bbb456d39fd2ba430ac1ee9eddcf580ecbb91b9dc0"
+    },
+    "uk-garage": {
+      "url": "https://github.com/Faderhaus-vst/soundpacks/releases/download/vol-1/uk-garage-vol-1-1.0.0.zip",
+      "sha256": "4e6ee60ab15f43ee80ae5d8031589723228966d41e3ae73eb44012f09ffadf6e"
+    }
+  },
+  "genres": [
+    {"genre": "ACID_303", "evidence": "direct", "patterns": ["techno/Bass/Acid*.wav"]},
+    {"genre": "AFROBEATS", "evidence": "direct", "patterns": ["afrobeats/808s/*.wav", "afrobeats/Bass/*.wav"]},
+    {"genre": "AMAPIANO_LOG", "evidence": "direct", "patterns": ["amapiano/Log Drums/*.wav", "amapiano/Bass/*.wav"]},
+    {"genre": "BAILE_FUNK", "evidence": "direct", "patterns": ["brazilian-funk/808s/*.wav", "brazilian-funk/Bass/*.wav"]},
+    {"genre": "BOOM_BAP", "evidence": "direct", "patterns": ["boom-bap/Bass/*.wav"]},
+    {"genre": "DANCEHALL_90S", "evidence": "direct", "patterns": ["dancehall/808s/*.wav", "dancehall/Bass/*.wav"]},
+    {"genre": "DETROIT_REESE", "evidence": "proxy", "patterns": ["drum-and-bass/Bass/*Reese*.wav"]},
+    {"genre": "DNB_ROLLER", "evidence": "direct", "patterns": ["drum-and-bass/Bass/*.wav"]},
+    {"genre": "DONK_BOUNCE", "evidence": "direct", "patterns": ["amapiano/Bass/*Donk*.wav", "brazilian-funk/Bass/*Donk*.wav", "uk-garage/Bass/*Donk*.wav"]},
+    {"genre": "DUB_REGGAE", "evidence": "proxy", "patterns": ["dancehall/Bass/Bass Sub*.wav", "dancehall/Bass/Bass Round*.wav"]},
+    {"genre": "ELECTRO_808", "evidence": "proxy", "patterns": ["hip-hop/808s/*.wav", "trap/808s/*.wav"]},
+    {"genre": "JERSEY_CLUB", "evidence": "direct", "patterns": ["jersey-club/808s/*.wav", "jersey-club/Bass/*.wav"]},
+    {"genre": "MIAMI_BASS", "evidence": "proxy", "patterns": ["trap/808s/*Deep*.wav", "trap/808s/*Long*.wav", "trap/808s/*Round*.wav"]},
+    {"genre": "NEO_SOUL", "evidence": "direct", "patterns": ["r-and-b/808s/*.wav", "r-and-b/Bass/*.wav"]},
+    {"genre": "PHONK_DRIFT", "evidence": "direct", "patterns": ["phonk/808s/*.wav", "phonk/Bass/*.wav"]},
+    {"genre": "TECHNO_RUMBLE", "evidence": "direct", "patterns": ["techno/Bass/*Rumble*.wav", "techno/Bass/*Sub*.wav"]},
+    {"genre": "TRAP_DRILL", "evidence": "direct", "patterns": ["trap/808s/*.wav", "drill/808s/*.wav", "trap/Bass/*Dirty*.wav", "drill/Bass/*Dirty*.wav"]},
+    {"genre": "UK_GARAGE", "evidence": "direct", "patterns": ["uk-garage/Bass/*.wav"]},
+    {"genre": "WEST_COAST", "evidence": "proxy", "patterns": ["trap/808s/*Long*.wav", "trap/808s/*Round*.wav", "r-and-b/808s/*.wav"]},
+    {"genre": "SHATTA", "evidence": "proxy", "patterns": ["dancehall/808s/*.wav", "dancehall/Bass/*.wav"]},
+    {"genre": "BELE", "evidence": "none", "patterns": []},
+    {"genre": "GWO_KA", "evidence": "none", "patterns": []},
+    {"genre": "DUB_TECHNO", "evidence": "proxy", "patterns": ["techno/Bass/Bass Sub*.wav", "house/Bass/Bass Deep*.wav"]},
+    {"genre": "REGGATON_PERREO", "evidence": "direct", "patterns": ["reggaeton/808s/*.wav", "reggaeton/Bass/*.wav"]},
+    {"genre": "BALTIMORE_CLUB", "evidence": "proxy", "patterns": ["jersey-club/808s/*.wav", "jersey-club/Bass/Bass Club*.wav"]}
+  ]
+}

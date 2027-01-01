@@ -63,4 +63,44 @@ class ActiveGenresTest {
         assertEquals(KitFlavor.TR808_SHATTA, KitFlavor.fromSaved("TR909_SHATTA"))
         assertNull(KitFlavor.fromSaved("unknown"))
     }
+
+    @Test fun mixedKit808PadsUseBassChokeGroupAndFittedRoot() {
+        for (flavor in listOf(KitFlavor.TRAP_DRILL, KitFlavor.HOUSE_909)) {
+            for (active in listOf(emptySet<Int>(), setOf(0, 1))) {
+                for (rootNote in listOf(0, 36, 100)) {
+                    val pads = KitGenerator.generateRandomKit(
+                        flavor = flavor,
+                        rootNote = rootNote,
+                        random = Random(808),
+                        activePadIndices = active
+                    )
+                    val fittedRoot = Sub808Synth.fitRoot(rootNote, 12)
+                    assertEquals(ChokeGroups.BASS, pads[0].muteGroup)
+                    assertEquals(ChokeGroups.BASS, pads[1].muteGroup)
+                    assertEquals(fittedRoot, pads[0].sub808Patch?.rootNote)
+                    assertTrue(pads[0].name.endsWith(Sub808Synth.noteName(fittedRoot)))
+                    assertEquals(active.contains(0), pads[0].pcm.isNotEmpty())
+                    assertEquals(active.contains(1), pads[1].pcm.isNotEmpty())
+                    if (flavor == KitFlavor.HOUSE_909) {
+                        assertEquals(
+                            scaleNoteAbove(fittedRoot),
+                            pads[1].sub808Patch?.rootNote
+                        )
+                        assertNull(pads[1].sub808Patch?.glideFromNote)
+                    } else {
+                        assertEquals(fittedRoot, pads[1].sub808Patch?.rootNote)
+                        assertEquals(
+                            MusicalScale.NATURAL_MINOR.fifthNote(fittedRoot)
+                                .coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE),
+                            pads[1].sub808Patch?.glideFromNote
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun scaleNoteAbove(rootNote: Int): Int =
+        MusicalScale.NATURAL_MINOR.octaveNote(rootNote, 1)
+            .coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
 }

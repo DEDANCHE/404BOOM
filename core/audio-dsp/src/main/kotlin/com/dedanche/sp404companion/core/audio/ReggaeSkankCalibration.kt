@@ -108,7 +108,10 @@ internal object ReggaeSkankCalibration {
         val targetToneHz = when (patch.style) {
             ReggaeSkankStyle.STRAT_CHOP -> if (patch.articulation == ReggaeSkankArticulation.SOFT) 1950f else 3350f
             ReggaeSkankStyle.PIANO_BANG -> if (patch.articulation == ReggaeSkankArticulation.SOFT) 1680f else 2250f
-            ReggaeSkankStyle.ORGAN_BUBBLE -> if (patch.articulation == ReggaeSkankArticulation.SOFT) 1720f else 2350f
+            ReggaeSkankStyle.ORGAN_BUBBLE -> if (
+                patch.articulation == ReggaeSkankArticulation.SOFT ||
+                patch.articulation == ReggaeSkankArticulation.MUTED
+            ) 1720f else 2350f
             ReggaeSkankStyle.NYABINGHI -> 1580f
         }
         val blendedTone = (patch.toneHz * 0.45f + targetToneHz * 0.55f).coerceIn(500f, 9200f)
@@ -117,7 +120,10 @@ internal object ReggaeSkankCalibration {
         val hfTarget = when (patch.style) {
             ReggaeSkankStyle.STRAT_CHOP -> if (patch.articulation == ReggaeSkankArticulation.SOFT) 0.46f else 0.76f
             ReggaeSkankStyle.PIANO_BANG -> if (patch.articulation == ReggaeSkankArticulation.SOFT) 0.44f else 0.60f
-            ReggaeSkankStyle.ORGAN_BUBBLE -> if (patch.articulation == ReggaeSkankArticulation.SOFT) 0.48f else 0.64f
+            ReggaeSkankStyle.ORGAN_BUBBLE -> if (
+                patch.articulation == ReggaeSkankArticulation.SOFT ||
+                patch.articulation == ReggaeSkankArticulation.MUTED
+            ) 0.48f else 0.64f
             ReggaeSkankStyle.NYABINGHI -> 0.46f
         }
         val blendedBright = (patch.brightness * 0.45f + hfTarget * 0.55f).coerceIn(0.12f, 0.96f)

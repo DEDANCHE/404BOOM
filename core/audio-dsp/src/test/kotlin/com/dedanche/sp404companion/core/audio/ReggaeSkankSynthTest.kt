@@ -34,6 +34,13 @@ class ReggaeSkankSynthTest {
         }
         val resolved = ReggaeSkankSynth.resolveGenre(ReggaeSkankGenre.ANY, Random(7))
         assertNotNull(resolved.style)
+        val anyPads = ReggaeSkankSynth.generateKit(
+            genre = ReggaeSkankGenre.ANY,
+            rootNote = 60,
+            scale = MusicalScale.NATURAL_MINOR,
+            random = Random(7)
+        )
+        assertTrue(anyPads.all { it.skankPatch?.style == resolved.style })
     }
 
     @Test
@@ -56,14 +63,24 @@ class ReggaeSkankSynthTest {
                 assertTrue("Over-unity 48k render for $style/$art: $peak48", peak48 <= 1.001f)
 
                 if (art == ReggaeSkankArticulation.CHOP) {
-                    val buf96 = ReggaeSkankSynth.renderFloat(patch, sampleRate = 96000)
-                    assertTrue(buf96.isNotEmpty())
-                    assertTrue(buf96.all { it.isFinite() })
-                    val peak96 = buf96.maxOf { abs(it) }
-                    assertTrue("Silent 96k render for $style", peak96 > 0.01f)
-                    assertTrue("Over-unity 96k render for $style: $peak96", peak96 <= 1.001f)
-                    val ratio = buf96.size.toDouble() / buf48.size.toDouble()
-                    assertTrue("Expected ~2x sample count at 96k, got $ratio", ratio in 1.95..2.05)
+                    for (sampleRate in listOf(16_000, 32_000, 44_100, 96_000, 192_000)) {
+                        val rendered = ReggaeSkankSynth.renderFloat(patch, sampleRate = sampleRate)
+                        assertTrue("Empty ${sampleRate}Hz render for $style", rendered.isNotEmpty())
+                        assertTrue("Non-finite sample at ${sampleRate}Hz for $style", rendered.all { it.isFinite() })
+                        val peak = rendered.maxOf { abs(it) }
+                        assertTrue("Silent ${sampleRate}Hz render for $style", peak > 0.01f)
+                        assertTrue("Over-unity ${sampleRate}Hz render for $style: $peak", peak <= 1.001f)
+                        val ratio = rendered.size.toDouble() / buf48.size.toDouble()
+                        val expected = sampleRate / 48_000.0
+                        assertTrue(
+                            "Unexpected sample count at ${sampleRate}Hz for $style: ratio=$ratio",
+                            ratio in (expected * 0.98)..(expected * 1.02)
+                        )
+                        assertTrue(
+                            "Non-deterministic render at ${sampleRate}Hz for $style",
+                            rendered.contentEquals(ReggaeSkankSynth.renderFloat(patch, sampleRate = sampleRate))
+                        )
+                    }
                 }
             }
         }
@@ -147,18 +164,25 @@ class ReggaeSkankSynthTest {
             for (v in buf) acc += v.toDouble() * v.toDouble()
             return kotlin.math.sqrt(acc / buf.size.coerceAtLeast(1))
         }
-        val cases = listOf(
-            ReggaeSkankPatch(style = ReggaeSkankStyle.STRAT_CHOP, articulation = ReggaeSkankArticulation.CHOP, seed = 21),
-            ReggaeSkankPatch(style = ReggaeSkankStyle.STRAT_CHOP, articulation = ReggaeSkankArticulation.MUTED, seed = 22),
-            ReggaeSkankPatch(style = ReggaeSkankStyle.PIANO_BANG, articulation = ReggaeSkankArticulation.CHOP, seed = 23),
-            ReggaeSkankPatch(style = ReggaeSkankStyle.ORGAN_BUBBLE, articulation = ReggaeSkankArticulation.BRIGHT, seed = 24),
-            ReggaeSkankPatch(style = ReggaeSkankStyle.NYABINGHI, articulation = ReggaeSkankArticulation.WIDE, seed = 25)
-        )
+        val cases = ReggaeSkankStyle.entries.flatMapIndexed { styleIndex, style ->
+            ReggaeSkankArticulation.entries.mapIndexed { artIndex, articulation ->
+                ReggaeSkankPatch(
+                    style = style,
+                    articulation = articulation,
+                    seed = 21 + styleIndex * ReggaeSkankArticulation.entries.size + artIndex
+                )
+            }
+        }
         for (p in cases) {
             val r48 = rms(ReggaeSkankSynth.renderFloat(p, 48000))
-            val r96 = rms(ReggaeSkankSynth.renderFloat(p, 96000))
-            val ratio = r96 / r48.coerceAtLeast(1e-9)
-            assertTrue("48k vs 96k RMS drift for ${p.style}/${p.articulation}: ratio=$ratio", ratio in 0.72..1.38)
+            for (sampleRate in listOf(16_000, 32_000, 44_100, 96_000, 192_000)) {
+                val rmsAtRate = rms(ReggaeSkankSynth.renderFloat(p, sampleRate))
+                val ratio = rmsAtRate / r48.coerceAtLeast(1e-9)
+                assertTrue(
+                    "48k vs ${sampleRate / 1000}k RMS drift for ${p.style}/${p.articulation}: ratio=$ratio",
+                    ratio in 0.72..1.35
+                )
+            }
         }
     }
 
@@ -208,6 +232,21 @@ class ReggaeSkankSynthTest {
         val lowNyab = ReggaeSkankCalibration.registerDecayScale(ReggaeSkankStyle.NYABINGHI, ReggaeSkankArticulation.CHOP, 190.0)
         val highNyab = ReggaeSkankCalibration.registerDecayScale(ReggaeSkankStyle.NYABINGHI, ReggaeSkankArticulation.CHOP, 680.0)
         assertTrue("Nylon low register should decay longer than high ($lowNyab vs $highNyab)", lowNyab > highNyab)
+
+        val baseOrgan = ReggaeSkankPatch(
+            style = ReggaeSkankStyle.ORGAN_BUBBLE,
+            articulation = ReggaeSkankArticulation.MUTED,
+            toneHz = 2350f,
+            brightness = 0.64f
+        ).validated()
+        val organMuted = ReggaeSkankCalibration.apply(baseOrgan)
+        val organSoft = ReggaeSkankCalibration.apply(
+            baseOrgan.copy(articulation = ReggaeSkankArticulation.SOFT)
+        )
+        assertTrue("MUTED organ should use the percussive calibration cutoff", organMuted.toneHz < 2050f)
+        assertTrue("MUTED organ should use percussive attack brightness", organMuted.brightness < 0.58f)
+        assertEquals(organSoft.toneHz, organMuted.toneHz, 1e-4f)
+        assertEquals(organSoft.brightness, organMuted.brightness, 1e-4f)
     }
 
     @Test

@@ -1,0 +1,26 @@
+genre,evidence,sample_count,archive_count,selection,duration_ms,d10_ms,d20_ms,peak_ms,dominant_hz,centroid_hz,low_20_120_pct,mid_120_1200_pct,high_1200_12000_pct,hf_attack_pct,crest_db,rms_150_dbfs
+ACID_303,direct,3,1,techno/Bass/Acid*.wav,365.479,250.0,300.0,30.0,64.453,238.058,58.999,30.313,5.183,2.532,5.691,-6.69
+AFROBEATS,direct,6,1,afrobeats/808s/*.wav + afrobeats/Bass/*.wav,2096.344,1320.0,1855.0,55.0,67.383,77.374,95.094,4.906,0.0,0.002,4.105,-5.102
+AMAPIANO_LOG,direct,15,1,amapiano/Log Drums/*.wav + amapiano/Bass/*.wav,796.688,540.0,660.0,40.0,64.453,85.674,89.359,10.638,0.004,0.071,4.755,-5.653
+BAILE_FUNK,direct,9,1,brazilian-funk/808s/*.wav + brazilian-funk/Bass/*.wav,2595.188,1450.0,2320.0,30.0,70.312,96.35,87.566,12.395,0.011,0.03,4.939,-5.975
+BOOM_BAP,direct,3,1,boom-bap/Bass/*.wav,1599.333,1350.0,1400.0,100.0,64.453,115.392,88.155,10.874,0.971,0.115,4.253,-5.252
+DANCEHALL_90S,direct,9,1,dancehall/808s/*.wav + dancehall/Bass/*.wav,2590.667,1450.0,1870.0,60.0,70.312,78.487,95.243,4.757,0.0,0.005,3.757,-4.777
+DETROIT_REESE,proxy,3,1,drum-and-bass/Bass/*Reese*.wav,2195.958,2030.0,2100.0,850.0,64.453,169.284,54.382,45.566,0.649,0.047,9.526,-12.059
+DNB_ROLLER,direct,10,1,drum-and-bass/Bass/*.wav,1489.24,1255.0,1375.0,180.0,64.453,248.127,35.872,62.838,0.934,0.046,4.635,-5.251
+DONK_BOUNCE,direct,3,3,amapiano/Bass/*Donk*.wav + brazilian-funk/Bass/*Donk*.wav + uk-garage/Bass/*Donk*.wav,348.271,240.0,290.0,30.0,64.453,83.43,90.262,9.728,0.01,0.209,4.215,-5.215
+DUB_REGGAE,proxy,2,1,dancehall/Bass/Bass Sub*.wav + dancehall/Bass/Bass Round*.wav,1599.312,1450.0,1510.0,100.0,64.453,67.382,98.524,1.476,0.0,0.0,2.857,-3.857
+ELECTRO_808,proxy,23,2,hip-hop/808s/*.wav + trap/808s/*.wav,2595.875,1680.0,2550.0,60.0,70.312,79.5,94.777,5.223,0.0,0.005,3.482,-4.505
+JERSEY_CLUB,direct,6,1,jersey-club/808s/*.wav + jersey-club/Bass/*.wav,1779.948,940.0,1300.0,80.0,70.312,81.175,93.83,6.169,0.0,0.002,3.713,-4.697
+MIAMI_BASS,proxy,3,1,trap/808s/*Deep*.wav + trap/808s/*Long*.wav + trap/808s/*Round*.wav,2596.5,1550.0,2550.0,50.0,70.312,75.489,97.062,2.938,0.0,0.002,3.501,-4.505
+NEO_SOUL,direct,10,1,r-and-b/808s/*.wav + r-and-b/Bass/*.wav,2789.542,1345.0,1830.0,55.0,70.312,73.025,98.08,1.92,0.0,0.003,3.736,-4.708
+PHONK_DRIFT,direct,12,1,phonk/808s/*.wav + phonk/Bass/*.wav,2594.573,1910.0,2570.0,85.0,70.312,103.985,84.6,15.374,0.037,0.027,5.326,-6.324
+TECHNO_RUMBLE,direct,2,1,techno/Bass/*Rumble*.wav + techno/Bass/*Sub*.wav,1345.604,630.0,960.0,60.0,64.453,66.266,99.736,0.264,0.0,0.0,4.69,-5.69
+TRAP_DRILL,direct,32,2,trap/808s/*.wav + drill/808s/*.wav + trap/Bass/*Dirty*.wav + drill/Bass/*Dirty*.wav,2597.042,1705.0,2590.0,80.0,70.312,78.278,95.341,4.659,0.0,0.003,3.572,-4.506
+UK_GARAGE,direct,4,1,uk-garage/Bass/*.wav,1121.469,965.0,1025.0,70.0,64.453,87.127,89.043,10.918,0.001,0.007,5.112,-4.702
+WEST_COAST,proxy,9,2,trap/808s/*Long*.wav + trap/808s/*Round*.wav + r-and-b/808s/*.wav,2793.646,1570.0,2670.0,60.0,70.312,73.663,97.943,2.057,0.0,0.002,3.611,-4.615
+SHATTA,proxy,9,1,dancehall/808s/*.wav + dancehall/Bass/*.wav,2590.667,1450.0,1870.0,60.0,70.312,78.487,95.243,4.757,0.0,0.005,3.757,-4.777
+BELE,none,0,0,,,,,,,,,,,,,
+GWO_KA,none,0,0,,,,,,,,,,,,,
+DUB_TECHNO,proxy,2,2,techno/Bass/Bass Sub*.wav + house/Bass/Bass Deep*.wav,1095.552,685.0,840.0,50.0,64.453,86.234,83.682,16.315,0.003,0.001,6.017,-7.017
+REGGATON_PERREO,direct,9,1,reggaeton/808s/*.wav + reggaeton/Bass/*.wav,2587.396,1450.0,1570.0,70.0,70.312,76.562,94.956,5.044,0.0,0.006,3.934,-4.934
+BALTIMORE_CLUB,proxy,5,1,jersey-club/808s/*.wav + jersey-club/Bass/Bass Club*.wav,1793.75,810.0,1290.0,80.0,70.312,79.127,94.919,5.081,0.0,0.002,3.524,-4.524

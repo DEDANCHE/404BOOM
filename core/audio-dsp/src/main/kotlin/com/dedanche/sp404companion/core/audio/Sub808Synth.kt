@@ -51,7 +51,9 @@ object Sub808Synth {
     const val MIN_NOTE = 12
     const val MAX_NOTE = 84
     const val SAMPLE_RATE = 48000
+    internal const val RENDER_VERSION = 1
     private val offlineRate get() = OfflineRenderRate.current
+    private val previewCache = Sub808PreviewCache()
 
     /** Fit the complete layout by whole octaves, preserving the requested key. */
     fun fitRoot(rootNote: Int, maximumOffset: Int): Int {
@@ -93,6 +95,19 @@ object Sub808Synth {
         genre: Sub808Genre = Sub808Genre.ANY,
         rootNote: Int = 36,
         random: Random = Random.Default
+    ): Sub808Patch = randomPatchInternal(genre, rootNote, random, applyExternalCalibration = true)
+
+    internal fun randomPatchUncalibrated(
+        genre: Sub808Genre,
+        rootNote: Int,
+        random: Random
+    ): Sub808Patch = randomPatchInternal(genre, rootNote, random, applyExternalCalibration = false)
+
+    private fun randomPatchInternal(
+        genre: Sub808Genre,
+        rootNote: Int,
+        random: Random,
+        applyExternalCalibration: Boolean
     ): Sub808Patch {
         val targetGenre = resolveGenre(genre, random)
         val note = fitRoot(rootNote, 0)
@@ -725,12 +740,17 @@ object Sub808Synth {
             else -> rawPatch
         }
         // Fresh patches use clean resolution; explicit saved vintage choices remain renderable.
-        return enriched.copy(
+        val generated = enriched.copy(
             genre = targetGenre,
             ladderFilter = targetGenre == Sub808Genre.ACID_303,
             tempoBpm = targetGenre.suggestedBpm().toFloat(),
             vintageMode = VintageMode.CLEAN_16BIT
-        ).validated()
+        )
+        return if (applyExternalCalibration) {
+            Sub808GenreCalibration.apply(generated)
+        } else {
+            generated.validated()
+        }
     }
 
     private fun Float.bounded(fallback: Float, min: Float, max: Float): Float =
@@ -751,15 +771,63 @@ object Sub808Synth {
         val checked = bassCancellation(checkCancelled)
         checked()
         if (velocity <= 0 || patch.level.bounded(0.85f, 0f, 1f) == 0f) return FloatRenderCapture.silence(32)
-        return Sub808RenderSession(patch, overrideNote, velocity, fromNote, checked).render()
+        if (OfflineRenderRate.isInteractivePreview) {
+            val validated = patch.validated()
+            if (FloatRenderCapture.nativeOnly()) {
+                previewCache.getOrRenderFloat(
+                    validated,
+                    overrideNote,
+                    velocity,
+                    fromNote,
+                    offlineRate,
+                    RENDER_VERSION,
+                    SynthesisRenderProfile.current,
+                    render = {
+                        Sub808RenderSession(validated, overrideNote, velocity, fromNote, checked, null).render()
+                        checkNotNull(FloatRenderCapture.capturedCopy())
+                    },
+                    replay = FloatRenderCapture::replayNative
+                )
+                return ShortArray(0)
+            }
+            return previewCache.getOrRender(
+                validated,
+                overrideNote,
+                velocity,
+                fromNote,
+                offlineRate,
+                RENDER_VERSION,
+                SynthesisRenderProfile.current
+            ) {
+                Sub808RenderSession(validated, overrideNote, velocity, fromNote, checked, null).render()
+            }
+        }
+        return Sub808RenderSession(patch, overrideNote, velocity, fromNote, checked, null).render()
     }
+
+    internal fun renderProfiled(
+        patch: Sub808Patch,
+        overrideNote: Int,
+        velocity: Int,
+        fromNote: Int?,
+        timing: Sub808StageTiming
+    ): ShortArray {
+        val validated = patch.validated()
+        if (velocity <= 0 || validated.level == 0f) return FloatRenderCapture.silence(32)
+        return Sub808RenderSession(validated, overrideNote, velocity, fromNote, {}, timing).render()
+    }
+
+    fun clearPreviewCache() = previewCache.clear()
+
+    fun previewCacheStats(): Sub808PreviewCacheStats = previewCache.stats()
 
     private class Sub808RenderSession(
         private val patch: Sub808Patch,
         overrideNote: Int,
         velocity: Int,
         fromNote: Int?,
-        private val checked: () -> Unit
+        private val checked: () -> Unit,
+        private val timing: Sub808StageTiming?
     ) {
         private val note = overrideNote.coerceIn(MIN_NOTE, MAX_NOTE)
         private val cents = patch.tuneCents.bounded(0f, -50f, 50f)
@@ -1143,6 +1211,7 @@ object Sub808Synth {
             val totalOversampled = length * oversample
             for (i in 0 until totalOversampled) {
                 if ((i and 1023) == 0) checked()
+                val voicesStart = timing?.let { System.nanoTime() }
                 val t = i * dt
                 val env = stepEnvelope(t)
                 val baseHz = stepBaseHz(t)
@@ -1163,26 +1232,37 @@ object Sub808Synth {
                     clickSample * (0.32 * (1.0 - (cutoff / 1400.0).coerceIn(0.0, 1.0)))
                 } else 0.0
                 val raw = stepOscillators(i, env, coreInc) + (clickSample - darkClickBypass)
-                val textured = stepFilterStage(raw, currentHz, env) + darkClickBypass
-                val frame = i / oversample
                 val punch = SynthAudioCommon.transientMultiplier(t, transientPunch, 0.015, sustainPunch)
-                if (postChain.step(i, textured, level * punch)) {
+                if (timing != null) timing.voicesNanos += System.nanoTime() - voicesStart!!
+
+                val filtersStart = timing?.let { System.nanoTime() }
+                val textured = stepFilterStage(raw, currentHz, env) + darkClickBypass
+                val emitted = postChain.step(i, textured, level * punch)
+                if (timing != null) timing.filtersNanos += System.nanoTime() - filtersStart!!
+
+                if (emitted) {
+                    val finalizationStart = timing?.let { System.nanoTime() }
+                    val frame = i / oversample
                     val fade = tail.fade(frame)
                     captureWriter?.scaleLast(fade)
                     val limited = postChain.outputSample * fade
                     val sample = if (pcm.isEmpty()) 0.toShort() else (limited * 32767).roundToInt().coerceIn(-32767, 32767).toShort()
                     if (pcm.isNotEmpty()) pcm[frame] = sample
-                    if (tail.shouldStop(frame, sample)) {
+                    val shouldStop = tail.shouldStop(frame, sample)
+                    if (timing != null) timing.finalizationNanos += System.nanoTime() - finalizationStart!!
+                    if (shouldStop) {
                         renderedFrames = frame + 1
                         break
                     }
                 }
             }
             checked()
+            val finalizationStart = timing?.let { System.nanoTime() }
             val result = if (FloatRenderCapture.nativeOnly()) {
-            FloatRenderCapture.finishNative(renderedFrames)
-            ShortArray(0)
-        } else tail.finish(pcm, renderedFrames)
+                FloatRenderCapture.finishNative(renderedFrames)
+                ShortArray(0)
+            } else tail.finish(pcm, renderedFrames)
+            if (timing != null) timing.finalizationNanos += System.nanoTime() - finalizationStart!!
             checked()
             return result
         }

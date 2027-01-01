@@ -163,6 +163,18 @@ object FloatRenderCapture {
 
     fun capturedFrames(): Int = threadBuffer.get()?.size ?: 0
 
+    fun capturedCopy(): FloatArray? {
+        val buffer = threadBuffer.get() ?: return null
+        return FloatArray(buffer.size) { index -> buffer.data[index] }
+    }
+
+    fun replayNative(samples: FloatArray) {
+        val buffer = checkNotNull(threadBuffer.get())
+        check(!buffer.finalized && buffer.size == 0) { "Native capture is already populated" }
+        for (sample in samples) record(sample.toDouble())
+        finishNative(samples.size, exactLength = true, fadeEnd = false)
+    }
+
     fun applyDelayedClack(clackOffset: Int, gain: Double = 0.32, tanhScale: Double = 26000.0 / 32768.0) {
         if (activeCount.get() == 0) return
         val buf = threadBuffer.get() ?: return

@@ -20,6 +20,10 @@ Aucun enregistrement n'est livré avec le dépôt.
 
 ## Méthode de mesure
 
+Les métriques synthétiques reproductibles produites par l'implémentation actuelle sont
+publiées dans [sk-synthetic-metrics.md](sk-synthetic-metrics.md). Le tableau peut être
+régénéré avec `tools/audio/RenderSkMetrics.java` et vérifié avec son option `--check`.
+
 Les [médianes par groupe](sk-reference-medians.csv) ont été extraites à `48 kHz` mono avec [tools/audio/measure_sk.py](../tools/audio/measure_sk.py) (NumPy + FFmpeg) :
 
 - **Début** : premier dépassement de `5 %` du pic absolu.

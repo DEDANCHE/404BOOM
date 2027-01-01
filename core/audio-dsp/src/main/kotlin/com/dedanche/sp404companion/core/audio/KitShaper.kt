@@ -293,6 +293,8 @@ object KitShaper {
     fun releaseRenderCaches() {
         previewCache.clear()
         rawSynthCache.clear()
+        Sub808Synth.clearPreviewCache()
+        ReggaeSkankSynth.clearPreviewCache()
     }
 
     // Start longer/heavier voices early so a late tail doesn't hold up the whole parallel batch.

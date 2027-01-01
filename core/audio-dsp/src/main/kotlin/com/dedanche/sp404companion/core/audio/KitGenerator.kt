@@ -418,15 +418,26 @@ object KitGenerator {
             else -> "Sub 808"
         }
 
+        // Reserve one octave for pad 1's octave or slide origin.
+        val bassRoot = Sub808Synth.fitRoot(rootNote, 12)
+
         // Pad 0: Randomized Root 808 / Bass
-        val p808Base = Sub808Synth.randomPatch(genre808, rootNote, random)
+        val p808Base = Sub808Synth.randomPatch(genre808, bassRoot, random)
         val p808Root = when (targetFlavor) {
             KitFlavor.TECH_HOUSE_GROOVE -> p808Base.copy(organDrawbars = false, waveShapeMix = 0.24f, filterEnvSemi = 16f, decayMs = 320f, driveCharacter = DriveCharacter.TUBE_ASYMMETRIC)
             KitFlavor.SYNTHWAVE_80S -> p808Base.copy(attackMs = 2.0f, waveShapeMix = 0.78f, detuneCents = 12f, filterEnvSemi = 22f, filterDecayMs = 110f)
             KitFlavor.DISCO_BOOGIE -> p808Base.copy(attackMs = 3.5f, decayMs = 420f, toneHz = 1050f, secondHarmonic = 0.34f, clickType = Sub808Click.WOOD_THUD)
             else -> p808Base
         }.validated()
-        pads.add(KitPad(0, "$subPrefix ${Sub808Synth.noteName(rootNote)}", if (0 in activePadIndices) Sub808Synth.render(p808Root, overrideNote = rootNote, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, sub808Patch = p808Root))
+        pads.add(
+            KitPad(
+                0,
+                "$subPrefix ${Sub808Synth.noteName(bassRoot)}",
+                if (0 in activePadIndices) Sub808Synth.render(p808Root, overrideNote = bassRoot, checkCancelled = checkCancelled) else ShortArray(0),
+                muteGroup = ChokeGroups.BASS,
+                sub808Patch = p808Root
+            )
+        )
 
         // Pad 1: Genre-tailored Slide / Octave Bass
         val isOctaveBassGenre = targetFlavor in setOf(
@@ -436,7 +447,7 @@ object KitGenerator {
             KitFlavor.DISCO_BOOGIE, KitFlavor.INDUSTRIAL_EBM
         )
         if (isOctaveBassGenre) {
-            val octaveNote = scale.octaveNote(rootNote, 1).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
+            val octaveNote = scale.octaveNote(bassRoot, 1).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
             val p808Oct = p808Root.copy(rootNote = octaveNote)
             val octLabel = when (targetFlavor) {
                 KitFlavor.AFROBEATS -> "Afro ${Sub808Synth.noteName(octaveNote)}"
@@ -452,9 +463,17 @@ object KitGenerator {
                 KitFlavor.TECHNO_CLUB -> "Rumble ${Sub808Synth.noteName(octaveNote)}"
                 else -> "Oct ${Sub808Synth.noteName(octaveNote)}"
             }
-            pads.add(KitPad(1, octLabel, if (1 in activePadIndices) Sub808Synth.render(p808Oct, overrideNote = octaveNote, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, sub808Patch = p808Oct))
+            pads.add(
+                KitPad(
+                    1,
+                    octLabel,
+                    if (1 in activePadIndices) Sub808Synth.render(p808Oct, overrideNote = octaveNote, checkCancelled = checkCancelled) else ShortArray(0),
+                    muteGroup = ChokeGroups.BASS,
+                    sub808Patch = p808Oct
+                )
+            )
         } else {
-            val slideFrom = scale.fifthNote(rootNote).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
+            val slideFrom = scale.fifthNote(bassRoot).coerceIn(Sub808Synth.MIN_NOTE, Sub808Synth.MAX_NOTE)
             val fastSlide = targetFlavor in setOf(KitFlavor.BAILE_FUNK, KitFlavor.ACID_RAVE, KitFlavor.DRILL_UK_SLIDE)
             val p808Slide = p808Root.copy(
                 glideMs = random.nextDouble(if (fastSlide) 38.0 else 70.0, if (fastSlide) 85.0 else 140.0).toFloat(),
@@ -473,7 +492,19 @@ object KitGenerator {
                 KitFlavor.WEST_COAST -> "G-Glide"
                 else -> "Sub Slide"
             }
-            pads.add(KitPad(1, slideLabel, if (1 in activePadIndices) Sub808Synth.render(p808Slide, overrideNote = rootNote, fromNote = slideFrom, checkCancelled = checkCancelled) else ShortArray(0), muteGroup = 0, sub808Patch = p808Slide))
+            pads.add(
+                KitPad(
+                    1,
+                    slideLabel,
+                    if (1 in activePadIndices) {
+                        Sub808Synth.render(p808Slide, overrideNote = bassRoot, fromNote = slideFrom, checkCancelled = checkCancelled)
+                    } else {
+                        ShortArray(0)
+                    },
+                    muteGroup = ChokeGroups.BASS,
+                    sub808Patch = p808Slide
+                )
+            )
         }
 
         // Pad 2: Main Kick (tuned in-key with the kit's sub-bass fundamental while preserving genre register)
