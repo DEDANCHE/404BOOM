@@ -56,6 +56,7 @@ internal fun mutationPicker(state: GeneratorUiState, vm: RandomPadGeneratorViewM
                     if (state.canUndoSelectedPad) {
                         val scope = rememberCoroutineScope()
                         var audition by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+                        DisposableEffect(key, pad) { onDispose { audition?.cancel() } }
                         var match by remember(key) { mutableStateOf(true) }
                         val variants = remember(key, pad) { vm.padHistory.comparisonHistory(key) }
                         var position by remember(key, pad) { mutableIntStateOf(0) }

@@ -889,9 +889,10 @@ fun AsciiExportBankModal(
                     armedUsbBank = null
                 }
             }
-            ExportTailHint(exportState, directSlots?.destinations?.keys?.takeIf {
-                state.exportUsb404Banks && state.exportTarget == UsbExportTarget.DIRECT_BANK && state.exportWavFormats.isEmpty()
-            })
+            ExportTailHint(exportState, directSlots?.takeIf {
+                !localSd && state.exportUsb404Banks && state.exportTarget == UsbExportTarget.DIRECT_BANK &&
+                    state.exportWavFormats.isEmpty() && !it.isStale(exportState, null)
+            }?.destinations?.keys)
             LaunchedEffect(armedUsbBank) {
                 if (armedUsbBank != null) {
                     kotlinx.coroutines.delay(3000L)
@@ -932,7 +933,7 @@ fun AsciiExportBankModal(
                         val isLastBank = state.lastExportBank == bank
                         val isArmed = armedUsbBank == bank
                         val bankEnabled = canExportNow && (boundBank == null || bank == boundBank) &&
-                            (!state.exportUsb404Banks || state.exportTarget != UsbExportTarget.DIRECT_BANK ||
+                            (!(!localSd && state.exportUsb404Banks) || state.exportTarget != UsbExportTarget.DIRECT_BANK ||
                                 directSlots?.isStale(exportState, bank) != true)
                         val bankColor = when {
                             !bankEnabled -> dim

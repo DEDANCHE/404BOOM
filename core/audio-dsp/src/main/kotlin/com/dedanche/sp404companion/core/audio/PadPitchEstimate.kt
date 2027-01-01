@@ -3,8 +3,9 @@ package com.dedanche.sp404companion.core.audio
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-/** Optional mono readout for pitched pad bodies. Never changes the stored tuning. */
+/** Optional mono 48 kHz readout for pitched pad bodies. Never changes the stored tuning. */
 object PadPitchEstimate {
+    /** Estimates fundamental frequency in Hz from mono 48 kHz PCM, or null if unstable/silent. */
     fun hz(pcm: ShortArray): Double? {
         // Locate the onset in the first half-second and omit the first 12 ms of impact.
         val limit = minOf(pcm.size, 24000)

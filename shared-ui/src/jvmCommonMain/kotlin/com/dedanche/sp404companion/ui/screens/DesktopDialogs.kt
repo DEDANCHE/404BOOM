@@ -118,7 +118,7 @@ internal fun DesktopKitExport(
             else state.lastExportBank ?: 'A')
     }
     val queued = state.batchQueue.containsKey(bank)
-    var directSlots by remember { mutableStateOf<DirectRouting?>(null) }
+    var directSlots by remember(state.targetProject) { mutableStateOf<DirectRouting?>(null) }
     Column(
         Modifier.fillMaxSize().background(tr.window).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -146,9 +146,9 @@ internal fun DesktopKitExport(
                     }
                 }
             }
-            ExportTailHint(exportState, directSlots?.destinations?.keys?.takeIf {
-                direct && state.exportTarget == UsbExportTarget.DIRECT_BANK
-            })
+            ExportTailHint(exportState, directSlots?.takeIf {
+                direct && state.exportTarget == UsbExportTarget.DIRECT_BANK && !it.isStale(exportState, bank)
+            }?.destinations?.keys)
             Text("DESTINATION", color = tr.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("ZIP archive", "WAV folder").forEachIndexed { index, label ->

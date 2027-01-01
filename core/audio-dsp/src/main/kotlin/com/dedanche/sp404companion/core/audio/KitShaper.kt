@@ -541,8 +541,8 @@ object KitShaper {
         val padGain = patchLevel(pad)
         if (stereo != null && stereo.isNotEmpty() && (!hasPatch(pad) || vel == 127)) {
             val rate = DrumSynth.SAMPLE_RATE
-            val frames = stereo.size / 2
             require(stereo.size % 2 == 0) { "Incomplete stereo frame" }
+            val frames = stereo.size / 2
             val kept = tailFrames(frames, tailLimit.maxSeconds, rate)
             val l = OfflineFloatAdmission.shorts(kept)
             val r = OfflineFloatAdmission.shorts(kept)

@@ -43,12 +43,14 @@ class LocalKitStorage(private val filesDir: File) {
     fun usbKitHistory(): List<String> {
         val file = transferHistoryFile
         if (!file.isFile || file.length() > 16384L) return emptyList()
-        return file.readLines(Charsets.UTF_8).takeLast(20).filter { it.length in 1..160 }
+        return file.readLines(Charsets.UTF_8).filter { it.length in 1..160 }.takeLast(20)
     }
 
     /** Summaries only. Never persist audio names, device identifiers or raw error text. */
     @Synchronized
     fun recordUsbKit(project: Int, bank: Char, result: String, sent: Int, resumed: Int, total: Int) {
+        require(project in 1..16 && bank in 'A'..'J')
+        require(sent >= 0 && resumed >= 0 && total >= 0)
         require(result in setOf("OK", "FAILED", "INTERRUPTED"))
         val date = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.ROOT).format(java.util.Date())
         val entry = "$date  P$project/$bank  $result  NEW $sent  PRIOR $resumed  TOTAL $total"
