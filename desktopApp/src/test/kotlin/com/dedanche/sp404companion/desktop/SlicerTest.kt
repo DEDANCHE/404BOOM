@@ -11,12 +11,20 @@ import org.junit.Assert.*
 import org.junit.Test
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import com.dedanche.sp404companion.ui.screens.SlicerInspectorFrame
 import com.dedanche.sp404companion.ui.screens.SlicerPadGrid
 import com.dedanche.sp404companion.ui.viewmodel.EngineTab
 
@@ -44,6 +52,45 @@ class SlicerTest {
                 } finally {
                     scene.close()
                 }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test fun inspectorFooterStaysPinnedAndVisibleAcrossDesktopSizes() {
+        for ((w, h) in listOf(400 to 800, 460 to 1020)) {
+            var headerRect: Rect? = null
+            var footerRect: Rect? = null
+            val scene = ImageComposeScene(width = w, height = h, density = Density(1f)) {
+                SlicerInspectorFrame(
+                    modifier = Modifier.fillMaxSize(),
+                    pinChrome = true,
+                    scrollableWhenUnpinned = true,
+                    fg = Color(0xFFE6EAEE),
+                    bg = Color(0xFF141619),
+                    accent = Color(0xFF2BC4D8),
+                    tr = null,
+                    shape = RoundedCornerShape(6.dp),
+                    header = {
+                        Box(Modifier.fillMaxWidth().height(80.dp).onGloballyPositioned { headerRect = it.boundsInRoot() })
+                    },
+                    body = {
+                        repeat(30) { Box(Modifier.fillMaxWidth().height(40.dp)) }
+                    },
+                    footer = {
+                        Box(Modifier.fillMaxWidth().height(72.dp).onGloballyPositioned { footerRect = it.boundsInRoot() })
+                    }
+                )
+            }
+            try {
+                scene.render().close()
+                val hr = requireNotNull(headerRect) { "Header not placed at ${w}x${h}" }
+                val fr = requireNotNull(footerRect) { "Footer not placed at ${w}x${h}" }
+                assertTrue("Header should stay near top ($hr)", hr.top <= 20f)
+                assertTrue("Footer should stay fully visible within $h px ($fr)", fr.bottom <= h + 1f)
+                assertTrue("Footer must stay below header ($hr vs $fr)", fr.top > hr.bottom)
+            } finally {
+                scene.close()
             }
         }
     }

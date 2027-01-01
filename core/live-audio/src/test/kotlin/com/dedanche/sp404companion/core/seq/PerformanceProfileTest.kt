@@ -1,5 +1,7 @@
 package com.dedanche.sp404companion.core.seq
 
+import com.dedanche.sp404companion.core.audio.KitPad
+import com.dedanche.sp404companion.core.audio.ReggaeSkankPatch
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -32,5 +34,13 @@ class PerformanceProfileTest {
             assertEquals(127,curve.apply(127))
             assertTrue((1..127).all { curve.apply(it) in 1..127 && curve.apply(it) >= curve.apply(it-1) })
         }
+    }
+
+    @Test fun touchCurveRespondsToSkankPatchWithAlternatingAccent() {
+        val pad = KitPad(0, "CHOP CM", ShortArray(0), skankPatch = ReggaeSkankPatch())
+        val a = StrikeCurve.TOUCH.forHit(80, pad, alternate = false)
+        val b = StrikeCurve.TOUCH.forHit(80, pad, alternate = true)
+        assertTrue(a in 1..127 && b in 1..127)
+        assertTrue("Expected alternating accent on skank TOUCH curve ($a vs $b)", a > b)
     }
 }

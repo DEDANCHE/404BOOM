@@ -47,6 +47,10 @@ internal fun KitPad.separateStrike(previous: List<KitPad>): KitPad {
             percPatch != null -> copy(percPatch = percPatch.copy(
                 decayMs = percPatch.decayMs * length,
                 toneHz = percPatch.toneHz * tone).validated())
+            skankPatch != null -> copy(skankPatch = skankPatch.copy(
+                decayMs = skankPatch.decayMs * length,
+                toneHz = skankPatch.toneHz * tone,
+                strumMs = skankPatch.strumMs * (2f - tone)).validated())
             else -> return this
         }
         val overlaps = previous.count { candidate.similarHit(it) }
@@ -139,6 +143,14 @@ internal fun KitPad.similarHit(other: KitPad): Boolean {
         return a.ladderFilter == b.ladderFilter &&
             abs(a.waveShapeMix - b.waveShapeMix) < .08f &&
             close(fa, fb, a.decayMs, b.decayMs, a.toneHz, b.toneHz)
+    }
+    skankPatch?.let { a ->
+        val b = other.skankPatch ?: return false
+        return a.style == b.style && a.articulation == b.articulation &&
+            a.rootMidi == b.rootMidi && a.voicing == b.voicing &&
+            a.inversion == b.inversion && a.upstroke == b.upstroke &&
+            near(a.toneHz, b.toneHz, .08f) && near(a.decayMs, b.decayMs, .09f) &&
+            abs(a.strumMs - b.strumMs) < 1.5f
     }
     return false
 }

@@ -276,15 +276,17 @@ fun AsciiPadTweakBar(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                val trSurface = LocalTrManagerSurface.current
+                val activeToggleStyle = resolveTrButtonStyle(trSurface, accent, bg, enabled = true, active = true)
                 if (!state.isVintageDrumTab) {
                     val chokeColor = if (canTweak && isChoke) accent else dim
                     PadTimbreControl(
                         label = if (isChoke) "[MG${kitPad?.muteGroup}]" else "[FREE]",
-                        color = if (!canTweak) disabledColor else if (isChoke) contrastOnFill(accent, bg) else fg,
+                        color = if (!canTweak) disabledColor else if (isChoke) activeToggleStyle.content else fg,
                         border = if (canTweak) chokeColor else disabledColor,
                         enabled = canTweak,
                         onClick = onToggleMuteGroup,
-                        fill = if (canTweak && isChoke) accent else Color.Transparent
+                        fill = if (canTweak && isChoke) activeToggleStyle.fill else Color.Transparent
                     )
                 }
                 if (!state.isPadsTab && !state.isVintageDrumTab) {
@@ -295,8 +297,8 @@ fun AsciiPadTweakBar(
                 PadTimbreControl("[MIDI · A/B]", if (canTweak) fg else disabledColor, if (canTweak) accent else disabledColor, canTweak, onPerformance)
                 if (state.canUndoSelectedPad && canTweak) {
                     val original = state.isAbComparingOriginal
-                    PadTimbreControl(if (original) "[PAD A*]" else "[PAD A/B]", if (original) contrastOnFill(accent, bg) else accent,
-                        accent, true, onToggleAbPad, fill = if (original) accent else Color.Transparent)
+                    PadTimbreControl(if (original) "[PAD A*]" else "[PAD A/B]", if (original) activeToggleStyle.content else accent,
+                        accent, true, onToggleAbPad, fill = if (original) activeToggleStyle.fill else Color.Transparent)
                     PadTimbreControl("[UND]", fg, dim, true, onUndoPad)
                 }
                 if (state.canRedoSelectedPad && canTweak) {
@@ -304,19 +306,19 @@ fun AsciiPadTweakBar(
                 }
                 PadTimbreControl(
                     label = if (state.hasBankSnapshotA) "[+A*]" else "[+A]",
-                    color = if (state.hasBankSnapshotA && !state.isBankSnapshotShowingB) contrastOnFill(accent, bg) else fg,
+                    color = if (state.hasBankSnapshotA && !state.isBankSnapshotShowingB) activeToggleStyle.content else fg,
                     border = if (state.hasBankSnapshotA) accent else dim,
                     enabled = !state.isExporting,
                     onClick = { onSaveBankSnapshot(false) },
-                    fill = if (state.hasBankSnapshotA && !state.isBankSnapshotShowingB) accent else Color.Transparent
+                    fill = if (state.hasBankSnapshotA && !state.isBankSnapshotShowingB) activeToggleStyle.fill else Color.Transparent
                 )
                 PadTimbreControl(
                     label = if (state.hasBankSnapshotB) "[+B*]" else "[+B]",
-                    color = if (state.hasBankSnapshotB && state.isBankSnapshotShowingB) contrastOnFill(accent, bg) else fg,
+                    color = if (state.hasBankSnapshotB && state.isBankSnapshotShowingB) activeToggleStyle.content else fg,
                     border = if (state.hasBankSnapshotB) accent else dim,
                     enabled = !state.isExporting,
                     onClick = { onSaveBankSnapshot(true) },
-                    fill = if (state.hasBankSnapshotB && state.isBankSnapshotShowingB) accent else Color.Transparent
+                    fill = if (state.hasBankSnapshotB && state.isBankSnapshotShowingB) activeToggleStyle.fill else Color.Transparent
                 )
                 if (state.hasBankSnapshotA || state.hasBankSnapshotB) {
                     val bankLabel = if (state.isBankSnapshotShowingB) "[BNK B/A]" else "[BNK A/B]"
@@ -593,14 +595,16 @@ fun AsciiPadTweakBar(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            val trSurface = LocalTrManagerSurface.current
+            val activeToggleStyle = resolveTrButtonStyle(trSurface, accent, bg, enabled = true, active = true)
             val chokeColor = if (canTweak && isChoke) accent else dim
             PadTimbreControl(
                 label = if (isChoke) "[MG${kitPad?.muteGroup}]" else "[FREE]",
-                color = if (!canTweak) disabledColor else if (isChoke) contrastOnFill(accent, bg) else fg,
+                color = if (!canTweak) disabledColor else if (isChoke) activeToggleStyle.content else fg,
                 border = if (canTweak) chokeColor else disabledColor,
                 enabled = canTweak,
                 onClick = onToggleMuteGroup,
-                fill = if (canTweak && isChoke) accent else Color.Transparent
+                fill = if (canTweak && isChoke) activeToggleStyle.fill else Color.Transparent
             )
             PadTimbreControl("[${state.mutationCaption()}]", accent, dim, canTweak, onCycleMutationTarget)
             PadTimbreControl("[MUTATE]", if (canTweak) fg else disabledColor,
@@ -613,8 +617,8 @@ fun AsciiPadTweakBar(
             PadTimbreControl("[MIDI · A/B]", if (canTweak) fg else disabledColor, if (canTweak) accent else disabledColor, canTweak, onPerformance)
             if (state.canUndoSelectedPad && canTweak) {
                 val original = state.isAbComparingOriginal
-                PadTimbreControl(if (original) "[PAD A*]" else "[PAD A/B]", if (original) contrastOnFill(accent, bg) else accent,
-                    accent, true, onToggleAbPad, fill = if (original) accent else Color.Transparent)
+                PadTimbreControl(if (original) "[PAD A*]" else "[PAD A/B]", if (original) activeToggleStyle.content else accent,
+                    accent, true, onToggleAbPad, fill = if (original) activeToggleStyle.fill else Color.Transparent)
                 PadTimbreControl("[UND]", fg, dim, true, onUndoPad)
             }
             if (state.canRedoSelectedPad && canTweak) {
@@ -623,19 +627,19 @@ fun AsciiPadTweakBar(
             PadTimbreControl(state.mutationPercent?.let { "[$it%]" } ?: "[${state.mutateIntensity.label}]", if (canTweak) accent else disabledColor, if (canTweak) dim else disabledColor, canTweak, onCycleMutateIntensity)
             PadTimbreControl(
                 label = if (state.hasBankSnapshotA) "[+A*]" else "[+A]",
-                color = if (state.hasBankSnapshotA && !state.isBankSnapshotShowingB) contrastOnFill(accent, bg) else fg,
+                color = if (state.hasBankSnapshotA && !state.isBankSnapshotShowingB) activeToggleStyle.content else fg,
                 border = if (state.hasBankSnapshotA) accent else dim,
                 enabled = !state.isExporting,
                 onClick = { onSaveBankSnapshot(false) },
-                fill = if (state.hasBankSnapshotA && !state.isBankSnapshotShowingB) accent else Color.Transparent
+                fill = if (state.hasBankSnapshotA && !state.isBankSnapshotShowingB) activeToggleStyle.fill else Color.Transparent
             )
             PadTimbreControl(
                 label = if (state.hasBankSnapshotB) "[+B*]" else "[+B]",
-                color = if (state.hasBankSnapshotB && state.isBankSnapshotShowingB) contrastOnFill(accent, bg) else fg,
+                color = if (state.hasBankSnapshotB && state.isBankSnapshotShowingB) activeToggleStyle.content else fg,
                 border = if (state.hasBankSnapshotB) accent else dim,
                 enabled = !state.isExporting,
                 onClick = { onSaveBankSnapshot(true) },
-                fill = if (state.hasBankSnapshotB && state.isBankSnapshotShowingB) accent else Color.Transparent
+                fill = if (state.hasBankSnapshotB && state.isBankSnapshotShowingB) activeToggleStyle.fill else Color.Transparent
             )
             if (state.hasBankSnapshotA || state.hasBankSnapshotB) {
                 val bankLabel = if (state.isBankSnapshotShowingB) "[BNK B/A]" else "[BNK A/B]"

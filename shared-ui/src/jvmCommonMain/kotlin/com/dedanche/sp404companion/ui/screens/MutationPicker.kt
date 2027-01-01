@@ -111,34 +111,29 @@ internal fun mutationPicker(
             primary: Boolean = false,
             onClick: () -> Unit
         ) {
-            val fill = when {
-                !enabled -> panelBg
-                active || primary -> accent
-                else -> controlBg
-            }
-            val borderColor = when {
-                !enabled -> muted.copy(alpha = 0.25f)
-                active || primary -> accent
-                else -> controlBorder
-            }
-            val ink = when {
-                !enabled -> muted.copy(alpha = 0.5f)
-                active || primary -> onAccent
-                else -> textFg
-            }
+            val style = resolveTrButtonStyle(
+                tr = tr,
+                ink = accent,
+                base = panelBg,
+                enabled = enabled,
+                active = active,
+                primary = primary,
+                inactiveContent = textFg,
+                disabledContent = muted.copy(alpha = 0.5f)
+            )
             Box(
                 modifier
                     .heightIn(min = 36.dp)
                     .clip(chipShape)
-                    .background(fill)
-                    .border(1.dp, borderColor, chipShape)
+                    .background(style.fill)
+                    .border(style.borderWidth, style.border, chipShape)
                     .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     label,
-                    color = ink,
+                    color = style.content,
                     fontSize = 10.sp,
                     fontWeight = if (active || primary) FontWeight.Bold else FontWeight.Medium,
                     fontFamily = FontFamily.Monospace,

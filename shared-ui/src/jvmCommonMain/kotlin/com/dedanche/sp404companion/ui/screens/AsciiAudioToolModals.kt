@@ -276,9 +276,10 @@ fun AsciiPadBlenderModal(
                         .padding(vertical = 8.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
+                val commitBlendStyle = resolveTrButtonStyle(LocalTrManagerSurface.current, accent, bg, canCommit, active = false, primary = true, disabledContent = dim)
                 Text(
                     text = "[ COMMIT -> P%02d%s ]".format(Locale.ROOT, targetSlot + 1, if (targetOccupied) "*" else ""),
-                    color = if (canCommit) contrastOnFill(accent, bg) else dim,
+                    color = commitBlendStyle.content,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
@@ -286,8 +287,8 @@ fun AsciiPadBlenderModal(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
-                        .background(if (canCommit) accent else bg)
-                        .border(1.dp, if (canCommit) accent else dim)
+                        .background(if (canCommit) commitBlendStyle.fill else bg)
+                        .border(commitBlendStyle.borderWidth, if (canCommit) commitBlendStyle.border else dim)
                         .clickable(enabled = canCommit) {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             if (padA != null && padB != null) {
@@ -578,9 +579,10 @@ fun AsciiSampleChopModal(
                         .clickable { viewModel.dismissSampleChopModal() }
                         .padding(horizontal = 10.dp, vertical = 8.dp)
                 )
+                val commitChopStyle = resolveTrButtonStyle(LocalTrManagerSurface.current, accent, bg, canCommitChop, active = false, primary = true, disabledContent = dim)
                 Text(
                     text = if (isChopping) "[ CHOPPING... ]" else "[ CHOP -> SP404MK2 ]",
-                    color = if (canCommitChop) contrastOnFill(accent, bg) else dim,
+                    color = commitChopStyle.content,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -589,8 +591,8 @@ fun AsciiSampleChopModal(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
-                        .background(if (canCommitChop) accent else bg)
-                        .border(1.dp, if (canCommitChop) accent else dim)
+                        .background(if (canCommitChop) commitChopStyle.fill else bg)
+                        .border(commitChopStyle.borderWidth, if (canCommitChop) commitChopStyle.border else dim)
                         .clickable(enabled = canCommitChop) {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             viewModel.stopImportedSampleAudition()

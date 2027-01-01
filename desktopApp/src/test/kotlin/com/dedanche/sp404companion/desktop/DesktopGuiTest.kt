@@ -11,9 +11,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
 import com.dedanche.sp404companion.ui.screens.AsciiPadFace
 import com.dedanche.sp404companion.ui.screens.AsciiPadGrid
+import com.dedanche.sp404companion.ui.screens.TrManagerSurface
 import com.dedanche.sp404companion.ui.screens.cycleDesktopTheme
 import com.dedanche.sp404companion.ui.screens.desktopThemes
+import com.dedanche.sp404companion.ui.screens.resolveTrButtonStyle
 import com.dedanche.sp404companion.ui.viewmodel.AsciiTheme
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,6 +29,39 @@ class DesktopGuiTest {
         assertEquals(desktopThemes.last(), desktopThemes.first().cycleDesktopTheme(true))
         assertEquals(AsciiTheme.TR6S_MACHINE, AsciiTheme.PRISM.cycleDesktopTheme(false))
         for (theme in desktopThemes) assertEquals(theme, theme.cycleDesktopTheme(false).cycleDesktopTheme(true))
+    }
+
+    @Test fun trButtonStyleUsesTintedActiveFillOnDarkSurface() {
+        fun contrast(a: Color, b: Color): Double {
+            val l1 = maxOf(a.luminance(), b.luminance()).toDouble()
+            val l2 = minOf(a.luminance(), b.luminance()).toDouble()
+            return (l1 + 0.05) / (l2 + 0.05)
+        }
+        for (t in listOf(AsciiTheme.TR8S_MACHINE, AsciiTheme.TR6S_MACHINE)) {
+            val tr = TrManagerSurface(
+                window = Color(t.bgHex), panel = Color(t.panelHex), panelHigh = Color(t.panelHighHex),
+                panelLow = Color(t.panelLowHex), header = Color(t.headerHex), control = Color(t.controlHex),
+                controlHover = Color(t.controlHoverHex), controlPress = Color(t.controlPressHex),
+                border = Color(t.borderHex), text = Color(t.fgHex), muted = Color(t.dimHex),
+                accent = Color(t.accentHex), accentHover = Color(t.accentHoverHex),
+                accentDark = Color(t.accentDarkHex), signal = Color(t.signalHex), screen = Color(t.screenHex)
+            )
+            val activeFg = resolveTrButtonStyle(tr, tr.text, tr.window, enabled = true, active = true)
+            assertTrue("Active TR button should not be glaring solid white for $t", activeFg.fill.luminance() < 0.35f)
+            assertEquals(1.5.dp, activeFg.borderWidth)
+            assertEquals(tr.text, activeFg.border)
+            assertTrue("WCAG contrast >= 4.5 for active $t", contrast(activeFg.fill, activeFg.content) >= 4.5)
+
+            val primary = resolveTrButtonStyle(tr, tr.accent, tr.window, enabled = true, active = false, primary = true)
+            assertTrue("WCAG contrast >= 4.5 for primary $t", contrast(primary.fill, primary.content) >= 4.5)
+            assertEquals(tr.accent, primary.border)
+
+            val disabled = resolveTrButtonStyle(tr, tr.accent, tr.window, enabled = false, active = true)
+            assertEquals(1.dp, disabled.borderWidth)
+            val inactive = resolveTrButtonStyle(tr, tr.accent, tr.window, enabled = true, active = false)
+            assertEquals(tr.control, inactive.fill)
+            assertEquals(tr.border, inactive.border)
+        }
     }
 
     @OptIn(ExperimentalComposeUiApi::class)

@@ -61,25 +61,25 @@ internal fun DialogChoice(
 ) {
     val tr = LocalTrManagerSurface.current ?: DefaultTrSurface
     val shape = RoundedCornerShape(6.dp)
-    val fill = when {
-        primary && enabled -> tr.accent
-        active -> tr.accent.copy(alpha = 0.16f)
-        else -> tr.panel
-    }
-    val ink = when {
-        !enabled -> tr.muted.copy(alpha = 0.65f)
-        primary -> contrastOnFill(tr.accent, tr.window)
-        else -> tr.text
-    }
+    val style = resolveTrButtonStyle(
+        tr = tr,
+        ink = tr.accent,
+        base = tr.panel,
+        enabled = enabled,
+        active = active,
+        primary = primary,
+        inactiveContent = tr.text,
+        disabledContent = tr.muted.copy(alpha = 0.65f)
+    )
     Box(
-        modifier.clip(shape).background(fill)
-            .border(if (active) 2.dp else 1.dp, if (active || primary && enabled) tr.accent else tr.border, shape)
+        modifier.clip(shape).background(style.fill)
+            .border(style.borderWidth, style.border, shape)
             .semantics { selected = active }
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .heightIn(min = 38.dp).padding(horizontal = 6.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = ink, fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = TextAlign.Center)
+        Text(label, color = style.content, fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = TextAlign.Center)
     }
 }
 
@@ -119,8 +119,13 @@ internal fun DesktopKitExport(
     }
     val queued = state.batchQueue.containsKey(bank)
     var directSlots by remember(state.targetProject) { mutableStateOf<DirectRouting?>(null) }
+    val exportShape = RoundedCornerShape(6.dp)
     Column(
-        Modifier.fillMaxSize().background(tr.window).padding(16.dp),
+        Modifier.fillMaxSize()
+            .clip(exportShape)
+            .background(tr.window, exportShape)
+            .border(1.dp, tr.border, exportShape)
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         DialogHeading("Export kit", "$pads / 16 pads   •   ~$size")

@@ -20,7 +20,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -73,6 +75,49 @@ fun contrastOnFill(fill: Color, darkBg: Color): Color {
     val cWhite = (1.0 + 0.05) / (lFill + 0.05)
     val cDark = (maxOf(lFill, lDark) + 0.05) / (minOf(lFill, lDark) + 0.05)
     return if (cWhite > cDark) Color.White else darkBg
+}
+
+data class TrButtonStyle(
+    val fill: Color,
+    val border: Color,
+    val borderWidth: Dp,
+    val content: Color
+)
+
+/** Shared active/inactive button colors harmonized across Slicer, modals, and TR dark themes. */
+fun resolveTrButtonStyle(
+    tr: TrManagerSurface?,
+    ink: Color,
+    base: Color,
+    enabled: Boolean,
+    active: Boolean,
+    primary: Boolean = false,
+    inactiveContent: Color = tr?.text ?: ink,
+    disabledContent: Color = (tr?.muted ?: ink).copy(alpha = 0.55f)
+): TrButtonStyle {
+    if (!enabled) {
+        return TrButtonStyle(
+            fill = tr?.panel ?: base,
+            border = (tr?.border ?: ink).copy(alpha = 0.25f),
+            borderWidth = 1.dp,
+            content = disabledContent
+        )
+    }
+    if (primary || active) {
+        val fill = if (tr != null) lerp(tr.panel, ink, if (primary) 0.28f else 0.22f) else ink
+        return TrButtonStyle(
+            fill = fill,
+            border = ink,
+            borderWidth = 1.5.dp,
+            content = if (tr != null) contrastOnFill(fill, tr.window) else contrastOnFill(ink, base)
+        )
+    }
+    return TrButtonStyle(
+        fill = tr?.control ?: lerp(base, ink, 0.08f),
+        border = tr?.border ?: ink.copy(alpha = 0.48f),
+        borderWidth = 1.dp,
+        content = inactiveContent
+    )
 }
 
 data class PadDragState(

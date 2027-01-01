@@ -1,5 +1,10 @@
 package com.dedanche.sp404companion.core.storage
 
+import com.dedanche.sp404companion.core.audio.KitPad
+import com.dedanche.sp404companion.core.audio.MembraneDrumPatch
+import com.dedanche.sp404companion.core.audio.ReggaeSkankArticulation
+import com.dedanche.sp404companion.core.audio.ReggaeSkankPatch
+import com.dedanche.sp404companion.core.audio.ReggaeSkankStyle
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
 import com.dedanche.sp404companion.core.usb.WavBitFormat
 import org.junit.Assert.assertArrayEquals
@@ -93,5 +98,37 @@ class CoreStorageSmokeTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun skankPatchRoundTripsAndLegacyFxMixIsRemoved() {
+        val original = ReggaeSkankPatch(
+            style = ReggaeSkankStyle.PIANO_BANG,
+            articulation = ReggaeSkankArticulation.MUTED,
+            rootMidi = 60,
+            voicing = 2,
+            inversion = 1
+        ).validated()
+        val pad = KitPad(0, original.formattedName(), ShortArray(0), skankPatch = original)
+        val encoded = PadPatchStorage.encode(pad)!!
+        val json = JSONObject(encoded)
+        val sk = json.getJSONObject("data").getJSONObject("skankPatch")
+        sk.put("fxMix", 0.42)
+        sk.remove("articulation")
+
+        val restored = PadPatchStorage.restore(KitPad(0, "EMPTY", ShortArray(0)), json.toString())
+        assertEquals(ReggaeSkankStyle.PIANO_BANG, restored.skankPatch?.style)
+        assertEquals(ReggaeSkankArticulation.CHOP, restored.skankPatch?.articulation)
+        assertEquals(original.voicing, restored.skankPatch?.voicing)
+    }
+
+    @Test
+    fun membranePatchRollStrengthBackfillRoundTripsCleanly() {
+        val pad = KitPad(0, "MEM", ShortArray(0), membranePatch = MembraneDrumPatch(rollStrength = 0.55f))
+        val encoded = PadPatchStorage.encode(pad)!!
+        val json = JSONObject(encoded)
+        json.getJSONObject("data").getJSONObject("membranePatch").remove("rollStrength")
+        val restored = PadPatchStorage.restore(KitPad(0, "EMPTY", ShortArray(0)), json.toString())
+        assertEquals(0.55f, restored.membranePatch?.rollStrength ?: 0f, 1e-6f)
     }
 }

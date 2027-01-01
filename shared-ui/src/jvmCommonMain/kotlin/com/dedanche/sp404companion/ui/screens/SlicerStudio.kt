@@ -437,7 +437,6 @@ internal fun SlicerStudio(
                 val frames = if (filled) s.marks[i + 1] - s.marks[i] else 0
                 val rate = audio?.sampleRate ?: 48000
                 val limited = frames > rate * 8
-                val ms = (min(frames, rate * 8) * 1000.0 / rate).roundToInt()
                 val face = if (tr != null) {
                     when {
                         isSwapTarget -> lerp(tr.panel, accent, .28f)
@@ -519,32 +518,19 @@ internal fun SlicerStudio(
                             SliceLabel(numLabel, tint, 16, true)
                             SliceLabel(if (reversed) "REV" else "[${PAD_KEY_LABELS[slot]}]", if (filled) stripe else tint, 11, true)
                         }
-                    } else SliceLabel(if (reversed && !isPlayingPad) "◀ $number" else numLabel, tint, if (wide) 15 else 14, true)
-                    if (filled && audio != null && audio.peaks.isNotEmpty()) {
-                        val data = audio.peaks
-                        val from = (s.marks[i].toLong() * data.size / s.frames).toInt().coerceIn(0, data.lastIndex)
-                        val to = ((s.marks[i + 1].toLong() * data.size + s.frames - 1) / s.frames).toInt().coerceIn(from + 1, data.size)
-                        Canvas(Modifier.fillMaxWidth(if (largePads) 1f else .85f).height(if (largePads) 32.dp else 18.dp)) {
-                            val mid = size.height / 2
-                            val range = (to - from).coerceAtLeast(1)
-                            val step = max(1, range / 48)
-                            var j = from
-                            while (j < to) {
-                                val fraction = (j - from + .5f) / range
-                                val x = size.width * (if (reversed) 1f - fraction else fraction)
-                                val h = max(.5f, mid * data[j])
-                                drawLine(if (desktop) stripe else tint.copy(.8f), Offset(x, mid - h), Offset(x, mid + h),
-                                    max(1f, size.width / (range / step.toFloat()).coerceAtLeast(1f) * .75f))
-                                j += step
-                            }
+                        if (!filled) {
+                            SliceLabel("—", tint, 13)
+                        } else if (limited) {
+                            SliceLabel("8s MAX", accent, 11, bold = true)
+                        }
+                    } else {
+                        SliceLabel(if (reversed && !isPlayingPad) "◀ $number" else numLabel, tint, if (wide) 15 else 14, true)
+                        if (!filled) {
+                            SliceLabel("—", tint, 10)
+                        } else if (limited) {
+                            SliceLabel("8s", accent, 10, bold = true)
                         }
                     }
-                    SliceLabel(
-                        if (!filled) "—" else if (limited) "$ms ms [8s]" else "$ms ms",
-                        if (limited) accent else tint,
-                        if (largePads) 13 else 10,
-                        bold = limited
-                    )
                 }
             }
         }
@@ -1206,79 +1192,90 @@ internal fun SlicerStudio(
         }
 
         @Composable fun Inspector(mod: Modifier) {
-            Column(mod.background(Brush.verticalGradient(listOf(tr?.panel ?: lerp(bg, fg, .04f),
-                tr?.panelLow ?: bg)), shape).border(1.dp, tr?.border ?: fg.copy(.2f), shape).padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (desktop) {
-                    SliceLabel("SLICER STUDIO   /   PAD ${activeSlot.toString().padStart(2, '0')}", fg, 16, true)
-                    Row(Modifier.fillMaxWidth().background(tr?.screen ?: bg, shape).padding(8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween) {
-                        SliceLabel(if (audio == null) "NO SAMPLE" else state.importedSampleName.take(22), tr?.signal ?: fg, 12)
-                        SliceLabel("${s.padCount}/16   •   ${s.bpm} BPM", tr?.signal ?: fg, 12)
-                    }
-                    Transport()
-                }
-
-                SliceReadout()
-                if (ready) SliceLabel("SHIFT + ←/→ IN  •  + ALT OUT  •  1 FRAME", fg.copy(.8f), 10)
-                VuMeterRow()
-                @Composable fun ChopTools() {
-                    SliceLabel("01   CHOP    /    GRID", accent, 12, true)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (n in listOf(1, 4, 8, 16)) {
-                            SliceKey("$n", fg, bg, ready && s.regionLength >= 64 * n, s.count == n && s.marks == s.grid(n), Modifier.weight(1f)) {
-                                stop()
-                                s.replaceGrid(s.grid(n))
-                            }
-                        }
-                    }
-                    SliceLabel("NEW GRID RESETS REV & ORDER  /  UNDO", fg, 10)
-                    BeatControls()
-                    SliceLabel("FROM IN  /  UP TO 16 STEPS", fg, 10)
-                    if (s.count > 0 && (s.marks.first() != 0 || s.marks.last() != s.frames)) {
-                        SliceKey("RESTORE FULL RANGE", fg, bg, ready, modifier = Modifier.fillMaxWidth()) {
+            val pinChrome = wide && desktop && height >= 640.dp
+            @Composable fun ChopTools() {
+                SliceLabel("01   CHOP    /    GRID", accent, 12, true)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (n in listOf(1, 4, 8, 16)) {
+                        SliceKey("$n", fg, bg, ready && s.regionLength >= 64 * n, s.count == n && s.marks == s.grid(n), Modifier.weight(1f)) {
                             stop()
-                            s.edit(s.marks.toMutableList().apply {
-                                this[0] = 0
-                                this[lastIndex] = s.frames
-                            })
-                            s.zoomAnchor = null
-                            s.zoom = 1
+                            s.replaceGrid(s.grid(n))
                         }
                     }
-                    Adjust("SENS", s.sensitivity, 0, 100, 5, 50, "%") { s.sensitivity = it }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (focus in listOf("ALL", "KICK", "SNARE")) {
-                            SliceKey(if (focus == "ALL") "AUTO" else focus, accent, bg, ready, modifier = Modifier.weight(1f)) { detect(focus) }
-                        }
+                }
+                SliceLabel("NEW GRID RESETS REV & ORDER  /  UNDO", fg, 10)
+                BeatControls()
+                SliceLabel("FROM IN  /  UP TO 16 STEPS", fg, 10)
+                if (s.count > 0 && (s.marks.first() != 0 || s.marks.last() != s.frames)) {
+                    SliceKey("RESTORE FULL RANGE", fg, bg, ready, modifier = Modifier.fillMaxWidth()) {
+                        stop()
+                        s.edit(s.marks.toMutableList().apply {
+                            this[0] = 0
+                            this[lastIndex] = s.frames
+                        })
+                        s.zoomAnchor = null
+                        s.zoom = 1
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        SliceKey("MULTIBAND", accent, bg, ready, modifier = Modifier.weight(1f)) { detect("MULTI") }
-                        SliceKey("BREAK", accent, bg, ready, modifier = Modifier.weight(1f)) { detect("BREAK") }
+                }
+                Adjust("SENS", s.sensitivity, 0, 100, 5, 50, "%") { s.sensitivity = it }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (focus in listOf("ALL", "KICK", "SNARE")) {
+                        SliceKey(if (focus == "ALL") "AUTO" else focus, accent, bg, ready, modifier = Modifier.weight(1f)) { detect(focus) }
                     }
                 }
-                SliceLevel()
-                ChopTools()
-                Spacer(Modifier.height(4.dp))
-                if (focused) Text(state.statusMessage, color = fg, fontSize = 12.sp)
-                SliceLabel("02   SEND    /    FREE BANK", accent, 12, true)
-                if ((0 until s.count).any { s.capped(it, cappedRate) }) {
-                    Text("Long slices will be capped at 8 s per pad.", color = accent, fontSize = 12.sp)
-                }
-                SliceKey(if (state.isChoppingSample) "RENDERING…" else "SEND TO PADS",
-                    accent, bg, ready && !state.isExporting, true, Modifier.fillMaxWidth()) {
-                    render(null)
-                }
-                SliceKey("UNLOAD SAMPLE", fg, bg, ready || (audio != null && s.count < 1), modifier = Modifier.fillMaxWidth()) {
-                    vm.dismissSampleChopModal()
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SliceKey("MULTIBAND", accent, bg, ready, modifier = Modifier.weight(1f)) { detect("MULTI") }
+                    SliceKey("BREAK", accent, bg, ready, modifier = Modifier.weight(1f)) { detect("BREAK") }
                 }
             }
+            SlicerInspectorFrame(
+                modifier = mod,
+                pinChrome = pinChrome,
+                scrollableWhenUnpinned = wide,
+                fg = fg,
+                bg = bg,
+                accent = accent,
+                tr = tr,
+                shape = shape,
+                header = {
+                    if (desktop) {
+                        SliceLabel("SLICER STUDIO   /   PAD ${activeSlot.toString().padStart(2, '0')}", fg, 16, true)
+                        Row(Modifier.fillMaxWidth().background(tr?.screen ?: bg, shape).padding(8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween) {
+                            SliceLabel(if (audio == null) "NO SAMPLE" else state.importedSampleName.take(22), tr?.signal ?: fg, 12)
+                            SliceLabel("${s.padCount}/16   •   ${s.bpm} BPM", tr?.signal ?: fg, 12)
+                        }
+                        Transport()
+                    }
+                },
+                body = {
+                    SliceReadout()
+                    if (ready) SliceLabel("SHIFT + ←/→ IN  •  + ALT OUT  •  1 FRAME", fg.copy(.8f), 10)
+                    VuMeterRow()
+                    SliceLevel()
+                    ChopTools()
+                },
+                footer = {
+                    if (focused) Text(state.statusMessage, color = fg, fontSize = 12.sp)
+                    SliceLabel("02   SEND    /    FREE BANK", accent, 12, true)
+                    if ((0 until s.count).any { s.capped(it, cappedRate) }) {
+                        Text("Long slices will be capped at 8 s per pad.", color = accent, fontSize = 12.sp)
+                    }
+                    SliceKey(if (state.isChoppingSample) "RENDERING…" else "SEND TO PADS",
+                        accent, bg, ready && !state.isExporting, true, Modifier.fillMaxWidth()) {
+                        render(null)
+                    }
+                    SliceKey("UNLOAD SAMPLE", fg, bg, ready || (audio != null && s.count < 1), modifier = Modifier.fillMaxWidth()) {
+                        vm.dismissSampleChopModal()
+                    }
+                }
+            )
         }
         if (wide) {
             Row(outer, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val deckBase = if (desktop) Modifier.width(deckWidth) else Modifier.weight(1f)
                 Deck(if (fitDeck) deckBase.fillMaxHeight() else deckBase.verticalScroll(rememberScrollState()))
-                Inspector((if (desktop) Modifier.weight(1f) else Modifier.width(274.dp)).verticalScroll(rememberScrollState()))
+                Inspector((if (desktop) Modifier.weight(1f) else Modifier.width(274.dp)).fillMaxHeight())
             }
         } else {
             Column(outer, verticalArrangement = Arrangement.spacedBy(8.dp)) {

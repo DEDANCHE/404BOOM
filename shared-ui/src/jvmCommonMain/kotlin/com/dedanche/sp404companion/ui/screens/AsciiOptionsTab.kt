@@ -207,30 +207,32 @@ fun AsciiOptionsTab(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        val bus1Style = resolveTrButtonStyle(tr, accent, bg, midiReady, state.hardwareBus1FxOn, inactiveContent = midiFg, disabledContent = midiFg)
                         Text(
                             text = if (state.hardwareBus1FxOn) "[BUS1:ON]" else "[BUS1:BYP]",
-                            color = if (midiReady && state.hardwareBus1FxOn) contrastOnFill(accent, bg) else midiFg,
+                            color = bus1Style.content,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
                                 .weight(1f)
-                                .background(if (midiReady && state.hardwareBus1FxOn) accent else bg)
-                                .border(1.dp, midiAccent)
+                                .background(bus1Style.fill)
+                                .border(bus1Style.borderWidth, bus1Style.border)
                                 .clickable(enabled = midiReady) { viewModel.toggleHardwareBusFx(Sp404FxBus.BUS_1) }
                                 .padding(vertical = 6.dp),
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
+                        val bus2Style = resolveTrButtonStyle(tr, accent, bg, midiReady, state.hardwareBus2FxOn, inactiveContent = midiFg, disabledContent = midiFg)
                         Text(
                             text = if (state.hardwareBus2FxOn) "[BUS2:ON]" else "[BUS2:BYP]",
-                            color = if (midiReady && state.hardwareBus2FxOn) contrastOnFill(accent, bg) else midiFg,
+                            color = bus2Style.content,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
                                 .weight(1f)
-                                .background(if (midiReady && state.hardwareBus2FxOn) accent else bg)
-                                .border(1.dp, midiAccent)
+                                .background(bus2Style.fill)
+                                .border(bus2Style.borderWidth, bus2Style.border)
                                 .clickable(enabled = midiReady) { viewModel.toggleHardwareBusFx(Sp404FxBus.BUS_2) }
                                 .padding(vertical = 6.dp),
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -639,11 +641,12 @@ fun AsciiOptionsTab(
                         unlockArmed = false
                     }
                 }
+                val unlockStyle = resolveTrButtonStyle(tr, accent, bg, enabled = true, active = unlockArmed, inactiveContent = fg)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(if (unlockArmed) accent else Color.Transparent)
-                        .border(1.dp, if (unlockArmed) accent else fg)
+                        .background(if (unlockArmed) unlockStyle.fill else Color.Transparent)
+                        .border(if (unlockArmed) unlockStyle.borderWidth else 1.dp, if (unlockArmed) unlockStyle.border else fg)
                         .clickable {
                             if (unlockArmed) {
                                 unlockArmed = false
@@ -657,7 +660,7 @@ fun AsciiOptionsTab(
                 ) {
                     Text(
                         text = if (unlockArmed) "[ CONFIRM UNLOCK ALL? ]" else "[ UNLOCK ALL PADS (ALL ENGINES) ]",
-                        color = if (unlockArmed) contrastOnFill(accent, bg) else fg,
+                        color = if (unlockArmed) unlockStyle.content else fg,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold
                     )

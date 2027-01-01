@@ -56,8 +56,8 @@ fun AsciiGeneratorModals(
         PlatformPopupWindow(
             title = "404BOOM — Genres",
             onDismiss = actions.dismissGenre,
-            widthDp = 640,
-            heightDp = 700,
+            widthDp = 720,
+            heightDp = 820,
             onBack = { genreBackRef[0]?.invoke() == true }
         ) {
             AsciiGenrePickerModal(

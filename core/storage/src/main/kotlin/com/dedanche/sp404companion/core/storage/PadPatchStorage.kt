@@ -143,7 +143,7 @@ object PadPatchStorage {
         if (type == MembraneDrumPatch::class.java) {
             val mem = tree.asJsonObject
             if (!mem.has("rollSpacingMs")) mem.addProperty("rollSpacingMs", 44f)
-            if (!mem.has("rollStrength")) mem.addProperty("rollStrength", 0.55f)
+            if (!mem.has("rollStrength")) mem.addProperty("rollStrength", 0.55f.toString().toDouble())
             if (!mem.has("bloomDirection")) mem.addProperty("bloomDirection", 1f)
         }
         if (type == Sub808Patch::class.java) {

@@ -115,7 +115,23 @@ internal fun PerformanceDialog(
         Column(Modifier.fillMaxSize().background(bg, RoundedCornerShape(12.dp))
             .border(1.dp, dim, RoundedCornerShape(12.dp)).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            label("PAD ${index+1}   /   ${pad.name}", accent)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                label("PAD ${index+1}   /   ${pad.name}", accent)
+                Text(
+                    "[X]",
+                    color = fg,
+                    fontSize = 13.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clickable(role = Role.Button) { close() }
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
             keys {
                 keyButton("MIDI IN", !compare) {
                     compare = false

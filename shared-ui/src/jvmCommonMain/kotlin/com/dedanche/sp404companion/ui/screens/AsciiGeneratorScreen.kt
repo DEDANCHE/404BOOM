@@ -839,243 +839,50 @@ fun AsciiGeneratorScreen(
         )
 
         padActionPopupIndex?.let { padIndex ->
-            val slot = state.activePads.getOrNull(padIndex)
-            val isEmptySlot = slot == null || slot.isEmptyCollectorSlot()
-            val isLocked = !isEmptySlot && slot?.isLocked == true
-            val canSend = !isEmptySlot && !state.isExporting
-            val padTitle = slot?.kitPad?.name?.uppercase(Locale.ROOT)?.ifBlank { "EMPTY" } ?: "EMPTY"
-            PlatformPopupWindow(
-                title = "404BOOM — PAD %02d".format(Locale.ROOT, padIndex + 1),
-                onDismiss = { padActionPopupIndex = null },
-                widthDp = 460,
-                heightDp = 360
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { padActionPopupIndex = null }
-                        )
-                        .padding(if (isDesktopPlatform) 16.dp else 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 460.dp)
-                            .wrapContentHeight()
-                            .heightIn(max = 560.dp)
-                            .verticalScroll(rememberScrollState())
-                            .background(bg)
-                            .border(2.dp, accent)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {}
-                            )
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "PAD %02d: %s".format(Locale.ROOT, padIndex + 1, padTitle),
-                                color = accent,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = "[X]",
-                                color = fg,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .clickable { padActionPopupIndex = null }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-
-                        @Composable
-                        fun PopupActionButton(
-                            label: String,
-                            enabled: Boolean = true,
-                            highlighted: Boolean = false,
-                            modifier: Modifier = Modifier.fillMaxWidth(),
-                            onClick: () -> Unit
-                        ) {
-                            Box(
-                                modifier = modifier
-                                    .heightIn(min = 48.dp)
-                                    .background(if (highlighted) accent else bg)
-                                    .border(1.dp, if (enabled) accent else dim.copy(alpha = 0.45f))
-                                    .clickable(enabled = enabled) {
-                                        onClick()
-                                        padActionPopupIndex = null
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    color = when {
-                                        !enabled -> dim.copy(alpha = 0.5f)
-                                        highlighted -> contrastOnFill(accent, bg)
-                                        else -> fg
-                                    },
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            PopupActionButton(
-                                label = "[TWEAK]",
-                                enabled = !isEmptySlot && !state.isExporting,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    viewModel.selectPadForTweaking(padIndex)
-                                    showPadTweakPopup = true
-                                }
-                            )
-                            PopupActionButton(
-                                label = if (isLocked) "[UNLOCK]" else "[LOCK]",
-                                enabled = !isEmptySlot && !state.isExporting,
-                                highlighted = isLocked,
-                                modifier = Modifier.weight(1f),
-                                onClick = { viewModel.toggleActivePadLock(padIndex) }
-                            )
-                        }
-                        PopupActionButton(
-                            label = "[SEND TO SP404MK2]",
-                            enabled = canSend && !state.isPadsTab,
-                            onClick = { viewModel.dropPadToCollector(padIndex) }
-                        )
-                        if (!isDesktopPlatform) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                PopupActionButton(
-                                    label = "[SEND TO TR6S]",
-                                    enabled = canSend,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { viewModel.dropPadToTrXs(padIndex, MachineType.TR_6S, sendToBoth = false) }
-                                )
-                                PopupActionButton(
-                                    label = "[SEND TO TR8S]",
-                                    enabled = canSend,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { viewModel.dropPadToTrXs(padIndex, MachineType.TR_8S, sendToBoth = false) }
-                                )
-                            }
-                            PopupActionButton(
-                                label = "[SEND TO 6+8]",
-                                enabled = canSend,
-                                onClick = { viewModel.dropPadToTrXs(padIndex, MachineType.TR_8S, sendToBoth = true) }
-                            )
-                        }
-                    }
-                }
-            }
+            AsciiPadActionPopup(
+                padIndex = padIndex,
+                state = state,
+                viewModel = viewModel,
+                fg = fg,
+                bg = bg,
+                dim = dim,
+                accent = accent,
+                onOpenTweak = { showPadTweakPopup = true },
+                onDismiss = { padActionPopupIndex = null }
+            )
         }
 
         if (showPadTweakPopup) {
-            PlatformPopupWindow(
-                title = "404BOOM — TWK",
-                onDismiss = { showPadTweakPopup = false },
-                widthDp = 720,
-                heightDp = 720
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(bg.copy(alpha = 0.98f))
-                        .padding(8.dp)
-                ) {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            Text(
-                                text = "[X]",
-                                color = fg,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .border(1.dp, dim)
-                                    .clickable { showPadTweakPopup = false }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
-                        }
-                        val twkPreviewControls: @Composable () -> Unit = {
-                            AsciiGeneratorPreviewControls(
-                                state, viewModel, haptics, fg, bg, accent, showPadTweakBar,
-                                onShowVault = { showPadTweakPopup = false; showVaultModal = true },
-                                onShowBatch = { showPadTweakPopup = false; showBatchModal = true }
-                            )
-                        }
-                        AsciiGeneratorTweakPanel(
-                            state = state,
-                            viewModel = viewModel,
-                            haptics = haptics,
-                            previewControls = twkPreviewControls,
-                            isLandscape = isLandscape,
-                            panelWidth = screenWidth,
-                            fg = fg,
-                            bg = bg,
-                            dim = dim,
-                            accent = accent
-                        )
-                    }
-                }
-            }
+            AsciiPadTweakPopup(
+                state = state,
+                viewModel = viewModel,
+                haptics = haptics,
+                isLandscape = isLandscape,
+                screenWidth = screenWidth,
+                showPadTweakBar = showPadTweakBar,
+                fg = fg,
+                bg = bg,
+                dim = dim,
+                accent = accent,
+                onShowVault = { showVaultModal = true },
+                onShowBatch = { showBatchModal = true },
+                onDismiss = { showPadTweakPopup = false }
+            )
         }
 
         if (isDesktopPlatform && showOptionsPopup) {
-            PlatformPopupWindow(
-                title = "404BOOM — Options",
-                onDismiss = { showOptionsPopup = false },
-                widthDp = 680,
-                heightDp = 720
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(bg)
-                        .padding(12.dp)
-                ) {
-                    AsciiOptionsTab(
-                        state = state,
-                        fg = fg,
-                        bg = bg,
-                        accent = accent,
-                        dim = dim,
-                        prismColors = prismColors,
-                        viewModel = viewModel,
-                        onLaunchSmpBankPull = onLaunchSmpBankPull,
-                        onRequestHardwareScanUsbPermission = onRequestHardwareScanUsbPermission
-                    )
-                }
-            }
+            AsciiDesktopOptionsPopup(
+                state = state,
+                fg = fg,
+                bg = bg,
+                accent = accent,
+                dim = dim,
+                prismColors = prismColors,
+                viewModel = viewModel,
+                onLaunchSmpBankPull = onLaunchSmpBankPull,
+                onRequestHardwareScanUsbPermission = onRequestHardwareScanUsbPermission,
+                onDismiss = { showOptionsPopup = false }
+            )
         }
 
 

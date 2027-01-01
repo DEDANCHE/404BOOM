@@ -20,6 +20,7 @@ enum class StrikeCurve(val exponent: Double) {
             DrumVoice.CLAP, DrumVoice.PERC, DrumVoice.COWBELL -> 1.06
             null -> when {
                 pad.malletPatch != null -> 1.12
+                pad.skankPatch != null -> 1.14
                 pad.membranePatch != null || pad.percPatch != null ||
                     pad.africanPercPatch != null || pad.asianPercPatch != null -> 1.08
                 else -> return apply(value)

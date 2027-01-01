@@ -52,23 +52,27 @@ internal fun SliceKey(text: String, ink: Color, base: Color, enabled: Boolean = 
     val shape = RoundedCornerShape(5.dp)
     val tr = LocalTrManagerSurface.current
     val active = enabled && lit
-    val fill = when {
-        lit && enabled -> ink
-        tr != null -> tr.control
-        else -> lerp(base, ink, .08f)
-    }
-    val face = remember(tr, active, fill) {
+    val style = resolveTrButtonStyle(
+        tr = tr,
+        ink = ink,
+        base = base,
+        enabled = enabled,
+        active = active,
+        inactiveContent = ink,
+        disabledContent = ink.copy(alpha = .64f)
+    )
+    val face = remember(tr, active, style.fill) {
         Brush.verticalGradient(listOf(
-            if (tr != null && !active) tr.controlHover else fill,
-            if (tr != null && !active) tr.panelLow else fill))
+            if (tr != null && !active) tr.controlHover else style.fill,
+            if (tr != null && !active) tr.panelLow else style.fill))
     }
     Box(modifier.heightIn(min = if (isDesktopPlatform) 38.dp else 48.dp)
         .clip(shape).background(face)
-        .border(1.dp, if (tr != null && !lit) tr.border else ink.copy(alpha = if (enabled) .48f else .14f), shape)
+        .border(style.borderWidth, style.border, shape)
         .semantics { selected = lit }
         .clickable(enabled = enabled, role = Role.Button, onClick = action)
         .padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
-        val labelInk = if (!enabled) ink.copy(alpha = .64f) else if (active) contrastOnFill(ink, base) else ink
+        val labelInk = style.content
         if (isDesktopPlatform && text.length > 10) {
             DesktopTooltip(text = text) {
                 SliceLabel(text, labelInk, size = if (text.length > 16) 10 else 11, bold = true)

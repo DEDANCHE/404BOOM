@@ -101,21 +101,21 @@ object WavFileDecoder {
         val frames = input.size / channels
         if (sourceRate == targetRate) {
             val limit = minOf(frames, maxOutputFrames, 12_582_912 / channels)
-            return FloatArray(limit * channels) { index ->
+            return OfflineFloatAdmission.floats(limit * channels) { index ->
                 if ((index and 8191) == 0) checkCancelled()
                 val value = input[index]
                 if (value.isFinite()) value else 0f
             }
         }
         val count = (frames.toLong() * targetRate / sourceRate).coerceIn(1L, minOf(maxOutputFrames.toLong(), 12_582_912L / channels)).toInt()
-        val output = FloatArray(count * channels)
+        val output = OfflineFloatAdmission.floats(count * channels)
         // Isolate invalid source samples before convolution to avoid spreading a NaN
         // over a full FIR window. Clean input uses its original storage.
         var source = input
         for (index in input.indices) {
             if ((index and 8191) == 0) checkCancelled()
             if (!input[index].isFinite()) {
-                if (source === input) source = input.copyOf()
+                if (source === input) source = OfflineFloatAdmission.copy(input, input.size)
                 source[index] = 0f
             }
         }
