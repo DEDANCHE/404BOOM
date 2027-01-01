@@ -476,7 +476,12 @@ object VaVoiceRenderer {
         val wireTime = when {
             calibrated909 -> .013
             is808 || isSdsV -> .0014
-            else -> .0021 * (1.0 + .12 * (1.0 - dynamic))
+            else -> {
+                val softness = 1.0 - dynamic
+                val response = if (SynthesisRenderProfile.current.expressive && rawDrive < .75)
+                    .12 + .10 * (resQ / 8.0) else .12
+                .0021 * (1.0 + response * softness)
+            }
         }
         val snareWireRiseStep = exp(-dt / wireTime)
 

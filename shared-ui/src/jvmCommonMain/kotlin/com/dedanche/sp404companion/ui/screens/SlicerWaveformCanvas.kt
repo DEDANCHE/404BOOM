@@ -270,7 +270,10 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                             val st = currentStart.value
                             val sp = currentSpan.value.coerceAtLeast(1)
                             fun distance(i: Int) = abs((before[i] - st).toFloat() / sp * size.width - point.x)
-                            index = before.indices.minByOrNull { distance(it) }?.takeIf { distance(it) < 24.dp.toPx() } ?: -1
+                            // Off-screen marks must never steal a drag at a zoomed edge.
+                            val reach = if (isDesktopPlatform) 16.dp else 28.dp
+                            index = before.indices.filter { before[it] in st..(st + sp) }
+                                .minByOrNull { distance(it) }?.takeIf { distance(it) <= reach.toPx() } ?: -1
                             originY = point.y
                             rawFrame = before.getOrNull(index)?.toDouble() ?: 0.0
                             draggingMark = index
@@ -308,8 +311,9 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                         }
                     }
                 } finally {
-                    if (index >= 0 && before.size == s.marks.size && s.marks != before) {
-                        s.edit(s.marks, before)
+                    // A cancelled gesture must not commit an unfinished edit.
+                    if (index >= 0 && before.size == s.marks.size && s.draggingMarker) {
+                        s.marks = before
                     }
                     draggingMark = -1
                     s.dragIndex = -1

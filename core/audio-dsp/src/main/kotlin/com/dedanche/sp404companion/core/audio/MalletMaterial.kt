@@ -62,6 +62,7 @@ internal fun MalletBarPatch.response(velocity: Int): MalletBarPatch {
     val m = material
     // Balafon has a higher crest and a shorter body than vibraphone in the extra bank.
     val contactLoss = when (instrument) {
+        MalletInstrument.MARIMBA -> .035f
         MalletInstrument.BALAFON -> .085f
         MalletInstrument.XYLOPHONE -> .045f
         MalletInstrument.VIBRAPHONE -> .018f

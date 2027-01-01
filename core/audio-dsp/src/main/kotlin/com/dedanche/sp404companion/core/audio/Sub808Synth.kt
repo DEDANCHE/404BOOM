@@ -889,6 +889,11 @@ object Sub808Synth {
         private val glideExpSpan = (1.0 - glideExpFloor).coerceAtLeast(1e-6)
         private var glideExpEnv = 1.0
 
+        // Stabilize the late part of deep single-note pitch drops. Preserve slides,
+        // reverse sweeps and the deliberately convex log/donk envelopes.
+        private val settle = if (isGliding || punchSemi <= 4.0 || patch.genre == Sub808Genre.AMAPIANO_LOG ||
+            patch.genre == Sub808Genre.DONK_BOUNCE || !SynthesisRenderProfile.current.expressive) 0.0
+            else .18 * ((88.0 - targetHz) / 48.0).coerceIn(0.0, 1.0)
         private val punchDecayStep = exp(-dt / punchDecaySec.coerceAtLeast(1e-5))
         private var punchExpEnv = 1.0
         private val isConvexKnockGenre = patch.genre == Sub808Genre.AMAPIANO_LOG || patch.genre == Sub808Genre.DONK_BOUNCE
@@ -969,7 +974,7 @@ object Sub808Synth {
             if (!((punchSemi != 0.0 && punchExpEnv > 1e-8) || (fastWhipSemi > 0.0 && fastPunchEnv > 1e-6))) return 1.0
             val shapedPunchEnv = if (isConvexKnockGenre) {
                 0.62 * punchExpEnv + 0.38 * punchExpEnv * (2.0 - punchExpEnv)
-            } else punchExpEnv
+            } else punchExpEnv * (1.0 - settle * (1.0 - punchExpEnv))
             val totalSemi = punchSemi * shapedPunchEnv + fastWhipSemi * fastPunchEnv
             val pm = BassPitchRatio.at(totalSemi)
             punchExpEnv *= punchDecayStep

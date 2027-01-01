@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added on-demand pitch estimation, BREAK onset ranking, local correlation for loop matching and visible-only marker grabbing.
+- Refined HYB wire tails using residual-energy windows. Locked kick and floor tom frequencies guide compatible tom choices. Adjusted 808 pitch recovery, expressive VA sweeps, FM tom modulation, ADD hat partials and acoustic strike response.
+- Shared the tail fade across PCM and floating-point rendering. Bounded stereo allocation to the retained length and added cancellation points during matched audition.
+- Android and Windows now check USB file command state before each batch and invalidate the session on control framing errors.
+
 - Added a [supplementary acoustic survey](docs/supplementary-bank.csv) to guide percussion decay, mallet response and machine-specific variation in styled VA snares. OLD factory kits are unchanged.
 
 - HYB uses snare decay quartiles from eight reference groups and selects the least similar candidate for repeated hits. Adjusted FM tom modes, VA velocity sweeps, ADD partial damping and styled CHP noise variants.

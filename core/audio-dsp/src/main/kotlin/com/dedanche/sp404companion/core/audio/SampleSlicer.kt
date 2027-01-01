@@ -341,11 +341,14 @@ object SampleSlicer {
             ChopMode.EQUAL_8 -> equalGridBoundaries(totalFrames, min(8, maxSliceCount))
             ChopMode.EQUAL_16 -> equalGridBoundaries(totalFrames, min(16, maxSliceCount))
             ChopMode.TRANSIENT_AUTO -> {
-                val sens = if (sensitivity.isFinite()) sensitivity.coerceIn(0f, 1f) else .5f
+                val breaks = focus == "BREAK"
+                val multi = breaks || focus == "MULTI"
+                val requested = if (sensitivity.isFinite()) sensitivity.coerceIn(0f, 1f) else .5f
+                val sens = if (breaks) .75f + .20f * requested else requested
                 val spacing = (decoded.sampleRate * minimumSpacing(sens)).roundToInt()
                 // Keep a reserve before merging coincident stereo and multi-band attacks.
-                val budget = if (focus == "MULTI" || ch == 2) maxSliceCount * 2 else maxSliceCount
-                val bands = if (focus == "MULTI") listOf("KICK", "SNARE", "HIGH") else listOf(focus)
+                val budget = if (breaks) maxSliceCount * 3 else if (multi || ch == 2) maxSliceCount * 2 else maxSliceCount
+                val bands = if (multi) listOf("KICK", "SNARE", "HIGH") else listOf(focus)
                 // The detector only retains frame indices, so all six stereo scans can share one buffer.
                 val signal = FloatArray(totalFrames)
                 // Imports have already been converted to the required 48 kHz clock.
@@ -380,7 +383,7 @@ object SampleSlicer {
                 // Keep insertion order for equal scores. Index stereo hits only in MULTI.
                 val candidates = linkedSetOf<Int>()
                 for (hits in bandOnsets) candidates.addAll(hits)
-                val indexed = if (focus == "MULTI") bandOnsets.map { it.toIntArray().apply { sort() } } else emptyList()
+                val indexed = if (multi) bandOnsets.map { it.toIntArray().apply { sort() } } else emptyList()
                 fun IntArray.supports(frame: Int): Boolean {
                     val radius = decoded.sampleRate / 250
                     val lower = binarySearch(frame - radius)
@@ -410,12 +413,12 @@ object SampleSlicer {
                     val lift = sens * contrast
                     val score = rise + lift * (sqrt(rise) - rise) * .28
                     // Boost closely aligned attacks from multiple bands, but cap stereo votes.
-                    val support = if (focus == "MULTI") {
+                    val support = if (multi) {
                         indexed.count { it.supports(frame) } - 1
                     } else 0
                     // A bass onset can be masked in full-band RMS by an ongoing melody.
                     // Measure its local rise on each channel without summing opposite phases.
-                    val bassLift = if (focus == "MULTI" && frame >= window &&
+                    val bassLift = if (multi && frame >= window &&
                         indexed.first().supports(frame)) {
                         var best = 0.0
                         for (channel in 0 until ch) {
@@ -431,7 +434,19 @@ object SampleSlicer {
                         }
                         .32 * sens * best
                     } else 0.0
-                    frame to score * (1.0 + .075 * support + bassLift) * (if (afterSilence) 1.6 else 1.0)
+                    // Breaks often have quieter ghost snares between very loud kicks.
+                    // Give a supported mid-band onset more weight than a sustained wash.
+                    val rank = if (breaks) {
+                        val mid = indexed[1].supports(frame)
+                        val onlyAir = !mid && !indexed[0].supports(frame)
+                        val weight = when {
+                            onlyAir -> .78
+                            mid -> 1.0 + .40 * contrast
+                            else -> 1.0
+                        }
+                        sqrt(score) * weight * (.80 + .20 * contrast)
+                    } else score
+                    frame to rank * (1.0 + .075 * support + bassLift) * (if (afterSilence) 1.6 else 1.0)
                 }.sortedByDescending { it.second }
                 scored.minOfOrNull { it.first }?.let { onsets.add(it) }
                 for ((frame, _) in scored) {

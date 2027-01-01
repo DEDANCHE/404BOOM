@@ -1315,13 +1315,20 @@ object HybridDrumSynth {
         // Leave the log-drum and clocked voicings on their original notes.
         val separate = SynthesisRenderProfile.current.expressive && style.drive < 2.0 &&
             style != HybridVoicing.AMA && style != HybridVoicing.DUST
-        val kickFundamental = kick0.third.baseHz
+        fun heldFrequency(slot: Int, role: DrumVoice): Float? = locked[slot]?.hybridPatch
+            ?.takeIf { it.voice == role && it.baseHz.isFinite() && it.baseHz > 0f }?.baseHz
+        val kickFundamental = heldFrequency(0, DrumVoice.KICK) ?: kick0.third.baseHz
         val lowTom = tomNotes.minBy { note ->
             val distance = abs(note - floorNote)
             if (separate && distance <= 3 && abs(noteHz(note) - kickFundamental) < kickFundamental * .075f)
                 distance + 3 else distance
         }
-        val highTom = tomNotes.minBy { abs(it - (lowTom + 7)) }
+        // An edited, locked floor tom supersedes the newly generated reference.
+        // Select a scale degree for the other tom without modifying the locked sound.
+        val heldLow = if (separate) heldFrequency(8, DrumVoice.TOM) else null
+        val highTarget = if (heldLow == null) lowTom + 7.0 else
+            (69.0 + 12.0 * kotlin.math.log2(heldLow / 440.0) + 7.0).coerceIn(42.0, 76.0)
+        val highTom = tomNotes.minBy { abs(it - highTarget) }
         val patches: List<Triple<String, Int, HybridDrumPatch>> = listOf(
             kick0,
             pad1,

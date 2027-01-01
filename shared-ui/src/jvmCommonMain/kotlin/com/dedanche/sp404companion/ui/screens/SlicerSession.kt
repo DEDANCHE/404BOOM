@@ -78,6 +78,26 @@ class SlicerSession(val frames: Int) {
             val x = floatPcm?.get(i)
             return if (x != null && x.isFinite()) x.coerceIn(-1f, 1f) else audio.pcmData[i] / 32768f
         }
+        // Compare the 32 samples leading into each boundary when both sides
+        // have context. Silence and file-start cuts use the local seam alone.
+        val context = minOf(first, 32)
+        val preRoll = Array(ch) { c -> FloatArray(context) { sample(first - context + it, c) } }
+        fun mismatch(candidate: Int, c: Int): Float {
+            if (context < 16) return 0f
+            var dot = 0f
+            var xx = 0f
+            var yy = 0f
+            for (j in 0 until context) {
+                val x = preRoll[c][j]
+                val y = sample(candidate - context + j, c)
+                dot += x * y
+                xx += x * x
+                yy += y * y
+            }
+            if (minOf(xx, yy) < context * 1e-6f) return 0f
+            val correlation = (dot / sqrt(xx * yy)).coerceIn(-1f, 1f)
+            return .045f * (1f - correlation) * sqrt(minOf(xx, yy) / context)
+        }
         val heads = FloatArray(ch) { sample(first, it) }
         val slopes = FloatArray(ch) { sample(first + 1, it) - heads[it] }
         val headCurves = FloatArray(ch) { sample(first + 2, it) - heads[it] - 2f * slopes[it] }
@@ -95,7 +115,7 @@ class SlicerSession(val frames: Int) {
                 val headCurve = headCurves[c]
                 val tailCurve = sample(candidate - 3, c) - b + 2f * fall
                 worst = maxOf(worst, abs(jump - (rise + fall) * .5f) +
-                    .4f * abs(rise - fall) + .1f * abs(jump) + .12f * abs(headCurve - tailCurve))
+                    .4f * abs(rise - fall) + .1f * abs(jump) + .12f * abs(headCurve - tailCurve) + mismatch(candidate, c))
             }
             val cost = worst + .012f * (end - candidate) / radius
             if (cost < bestCost) {

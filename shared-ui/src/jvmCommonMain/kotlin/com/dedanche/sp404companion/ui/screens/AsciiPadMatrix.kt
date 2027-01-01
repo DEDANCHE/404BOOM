@@ -523,6 +523,7 @@ fun AsciiPadFace(
         isPrism -> padPrimary.copy(alpha = 0.72f)
         else -> dim
     }
+    val durationMs = waveform?.takeIf { it.isNotEmpty() }?.let { (it.size.toLong() + 24) / 48 }
     val keyboardKey = PAD_KEY_LABELS.getOrNull((number.toIntOrNull()?.minus(1) ?: -1))
     // A thumbnail has a fixed sampling budget, even for long imported pads.
     val silhouette = remember(waveform, compact) {
@@ -531,11 +532,19 @@ fun AsciiPadFace(
             FloatArray(bins) { i ->
                 val from = (i.toLong() * pcm.size / bins).toInt()
                 val end = maxOf(from + 1, ((i + 1L) * pcm.size / bins).toInt())
-                var peak = 0
                 // Resolve the attack more finely and include both edges of each bin.
-                val budget = if (i < 6) 48 else 20
-                for (n in from until end step ((end - from + budget - 1) / budget)) {
-                    peak = maxOf(peak, abs(pcm[n].toInt()))
+                val budget = if (i < 6) 64 else 24
+                val stride = (end - from - 1) / budget + 1
+                // Alternate the probe offset to avoid repeatedly hitting the same
+                // phase on periodic waveforms. Always sample both bin boundaries.
+                var peak = abs(pcm[from].toInt())
+                var n = from + stride
+                var odd = true
+                while (n < end) {
+                    val at = if (odd) n - stride / 2 else n
+                    peak = maxOf(peak, abs(pcm[at].toInt()))
+                    odd = !odd
+                    n += stride
                 }
                 kotlin.math.sqrt(maxOf(peak, abs(pcm[end - 1].toInt())) / 32768f)
             }
@@ -550,6 +559,8 @@ fun AsciiPadFace(
                     append("Pad $number, $label")
                     if (empty) append(", empty")
                     if (selected) append(", locked")
+                    if ('*' in marker) append(", modified")
+                    if (durationMs != null) append(", $durationMs milliseconds")
                     if (editing) append(", editing")
                     if (lit) append(", playing")
                 } }
@@ -599,14 +610,18 @@ fun AsciiPadFace(
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 DesktopTooltip(
-                    text = keyboardKey?.let { "Key: $it" } ?: "Key"
+                    text = buildString {
+                        append(keyboardKey?.let { "Key $it" } ?: "Pad $number")
+                        if (durationMs != null) append("  •  $durationMs ms")
+                        if ('*' in marker) append("  •  Edited")
+                    }
                 ) {
                     Text(if (editing) ">" + number else number, color = header, fontFamily = FontFamily.Monospace,
                         fontSize = if (isDesktopPlatform && compact) 14.sp else if (isDesktopPlatform) 18.sp else if (compact) 9.sp else 11.sp,
                         fontWeight = FontWeight.Bold)
                 }
-                if (!compact && waveform != null && waveform.isNotEmpty() && !empty) {
-                    val ms = (waveform.size.toLong() + 24) / 48
+                if (!compact && durationMs != null && !empty) {
+                    val ms = durationMs
                     Text(if (ms < 1000) "$ms ms" else "${ms / 1000}.${ms % 1000 / 100}s",
                         color = if (lit) litText else themeFg.copy(alpha = .80f),
                         modifier = Modifier.weight(1f, fill = false),

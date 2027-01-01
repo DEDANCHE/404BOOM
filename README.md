@@ -2,7 +2,12 @@
 
 Pad thumbnails are sampled amplitude previews. Pull sideways during a vertical knob drag to slow adjustment progressively, up to 8×. Double-tap or double-click to reset.
 
+**MUTATE → PITCH ESTIMATE** measures periodicity in the selected mono pad on demand. A weak or unstable signal can return no reading. See the [decay measurements](docs/decay-windows.csv) and [sampling limits](docs/strike-band-survey.md).
+
 ### Slicer audition
+
+- **BREAK** prioritizes quieter drum attacks across three frequency bands. **BREAK GRID** uses beat timing and remains a separate command.
+- **MATCH LOOP END** also compares up to 32 source frames before the two boundaries when sufficient material is available.
 
 - **DUP** assigns a linked copy of the selected slice to the next free pad. **DROP COPY** removes the selected copy while keeping at least one pad for each slice. Linked copies share boundaries and reverse settings and export as separate WAV files.
 - **FIT HIT** zooms around the selected attack. In SELECT mode, arrow buttons move selected slices together. Windows shortcuts are Ctrl+D for duplication, Ctrl+F for attack zoom and Ctrl+Left/Right for group movement.

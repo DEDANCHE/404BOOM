@@ -296,7 +296,11 @@ object FmVoiceRenderer {
         // DX7 Keyboard Level Scaling (KLS) + Deep Velocity-to-Index Scaling + Velocity-Coupled Feedback
         val kls = (440.0 / carrierHz.coerceIn(110.0, 3500.0)).pow(0.14).coerceIn(0.76, 1.0)
         val velModScale = (0.42 + 0.58 * dynamic.pow(1.15)) * kls
-        val modRateScale = (1.18 - 0.18 * dynamic).coerceIn(0.95, 1.18)
+        // Avoid extending upper modes on ghost toms while retaining the tuned carrier.
+        val modRateScale = if (refined && patch.voice == DrumVoice.TOM &&
+            patch.vintageMode == VintageMode.CLEAN_16BIT && patch.drive < .75f)
+            1.0 - .06 * (1.0 - dynamic)
+        else (1.18 - 0.18 * dynamic).coerceIn(0.95, 1.18)
         val fbVelScale = 0.50 + 0.50 * dynamic
         val baseCutoff = patch.toneHz.bounded(9500f, 400f, 18000f) * (0.72 + 0.28 * dynamic)
         val resonanceQ = patch.resonance.bounded(0.707f, 0.5f, 8.0f).toDouble()

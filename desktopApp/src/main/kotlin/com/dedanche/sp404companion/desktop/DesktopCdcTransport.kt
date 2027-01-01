@@ -31,9 +31,30 @@ internal class DesktopCdcTransport(
         val conn: SerialPort,
         val framer: DesktopBankTransfer.SerialStreamFramer,
         val writeMutex: Mutex = Mutex(),
-        var fileRepliesReliable: Boolean = true,
-        var fileReplyPending: Boolean = false
-    )
+        @Volatile var fileRepliesReliable: Boolean = true,
+        @Volatile var fileReplyPending: Boolean = false
+    ) {
+        // One reader per session. A complete multi-chunk write has a single status reply.
+        val fileReadBuffer = ByteArray(4096)
+        val controlReadBuffer = ByteArray(4096)
+
+        fun beginFileCommand() {
+            if (fileReplyPending || !fileRepliesReliable) {
+                fileRepliesReliable = false
+                error("Unresolved USB file command. Reconnect and inspect the destination.")
+            }
+            framer.clearFileReplies()
+        }
+
+        fun acceptBytes(bytes: ByteArray, count: Int) {
+            try {
+                framer.push(bytes, count)
+            } catch (failure: Exception) {
+                fileRepliesReliable = false
+                throw failure
+            }
+        }
+    }
 
     suspend fun withSp404Session(
         device: UsbSamplerDevice,
@@ -104,7 +125,7 @@ internal class DesktopCdcTransport(
         session: UsbSession, operation: String, allowMissing: Boolean = false,
         frame: () -> ByteArray
     ) {
-        session.framer.clearFileReplies()
+        session.beginFileCommand()
         sendRawLocked(session, frame())
         val reply = awaitFileStatusChecked(session, operation, timeoutMs = 5000L)
         check(reply.result >= 0 || (allowMissing && reply.result == -1 && reply.extra == Sp404UsbProtocol.ERRNO_ENOENT)) {
@@ -143,7 +164,7 @@ internal class DesktopCdcTransport(
     }
 
     suspend fun ensureDirAllowExists(session: UsbSession, remotePath: String, allowExisting: Boolean = true) {
-        session.framer.clearFileReplies()
+        session.beginFileCommand()
         sendRawLocked(session, Sp404UsbProtocol.fileMkdir(remotePath))
         val reply = awaitFileStatusChecked(session, "mkdir $remotePath", timeoutMs = 3000L)
         if (reply.result >= 0 || (allowExisting && reply.result == -1 && reply.extra == Sp404UsbProtocol.ERRNO_EEXIST)) {
@@ -156,7 +177,7 @@ internal class DesktopCdcTransport(
         openRemoteFile(session, remotePath, label, write = true)
 
     suspend fun openRemoteFile(session: UsbSession, remotePath: String, label: String, write: Boolean): Int {
-        session.framer.clearFileReplies()
+        session.beginFileCommand()
         val frame = if (write) Sp404UsbProtocol.fileOpenWrite(remotePath)
         else Sp404UsbProtocol.fileOpenRead(remotePath)
         sendRawLocked(session, frame)
@@ -171,7 +192,7 @@ internal class DesktopCdcTransport(
     }
 
     suspend fun seekFileChecked(session: UsbSession, handle: Int, offset: Int, label: String) {
-        session.framer.clearFileReplies()
+        session.beginFileCommand()
         sendRawLocked(session, Sp404UsbProtocol.fileSeek(handle, offset))
         val reply = awaitFileStatusChecked(session, "seek $offset on $label", timeoutMs = 5000L)
         if (reply.result != offset) {
@@ -185,7 +206,7 @@ internal class DesktopCdcTransport(
         var offset = 0
         while (offset < data.size) {
             kotlin.coroutines.coroutineContext.ensureActive()
-            session.framer.clearFileReplies()
+            session.beginFileCommand()
             var batchChunks = 0
             var expectedBatchBytes = 0
             while (offset < data.size && batchChunks < Sp404UsbProtocol.WRITE_BATCH) {
@@ -221,7 +242,7 @@ internal class DesktopCdcTransport(
         label: String,
         timeoutMs: Long = Sp404UsbProtocol.CLOSE_AFTER_WRITE_TIMEOUT_MS
     ) {
-        session.framer.clearFileReplies()
+        session.beginFileCommand()
         sendRawLocked(session, Sp404UsbProtocol.fileClose(handle))
         val reply = awaitFileStatusChecked(session, label, timeoutMs = timeoutMs)
         if (reply.result < 0) {
@@ -274,7 +295,7 @@ internal class DesktopCdcTransport(
     ): Boolean {
         var read = 0
         try {
-            session.framer.clearFileReplies()
+            session.beginFileCommand()
             sendRawLocked(session, Sp404UsbProtocol.fileRead(handle, count))
             while (true) {
                 when (val reply = readFileReply(session, "read $path", timeoutMs = 5000L)) {
@@ -323,7 +344,7 @@ internal class DesktopCdcTransport(
     }
 
     suspend fun statFileSize(session: UsbSession, remotePath: String): Long? {
-        session.framer.clearFileReplies()
+        session.beginFileCommand()
         sendRawLocked(session, Sp404UsbProtocol.fileStat(remotePath))
         return when (val reply = awaitFileReply(session, "stat $remotePath", timeoutMs = 5000L)) {
             is Sp404UsbProtocol.FileApiReply.Data -> Sp404UsbProtocol.parseStatSizeOrNull(reply.data)
@@ -426,7 +447,7 @@ internal class DesktopCdcTransport(
         }
         kotlin.coroutines.coroutineContext.ensureActive()
         pollFileReply()?.let { return it }
-        val readBuf = ByteArray(4096)
+        val readBuf = session.fileReadBuffer
         val deadline = (System.nanoTime() / 1_000_000L) + timeoutMs
         while ((System.nanoTime() / 1_000_000L) < deadline) {
             kotlin.coroutines.coroutineContext.ensureActive()
@@ -438,12 +459,7 @@ internal class DesktopCdcTransport(
             check(n <= readBuf.size) { "Invalid USB bulk read length: $n" }
             kotlin.coroutines.coroutineContext.ensureActive()
             if (n > 0) {
-                try {
-                    session.framer.push(readBuf, n)
-                } catch (e: IllegalStateException) {
-                    session.fileRepliesReliable = false
-                    throw e
-                }
+                session.acceptBytes(readBuf, n)
                 pollFileReply()?.let { return it }
             }
         }
@@ -459,7 +475,7 @@ internal class DesktopCdcTransport(
         kotlin.coroutines.coroutineContext.ensureActive()
         throwIfDeviceError(session.framer, "device control")
         session.framer.pollControl(predicate)?.let { return it }
-        val readBuf = ByteArray(4096)
+        val readBuf = session.controlReadBuffer
         val deadline = (System.nanoTime() / 1_000_000L) + timeoutMs
         while ((System.nanoTime() / 1_000_000L) < deadline) {
             kotlin.coroutines.coroutineContext.ensureActive()
@@ -468,7 +484,7 @@ internal class DesktopCdcTransport(
             check(n <= readBuf.size) { "Invalid USB bulk read length: $n" }
             kotlin.coroutines.coroutineContext.ensureActive()
             if (n > 0) {
-                session.framer.push(readBuf, n)
+                session.acceptBytes(readBuf, n)
                 throwIfDeviceError(session.framer, "device control")
                 session.framer.pollControl(predicate)?.let { return it }
             }

@@ -153,12 +153,14 @@ object ExportDspMastering {
         seed: Int = DEFAULT_DITHER_16_SEED,
         noiseShape: Boolean = true
     ): ShortArray {
+        require(channels in 1..2 && pcm.size % channels == 0) { "Incomplete PCM frame" }
         val out = OfflineFloatAdmission.shorts(pcm.size)
         quantize16(pcm, channels, seed, noiseShape) { i, sample -> out[i] = sample }
         return out
     }
 
     fun writeDithered16BitToBuffer(pcm: FloatArray, buf: ByteBuffer, channels: Int, seed: Int) {
+        require(buf.remaining() / 2 >= pcm.size) { "Insufficient 16-bit PCM buffer" }
         quantize16(pcm, channels, seed, noiseShape = true) { _, sample -> buf.putShort(sample) }
     }
 
@@ -210,6 +212,7 @@ object ExportDspMastering {
         seed: Int = DEFAULT_DITHER_24_SEED
     ) {
         require(channels in 1..2 && pcm.size % channels == 0)
+        require(buf.remaining() / 3 >= pcm.size) { "Insufficient 24-bit PCM buffer" }
         val initial = (seed.toLong() and 0xFFFFFFFFL).let { if (it == 0L) 0x517CC1B7L else it }
         val streams = longArrayOf(initial, (initial xor 0xA511E9B3L).let { if (it == 0L) 1L else it })
         val silentRun = IntArray(channels) { 64 }

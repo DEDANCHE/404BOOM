@@ -74,11 +74,12 @@ internal fun PerformanceDialog(
     LaunchedEffect(bank, index) {
         midi.message.value = "Notes 36–51  ·  CC 1–8"
     }
-    val pair = remember(pad, compare) { if (compare) vm.comparePair(state) else null }
+    val pair = remember(bank, index, pad, compare, state.isAbComparingOriginal) { if (compare) vm.comparePair(state) else null }
     val prepared by produceState<Pair<KitPad,KitPad>?>(null, pair, matched) {
         value = null
         if (pair != null) value = withContext(Dispatchers.Default) {
-            MatchedAudition.prepare(pair.first, pair.second, matched)
+            val ctx = coroutineContext
+            MatchedAudition.prepare(pair.first, pair.second, matched, checkCancelled = ctx::ensureActive)
         }
     }
     DisposableEffect(bank, index) {

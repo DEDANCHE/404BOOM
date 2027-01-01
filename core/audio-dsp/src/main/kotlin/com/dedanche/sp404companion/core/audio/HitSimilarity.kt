@@ -7,7 +7,9 @@ private val shortStrikes = floatArrayOf(.84f, .72f, .90f)
 
 /** Resolve close pairs in pad order before dispatch. Never change pitch, RNG or choke assignment. */
 internal fun KitPad.separateStrike(previous: List<KitPad>): KitPad {
-    if (previous.none { similarHit(it) }) return this
+    var fewest = previous.count { similarHit(it) }
+    if (fewest == 0) return this
+    var best = this
     val dry = voice == DrumVoice.KICK || voice == DrumVoice.SNARE || voice == DrumVoice.CLOSED_HAT
     val choices = if (dry) shortStrikes else strikeLengths
     for (i in choices.indices) {
@@ -47,9 +49,14 @@ internal fun KitPad.separateStrike(previous: List<KitPad>): KitPad {
                 toneHz = percPatch.toneHz * tone).validated())
             else -> return this
         }
-        if (previous.none { candidate.similarHit(it) }) return candidate
+        val overlaps = previous.count { candidate.similarHit(it) }
+        if (overlaps == 0) return candidate
+        if (overlaps < fewest) {
+            best = candidate
+            fewest = overlaps
+        }
     }
-    return this
+    return best
 }
 
 /** Compare recipes before rendering. Keep deliberate ghost/lead and open/closed pairs distinct. */

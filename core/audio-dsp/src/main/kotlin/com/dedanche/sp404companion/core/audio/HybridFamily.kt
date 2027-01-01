@@ -293,7 +293,19 @@ internal class HybridFamily(shellSeed: Int, private val plateSeed: Int, bpm: Int
         val time = range.median + spread * rank +
             if (style == HybridVoicing.BOOM && rank < 0f) (51.99f - range.q1) * -rank * .35f else 0f
         val amount = if (style.drive >= 2.0) .45f else 1f
-        val tail = ((time - 60f) * .0012f + (range.lateHigh - 30f) * .001f).coerceIn(-.055f, .045f)
+        // T−20 is the time to 1% residual energy, independent of the T95 spread.
+        // Leave the shorter earlier envelopes intact for UKG and small pools.
+        val residualMs = when (style) {
+            HybridVoicing.BOOM -> 94.69f
+            HybridVoicing.JAZZ -> 80.06f
+            HybridVoicing.BAILE -> 119.82f
+            HybridVoicing.DRILL -> 69.85f
+            HybridVoicing.PHONK -> 120.74f
+            HybridVoicing.HOODTRAP -> 88.68f
+            else -> 100f
+        }
+        val tail = ((time - 60f) * .0012f + (range.lateHigh - 30f) * .001f +
+            (residualMs - 100f) * .0008f).coerceIn(-.065f, .055f)
         val contact = ((range.crest - 12f) * .009f - rank * .015f).coerceIn(-.04f, .04f)
         return p.copy(noiseDecayRatio = p.noiseDecayRatio * (1f + tail * amount),
             attackMix = p.attackMix * (1f + contact * amount)).validated()
@@ -382,7 +394,13 @@ internal class HybridFamily(shellSeed: Int, private val plateSeed: Int, bpm: Int
         val position = (.68f * damping + .32f * (p.density - .5f)).coerceIn(-.5f, .5f)
         // Share shell damping but keep tom contact shorter than the pitched body.
         // T90 is an energy percentile, not an exponential time constant.
-        val varied = p.decayMs * (1f + position * (profile?.spread ?: .10f))
+        val timeScale = when {
+            p.voice == DrumVoice.TOM && p.stroke != 3 && style == HybridVoicing.BOOM -> 1.025f
+            p.voice == DrumVoice.TOM && p.stroke != 3 && style == HybridVoicing.JAZZ -> 1.035f
+            p.voice == DrumVoice.RIMSHOT && style == HybridVoicing.BOOM -> .95f
+            else -> 1f
+        }
+        val varied = p.decayMs * timeScale * (1f + position * (profile?.spread ?: .10f))
         // BOOMBAP first-channel energy remaining after 120 ms: BD 1.05%,
         // SD .45%, CH .03%. Soften the upper range only, leaving long metal intact.
         val knee = if (style != HybridVoicing.BOOM) null else when (p.voice) {
@@ -424,7 +442,11 @@ internal class HybridFamily(shellSeed: Int, private val plateSeed: Int, bpm: Int
 
     // Measured on 1,179 usable one-shots. Keep the two kicks and the ghost distinct.
     private fun HybridDrumPatch.boom(slot: Int): HybridDrumPatch = when (voice) {
-        DrumVoice.KICK -> copy(decayMs = minOf(decayMs * if (slot == 0) 1.27f else 1.07f, beatMs * .104f))
+        // Boom kicks fall from 118 to 65 Hz in two adjacent 25 ms windows.
+        // Settle the longer sweeps sooner without altering the tuned body.
+        DrumVoice.KICK -> copy(
+            pitchEnvMs = pitchEnvMs - .14f * (pitchEnvMs - 18f).coerceAtLeast(0f),
+            decayMs = minOf(decayMs * if (slot == 0) 1.27f else 1.07f, beatMs * .104f))
         DrumVoice.SNARE -> copy(
             decayMs = minOf(decayMs * if (slot == 10) 1f else 1.12f, beatMs * .095f),
             bodyMix = bodyMix * .87f, attackMix = attackMix * .98f,

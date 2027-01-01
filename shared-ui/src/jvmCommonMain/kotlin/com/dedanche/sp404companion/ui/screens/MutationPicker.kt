@@ -40,6 +40,19 @@ internal fun mutationPicker(state: GeneratorUiState, vm: RandomPadGeneratorViewM
             title = { Text("MUTATE  /  PAD ${key.padIndex + 1}") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (pad.pcm.isNotEmpty()) {
+                        var showPitch by remember(key) { mutableStateOf(false) }
+                        val pitchLabel by produceState("PITCH ESTIMATE", showPitch, pad.pcm) {
+                            value = if (!showPitch) "PITCH ESTIMATE" else {
+                                value = "ANALYSING…"
+                                val hz = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                    PadPitchEstimate.hz(pad.pcm)
+                                }
+                                if (hz == null) "NO STABLE PITCH" else "EST.  ${hz.roundToInt()} Hz"
+                            }
+                        }
+                        TextButton(onClick = { showPitch = !showPitch }) { Text(pitchLabel) }
+                    }
                     if (state.canUndoSelectedPad) {
                         val scope = rememberCoroutineScope()
                         var audition by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }

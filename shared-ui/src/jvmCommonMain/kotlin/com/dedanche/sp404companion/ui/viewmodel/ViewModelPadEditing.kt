@@ -67,7 +67,8 @@ internal suspend fun RandomPadGeneratorViewModel.listenToComparison(
     val target = if (original) left else b
     if (target.pcm.isEmpty()) return
     val prepared = withContext(Dispatchers.Default) {
-        MatchedAudition.side(left, b, original, match)
+        val ctx = coroutineContext
+        MatchedAudition.side(left, b, original, match, ctx::ensureActive)
     }
     val live = _state.value
     if (live.activeUndoKey != key || live.isExporting) return

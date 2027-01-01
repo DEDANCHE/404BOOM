@@ -956,6 +956,7 @@ internal fun SlicerStudio(
                             }
                         }
                     }
+                    SliceKey("BREAK  /  GHOST NOTES", accent, bg, ready, modifier = Modifier.fillMaxWidth()) { detect("BREAK") }
                     Adjust("SENS", s.sensitivity, 0, 100, 5, 50, "%") { s.sensitivity = it }
                     SliceLevel()
                     SliceLabel("BEAT GRID", accent, 11, true)
@@ -1251,7 +1252,10 @@ internal fun SlicerStudio(
                             SliceKey(if (focus == "ALL") "AUTO" else focus, accent, bg, ready, modifier = Modifier.weight(1f)) { detect(focus) }
                         }
                     }
-                    SliceKey("MULTIBAND  /  LOW + MID + HIGH", accent, bg, ready, modifier = Modifier.fillMaxWidth()) { detect("MULTI") }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        SliceKey("MULTIBAND", accent, bg, ready, modifier = Modifier.weight(1f)) { detect("MULTI") }
+                        SliceKey("BREAK", accent, bg, ready, modifier = Modifier.weight(1f)) { detect("BREAK") }
+                    }
                 }
                 SliceLevel()
                 ChopTools()

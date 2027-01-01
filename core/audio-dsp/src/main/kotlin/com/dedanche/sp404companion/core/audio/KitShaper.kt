@@ -542,8 +542,21 @@ object KitShaper {
         if (stereo != null && stereo.isNotEmpty() && (!hasPatch(pad) || vel == 127)) {
             val rate = DrumSynth.SAMPLE_RATE
             val frames = stereo.size / 2
-            val left = applyVoiceSpectralPolish(applyTailLimit(OfflineFloatAdmission.shorts(frames) { stereo[it * 2] }, tailLimit.maxSeconds, rate), pad, rate, checkCancelled)
-            val right = applyVoiceSpectralPolish(applyTailLimit(OfflineFloatAdmission.shorts(frames) { stereo[it * 2 + 1] }, tailLimit.maxSeconds, rate), pad, rate, checkCancelled)
+            require(stereo.size % 2 == 0) { "Incomplete stereo frame" }
+            val kept = tailFrames(frames, tailLimit.maxSeconds, rate)
+            val l = OfflineFloatAdmission.shorts(kept)
+            val r = OfflineFloatAdmission.shorts(kept)
+            for (i in 0 until kept) {
+                if ((i and 4095) == 0) checkCancelled()
+                l[i] = stereo[i * 2]
+                r[i] = stereo[i * 2 + 1]
+            }
+            if (kept < frames) fadeEnd(kept, rate) { i, gain ->
+                l[i] = (l[i] * gain).toInt().toShort()
+                r[i] = (r[i] * gain).toInt().toShort()
+            }
+            val left = applyVoiceSpectralPolish(l, pad, rate, checkCancelled)
+            val right = applyVoiceSpectralPolish(r, pad, rate, checkCancelled)
             val interleaved = OfflineFloatAdmission.shorts(left.size * 2) { if (it % 2 == 0) left[it / 2] else right[it / 2] }
             val colored = MasterColorProcessor.processInterleaved(interleaved, 2, masterColor, rate, checkCancelled)
             val velocity = vel.coerceIn(1, 127) / 127.0
@@ -816,37 +829,39 @@ object KitShaper {
         return out
     }
 
-    private fun applyTailLimit(pcm: ShortArray, maxSeconds: Float?, sampleRate: Int): ShortArray {
-        if (maxSeconds == null || pcm.isEmpty()) return pcm
-        val maxSamples = (maxSeconds * sampleRate).toInt().coerceAtLeast(sampleRate / 20)
-        if (pcm.size <= maxSamples) return pcm
+    // A single raised-cosine curve for PCM, Float32 and both stereo channels.
+    private val fadeCurve by lazy { DoubleArray(4097) { .5 * (1.0 + cos(PI * it / 4096.0)) } }
 
-        val out = pcm.copyOf(maxSamples)
-        val fadeSamples = maxOf((maxSamples * 0.25).toInt(), (sampleRate * 0.015).toInt()).coerceAtMost(maxSamples)
-        val fadeStart = maxSamples - fadeSamples
-        for (i in 0 until fadeSamples) {
-            val phase = PI * i.toDouble() / fadeSamples.toDouble()
-            val env = 0.5 * (1.0 + cos(phase))
-            out[fadeStart + i] = (out[fadeStart + i] * env).toInt().coerceIn(-32767, 32767).toShort()
+    private fun tailFrames(size: Int, limit: Float?, rate: Int): Int =
+        if (limit == null || !limit.isFinite()) size
+        else minOf(size, (limit * rate).toInt().coerceAtLeast(rate / 20))
+
+    private inline fun fadeEnd(size: Int, rate: Int, write: (Int, Double) -> Unit) {
+        val n = maxOf(size / 4, (rate * .015).toInt()).coerceAtMost(size)
+        val curve = fadeCurve
+        val scale = curve.lastIndex.toDouble() / (n - 1).coerceAtLeast(1)
+        for (i in 0 until n) {
+            RenderCancellation.checkpoint(i)
+            val pos = i * scale
+            val j = pos.toInt().coerceAtMost(curve.lastIndex - 1)
+            val gain = if (i == n - 1) 0.0 else curve[j] + (pos - j) * (curve[j + 1] - curve[j])
+            write(size - n + i, gain)
         }
-        out[out.lastIndex] = 0
+    }
+
+    private fun applyTailLimit(pcm: ShortArray, maxSeconds: Float?, sampleRate: Int): ShortArray {
+        val size = tailFrames(pcm.size, maxSeconds, sampleRate)
+        if (size == pcm.size) return pcm
+        val out = pcm.copyOf(size)
+        fadeEnd(size, sampleRate) { i, gain -> out[i] = (out[i] * gain).toInt().toShort() }
         return out
     }
 
     private fun applyTailLimitFloat(pcm: FloatArray, maxSeconds: Float?, sampleRate: Int): FloatArray {
-        if (maxSeconds == null || pcm.isEmpty()) return pcm
-        val maxSamples = (maxSeconds * sampleRate).toInt().coerceAtLeast(sampleRate / 20)
-        if (pcm.size <= maxSamples) return pcm
-
-        val out = OfflineFloatAdmission.copy(pcm, maxSamples)
-        val fadeSamples = maxOf((maxSamples * 0.25).toInt(), (sampleRate * 0.015).toInt()).coerceAtMost(maxSamples)
-        val fadeStart = maxSamples - fadeSamples
-        for (i in 0 until fadeSamples) {
-            val phase = PI * i.toDouble() / fadeSamples.toDouble()
-            val env = 0.5 * (1.0 + cos(phase))
-            out[fadeStart + i] = (out[fadeStart + i] * env).toFloat()
-        }
-        out[out.lastIndex] = 0f
+        val size = tailFrames(pcm.size, maxSeconds, sampleRate)
+        if (size == pcm.size) return pcm
+        val out = OfflineFloatAdmission.copy(pcm, size)
+        fadeEnd(size, sampleRate) { i, gain -> out[i] = (out[i] * gain).toFloat() }
         return out
     }
 

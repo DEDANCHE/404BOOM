@@ -370,6 +370,8 @@ object AdditiveVoiceRenderer {
                 specIdx < 3 -> .80
                 abs(nominalHz) >= 4000.0 && patch.voice == DrumVoice.TOM -> 1.65
                 abs(nominalHz) >= 4000.0 && patch.voice == DrumVoice.OPEN_HAT -> .72
+                abs(nominalHz) >= 4000.0 && patch.voice == DrumVoice.CLOSED_HAT -> 1.38
+                abs(nominalHz) >= 4000.0 && patch.voice == DrumVoice.CYMBAL -> .86
                 specIdx % 2 == 0 -> .92
                 else -> 1.18
             }

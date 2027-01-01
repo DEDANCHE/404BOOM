@@ -79,7 +79,8 @@ internal fun MembraneDrumPatch.acousticStrike(
         malletHardness = malletHardness + (if (roll || bass) .145f else .158f) * v.hit,
         tensionBloom = tensionBloom * (1f + .16f * v.hit - .045f * v.grain),
         bloomMs = bloomMs * (1f - .14f * v.hit + (if (roll) 0f else .045f * v.body)),
-        shellResonance = shellResonance + .085f * v.body,
+        shellResonance = shellResonance + .085f * v.body -
+            (if (role == MembranePadRole.RIM_CLICK) .032f * v.hit.coerceAtLeast(0f) else 0f),
         wireBuzz = wireBuzz * (1f + .19f * v.grain),
         wireDecayMs = wireDecayMs * (if (!roll && wireBuzz > 0f) 1.035f else 1f) * (1f + .16f * v.body - (if (roll) 0f else .065f * v.hit)),
         rollStrength = if (roll) rollStrength + .095f * v.hit else rollStrength,
@@ -100,8 +101,8 @@ internal fun HandPercPatch.acousticStrike(slot: Int, source: AcousticSource): Ha
         else -> 0f
     }
     val damping = if (!palm) 1f else when (articulation) {
-        HandPercArticulation.MUFFLED -> .88f
-        HandPercArticulation.HEEL_TOE -> .92f
+        HandPercArticulation.MUFFLED -> .88f - .04f * v.hit.coerceAtLeast(0f)
+        HandPercArticulation.HEEL_TOE -> .92f - .025f * v.hit.coerceAtLeast(0f)
         HandPercArticulation.SLAP -> .96f
         else -> 1f
     }
@@ -128,7 +129,11 @@ internal fun AfricanPercPatch.acousticStrike(slot: Int, source: AcousticSource):
     val shaker = voiceType == AfricanPercVoice.SHEKERE_RATTLE
     return copy(
         // Strokes of one djembe share the cavity frequency. Vary excitation instead.
-        cavityMix = cavityMix + .08f * v.body - (if (shaker) 0f else .03f * v.hit),
+        cavityMix = cavityMix + .08f * v.body - when (voiceType) {
+            AfricanPercVoice.DJEMBE_MUTE -> .045f + .025f * v.hit
+            AfricanPercVoice.DJEMBE_SLAP -> .05f * v.hit
+            else -> if (shaker) 0f else .03f * v.hit
+        },
         decayMs = v.decay(decayMs, if (shaker) .26f else .17f) * (if (shaker) 1f + .035f * v.grain else 1f),
         pitchBendMs = pitchBendMs * (1f - .16f * v.hit + .05f * v.body),
         buzzAmount = buzzAmount * (1f + .22f * v.grain + if (shaker) .06f * v.hit else .045f * v.hit),
@@ -144,7 +149,9 @@ internal fun AsianPercPatch.acousticStrike(slot: Int, source: AcousticSource): A
         decayMs = v.decay(decayMs, if (supportsOmbak) .12f else .165f) * (if (supportsOmbak) 1f else 1f + .032f * v.body),
         // Keep the glide interval and direction, including the two opera gongs.
         pitchGlideMs = pitchGlideMs * (1f - .16f * v.hit + .05f * v.body),
-        ombakBeatHz = if (supportsOmbak) ombakBeatHz * (1f + .075f * v.grain + .035f * v.body - .025f * v.hit) else ombakBeatHz,
+        ombakBeatHz = if (supportsOmbak) ombakBeatHz *
+            (1f + .075f * v.grain + .035f * v.body - .025f * v.hit).coerceIn(.92f, 1.08f)
+            else ombakBeatHz,
         barrelResonance = if (source == AcousticSource.GHATAM)
             (barrelResonance * (1f + .08f * v.body)).coerceAtLeast(.75f)
         else barrelResonance * (1f + .08f * v.body + (if (voiceType == AsianPercVoice.TAIKO_BARREL) .035f * v.hit else 0f)),
