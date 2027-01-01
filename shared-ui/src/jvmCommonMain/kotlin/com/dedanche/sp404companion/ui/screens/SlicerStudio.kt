@@ -657,6 +657,24 @@ internal fun SlicerStudio(
                         s.toggleReverse()
                     }
                 }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    for (edge in 0..1) for (delta in listOf(-1, 1)) {
+                        val allowed = s.group.isNotEmpty() && s.group.all { slice ->
+                            if (slice !in 0 until s.count) return@all false
+                            val j = slice + edge
+                            val at = s.marks[j] + delta
+                            if (delta < 0) j == 0 && at >= 0 || j > 0 &&
+                                (slice - 1 in s.group || at >= s.marks[j - 1] + 64)
+                            else j == s.count && at <= s.frames || j < s.count &&
+                                (slice + 1 in s.group || at <= s.marks[j + 1] - 64)
+                        }
+                        val label = (if (edge == 0) "IN" else "OUT") + if (delta < 0) "−1" else "+1"
+                        SliceKey(label, fg, bg, ready && allowed, modifier = Modifier.weight(1f)) {
+                            stop()
+                            s.moveGroupEdges(edge, delta)
+                        }
+                    }
+                }
             }
             SliceKey("WAVE HEIGHT ×${s.waveGain}", fg, bg, ready, s.waveGain > 1, Modifier.fillMaxWidth()) {
                 s.cycleWaveGain()
@@ -703,7 +721,10 @@ internal fun SlicerStudio(
                 }
             }
             SliceKey("SPLIT AT SILENCE", fg, bg, ready, modifier = Modifier.fillMaxWidth()) { detect("SILENCE") }
-            SliceKey("MATCH LOOP END", fg, bg, ready && !s.capped(s.selected, cappedRate),
+            val loopFrames = if (s.selected in 0 until s.count) s.marks[s.selected + 1] - s.marks[s.selected] else 0
+            val loopEligible = audio != null && loopFrames in 128..(audio.sampleRate * 8)
+            SliceKey(if (ready && !loopEligible) "LOOP  /  128 FR – 8 S" else "MATCH LOOP END",
+                fg, bg, ready && loopEligible && !s.capped(s.selected, cappedRate),
                 modifier = Modifier.fillMaxWidth()) {
                 if (audio != null) {
                     stop()

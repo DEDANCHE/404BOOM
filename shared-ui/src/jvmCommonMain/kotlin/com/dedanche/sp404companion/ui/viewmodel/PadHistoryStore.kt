@@ -94,6 +94,12 @@ class PadHistoryStore(private val maxUndoDepth: Int = 10) {
         }
     }
 
+    /** Newest first. Share immutable history entries without copying audio under the lock. */
+    internal fun comparisonHistory(key: PadUndoKey): List<KitPad> = synchronized(lock) {
+        val original = padUndoOriginals[key]
+        padUndoStacks[key]?.reversed()?.filterNot { it === original }.orEmpty()
+    }
+
     fun comparePair(tab: Int, collectorBankIdx: Int, padIdx: Int, currentPad: KitPad): Pair<KitPad, KitPad>? {
         val key = normalizeKey(tab, collectorBankIdx, padIdx)
         return synchronized(lock) {

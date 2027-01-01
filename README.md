@@ -21,7 +21,7 @@ See [HYB reference measurements](docs/hyb-reference-touch.md) for the nine sourc
 
 Slicer offers one-frame IN/OUT adjustments at every zoom level. CANCEL ANALYSIS stops boundary detection. If SESSION CHANGED appears, another editor has changed the saved grid. Copy your cuts before reopening the sample to avoid losing unsaved work.
 
-Android and Windows share the USB routing memories, mutation audition and Slicer loop controls. See the [editing guide](docs/generation-and-slicer.md) and [acoustic survey](docs/strike-band-survey.md).
+Android and Windows share USB routing memories, level-matched mutation history, pad endpoint warnings and Slicer loop controls. See the [editing guide](docs/generation-and-slicer.md), [acoustic survey](docs/strike-band-survey.md), [band distributions](docs/band-distributions.csv) and [supplementary measurements](docs/supplementary-bank.csv). The USB routing dialog keeps the last 20 direct kit transfer summaries locally. No external audio library is needed at runtime.
 
 The next version targets Android 1.0.3-ascii and Windows 1.0.3. CI artifact names are
 `404BOOM-android-debug-apk` and `404BOOM-windows-x64-portable`.

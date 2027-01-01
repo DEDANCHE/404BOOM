@@ -398,9 +398,9 @@ fun RandomPadGeneratorViewModel.requestKitExportImpl(
     val selected = directSlots?.takeIf { exportUsb && current.exportTarget == UsbExportTarget.DIRECT_BANK }
         ?.let { it.copy(destinations = it.destinations.toMap()) }
     val routes = selected?.destinations
-    if (selected != null && (selected.project != current.targetProject ||
+    if (selected != null && (!selected.matchesSources(current) || selected.project != current.targetProject ||
             (selected.scannedBank != null && selected.scannedBank != bank))) {
-        _state.update { it.copy(statusMessage = "USB DESTINATION CHANGED • RESELECT PADS") }
+        _state.update { it.copy(statusMessage = "USB SOURCE OR DESTINATION CHANGED • RESELECT PADS") }
         return
     }
     if (routes != null && (routes.isEmpty() || routes.values.toSet().size != routes.size ||
@@ -1066,6 +1066,17 @@ fun RandomPadGeneratorViewModel.writeLocalZipImpl(destination: PlatformZipDestin
 
 fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsbExport, device: UsbSamplerDevice) {
     val (current, bankChar, tab, collectorBankIdx, pads) = request.kit
+    if (current.exportTarget == UsbExportTarget.DIRECT_BANK) {
+        val live = _state.value
+        if (live.targetProject != current.targetProject || resolveExportTab(live) != tab ||
+            (tab == 20 && live.activeCollectorBankIndex != collectorBankIdx) ||
+            live.copy(activeTab = tab).activePads.let { now ->
+                now.size != pads.size || pads.indices.any { now[it].kitPad !== pads[it].kitPad }
+            }) {
+            finishKitUsbExport(request, "USB KIT CHANGED • REVIEW BEFORE SENDING")
+            return
+        }
+    }
     val (baseBpm, genreTag, kindTag) = when (tab) {
         1 -> Triple(current.resolved808Genre.suggestedBpm(), "808_${current.resolved808Genre.shortLabel}", "808")
         2 -> Triple(current.resolvedFmGenre.suggestedBpm(), "FM_${current.resolvedFmGenre.shortLabel}", "FM")
@@ -1102,6 +1113,11 @@ fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsbExport, d
         return
     }
     viewModelScope.launch {
+        val padTotal = request.kit.directSlots?.destinations?.size ?: pads.count { it.kitPad.pcm.isNotEmpty() }
+        var verified = 0
+        var resumed = 0
+        val direct = current.exportTarget == UsbExportTarget.DIRECT_BANK
+        var outcome = "INTERRUPTED"
         try {
             val result = runCatchingCancellable {
                 persistKitForUsb(request.kit)
@@ -1111,8 +1127,6 @@ fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsbExport, d
                     .orEmpty()
                 _state.update { it.copy(hardwareInspectResults = emptyList(), usbJournal = listOf("PROJECT ${current.targetProject} • BANK $bankChar") + routeLog) }
                 val startedAt = System.nanoTime()
-                val padTotal = request.kit.directSlots?.destinations?.size ?: pads.count { it.kitPad.pcm.isNotEmpty() }
-                var verified = 0
                 exporter.exportBank(
                     device = device,
                     projectNum1Based = current.targetProject,
@@ -1134,12 +1148,20 @@ fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsbExport, d
                     exportStereo = current.exportStereo,
                     onSdBankVerified = ::recordVerifiedSdFolder
                 ) { cur, total, msg ->
-                    if (msg.startsWith("BANK $bankChar • CONFIRMED ")) verified++
+                    if (direct && msg.startsWith("BANK $bankChar • RESUMED ")) resumed = cur.coerceIn(0, padTotal)
+                    if (direct && msg.startsWith("BANK $bankChar • CONFIRMED ")) verified++
+                    val remaining = (padTotal - resumed - verified).coerceAtLeast(0)
                     val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000L
-                    val estimate = if (verified in 1 until padTotal && elapsed >= 2)
-                        " • ~${elapsed * (padTotal - verified) / verified}s" else ""
+                    val estimate = if (verified > 0 && remaining > 0 && elapsed >= 2)
+                        " • ~${elapsed * remaining / verified}s" else ""
                     _state.update { it.copy(statusMessage = "[$cur/$total] $msg$estimate",
                         usbJournal = (it.usbJournal + "+${elapsed}s $msg").takeLast(96)) }
+                }.also {
+                    if (direct) {
+                        val pending = (padTotal - resumed - verified).coerceAtLeast(0)
+                        val summary = "NEW $verified • VERIFIED BEFORE $resumed • UNCONFIRMED $pending"
+                        _state.update { st -> st.copy(usbJournal = (st.usbJournal + summary).takeLast(96)) }
+                    }
                 }.getOrThrow()
             }
 
@@ -1148,19 +1170,28 @@ fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsbExport, d
                     usbJournal = (it.usbJournal + (result.exceptionOrNull()?.message ?: if (result.isSuccess) "DONE" else "USB FAILED")).takeLast(96),
                     statusMessage = result.fold(
                         onSuccess = { request.kit.directSlots?.let { selected ->
-                            "USB $bankChar • ${selected.destinations.size} PADS SENT • SOURCE KEPT"
+                            "USB $bankChar • ${selected.destinations.size} PADS VERIFIED • SOURCE KEPT"
                         } ?: "OK: $kindTag BANK $bankChar ($bpm BPM) EXPORTED" },
                         onFailure = { err -> "ERR: ${err.message ?: "USB FAIL"}" }
                     )
                 )
             }
+            outcome = if (result.isSuccess) "OK" else "FAILED"
             finishKitUsbExport(request, result.exceptionOrNull()?.let { it.message ?: "TRANSFER FAILED" })
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             _state.update { it.copy(statusMessage = "USB INTERRUPTED • CHECK DESTINATION",
                 usbJournal = (it.usbJournal + "INTERRUPTED").takeLast(96)) }
             throw cancelled
         } finally {
-            withContext(NonCancellable) { _state.update { it.copy(isExporting = false) } }
+            withContext(NonCancellable + Dispatchers.IO) {
+                try {
+                    if (direct) storage.recordUsbKit(current.targetProject, bankChar, outcome, verified, resumed, padTotal)
+                } catch (_: Exception) {
+                    _state.update { it.copy(usbJournal = (it.usbJournal + "HISTORY NOT SAVED").takeLast(96)) }
+                } finally {
+                    _state.update { it.copy(isExporting = false) }
+                }
+            }
         }
     }
 }

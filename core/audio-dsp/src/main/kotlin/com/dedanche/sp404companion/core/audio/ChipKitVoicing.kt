@@ -83,9 +83,14 @@ internal object ChipKitVoicing {
                     (draft.waveform.isNoiseOnly || q.baseHz / draft.baseHz in .985f..1.015f) &&
                     q.decayMs / draft.decayMs in .94f..1.06f
             }
-            val patch = if (!twin) draft else draft.copy(
-                decayMs = draft.decayMs * if (draft.decayMs < 950f) 1.19f else .84f
-            ).validated()
+            val patch = if (!twin) draft else {
+                // Use opposite clock steps only on styled noise variants, never on XOR programs.
+                val rate = if (style != RegisterChipStyle.ORIGINAL && noise && !draft.pokeyXor)
+                    draft.lfsrRateHz * (if (variation < 0f) 1.09f else .91f) else draft.lfsrRateHz
+                draft.copy(lfsrRateHz = rate,
+                    decayMs = draft.decayMs * if (draft.decayMs < 950f) 1.19f else .84f
+                ).validated()
+            }
             result.add(pad.copy(chipPatch = patch))
         }
         return result

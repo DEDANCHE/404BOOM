@@ -16,7 +16,10 @@ object PcmResampler {
         if (srcRate == dstRate) return input
         val srcFrames = input.size / channels
         if (srcFrames == 0) return input
-        val dstFrames = (srcFrames.toLong() * dstRate / srcRate).coerceIn(1L, (Int.MAX_VALUE / channels).toLong()).toInt()
+        // Keep frame counts identical to WavFileDecoder.resampleFloat.
+        val count = srcFrames.toLong() * dstRate / srcRate
+        require(count <= Int.MAX_VALUE / channels) { "Resampled PCM is too large" }
+        val dstFrames = count.coerceAtLeast(1L).toInt()
         return resampleFiltered(input, channels, srcFrames, dstFrames, srcRate.toDouble() / dstRate, checkCancelled)
     }
 
@@ -62,6 +65,22 @@ object PcmResampler {
                 val nextWeights = if (fraction > 0) kernel(phase + 1) else null
                 val start = center - radius
                 val interior = start >= 0 && start <= sourceFrames - weights.size
+                // Both stereo channels share the phase, boundary and interpolation weights.
+                if (channels == 2) {
+                    var left = 0.0
+                    var right = 0.0
+                    for (tap in weights.indices) {
+                        val src = if (interior) start + tap else
+                            (start.toLong() + tap).coerceIn(0L, sourceFrames.toLong() - 1).toInt()
+                        val w = weights[tap]
+                        val gain = if (nextWeights == null) w else w + (nextWeights[tap] - w) * fraction
+                        left += input[src * 2] * gain
+                        right += input[src * 2 + 1] * gain
+                    }
+                    output[frame * 2] = left.roundToInt().coerceIn(-32768, 32767).toShort()
+                    output[frame * 2 + 1] = right.roundToInt().coerceIn(-32768, 32767).toShort()
+                    continue
+                }
                 for (channel in 0 until channels) {
                     var value = 0.0
                     for (tap in weights.indices) {

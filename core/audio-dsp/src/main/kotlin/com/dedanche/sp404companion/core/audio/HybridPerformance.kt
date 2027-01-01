@@ -60,23 +60,26 @@ internal fun HybridDrumPatch.balancePair(slot: Int, earlier: List<KitPad>): Hybr
                 level = if (naturalPair) minOf(level, main.level * .97f) else level)
         slot == 10 && voice == DrumVoice.SNARE && main.voice == voice ->
             copy(level = if (naturalPair) minOf(level, main.level * .87f) else level,
+                toneHz = if (naturalPair && kotlin.math.abs(toneHz - main.toneHz) < main.toneHz * .06f)
+                    main.toneHz * .91f else toneHz,
                 attackMix = minOf(attackMix, main.attackMix * .76f),
                 combMix = minOf(combMix, main.combMix * .82f),
                 decayMs = minOf(decayMs, main.decayMs * .88f))
         slot == 9 && voice == DrumVoice.TOM && main.voice == voice && baseHz > main.baseHz ->
-            copy(decayMs = minOf(decayMs, main.decayMs * .94f),
+            copy(decayMs = minOf(decayMs, main.decayMs * (if (naturalPair) (main.baseHz / baseHz).coerceIn(.86f, .94f) else .94f)),
                 noiseDecayRatio = if (naturalPair) .75f * noiseDecayRatio + .25f * main.noiseDecayRatio else noiseDecayRatio,
                 roughness = roughness * .7f + main.roughness * .3f)
         slot in 5..6 && main.voice == DrumVoice.CLOSED_HAT &&
             (voice == DrumVoice.CLOSED_HAT || voice == DrumVoice.OPEN_HAT) ->
             copy(level = if (naturalPair && voice == DrumVoice.CLOSED_HAT)
                     minOf(level, main.level * .92f) else level,
+                toneHz = if (naturalPair) toneHz * .82f + main.toneHz * .18f else toneHz,
                 roughness = roughness * .54f + main.roughness * .46f,
                 density = density * .74f + main.density * .26f,
                 decayMs = when {
                     voice == DrumVoice.CLOSED_HAT -> minOf(decayMs, main.decayMs * .85f)
                     // Separate an unusually short open hat without stretching long tails.
-                    naturalPair -> maxOf(decayMs, minOf(decayMs * 1.12f, main.decayMs * 2.2f))
+                    naturalPair -> maxOf(decayMs, minOf(decayMs * 1.12f, main.decayMs * 2.5f))
                     else -> decayMs
                 })
         else -> return this

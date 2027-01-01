@@ -56,11 +56,14 @@ class KitPreviewCache {
         val preview = PreviewPcm(pad.pcm.copyOf(), pad.stereoPcm?.copyOf())
         synchronized(this) {
             if (ticket != generation || entries[cacheKey] != null) return
+            // The heap may have crossed a pressure threshold while copying outside the lock.
+            val liveBudget = minOf(budget, availableCacheBudget(maxBytes))
+            if (size > liveBudget) return
             entries[cacheKey] = preview
             bytes += preview.bytes
-            if (bytes <= budget && entries.size <= 128) return
+            if (bytes <= liveBudget && entries.size <= 128) return
             val oldest = entries.values.iterator()
-            while (bytes > budget || entries.size > 128) {
+            while (bytes > liveBudget || entries.size > 128) {
                 bytes -= oldest.next().bytes
                 oldest.remove()
             }
@@ -117,11 +120,13 @@ class RawSynthCache {
         val copy = samples.copyOf()
         synchronized(this) {
             if (ticket != generation || entries[key] != null) return
+            val liveBudget = minOf(budget, availableCacheBudget(maxBytes))
+            if (size > liveBudget) return
             entries[key] = copy
             bytes += size
-            if (bytes <= budget && entries.size <= 64) return
+            if (bytes <= liveBudget && entries.size <= 64) return
             val oldest = entries.values.iterator()
-            while (bytes > budget || entries.size > 64) {
+            while (bytes > liveBudget || entries.size > 64) {
                 bytes -= oldest.next().size.toLong() * Float.SIZE_BYTES
                 oldest.remove()
             }

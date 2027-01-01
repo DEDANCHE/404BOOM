@@ -882,13 +882,16 @@ fun AsciiExportBankModal(
             val canExportNow = padCount > 0 && !hasProtectedCollectorPads &&
                 ((!localSd && state.exportUsb404Banks) || state.exportWavFormats.isNotEmpty()) && !state.isExporting
             var directSlots by remember(state.targetProject) { mutableStateOf<DirectRouting?>(null) }
-            var armedUsbBank by remember(directSlots, state.exportTarget, state.targetProject) { mutableStateOf<Char?>(null) }
+            var armedUsbBank by remember(directSlots, state.exportTarget, state.targetProject, exportState.activePads, state.exportUsb404Banks) { mutableStateOf<Char?>(null) }
             if (state.exportUsb404Banks && state.exportTarget == UsbExportTarget.DIRECT_BANK) {
                 UsbPadSelection(viewModel.storage, exportState, null, directSlots) {
                     directSlots = it
                     armedUsbBank = null
                 }
             }
+            ExportTailHint(exportState, directSlots?.destinations?.keys?.takeIf {
+                state.exportUsb404Banks && state.exportTarget == UsbExportTarget.DIRECT_BANK && state.exportWavFormats.isEmpty()
+            })
             LaunchedEffect(armedUsbBank) {
                 if (armedUsbBank != null) {
                     kotlinx.coroutines.delay(3000L)
@@ -928,7 +931,9 @@ fun AsciiExportBankModal(
                         val bIdx = rIdx * 5 + cIdx
                         val isLastBank = state.lastExportBank == bank
                         val isArmed = armedUsbBank == bank
-                        val bankEnabled = canExportNow && (boundBank == null || bank == boundBank)
+                        val bankEnabled = canExportNow && (boundBank == null || bank == boundBank) &&
+                            (!state.exportUsb404Banks || state.exportTarget != UsbExportTarget.DIRECT_BANK ||
+                                directSlots?.isStale(exportState, bank) != true)
                         val bankColor = when {
                             !bankEnabled -> dim
                             isArmed || isLastBank -> accent

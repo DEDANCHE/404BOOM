@@ -1391,17 +1391,33 @@ object HybridDrumSynth {
             if (SynthesisRenderProfile.current.expressive && duplicate()) {
                 // Pick the first distinct alternative in patch space. Keep tuning, kit RNG and note roles.
                 val brightFirst = ((patch.seed xor idx) and 1) == 0
-                for (attempt in 0..1) {
+                // Keep the least crowded candidate if no variant clears every neighbour.
+                fun collisions() = selected.count { candidate.similarHit(it) } +
+                    locked.count { (slot, pad) -> slot > idx && candidate.similarHit(pad) }
+                var best = candidate
+                var fewest = collisions()
+                for (attempt in 0..2) {
                     val bright = (attempt == 0) == brightFirst
-                    val alternative = paired.copy(
+                    val alternative = if (attempt == 2) paired.copy(
+                        decayMs = paired.decayMs * .72f,
+                        bodyMix = paired.bodyMix * 1.08f,
+                        attackMix = paired.attackMix * 1.12f,
+                        noiseMix = paired.noiseMix * .76f
+                    ).validated() else paired.copy(
                         decayMs = paired.decayMs * if (bright) .80f else .89f,
                         toneHz = paired.toneHz * if (bright) 1.15f else .84f,
                         attackMix = paired.attackMix * if (bright) .86f else 1.07f,
                         noiseMix = paired.noiseMix * if (bright) .93f else .82f
                     ).validated()
                     candidate = candidate.copy(hybridPatch = alternative)
-                    if (!duplicate()) break
+                    val remaining = collisions()
+                    if (remaining < fewest) {
+                        best = candidate
+                        fewest = remaining
+                    }
+                    if (remaining == 0) break
                 }
+                candidate = best
             }
             selected += candidate
         }

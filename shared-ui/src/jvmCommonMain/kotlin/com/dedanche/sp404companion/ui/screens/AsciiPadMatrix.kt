@@ -224,6 +224,7 @@ fun AsciiPadMatrix(
         AsciiPadCell(
             modifier = cellModifier,
             idx = idx,
+            modified = state.activeUndoKey.copy(padIndex = idx) in state.padUndoKeys,
             slot = slots.getOrNull(idx),
             editing = idx == state.selectedPadIndex && !(slots.getOrNull(idx)?.isEmptyCollectorSlot() ?: true),
             padPrimary = if (isPrism) prismColors[idx % prismColors.size] else fg,
@@ -290,6 +291,7 @@ internal fun SquarePadGrid(
 private fun AsciiPadCell(
     modifier: Modifier,
     idx: Int,
+    modified: Boolean,
     slot: PadSlotUi?,
     editing: Boolean,
     padPrimary: Color,
@@ -362,6 +364,8 @@ private fun AsciiPadCell(
         },
         marker = when {
             isEmptySlot -> ""
+            modified && isLocked -> "[L*]"
+            modified -> "[*]"
             compactPad -> if (isLocked) "[L]" else "[ ]"
             else -> if (isLocked) "[LCK]" else "[   ]"
         },
@@ -521,11 +525,12 @@ fun AsciiPadFace(
     }
     val keyboardKey = PAD_KEY_LABELS.getOrNull((number.toIntOrNull()?.minus(1) ?: -1))
     // A thumbnail has a fixed sampling budget, even for long imported pads.
-    val silhouette = remember(waveform) {
+    val silhouette = remember(waveform, compact) {
         waveform?.takeIf { it.isNotEmpty() }?.let { pcm ->
-            FloatArray(48) { i ->
-                val from = (i.toLong() * pcm.size / 48).toInt()
-                val end = maxOf(from + 1, ((i + 1L) * pcm.size / 48).toInt())
+            val bins = if (isDesktopPlatform && !compact) 80 else 48
+            FloatArray(bins) { i ->
+                val from = (i.toLong() * pcm.size / bins).toInt()
+                val end = maxOf(from + 1, ((i + 1L) * pcm.size / bins).toInt())
                 var peak = 0
                 // Resolve the attack more finely and include both edges of each bin.
                 val budget = if (i < 6) 48 else 20
@@ -571,7 +576,7 @@ fun AsciiPadFace(
                     for (i in silhouette.indices) {
                         val x = size.width * .08f + (i + .5f) * stride
                         val amplitude = silhouette[i]
-                        val half = amplitude * size.height * .105f
+                        val half = amplitude * size.height * (if (compact) .105f else .128f)
                         val barInk = if (amplitude >= .9995f && !lit) Color(0xFFFF7043) else ink
                         if (half > .2f) drawLine(barInk, Offset(x, mid - half), Offset(x, mid + half), stride * .78f)
                     }
@@ -599,6 +604,14 @@ fun AsciiPadFace(
                     Text(if (editing) ">" + number else number, color = header, fontFamily = FontFamily.Monospace,
                         fontSize = if (isDesktopPlatform && compact) 14.sp else if (isDesktopPlatform) 18.sp else if (compact) 9.sp else 11.sp,
                         fontWeight = FontWeight.Bold)
+                }
+                if (!compact && waveform != null && waveform.isNotEmpty() && !empty) {
+                    val ms = (waveform.size.toLong() + 24) / 48
+                    Text(if (ms < 1000) "$ms ms" else "${ms / 1000}.${ms % 1000 / 100}s",
+                        color = if (lit) litText else themeFg.copy(alpha = .80f),
+                        modifier = Modifier.weight(1f, fill = false),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontFamily = FontFamily.Monospace, fontSize = if (isDesktopPlatform) 11.sp else 9.sp)
                 }
                 if (marker.isNotEmpty()) {
                     Text(marker, color = if (selected && !lit) contrastOnFill(padPrimary, bg) else markerColor,

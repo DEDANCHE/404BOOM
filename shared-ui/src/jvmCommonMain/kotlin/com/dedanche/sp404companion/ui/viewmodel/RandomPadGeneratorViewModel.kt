@@ -57,7 +57,19 @@ import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /** Source and destination slots are zero based. Automatic allocation is bank-specific. */
-data class DirectRouting(val destinations: Map<Int, Int>, val scannedBank: Char? = null, val project: Int)
+data class DirectRouting(
+    val destinations: Map<Int, Int>,
+    val scannedBank: Char? = null,
+    val project: Int,
+    private val sources: Map<Int, java.lang.ref.WeakReference<KitPad>>
+) {
+    // KitPad is replaced on edits. Do not retain obsolete PCM while the dialog is open.
+    fun matchesSources(state: GeneratorUiState): Boolean = destinations.keys.all { index ->
+        val slot = state.activePads.getOrNull(index) ?: return@all false
+        !slot.collectorMemoryDeferred && slot.collectorRecovery == null &&
+            slot.kitPad.pcm.isNotEmpty() && sources[index]?.get() === slot.kitPad
+    }
+}
 
 data class PendingKitFileExport(
     val state: GeneratorUiState,

@@ -37,6 +37,25 @@ import java.io.File
 import java.util.Locale
 
 class LocalKitStorage(private val filesDir: File) {
+    private val transferHistoryFile get() = File(filesDir, "usb-kit-history.txt")
+
+    @Synchronized
+    fun usbKitHistory(): List<String> {
+        val file = transferHistoryFile
+        if (!file.isFile || file.length() > 16384L) return emptyList()
+        return file.readLines(Charsets.UTF_8).takeLast(20).filter { it.length in 1..160 }
+    }
+
+    /** Summaries only. Never persist audio names, device identifiers or raw error text. */
+    @Synchronized
+    fun recordUsbKit(project: Int, bank: Char, result: String, sent: Int, resumed: Int, total: Int) {
+        require(result in setOf("OK", "FAILED", "INTERRUPTED"))
+        val date = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.ROOT).format(java.util.Date())
+        val entry = "$date  P$project/$bank  $result  NEW $sent  PRIOR $resumed  TOTAL $total"
+        val rows = (usbKitHistory() + entry).takeLast(20)
+        PcmStorageIo.writeAtomicBytes(transferHistoryFile, rows.joinToString("\n").toByteArray(Charsets.UTF_8))
+    }
+
     // Store only the proposed slot numbers, never audio, permission or scan results.
     private fun routingFile(slot: Int): File {
         require(slot in 1..3)

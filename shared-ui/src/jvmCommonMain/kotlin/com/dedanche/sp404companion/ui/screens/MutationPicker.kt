@@ -6,6 +6,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
+import com.dedanche.sp404companion.ui.viewmodel.comparePair
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -39,9 +41,31 @@ internal fun mutationPicker(state: GeneratorUiState, vm: RandomPadGeneratorViewM
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (state.canUndoSelectedPad) {
-                        Row {
-                            TextButton(onClick = { vm.listenToComparison(key, true) }, enabled = !state.isExporting) { Text("HEAR A") }
-                            TextButton(onClick = { vm.listenToComparison(key, false) }, enabled = !state.isExporting) { Text("HEAR B") }
+                        val scope = rememberCoroutineScope()
+                        var audition by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+                        var match by remember(key) { mutableStateOf(true) }
+                        val variants = remember(key, pad) { vm.padHistory.comparisonHistory(key) }
+                        var position by remember(key, pad) { mutableIntStateOf(0) }
+                        val reference = variants.getOrNull(position - 1)
+                        if (variants.isNotEmpty()) {
+                            TextButton(onClick = {
+                                audition?.cancel()
+                                position = (position + 1) % (variants.size + 1)
+                            }) {
+                                Text(if (position == 0) "A  /  ORIGINAL  ›" else "A  /  EDIT −$position  ›")
+                            }
+                        }
+                        val canHear = !state.isExporting && vm.comparePair(state) != null
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            for (original in listOf(true, false)) {
+                                TextButton(onClick = {
+                                    audition?.cancel()
+                                    audition = scope.launch { vm.listenToComparison(key, original, match, reference) }
+                                }, enabled = canHear) { Text(if (original) "HEAR A" else "HEAR B") }
+                            }
+                            TextButton(onClick = { audition?.cancel(); match = !match }) {
+                                Text(if (match) "MATCH" else "RAW")
+                            }
                         }
                     }
                     options.chunked(2).forEach { pair ->

@@ -78,18 +78,24 @@ class SlicerSession(val frames: Int) {
             val x = floatPcm?.get(i)
             return if (x != null && x.isFinite()) x.coerceIn(-1f, 1f) else audio.pcmData[i] / 32768f
         }
+        val heads = FloatArray(ch) { sample(first, it) }
+        val slopes = FloatArray(ch) { sample(first + 1, it) - heads[it] }
+        val headCurves = FloatArray(ch) { sample(first + 2, it) - heads[it] - 2f * slopes[it] }
         var best = end
         var bestCost = Float.POSITIVE_INFINITY
         for (candidate in end downTo end - radius) {
             var worst = 0f
             for (c in 0 until ch) {
-                val a = sample(first, c)
+                val a = heads[c]
                 val b = sample(candidate - 1, c)
-                val rise = sample(first + 1, c) - a
+                val rise = slopes[c]
                 val fall = b - sample(candidate - 2, c)
                 val jump = a - b
+                // Compare local curvature on either side as well as the two boundary samples.
+                val headCurve = headCurves[c]
+                val tailCurve = sample(candidate - 3, c) - b + 2f * fall
                 worst = maxOf(worst, abs(jump - (rise + fall) * .5f) +
-                    .4f * abs(rise - fall) + .1f * abs(b))
+                    .4f * abs(rise - fall) + .1f * abs(jump) + .12f * abs(headCurve - tailCurve))
             }
             val cost = worst + .012f * (end - candidate) / radius
             if (cost < bestCost) {
@@ -101,6 +107,22 @@ class SlicerSession(val frames: Int) {
         val updated = marks.toMutableList()
         updated[selected + 1] = best
         return edit(updated)
+    }
+
+    /** Shift the same edge of every selected slice as one undoable edit. */
+    fun moveGroupEdges(edge: Int, delta: Int): Boolean {
+        if (!groupMode || group.isEmpty() || edge !in 0..1 || delta !in -1..1 ||
+            draggingMarker || analysing || showExport) return false
+        val targets = group
+        val next = marks.toMutableList()
+        for (slice in targets) {
+            if (slice !in 0 until count) return false
+            next[slice + edge] += delta
+        }
+        if (!edit(next)) return false
+        groupMode = true
+        group = targets
+        return true
     }
 
     fun nudge(index: Int, delta: Int, center: Boolean = true) {

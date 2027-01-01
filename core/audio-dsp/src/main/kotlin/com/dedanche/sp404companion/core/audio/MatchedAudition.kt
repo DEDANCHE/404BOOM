@@ -41,6 +41,15 @@ object MatchedAudition {
             stereoPcm = pad.stereoPcm?.let(::scale), preserveRenderedAudio = true)
     }
 
+    /** Materialize only the requested side and keep velocity out of the comparison. */
+    fun side(a: KitPad, b: KitPad, original: Boolean, match: Boolean): KitPad {
+        val target = if (original) a else b
+        if (!match) return copy(target, 1.0)
+        val x = energy(target, DrumSynth.SAMPLE_RATE)
+        val y = energy(if (original) b else a, DrumSynth.SAMPLE_RATE)
+        return copy(target, if (x > y && y > 0.0) sqrt(y / x) else 1.0)
+    }
+
     fun prepare(a: KitPad, b: KitPad, match: Boolean, sampleRate: Int = 48000): Pair<KitPad, KitPad> {
         val x = if (match) energy(a, sampleRate) else 0.0
         val y = if (match) energy(b, sampleRate) else 0.0

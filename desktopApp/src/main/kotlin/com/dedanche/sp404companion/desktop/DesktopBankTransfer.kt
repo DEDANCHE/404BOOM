@@ -726,6 +726,8 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         val tempo = TempoLimits.clamp(suggestedBpm)
         val tempoHundredths = tempo * 100
         // Preflight above (or at batch start) has already verified each confirmed pad on the device.
+        val resumed = pads.indices.count { pads[it].pcm.isNotEmpty() && it in receipt.confirmed }
+        if (resumed > 0) onProgress(resumed, 16, "BANK $bankChar • RESUMED $resumed")
         if (pads.indices.all { pads[it].pcm.isEmpty() || it in receipt.confirmed } &&
             (padsOnly || (receipt.completedBpm == tempo &&
                 readFlashBankTempo(session, targetProj0, bankIdx) == tempoHundredths))

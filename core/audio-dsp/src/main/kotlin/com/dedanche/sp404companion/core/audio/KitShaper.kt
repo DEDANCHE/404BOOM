@@ -772,8 +772,10 @@ object KitShaper {
                 HybridVoicing.DRILL.id -> .75f
                 else -> 0f
             }
-            DrumVoice.SNARE, DrumVoice.CLAP -> -14.5f
-            DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.SHAKER, DrumVoice.CYMBAL -> -18.5f
+            DrumVoice.SNARE, DrumVoice.CLAP ->
+                if (pad.hybridPatch?.voicingId == HybridVoicing.BOOM.id && pad.padIndex == 10) -15.5f else -14.5f
+            DrumVoice.OPEN_HAT -> if (pad.hybridPatch?.voicingId == HybridVoicing.BOOM.id) -19f else -18.5f
+            DrumVoice.CLOSED_HAT, DrumVoice.SHAKER, DrumVoice.CYMBAL -> -18.5f
             else -> -15.5f
         }
     }

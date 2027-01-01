@@ -173,8 +173,14 @@ object SampleSlicer {
             val overBed = sens >= .65f && h >= 4 && localMean > localFloor &&
                 cur > localMean * 1.24f && cur > preceding * 1.22f &&
                 following > localMean * 1.06f && gap >= minSpacingHops
+            // Quiet second strike after a loud hit. Require a trough and a sustained
+            // neighbour so a single discontinuity cannot trigger this branch.
+            val ghost = sens >= .84f && lastAcceptedHop >= 0 && h >= 4 &&
+                gap in minSpacingHops..avgWindow && cur > 1.3f * localFloor &&
+                cur > 1.85f * maxOf(preceding, flux[h - 2]) &&
+                following >= .50f * cur && cur > .46f * localMean
             if (!openingHit && !supported && cur < .12f * maxFlux && !isolated) continue
-            if ((openingHit || flam || fastRoll || recovery || overBed || cur > localMean * thresholdMult) && gap >= minSpacingHops) {
+            if ((openingHit || flam || fastRoll || recovery || ghost || overBed || cur > localMean * thresholdMult) && gap >= minSpacingHops) {
                 // Lift isolated ghost notes after quiet gaps, keeping some absolute level weighting.
                 val contrast = (cur / maxOf(localFloor, localMean)).coerceAtMost(6f)
                 val bonus = if (isolated && sens > .75f && cur < .18f * maxFlux) 1f + (sens - .75f) else 1f
@@ -740,7 +746,7 @@ object SampleSlicer {
     private fun fadeFrames(frames: Int, framesPerMs: Int, attack: Boolean, edge: Float): Int {
         val amplitude = if (edge.isFinite()) (edge * 4f).coerceIn(0f, 1f) else 1f
         val ms = if (attack) .12f + .88f * amplitude * amplitude
-            else .5f + 7.5f * amplitude
+            else .35f + 7.65f * amplitude * amplitude
         return min((framesPerMs * ms).roundToInt(), frames / if (attack) 100 else 12).coerceAtLeast(1)
     }
 

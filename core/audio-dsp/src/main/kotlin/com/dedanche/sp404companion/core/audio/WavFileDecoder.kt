@@ -96,14 +96,29 @@ object WavFileDecoder {
     fun resampleFloat(input: FloatArray, channels: Int, sourceRate: Int, targetRate: Int, checkCancelled: () -> Unit = {}, maxOutputFrames: Int = 12_582_912): FloatArray {
         require(channels in 1..2 && input.size % channels == 0 && sourceRate > 0 && targetRate > 0)
         require(maxOutputFrames > 0)
+        checkCancelled()
         if (input.isEmpty()) return input
         val frames = input.size / channels
         if (sourceRate == targetRate) {
             val limit = minOf(frames, maxOutputFrames, 12_582_912 / channels)
-            return input.copyOf(limit * channels)
+            return FloatArray(limit * channels) { index ->
+                if ((index and 8191) == 0) checkCancelled()
+                val value = input[index]
+                if (value.isFinite()) value else 0f
+            }
         }
         val count = (frames.toLong() * targetRate / sourceRate).coerceIn(1L, minOf(maxOutputFrames.toLong(), 12_582_912L / channels)).toInt()
         val output = FloatArray(count * channels)
+        // Isolate invalid source samples before convolution to avoid spreading a NaN
+        // over a full FIR window. Clean input uses its original storage.
+        var source = input
+        for (index in input.indices) {
+            if ((index and 8191) == 0) checkCancelled()
+            if (!input[index].isFinite()) {
+                if (source === input) source = input.copyOf()
+                source[index] = 0f
+            }
+        }
         val step = sourceRate.toDouble() / targetRate
         val kernel = cachedKernel(step, maxRadius = 512, checkCancelled = checkCancelled)
         val radius = kernel.radius
@@ -126,12 +141,12 @@ object WavFileDecoder {
                 var sum = 0.0
                 if (interior) {
                     for (k in 0 until tapCount) {
-                        sum += input[firstIdx + k] * (table[row0 + k] * oneMinusAlpha + table[row1 + k] * alpha)
+                        sum += source[firstIdx + k] * (table[row0 + k] * oneMinusAlpha + table[row1 + k] * alpha)
                     }
                 } else {
                     for (k in 0 until tapCount) {
                         val idx = (firstIdx + k).coerceIn(0, frames - 1)
-                        sum += input[idx] * (table[row0 + k] * oneMinusAlpha + table[row1 + k] * alpha)
+                        sum += source[idx] * (table[row0 + k] * oneMinusAlpha + table[row1 + k] * alpha)
                     }
                 }
                 output[f] = sum.toFloat()
@@ -142,16 +157,16 @@ object WavFileDecoder {
                     var baseIdx = firstIdx * 2
                     for (k in 0 until tapCount) {
                         val w = table[row0 + k] * oneMinusAlpha + table[row1 + k] * alpha
-                        sumL += input[baseIdx] * w
-                        sumR += input[baseIdx + 1] * w
+                        sumL += source[baseIdx] * w
+                        sumR += source[baseIdx + 1] * w
                         baseIdx += 2
                     }
                 } else {
                     for (k in 0 until tapCount) {
                         val baseIdx = (firstIdx + k).coerceIn(0, frames - 1) * 2
                         val w = table[row0 + k] * oneMinusAlpha + table[row1 + k] * alpha
-                        sumL += input[baseIdx] * w
-                        sumR += input[baseIdx + 1] * w
+                        sumL += source[baseIdx] * w
+                        sumR += source[baseIdx + 1] * w
                     }
                 }
                 output[f * 2] = sumL.toFloat()

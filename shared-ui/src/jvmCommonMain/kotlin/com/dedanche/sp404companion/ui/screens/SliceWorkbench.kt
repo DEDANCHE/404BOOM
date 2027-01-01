@@ -141,9 +141,25 @@ internal fun SliceTools(s: SlicerSession, audio: DecodedAudio?, ready: Boolean, 
     }
     val features = measured ?: return
     val current = features.getOrNull(s.selected) ?: return
+    // Scan only the selected source region, independently of the 250 ms classifier.
+    var peakText by remember(audio, region, s.selected) { mutableStateOf("") }
+    val slice = s.selected
+    LaunchedEffect(audio, region, slice) {
+        delay(70)
+        peakText = withContext(Dispatchers.Default) {
+            var peak = 0f
+            val high = audio.pcmFloat?.takeIf { it.size == audio.pcmData.size }
+            for (j in region[slice] * audio.channels until region[slice + 1] * audio.channels) {
+                if ((j and 4095) == 0) ensureActive()
+                val value = high?.get(j)?.takeIf { it.isFinite() } ?: (audio.pcmData[j] / 32768f)
+                peak = maxOf(peak, abs(value))
+            }
+            if (peak == 0f) "−∞ dBFS" else "${(20.0 * log10(peak.toDouble())).roundToInt()} dBFS"
+        }
+    }
     val twin = features.indices.firstOrNull { it != s.selected && current.closeTo(features[it]) }
     val hint = twin?.let { "  ≈ PAD ${s.order.indexOf(it)+1}" }.orEmpty()
-    SliceLabel("EST. ${current.family}$hint", ink, 10, true)
+    SliceLabel("EST. ${current.family}$hint  $peakText", ink, 10, true)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         for (step in listOf(-1,1)) SliceKey(if (step < 0) "PREV" else "NEXT", ink, bg, ready,
             modifier = Modifier.weight(1f)) {

@@ -16,12 +16,37 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
 
+/** Inspect the stored PCM only. A hot endpoint can be deliberate for a loop. */
+@Composable
+internal fun ExportTailHint(state: GeneratorUiState, selected: Set<Int>?) {
+    val pads = state.activePads
+    val hot = remember(pads, state.exportStereo, selected) {
+        pads.mapIndexedNotNull { index, slot ->
+            if (selected != null && index !in selected) return@mapIndexedNotNull null
+            val pad = slot.kitPad
+            val stereo = if (state.exportStereo) pad.stereoPcm else null
+            val samples = stereo ?: pad.pcm
+            val channels = if (stereo != null) 2 else 1
+            if (samples.size < channels * 2) return@mapIndexedNotNull null
+            // -36 dBFS at the endpoint and sustained energy in the last millisecond.
+            val loud = (1..channels).any { kotlin.math.abs(samples[samples.size - it].toInt()) >= 520 }
+            if (!loud) return@mapIndexedNotNull null
+            val width = minOf(48 * channels, samples.size)
+            var energy = 0L
+            for (j in samples.size - width until samples.size) {
+                val x = samples[j].toLong()
+                energy += x * x
+            }
+            if (energy >= 260L * 260 * width) index + 1 else null
+        }
+    }
+    if (hot.isNotEmpty()) Text("CHECK PAD ENDS • " + hot.joinToString(" "),
+        style = MaterialTheme.typography.labelSmall, color = androidx.compose.ui.graphics.Color(0xFFFFB86B))
+}
+
 internal fun DirectRouting.isStale(state: GeneratorUiState, bank: Char?): Boolean {
-    val available = state.activePads.mapIndexedNotNull { i, slot ->
-        i.takeIf { slot.kitPad.pcm.isNotEmpty() && !slot.collectorMemoryDeferred && slot.collectorRecovery == null }
-    }.toSet()
     val binding = scannedBank
-    return !available.containsAll(destinations.keys) ||
+    return !matchesSources(state) ||
         project != state.targetProject ||
         (binding != null && bank != null && binding != bank)
 }
@@ -41,6 +66,16 @@ internal fun UsbPadSelection(storage: LocalKitStorage, state: GeneratorUiState, 
         Text(if (stale) "USB PADS • RESELECT" else "USB PADS  ${chosen.size}/${available.size}  •  ROUTE ${binding ?: ""}")
     }
     if (!open) return
+    // Also invalidate a draft while an asynchronous routing load is running.
+    val openedPads = remember { state.activePads.map { java.lang.ref.WeakReference(it.kitPad) } }
+    val openedProject = remember { state.targetProject }
+    val openedBank = remember { bank }
+    if (openedProject != state.targetProject || openedBank != bank || state.isExporting ||
+        openedPads.size != state.activePads.size ||
+        openedPads.indices.any { openedPads[it].get() !== state.activePads[it].kitPad }) {
+        LaunchedEffect(Unit) { open = false }
+        return
+    }
     val scanned = state.hardwareInspectBank
     val snapshot = state.hardwareInspectResults.takeIf { it.size == 16 && (bank == null || bank == scanned) }
     var draft by remember(selected, available, stale) {
@@ -59,13 +94,19 @@ internal fun UsbPadSelection(storage: LocalKitStorage, state: GeneratorUiState, 
     val conflict = draft.values.distinct().size != draft.size
     AlertDialog(
         onDismissRequest = { open = false },
-        title = { Text(if (log) "LAST USB KIT" else "USB  /  PAD ROUTING") },
+        title = { Text(if (log) "USB HISTORY" else "USB  /  PAD ROUTING") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (state.usbJournal.isNotEmpty()) {
-                    TextButton(onClick = { log = !log }) { Text(if (log) "BACK TO PADS" else "LAST TRANSFER") }
-                }
+                TextButton(onClick = { log = !log }) { Text(if (log) "BACK TO PADS" else "USB HISTORY") }
                 if (log) {
+                    val history by produceState<List<String>?>(null, storage) {
+                        value = try { withContext(Dispatchers.IO) { storage.usbKitHistory().asReversed() } }
+                        catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { listOf("HISTORY UNAVAILABLE") }
+                    }
+                    Text("DIRECT KITS  /  LAST 20")
+                    history?.ifEmpty { listOf("NO SAVED TRANSFERS") }?.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    if (state.usbJournal.isNotEmpty()) Text("LATEST SESSION")
                     state.usbJournal.forEach { Text(it) }
                 } else {
                     if (stale) Text("Destination or source changed • review the new 1:1 mapping")
@@ -173,7 +214,8 @@ internal fun UsbPadSelection(storage: LocalKitStorage, state: GeneratorUiState, 
             }
         },
         confirmButton = { TextButton(enabled = !busy && !log && !conflict && draft.isNotEmpty(), onClick = {
-            change(DirectRouting(draft.toMap(), linked, state.targetProject))
+            change(DirectRouting(draft.toMap(), linked, state.targetProject,
+                draft.keys.associateWith { java.lang.ref.WeakReference(state.activePads[it].kitPad) }))
             open = false
         }) { Text("APPLY  ${draft.size}") } },
         dismissButton = { TextButton(onClick = { open = false }) { Text("CANCEL") } }

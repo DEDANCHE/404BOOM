@@ -210,7 +210,8 @@ object ExportDspMastering {
         seed: Int = DEFAULT_DITHER_24_SEED
     ) {
         require(channels in 1..2 && pcm.size % channels == 0)
-        var rng = (seed.toLong() and 0xFFFFFFFFL).let { if (it == 0L) 0x517CC1B7L else it }
+        val initial = (seed.toLong() and 0xFFFFFFFFL).let { if (it == 0L) 0x517CC1B7L else it }
+        val streams = longArrayOf(initial, (initial xor 0xA511E9B3L).let { if (it == 0L) 1L else it })
         val silentRun = IntArray(channels) { 64 }
         for (i in pcm.indices) {
             RenderCancellation.checkpoint(i)
@@ -220,9 +221,10 @@ object ExportDspMastering {
             val v24 = if (s == 0.0 || silentRun[c] == 64) {
                 0
             } else {
-                rng = nextRng32(rng)
+                var rng = nextRng32(streams[c])
                 val u1 = (rng ushr 8).toDouble() / 16777216.0
                 rng = nextRng32(rng)
+                streams[c] = rng
                 val u2 = (rng ushr 8).toDouble() / 16777216.0
                 kotlin.math.round(s * 8388608.0 + (u1 - u2)).toInt().coerceIn(-8388608, 8388607)
             }
@@ -249,6 +251,25 @@ object ExportDspMastering {
         val first = frame - PEAK_RADIUS + 1
         val startTap = max(0, -first)
         val endTap = min(2 * PEAK_RADIUS, frames - first)
+        if (channels == 2) {
+            if (frame in 0 until frames) {
+                maximum = max(abs(pcm[frame * 2].toDouble()), abs(pcm[frame * 2 + 1].toDouble()))
+            }
+            // Reuse the FIR coefficients for both channels in the same pass.
+            for (kernel in peakKernels) {
+                var left = 0.0
+                var right = 0.0
+                var index = (first + startTap) * 2
+                for (tap in startTap until endTap) {
+                    val weight = kernel[tap]
+                    left += pcm[index] * weight
+                    right += pcm[index + 1] * weight
+                    index += 2
+                }
+                maximum = maxOf(maximum, abs(left), abs(right))
+            }
+            return maximum
+        }
         for (channel in 0 until channels) {
             if (frame in 0 until frames) maximum = max(maximum, abs(pcm[frame * channels + channel].toDouble()))
             for (kernel in peakKernels) {

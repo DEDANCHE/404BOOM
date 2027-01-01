@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Added a [supplementary acoustic survey](docs/supplementary-bank.csv) to guide percussion decay, mallet response and machine-specific variation in styled VA snares. OLD factory kits are unchanged.
+
+- HYB uses snare decay quartiles from eight reference groups and selects the least similar candidate for repeated hits. Adjusted FM tom modes, VA velocity sweeps, ADD partial damping and styled CHP noise variants.
+- Added per-slice source peak readings, grouped marker nudges, pad duration and edited-pad indicators.
+- Added bounded local history for direct USB kits. Stereo true-peak measurement now shares a coefficient pass, and the existing 24-bit writer isolates channel dither streams. Slicer exports remain 16-bit.
+
+- Refined BoomBap drum envelopes and related strokes, expressive VA drive, FM metal decay, ADD partial losses and acoustic contact variation. See the [attack survey](docs/attack-decay-survey.csv).
+- Added non-destructive history audition with MATCH and RAW levels, denser desktop waveforms and a stored-pad endpoint warning.
+- Direct USB selections expire when the source pad changes. Transfer estimates exclude previously verified pads.
+- Adjusted Slicer ghost note detection, loop matching and edge fades. Limited parallel rendering under memory pressure and shared stereo PCM interpolation work.
+
 - Android and Windows show both USB pad grids, store three local routing presets and estimate remaining time from confirmed transfers.
 - Added mutation pitch protection, articulation changes on compatible voices, individual control copying and A/B audition.
 - Slicer highlights detected attacks and offers reversible loop-end alignment. High sensitivity also considers brightness changes.

@@ -594,7 +594,16 @@ object VaRhythmKits {
         val tuning = reference?.pitchScale(center, pitchScale) ?: pitchScale
         val pitch = if (center.voice == CLOSED_HAT || center.voice == OPEN_HAT) center.pitchHz
             else center.pitchHz * tuning * pitchTolerance
-        val decayRatio = (reference?.decayScale(center, decayScale, flavor) ?: decayScale) * random.between(.94, 1.06)
+        // T95 snare IQRs are 37.66–50.54 ms (808) and 58.50–111.55 ms (909).
+        // Keep one draw per patch and leave fixed machine presets alone.
+        val jitter = when {
+            reference == null || center.voice != DrumVoice.SNARE -> .06
+            center.rhythmModel == VaRhythmModel.TR808 -> .045
+            center.rhythmModel == VaRhythmModel.TR909 -> .078
+            else -> .06
+        }
+        val decayRatio = (reference?.decayScale(center, decayScale, flavor) ?: decayScale) *
+            random.between(1.0 - jitter, 1.0 + jitter)
         val toneRatio = toneScale * (reference?.toneScale(center) ?: 1f)
         val punch = if (center.voice == KICK) reference?.kickPunch() ?: 0f else 0f
         val patch = center.copy(

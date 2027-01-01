@@ -57,13 +57,22 @@ private fun abPreviewVelocity(previous: KitPad, next: KitPad): Int {
 }
 
 /** Audition either side without committing or moving the undo cursor. */
-internal fun RandomPadGeneratorViewModel.listenToComparison(key: PadUndoKey, original: Boolean) {
+internal suspend fun RandomPadGeneratorViewModel.listenToComparison(
+    key: PadUndoKey, original: Boolean, match: Boolean, reference: KitPad?
+) {
     val state = _state.value
     if (state.activeUndoKey != key || state.isExporting) return
     val (a, b) = comparePair(state) ?: return
-    val target = if (original) a else b
+    val left = reference ?: a
+    val target = if (original) left else b
     if (target.pcm.isEmpty()) return
-    previewPlayer.playPad(target, velocity = abPreviewVelocity(if (original) b else a, target))
+    val prepared = withContext(Dispatchers.Default) {
+        MatchedAudition.side(left, b, original, match)
+    }
+    val live = _state.value
+    if (live.activeUndoKey != key || live.isExporting) return
+    val current = comparePair(live) ?: return
+    if (current.first === a && current.second === b) previewPlayer.playPad(prepared, velocity = 127)
 }
 
 fun RandomPadGeneratorViewModel.toggleSelectedPadAB() {

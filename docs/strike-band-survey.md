@@ -177,3 +177,27 @@ adjustment. The data describe sources, not rendered output.
 The survey used first-channel audio from WAV, AIFF and FLAC files of 0.1–2 seconds at 22.05 kHz or higher. It excluded common loop and fill names, deduplicated by hash, aligned at 3% of peak and required a usable second window. Groups contain 4–100 observations. Columns report median energy shares above 4 kHz in consecutive 40 ms Hann windows and the median first 10 ms energy share.
 
 UKG snares (37) fell from 5.01% to 3.55% above 4 kHz. Jungle snares (84) rose from 17.77% to 29.73%. These trends guide modest HYB snare attack and wire duration adjustments. Eight Industrial kicks alone do not justify a genre-wide change. These measurements do not establish perceptual similarity.
+
+## Attack and decay survey
+
+The [median measurements](attack-decay-survey.csv) come from local G:/SAMPLES one-shots. The first pass measured 1,406 entries. The CH abbreviation returned an implausible 362 ms median T95 and little high-frequency energy. The excluded row is retained for transparency. A separate pass required an explicit closed hat or hi-hat label and no more than 10 ms of leading silence. Its 90 entries replace the ambiguous group. The resulting 16 groups contain 1,406 observations, not necessarily distinct across passes.
+
+Files were selected in sorted path order, with up to 90 observations per group, using file and folder names. The survey accepted WAV, AIF, AIFF and FLAC at 22.05 kHz or above, 90 ms to 2.5 s long. It skipped names containing loop, BPM, fill, roll or break and deduplicated decoded first-channel data within each pass. The first sample above 3% of peak sets the time origin. Energy columns give cumulative squared amplitude as a percentage of total energy. T95 and T99 give the times to 95% and 99%. The spectral column measures the share above 4 kHz in a 30 ms Hann window.
+
+Boom snares reached 77.34% energy at 30 ms and T95 at 63.41 ms. Boom kicks reached T95 at 74.50 ms. Bongo and conga medians were 36.90 and 86.82 ms. Explicit closed hats reached T95 at 45.38 ms and open hats at 206.25 ms. These observations informed relative damping and contact adjustments. They do not measure rendered output or specify oscillator time constants. Directory order, names and pack concentration can bias each group. No source recordings are included.
+
+## Multiband distributions
+
+[First survey](band-distributions.csv) reports independent quartiles for 2,431 observations across 30 labelled groups. The count repeats on each percentile row. Groups contain 6–90 items. The same file selection limits as the attack survey apply, with a 15 ms leading silence limit and explicit hat labels. A path match supplies each genre tag, with Brazil and Trap used as proxies for Baile and Hoodtrap. Only the eight snare groups with explicit profiles in HybridFamily alter the new wire response. Six Industrial kicks cannot establish a snare model.
+
+T95 covers the full aligned file. Crest factor uses up to 120 ms. Complete 20 ms Hann windows use 4,096 FFT points. Low, mid and high are below 250 Hz, 250 Hz to below 4 kHz and 4 kHz upwards. Late percentages are the fraction of each band's energy after 40 ms within the measured windows. Independent medians need not sum to 100. The two 45–300 Hz maxima use the first and third windows. They are spectral peaks, not pitch estimates. Flatness averages the geometric-to-arithmetic power ratio of the first two windows. It is an indicator of spectral spread and cannot separate noise from tonal sources.
+
+The HYB snare maps the shared shell and damping factors to a point between the lower and upper T95 quartiles. It bounds the change in wire decay to −5.5% through +4.5% and contact to ±4%, with reduced influence on driven styles. No new random draws or runtime sample dependency are introduced.
+
+## Supplementary bank
+
+[Separate survey](supplementary-bank.csv) covers 3,349 observations in 54 groups. Rows labelled desktop come from the supplied BOOMBAP collection. The other rows come from the external SAMPLES drive, excluding temporary and quarantine folders. This pass recognizes additional instrument labels and drum abbreviations. The same signal windows and percentile definitions apply. Deduplication is local to each pass. Do not add survey totals to estimate unique recordings.
+
+The TR-808 snare interquartile range is 37.66–50.54 ms, compared with 58.50–111.55 ms for the TR-909. Styled VA snare decay jitter now spans ±4.5% and ±7.8% respectively. The additional BoomBap snare lower quartile contributes only to shorter contacts. The mallet response uses a small velocity and hardness adjustment for balafon, xylophone and vibraphone.
+
+For twelve percussion families, a wider T95 interquartile range reduces the influence of the supplementary median. The shift is bounded before blending. Tamborim and doumbek were excluded because of unusually long or scattered durations. Industry labels were kept separate from Industrial, and the eight explicitly labelled Industrial kicks were insufficient to define a kit. Folder names and abbreviations can be ambiguous. No listening validation or device measurements are implied.

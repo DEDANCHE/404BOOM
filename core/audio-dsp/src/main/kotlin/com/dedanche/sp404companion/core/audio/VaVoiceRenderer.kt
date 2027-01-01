@@ -150,7 +150,10 @@ object VaVoiceRenderer {
             (1.0 - patch.velocityTone.bounded(0f, 0f, 1f) * (1.0 - dynamic) * 0.85) *
             (1.0 + 0.10 * accentAmt)
         val toneNorm = ((cutoff - 3000.0) / 14000.0).coerceIn(0.0, 1.0)
-        val drive = patch.drive.bounded(0f, 0f, 1f).toDouble()
+        val rawDrive = patch.drive.bounded(0f, 0f, 1f).toDouble()
+        val drive = if (is808 || is909 || isSdsV || rawDrive >= .75 ||
+            !SynthesisRenderProfile.current.expressive) rawDrive
+        else rawDrive * (1.0 - .085 * (1.0 - dynamic))
         val attackSeconds = patch.attackMs.bounded(0.8f, 0.1f, 30f) / 1000.0 *
             (1.0 + patch.velocityAttack.bounded(0f, 0f, 1f) * (1.0 - dynamic) * 8.0)
         val pitchDecay = patch.pitchDecayMs.bounded(25f, 1f, 300f) / 1000.0
@@ -217,7 +220,15 @@ object VaVoiceRenderer {
 
         val resQ = patch.resonance.bounded(0.707f, 0.5f, 8.0f).toDouble()
         val filterEnvSemi = patch.filterEnvSemi.bounded(0f, -36f, 48f).toDouble()
-        val effFilterSemi = if (isSdsV) filterEnvSemi * (0.62 + 0.38 * dynamic) else filterEnvSemi
+        val effFilterSemi = when {
+            isSdsV -> filterEnvSemi * (0.62 + 0.38 * dynamic)
+            is808 || is909 || rawDrive >= .75 || !SynthesisRenderProfile.current.expressive -> filterEnvSemi
+            else -> {
+                // Soften the swept resonance on quiet hits, leaving the static cutoff intact.
+                val coupling = (resQ / 8.0 + drive * .5).coerceIn(0.0, 1.0)
+                filterEnvSemi * (1.0 - .14 * coupling * (1.0 - dynamic))
+            }
+        }
         val filterDecaySec = patch.filterDecayMs.bounded(45f, 4f, 600f) / 1000.0
         val filterControlStep = exp(-controlDt / filterDecaySec)
         var filterEnv = 1.0

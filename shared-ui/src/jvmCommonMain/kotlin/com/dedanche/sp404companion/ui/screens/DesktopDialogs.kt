@@ -146,6 +146,9 @@ internal fun DesktopKitExport(
                     }
                 }
             }
+            ExportTailHint(exportState, directSlots?.destinations?.keys?.takeIf {
+                direct && state.exportTarget == UsbExportTarget.DIRECT_BANK
+            })
             Text("DESTINATION", color = tr.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("ZIP archive", "WAV folder").forEachIndexed { index, label ->
@@ -213,7 +216,7 @@ internal fun DesktopKitExport(
                 else "Export bank $bank  ·  " + if (state.exportAsZip) "ZIP" else "WAV folder",
                 Modifier.weight(2f), enabled = ready && pads > 0 &&
                     (!direct || state.exportTarget != UsbExportTarget.DIRECT_BANK ||
-                        directSlots?.isStale(state, bank) != true), primary = true) {
+                        directSlots?.isStale(exportState, bank) != true), primary = true) {
                 if (exportTab != 20) viewModel.recordLastExportBank(bank)
                 onDismiss()
                 viewModel.requestKitExport(bank, exportUsb = direct, exportFile = !direct, directSlots = directSlots) {

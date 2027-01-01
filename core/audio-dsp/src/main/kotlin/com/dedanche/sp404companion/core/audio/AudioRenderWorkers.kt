@@ -70,7 +70,9 @@ object AudioRenderWorkers {
 
     private fun <T, R> mapAdmitted(items: List<T>, maxParallelism: Int, transform: (Int, T) -> R): List<R> {
         val cores = Runtime.getRuntime().availableProcessors()
-        if (items.size < 4 || cores < 4 || maxParallelism == 1) {
+        val runtime = Runtime.getRuntime()
+        val remainingMiB = (runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory()) / (1024L * 1024L)
+        if (items.size < 4 || cores < 4 || maxParallelism == 1 || remainingMiB < 48) {
             inWorker.set(true)
             return try { items.mapIndexed { i, item ->
                 if (Thread.currentThread().isInterrupted) throw CancellationException("Render interrupted")
@@ -80,9 +82,7 @@ object AudioRenderWorkers {
         val rate = OfflineRenderRate.current
         val profile = SynthesisRenderProfile.current
         val preview = OfflineRenderRate.isInteractivePreview
-        val runtime = Runtime.getRuntime()
         val heapMiB = runtime.maxMemory() / (1024L * 1024L)
-        val remainingMiB = (runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory()) / (1024L * 1024L)
         val memoryLimit = when {
             remainingMiB < 96 || heapMiB <= 256 -> 2
             remainingMiB < 192 || heapMiB <= 512 -> 3

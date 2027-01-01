@@ -365,7 +365,15 @@ object AdditiveVoiceRenderer {
                 }
                 else -> (decaySec / (1.0 + specIdx * upperDecaySlope * highDecayExp)).coerceAtLeast(0.0025)
             }
-            val loss = if (specIdx == 0) 1.0 else 1.0 + upperLoss * minOf(1.0, specIdx / 5.0)
+            // Stagger upper modes without shifting the fundamental or changing the RNG stream.
+            val contactLoss = when {
+                specIdx < 3 -> .80
+                abs(nominalHz) >= 4000.0 && patch.voice == DrumVoice.TOM -> 1.65
+                abs(nominalHz) >= 4000.0 && patch.voice == DrumVoice.OPEN_HAT -> .72
+                specIdx % 2 == 0 -> .92
+                else -> 1.18
+            }
+            val loss = if (specIdx == 0) 1.0 else 1.0 + upperLoss * contactLoss * minOf(1.0, specIdx / 5.0)
             partialDecayStep[activeCount] = exp(-loss / (renderRate * pTau))
             if (effBloomSec > 0.0 && specIdx >= 1) {
                 val bloomTau = (effBloomSec * (0.18 + 0.82 * (specIdx.toDouble() / maxOf(1, partialCount - 1)))).coerceAtLeast(0.0015)

@@ -583,7 +583,13 @@ object FmVoiceRenderer {
         val snareImpactControlStep = exp(-controlDt / 0.0055)
         var snareShellPhase = 0.0
         var snareShellEnv = if (isSnare || isTom) 1.0 else 0.0
-        val snareShellStep = exp(-dt / (decaySec * (if (isTom) 0.42 else 0.48)).coerceIn(0.032, 0.14))
+        // The measured tom tail retains more low-band than mid-band energy.
+        val shellRatio = when {
+            isTom && refined -> .34 + .07 * dynamic
+            isTom -> .42
+            else -> .48
+        }
+        val snareShellStep = exp(-dt / (decaySec * shellRatio).coerceIn(0.032, 0.14))
 
         // LP-delay-compensated dual-tap fractional-delay Volca waveguide resonator comb (RIMSHOT / COWBELL) + 2-tap metallic ER
         val resCombLpCutoff = if (isRim) 6200.0 else 3400.0
@@ -1109,7 +1115,12 @@ object FmVoiceRenderer {
                 val pm = fbPrev1[0] * modBloom * (effMod2Idx * guards2[0] * mod2Env * 0.18 + effFeedback * feedbackGuards[0] * fbEnv * 0.30).coerceAtMost(1.8)
                 val s0 = SynthAudioCommon.fastSinRad(c0 + pm)
                 val s1 = SynthAudioCommon.fastSinRad(c1 - pm * 0.80)
-                val upperMetal = if (refined && isCymbal) .14 + .86 * (cymbalHighEnv / voiceDecay.coerceAtLeast(1e-8)).coerceAtMost(1.0) else 1.0
+                val upperMetal = when {
+                    !refined -> 1.0
+                    isCymbal -> .10 + .90 * (cymbalHighEnv / voiceDecay.coerceAtLeast(1e-8)).coerceIn(0.0, 1.0)
+                    patch.voice == DrumVoice.CLOSED_HAT -> .74 + .26 * voiceDecay.coerceIn(0.0, 1.0)
+                    else -> 1.0
+                }
                 val clusterLow = s0 * 0.85 + s1 * 0.90 +
                         SynthAudioCommon.fastSinRad(c2 + s0 * 1.05 + pm * 0.50) +
                         SynthAudioCommon.fastSinRad(c3 - s1 * 0.92 + diffJitter)

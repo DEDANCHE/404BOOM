@@ -28,7 +28,8 @@ private class AcousticStrike(source: AcousticSource, seed: Int, slot: Int) {
     }
     // Wood and grain crest factors exceed 15 dB. Avoid amplifying their outliers.
     val grain = (if (wood || grainOnly) .72f else .84f) * v.texture + .16f * color.coerceIn(-1f, 1f)
-    private val ms = source.targetDecayMs
+    // A wide interquartile range reduces the influence of a mixed instrument bank.
+    private val ms = source.supplementaryDecay()
     private val pull = .26f * source.confidence
 
     fun decay(current: Float, spread: Float = .15f): Float {
@@ -38,8 +39,31 @@ private class AcousticStrike(source: AcousticSource, seed: Int, slot: Int) {
     }
 }
 
+private fun AcousticSource.supplementaryDecay(): Float {
+    fun blend(q1: Float, median: Float, q3: Float): Float {
+        val confidenceWeight = .26f / (1f + (q3 - q1) / median)
+        val change = (median / t95Ms - 1f).coerceIn(-.32f, .32f)
+        return targetDecayMs * (1f + confidenceWeight * change)
+    }
+    return when (this) {
+        AcousticSource.AGOGO_BELL, AcousticSource.AGOGO_BELLS -> blend(53.34f, 90.62f, 155.02f)
+        AcousticSource.BALAFON -> blend(66.65f, 120.3f, 186.23f)
+        AcousticSource.CAJON -> blend(44.46f, 61.39f, 85.17f)
+        AcousticSource.CLAVES -> blend(12.63f, 18.06f, 29.48f)
+        AcousticSource.DARBUKA -> blend(28.64f, 50.4f, 126.17f)
+        AcousticSource.DJEMBE -> blend(60.18f, 91.9f, 130.53f)
+        AcousticSource.GAMELAN -> blend(238.73f, 317.8f, 1050.51f)
+        AcousticSource.REPINIQUE -> blend(48.03f, 60.51f, 91.83f)
+        AcousticSource.SURDO -> blend(46.05f, 81.2f, 251.29f)
+        AcousticSource.TAIKOS -> blend(24.96f, 184.44f, 342.04f)
+        AcousticSource.TALKING_DRUM -> blend(85.12f, 114.05f, 161.69f)
+        AcousticSource.TIMBAL, AcousticSource.TIMBALES -> blend(65.23f, 127.17f, 209.97f)
+        else -> targetDecayMs
+    }
+}
+
 private fun AcousticSource.duration(center: Float): Float {
-    val tau = targetDecayMs.coerceIn(center * .46f, center * 1.75f)
+    val tau = supplementaryDecay().coerceIn(center * .46f, center * 1.75f)
     return center + (tau - center) * confidence
 }
 
@@ -52,7 +76,7 @@ internal fun MembraneDrumPatch.acousticStrike(
     return copy(
         strikeRadius = strikeRadius + v.grain * (if (bass) .045f else .09f) -
             (if (roll || bass) 0f else .025f * v.hit),
-        malletHardness = malletHardness + .145f * v.hit,
+        malletHardness = malletHardness + (if (roll || bass) .145f else .158f) * v.hit,
         tensionBloom = tensionBloom * (1f + .16f * v.hit - .045f * v.grain),
         bloomMs = bloomMs * (1f - .14f * v.hit + (if (roll) 0f else .045f * v.body)),
         shellResonance = shellResonance + .085f * v.body,
@@ -82,7 +106,13 @@ internal fun HandPercPatch.acousticStrike(slot: Int, source: AcousticSource): Ha
         else -> 1f
     }
     return copy(
-        decayMs = v.decay(decayMs, if (shaker) .26f else if (body == HandPercBody.CLAVE_WOOD) .12f else .17f) * damping,
+        decayMs = v.decay(decayMs, if (shaker) .26f else if (body == HandPercBody.CLAVE_WOOD) .12f else .17f) * damping *
+            // Median T95 is 37 ms for bongos and 87 ms for congas.
+            when {
+                body == HandPercBody.BONGO -> .945f
+                body == HandPercBody.CONGA && articulation == HandPercArticulation.OPEN -> 1.025f
+                else -> 1f
+            },
         slapSnap = slapSnap + .13f * v.hit - (if (shaker) 0f else .035f * v.body) +
             (if (body == HandPercBody.BONGO && articulation == HandPercArticulation.OPEN) .035f else 0f),
         cavityMix = cavityMix + cavityOffset + .085f * v.body - (if (shaker) 0f else .035f * v.hit),
@@ -99,7 +129,7 @@ internal fun AfricanPercPatch.acousticStrike(slot: Int, source: AcousticSource):
     return copy(
         // Strokes of one djembe share the cavity frequency. Vary excitation instead.
         cavityMix = cavityMix + .08f * v.body - (if (shaker) 0f else .03f * v.hit),
-        decayMs = v.decay(decayMs, if (shaker) .26f else .17f),
+        decayMs = v.decay(decayMs, if (shaker) .26f else .17f) * (if (shaker) 1f + .035f * v.grain else 1f),
         pitchBendMs = pitchBendMs * (1f - .16f * v.hit + .05f * v.body),
         buzzAmount = buzzAmount * (1f + .22f * v.grain + if (shaker) .06f * v.hit else .045f * v.hit),
         rattleDensity = if (shaker) rattleDensity + .16f * v.grain + .055f * v.hit else rattleDensity,
@@ -111,7 +141,7 @@ internal fun AfricanPercPatch.acousticStrike(slot: Int, source: AcousticSource):
 internal fun AsianPercPatch.acousticStrike(slot: Int, source: AcousticSource): AsianPercPatch {
     val v = AcousticStrike(source, seed, slot)
     return copy(
-        decayMs = v.decay(decayMs, if (supportsOmbak) .12f else .165f),
+        decayMs = v.decay(decayMs, if (supportsOmbak) .12f else .165f) * (if (supportsOmbak) 1f else 1f + .032f * v.body),
         // Keep the glide interval and direction, including the two opera gongs.
         pitchGlideMs = pitchGlideMs * (1f - .16f * v.hit + .05f * v.body),
         ombakBeatHz = if (supportsOmbak) ombakBeatHz * (1f + .075f * v.grain + .035f * v.body - .025f * v.hit) else ombakBeatHz,

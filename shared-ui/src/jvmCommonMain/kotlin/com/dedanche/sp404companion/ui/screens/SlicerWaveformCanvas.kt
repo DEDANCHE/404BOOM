@@ -163,11 +163,13 @@ internal fun SliceWave(s: SlicerSession, audio: DecodedAudio?, fg: Color, bg: Co
                 val points = minOf(canvasWidthPx, span.coerceAtLeast(1))
                 val precision = audio.pcmFloat?.takeIf { it.size == audio.pcmData.size }
                 val framesA = IntArray(points + 1) { i ->
-                    (start + (i.toLong() * span / points).toInt()).coerceIn(0, safeFrames)
+                    val offset = if (points == span) i else (i.toLong() * span / points).toInt()
+                    (start + offset).coerceIn(0, safeFrames)
                 }
                 Array(channels) { ch ->
                     val lows = FloatArray(points)
-                    val highs = FloatArray(points)
+                    // At sample zoom the two extrema coincide.
+                    val highs = if (points == span) lows else FloatArray(points)
                     for (i in 0 until points) {
                         val a = framesA[i]
                         val b = framesA[i + 1]
