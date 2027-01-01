@@ -2,6 +2,7 @@ package com.dedanche.sp404companion.core.trxs
 
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -66,6 +67,46 @@ class FormatT8kT6kTest {
         assertThrows(IllegalStateException::class.java) {
             FormatT8kT6k.parseKitFromBody(body, MachineType.TR_8S)
         }
+    }
+
+    @Test
+    fun readKitBytesRejectsAggregateWaveAudioAboveHardwareLimit() {
+        val sampleCount = KitData.MAX_KIT_BYTES / KitData.MAX_SAMPLE_BYTES + 1
+        val toneBody = ByteArray(sampleCount * 36)
+        val pcmtBody = ByteArray(sampleCount * 64)
+        val waveBody = ByteArrayOutputStream()
+        val paddedSample = ByteArray(KitData.MAX_SAMPLE_BYTES)
+        val sampleCrc = FormatT8kT6k.calculateCrc32(paddedSample).toInt()
+        repeat(sampleCount) { index ->
+            val pcmt = ByteBuffer.wrap(pcmtBody, index * 64, 64).order(ByteOrder.LITTLE_ENDIAN)
+            pcmt.putInt(0x10, KitData.MAX_SAMPLE_BYTES / 2 - 1)
+            pcmt.putInt(0x18, 44100)
+            pcmtBody[index * 64 + 0x1C] = 1
+
+            val smplHeader = ByteArray(16)
+            System.arraycopy("SMPL".toByteArray(Charsets.US_ASCII), 0, smplHeader, 0, 4)
+            val smpl = ByteBuffer.wrap(smplHeader).order(ByteOrder.LITTLE_ENDIAN)
+            smpl.putInt(0x04, paddedSample.size)
+            smpl.putInt(0x08, sampleCrc)
+            smpl.putInt(0x0C, FormatT8kT6k.calculateCrc32(smplHeader, 0, 12).toInt())
+            waveBody.write(smplHeader)
+            waveBody.write(paddedSample)
+        }
+
+        val kit = KitData(machine = MachineType.TR_8S)
+        val romToneIds = kit.slots.map { it.romToneId ?: 0 }
+        val bytes = buildTestKitFile(
+            kitBody = FormatT8kT6k.buildKitBody(kit, romToneIds),
+            toneBody = toneBody,
+            pcmtBody = pcmtBody,
+            waveBody = waveBody.toByteArray(),
+            sampleCount = sampleCount
+        )
+
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            FormatT8kT6k.readKitBytes(bytes)
+        }
+        assertTrue(error.message.orEmpty().contains("SMPL audio total exceeds 12 MB kit limit"))
     }
 
     @Test
@@ -460,5 +501,62 @@ class FormatT8kT6kTest {
         assertEquals(0x12345, RolandUsbMidi.dec7(encoded))
         val stepped = RolandUsbMidi.addrOffset(intArrayOf(0x00, 0x00, 0x00, 0x00), intArrayOf(0x00, 0x01, 0x00), 3)
         assertEquals(3 * (1 shl 7), RolandUsbMidi.dec7(stepped))
+    }
+
+    private fun buildTestKitFile(
+        kitBody: ByteArray,
+        toneBody: ByteArray,
+        pcmtBody: ByteArray,
+        waveBody: ByteArray,
+        sampleCount: Int
+    ): ByteArray {
+        val nameBody = FormatT8kT6k.formatAsciiName("AGGREGATE TEST", 16)
+        val chunks = listOf(
+            buildTestChunk("NAME", 1, 16, nameBody),
+            buildTestChunk("KIT ", 1, kitBody.size, kitBody),
+            buildTestChunk("TONE", sampleCount, 36, toneBody),
+            buildTestChunk("PCMT", sampleCount, 64, pcmtBody),
+            buildTestChunk("WAVE", sampleCount, 0, waveBody, computeBodyCrc = false)
+        )
+        val chunkHeaders = ByteArray(chunks.size * FormatT8kT6k.CHUNK_HEADER_SIZE)
+        chunks.forEachIndexed { index, (header, _) ->
+            System.arraycopy(header, 0, chunkHeaders, index * FormatT8kT6k.CHUNK_HEADER_SIZE, header.size)
+        }
+
+        val fileHeader = ByteArray(FormatT8kT6k.HEADER_SIZE)
+        System.arraycopy("T8K ".toByteArray(Charsets.US_ASCII), 0, fileHeader, 0, 4)
+        val header = ByteBuffer.wrap(fileHeader).order(ByteOrder.LITTLE_ENDIAN)
+        header.putInt(0x08, chunks.size)
+        for (index in 0x10 until 0x20) fileHeader[index] = 0x20
+        System.arraycopy(KitData.DEFAULT_DEVID, 0, fileHeader, 0x20, KitData.DEFAULT_DEVID.size)
+        header.putInt(0x38, FormatT8kT6k.calculateCrc32(chunkHeaders).toInt())
+        header.putInt(0x3C, FormatT8kT6k.calculateCrc32(fileHeader, 0, 0x3C).toInt())
+
+        return ByteArrayOutputStream().use { output ->
+            output.write(fileHeader)
+            chunks.forEach { (chunkHeader, body) ->
+                output.write(chunkHeader)
+                output.write(body)
+            }
+            output.toByteArray()
+        }
+    }
+
+    private fun buildTestChunk(
+        tag: String,
+        count: Int,
+        itemSize: Int,
+        body: ByteArray,
+        computeBodyCrc: Boolean = true
+    ): Pair<ByteArray, ByteArray> {
+        val chunkHeader = ByteArray(FormatT8kT6k.CHUNK_HEADER_SIZE)
+        System.arraycopy(tag.toByteArray(Charsets.US_ASCII), 0, chunkHeader, 0, 4)
+        val header = ByteBuffer.wrap(chunkHeader).order(ByteOrder.LITTLE_ENDIAN)
+        header.putInt(0x08, body.size)
+        header.putInt(0x10, count)
+        header.putInt(0x14, itemSize)
+        header.putInt(0x18, if (computeBodyCrc) FormatT8kT6k.calculateCrc32(body).toInt() else 0)
+        header.putInt(0x1C, FormatT8kT6k.calculateCrc32(chunkHeader, 0, 28).toInt())
+        return chunkHeader to body
     }
 }

@@ -481,10 +481,21 @@ object FormatT8kT6k {
             val category: Int
         )
 
-        val parsedSamples = mutableListOf<ParsedSample>()
+        val kitBb = ByteBuffer.wrap(kitBody).order(ByteOrder.LITTLE_ENDIAN)
+        val referencedSampleIndices = buildSet {
+            for (i in 0 until padCount) {
+                val toneId = kitBb.getShort(INST_OFFSET + i * INST_STRIDE).toInt() and 0xFFFF
+                val userIndex = toneId - KitData.USER_TONE_BASE
+                if (userIndex in 0 until ntone) add(userIndex)
+            }
+        }
+
+        val parsedSamples = mutableMapOf<Int, ParsedSample>()
         val pcmtBb = ByteBuffer.wrap(pcmtBody).order(ByteOrder.LITTLE_ENDIAN)
         val waveBb = ByteBuffer.wrap(waveBody).order(ByteOrder.LITTLE_ENDIAN)
         var q = 0
+        var declaredPcmBytes = 0L
+        var decodedPcmBytes = 0L
 
         for (i in 0 until ntone) {
             val tOfs = i * 36
@@ -509,28 +520,44 @@ object FormatT8kT6k {
             require(smplSize in (2 * sCh)..KitData.MAX_SAMPLE_BYTES && q.toLong() + 16L + smplSize.toLong() <= waveBody.size.toLong()) {
                 "SMPL #${i + 1} audio truncated or exceeds ${KitData.MAX_SAMPLE_BYTES / (1024 * 1024)} MB limit."
             }
+            require(smplSize.toLong() <= KitData.MAX_KIT_BYTES.toLong() - declaredPcmBytes) {
+                "SMPL audio total exceeds ${KitData.MAX_KIT_BYTES / (1024 * 1024)} MB kit limit."
+            }
+            declaredPcmBytes += smplSize.toLong()
             require(calculateCrc32(waveBody, q + 16, smplSize) == smplDataCrc) {
                 "SMPL #${i + 1} audio payload CRC-32 mismatch."
             }
 
-            val rawBlock = waveBody.copyOfRange(q + 16, q + 16 + smplSize)
-            val maxPossibleFrames = smplSize / (2 * sCh)
-            val nFramesLong = ((endFrame.toLong() and 0xFFFFFFFFL) + 1L).coerceAtLeast(1L)
-            val actualFrames = minOf(nFramesLong, maxPossibleFrames.toLong()).toInt().coerceAtLeast(1)
-            val planarDelta = rightAddr.toLong() - leftAddr.toLong()
-            val rightByteOffset = if (sCh == 2 && planarDelta >= actualFrames * 2L &&
-                planarDelta + actualFrames * 2L <= smplSize.toLong()
-            ) {
-                planarDelta.toInt()
-            } else {
-                actualFrames * 2
+            if (i in referencedSampleIndices) {
+                val maxPossibleFrames = smplSize / (2 * sCh)
+                val nFramesLong = ((endFrame.toLong() and 0xFFFFFFFFL) + 1L).coerceAtLeast(1L)
+                val actualFrames = minOf(nFramesLong, maxPossibleFrames.toLong()).toInt().coerceAtLeast(1)
+                val audioByteCount = actualFrames.toLong() * sCh.toLong() * 2L
+                require(audioByteCount <= KitData.MAX_KIT_BYTES.toLong() - decodedPcmBytes) {
+                    "Referenced kit audio exceeds ${KitData.MAX_KIT_BYTES / (1024 * 1024)} MB limit."
+                }
+                decodedPcmBytes += audioByteCount
+
+                val rawBlock = waveBody.copyOfRange(q + 16, q + 16 + smplSize)
+                val planarDelta = rightAddr.toLong() - leftAddr.toLong()
+                val rightByteOffset = if (sCh == 2 && planarDelta >= actualFrames * 2L &&
+                    planarDelta + actualFrames * 2L <= smplSize.toLong()
+                ) {
+                    planarDelta.toInt()
+                } else {
+                    actualFrames * 2
+                }
+                parsedSamples[i] = ParsedSample(
+                    sName,
+                    decodePlanarPcm(rawBlock, sCh, actualFrames, rightByteOffset),
+                    sRate,
+                    sCh,
+                    sCat
+                )
             }
-            val audioShorts = decodePlanarPcm(rawBlock, sCh, actualFrames, rightByteOffset)
-            parsedSamples.add(ParsedSample(sName, audioShorts, sRate, sCh, sCat))
             q += 16 + smplSize
         }
 
-        val kitBb = ByteBuffer.wrap(kitBody).order(ByteOrder.LITTLE_ENDIAN)
         val slots = mutableListOf<PadSlot>()
         var assignedPcmBytes = 0L
 
@@ -551,8 +578,8 @@ object FormatT8kT6k {
             val rawTune = if (ofs + 10 < kitBody.size) kitBody[ofs + 10].toInt() and 0xFF else 128
             val padTune = (rawTune - 128).coerceIn(-100, 100)
 
-            if (userIdx in 0 until parsedSamples.size) {
-                val ps = parsedSamples[userIdx]
+            val ps = parsedSamples[userIdx]
+            if (ps != null) {
                 assignedPcmBytes += ps.audio.size.toLong() * 2L
                 require(assignedPcmBytes <= KitData.MAX_KIT_BYTES.toLong()) {
                     "Assigned kit audio exceeds ${KitData.MAX_KIT_BYTES / (1024 * 1024)} MB limit."

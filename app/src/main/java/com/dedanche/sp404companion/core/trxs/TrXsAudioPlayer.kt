@@ -3,6 +3,8 @@
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.dedanche.sp404companion.core.audio.PadPreviewPlayer
 import java.util.LinkedHashMap
@@ -261,6 +263,19 @@ class TrXsAudioPlayer(
                     }
                     currentTrack = built
                     currentTrackIsStreaming = false
+                    built.setPlaybackPositionUpdateListener(
+                        object : AudioTrack.OnPlaybackPositionUpdateListener {
+                            override fun onMarkerReached(track: AudioTrack) {
+                                releaseCompletedStaticTrack(track, generation)
+                            }
+
+                            override fun onPeriodicNotification(track: AudioTrack) = Unit
+                        },
+                        Handler(Looper.getMainLooper())
+                    )
+                    check(built.setNotificationMarkerPosition(totalShorts / channels) == AudioTrack.SUCCESS) {
+                        "Failed to schedule static AudioTrack completion."
+                    }
                     built.play()
                 }
             } else {
@@ -318,6 +333,15 @@ class TrXsAudioPlayer(
                 runCatching { track.release() }
             }
         }
+    }
+
+    private fun releaseCompletedStaticTrack(track: AudioTrack, generation: Int) {
+        synchronized(this) {
+            if (currentTrack !== track || generation != playGeneration.get()) return
+            currentTrack = null
+            currentTrackIsStreaming = false
+        }
+        runCatching { track.release() }
     }
 
     private fun stopCurrentTrackLocked() {
