@@ -232,13 +232,14 @@ fun KitPad.telemetrySummary(): String {
         )
     }
     skankPatch != null -> {
-        "%s | %s%s | %dMS | FX %d%%".format(
+        "%s/%s | %s%s | INV %d | %dMS".format(
             Locale.ROOT,
             skankPatch.style.shortLabel,
+            skankPatch.articulation.shortLabel,
             Sub808Synth.noteName(skankPatch.rootMidi),
             ReggaeSkankSynth.VOICING_NAMES.getOrElse(skankPatch.voicing) { "MIN" },
-            skankPatch.decayMs.roundToInt(),
-            (skankPatch.fxMix * 100f).roundToInt()
+            skankPatch.inversion,
+            skankPatch.decayMs.roundToInt()
         )
     }
     vintageDrumPatch?.isMachineVoice == true -> {
@@ -393,7 +394,7 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues {
         ton = formatCompactHz(skankPatch.toneHz),
         drv = "%d%%".format(Locale.ROOT, (skankPatch.drive * 100f).roundToInt()),
         pnc = "%.1fms".format(Locale.ROOT, skankPatch.strumMs),
-        res = "%d%%".format(Locale.ROOT, (skankPatch.fxMix * 100f).roundToInt())
+        res = "%dct".format(Locale.ROOT, skankPatch.detuneCents.roundToInt())
     )
     vintageDrumPatch != null -> {
         TweakDisplayValues(

@@ -102,7 +102,7 @@ fun AsciiVaultModal(
         state.resolvedFmGenre, state.resolvedHybridGenre, state.resolvedChipGenre, state.resolvedAdditiveGenre,
         state.resolvedPercGenre,
         state.resolvedMembraneGenre,
-        state.resolvedAfricanPercGenre, state.resolvedAsianPercGenre, state.resolvedMalletGenre, state.resolvedVintageDrumGenre,
+        state.resolvedAfricanPercGenre, state.resolvedAsianPercGenre, state.resolvedMalletGenre, state.resolvedSkankGenre, state.resolvedVintageDrumGenre,
         state.membraneSeedHex,
         state.africanPercSeedHex, state.asianPercSeedHex, state.malletSeedHex, state.vintageDrumSeedHex,
         state.activeBpm,

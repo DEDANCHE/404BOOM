@@ -133,7 +133,7 @@ fun RandomPadGeneratorViewModel.buildActiveKitShareCodeImpl(current: GeneratorUi
         DrumHitBank.COWBELL.tab -> Triple("CB", DrumHitBank.GENRE, current.cowbellAgogoSeedHex)
         DrumHitBank.HI_HAT.tab -> Triple("HH", DrumHitBank.GENRE, current.hiHatSeedHex)
         DrumHitBank.HANDCLAP.tab -> Triple("HC", DrumHitBank.GENRE, current.handclapSeedHex)
-        ReggaeSkankSynth.TAB -> Triple("SK", ReggaeSkankSynth.GENRE, current.skankSeedHex)
+        ReggaeSkankSynth.TAB -> Triple("SK", current.resolvedSkankGenre.name, current.skankSeedHex)
         12 -> Triple("PRC", current.resolvedMembraneGenre.name, current.membraneSeedHex)
         17 -> Triple("AFR", current.resolvedAfricanPercGenre.name, current.africanPercSeedHex)
         18 -> Triple("ASI", current.resolvedAsianPercGenre.name, current.asianPercSeedHex)
@@ -250,7 +250,7 @@ fun RandomPadGeneratorViewModel.buildVaultKitSaveRequest(
         DrumHitBank.COWBELL.tab -> Triple("CB", DrumHitBank.GENRE, DrumHitBank.GENRE)
         DrumHitBank.HI_HAT.tab -> Triple("HH", DrumHitBank.GENRE, DrumHitBank.GENRE)
         DrumHitBank.HANDCLAP.tab -> Triple("HC", DrumHitBank.GENRE, DrumHitBank.GENRE)
-        ReggaeSkankSynth.TAB -> Triple("SK", ReggaeSkankSynth.GENRE, ReggaeSkankSynth.GENRE)
+        ReggaeSkankSynth.TAB -> Triple("SK", current.resolvedSkankGenre.shortLabel, current.resolvedSkankGenre.name)
         12 -> Triple("PRC", current.resolvedMembraneGenre.shortLabel, current.resolvedMembraneGenre.name)
         17 -> Triple("AFR", current.resolvedAfricanPercGenre.shortLabel, current.resolvedAfricanPercGenre.name)
         18 -> Triple("ASI", current.resolvedAsianPercGenre.shortLabel, current.resolvedAsianPercGenre.name)
@@ -493,11 +493,14 @@ fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
                 }
                 ReggaeSkankSynth.TAB -> {
                     skankRollJob?.cancel()
-                    val (prev, next) = skankHistory.push(kit.seedHex, Unit, loadedPads, kit.rootNote, kit.scale)
+                    val sel = runCatching { ReggaeSkankGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedSkankGenre }
+                    val g = ReggaeSkankSynth.resolveGenre(sel, Random.Default)
+                    val (prev, next) = skankHistory.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
                     _state.update {
                         it.copy(
                             kitTuning = it.kitTuning + (ReggaeSkankSynth.TAB to KitTuning(kit.rootNote, kit.scale)),
-                            activeTab = ReggaeSkankSynth.TAB, skankSeedHex = kit.seedHex, skankPads = loadedPads,
+                            activeTab = ReggaeSkankSynth.TAB, selectedSkankGenre = sel, resolvedSkankGenre = g,
+                            skankSeedHex = kit.seedHex, skankPads = loadedPads,
                             canPrevSkankKit = prev, canNextSkankKit = next, rootNote = kit.rootNote,
                             selectedScale = kit.scale, kitBpmOverride = kit.suggestedBpm,
                             statusMessage = "LOADED SK: ${kit.name.uppercase()}"
@@ -885,8 +888,10 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
                 }
             }
             ReggaeSkankSynth.TAB -> {
+                val g = runCatching { ReggaeSkankGenre.valueOf(decoded.genreName) }.getOrElse { ReggaeSkankGenre.ANY }
+                val resG = ReggaeSkankSynth.resolveGenre(g, Random(seedInt xor 0x5CA400))
                 val slots = exactPads ?: run {
-                    val raw = ReggaeSkankSynth.generateKit(decoded.rootNote, decoded.scale, seededRandom, emptySet(), checkCancelled)
+                    val raw = ReggaeSkankSynth.generateKit(resG, decoded.rootNote, decoded.scale, seededRandom, emptySet(), checkCancelled)
                     val shaped = shapeLegacyPads(raw)
                     shaped.mapIndexed { index, pad -> PadSlotUi(index, pad, isLocked = decoded.lockMask and (1 shl index) != 0) }
                 }
@@ -895,15 +900,16 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
                     tweakJob?.cancel()
                     clearPadUndoForTab(targetTab)
                     lastKitTab = targetTab
-                    val (prev, next) = skankHistory.push(decoded.seedHex, Unit, slots, decoded.rootNote, decoded.scale)
+                    val (prev, next) = skankHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
                     _state.update {
                         it.copy(
                             kitTuning = it.kitTuning + (ReggaeSkankSynth.TAB to KitTuning(decoded.rootNote, decoded.scale)),
-                            activeTab = ReggaeSkankSynth.TAB, skankSeedHex = decoded.seedHex, skankPads = slots,
+                            activeTab = ReggaeSkankSynth.TAB, selectedSkankGenre = g, resolvedSkankGenre = resG,
+                            skankSeedHex = decoded.seedHex, skankPads = slots,
                             canPrevSkankKit = prev, canNextSkankKit = next, rootNote = decoded.rootNote,
                             selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit,
                             masterColorMode = shaping.masterColor, kitBpmOverride = decoded.bpm,
-                            statusMessage = "IMPORTED SK: #${decoded.seedHex}"
+                            statusMessage = "IMPORTED SK: ${resG.shortLabel.uppercase()} #${decoded.seedHex}"
                         )
                     }
                 }

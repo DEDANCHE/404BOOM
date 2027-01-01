@@ -36,6 +36,7 @@ data class RestoredAppSnapshot(
     val selectedAfricanPercGenre: AfricanPercGenre,
     val selectedAsianPercGenre: AsianPercGenre,
     val selectedMalletGenre: MalletGenre = MalletGenre.CONCERT_MARIMBA,
+    val selectedSkankGenre: ReggaeSkankGenre = ReggaeSkankGenre.GUITAR,
     val selectedVintageDrumGenre: VintageDrumGenre = VintageDrumGenre.DMX_SYNTH,
     val selectedScale: MusicalScale,
     val rootNote: Int,
@@ -109,6 +110,7 @@ data class RestoredAppSnapshot(
     val resolvedAfricanPercGenre: AfricanPercGenre? = null,
     val resolvedAsianPercGenre: AsianPercGenre? = null,
     val resolvedMalletGenre: MalletGenre? = null,
+    val resolvedSkankGenre: ReggaeSkankGenre? = null,
     val resolvedVintageDrumGenre: VintageDrumGenre? = null,
     val kitBpmOverride: Int? = null
 )

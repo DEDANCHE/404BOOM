@@ -127,7 +127,7 @@ object EngineTweakRegistry {
         EngineTweakKind.SKANK -> parameters(listOf(
             Triple("STRUM", "ms", 0f to 22f), Triple("DECAY", "ms", 32f to 750f),
             Triple("TONE", "Hz", 400f to 9500f), Triple("DRV", "%", 0f to 100f),
-            Triple("FX", "%", 0f to 100f), Triple("DETUNE", "ct", 0f to 28f),
+            Triple("INV", "skinv", 0f to 2f), Triple("DETUNE", "ct", 0f to 28f),
             Triple("BRIGHT", "%", 5f to 100f), Triple("VOIC", "skvoic", 0f to 6f),
             Triple("LEVEL", "%", 0f to 100f)
         ))
@@ -223,7 +223,7 @@ object EngineTweakRegistry {
             EngineTweakKind.SKANK -> pad?.skankPatch?.let {
                 when (index) {
                     0 -> it.strumMs; 1 -> it.decayMs; 2 -> it.toneHz
-                    3 -> it.drive * 100f; 4 -> it.fxMix * 100f; 5 -> it.detuneCents
+                    3 -> it.drive * 100f; 4 -> it.inversion.toFloat(); 5 -> it.detuneCents
                     6 -> it.brightness * 100f; 7 -> it.voicing.toFloat(); else -> it.level * 100f
                 }
             }
@@ -260,6 +260,11 @@ object EngineTweakRegistry {
             "b" -> "${value.roundToInt()}b"
             "Q" -> "%.1f".format(Locale.ROOT, value)
             "skvoic" -> ReggaeSkankSynth.VOICING_NAMES.getOrElse(value.roundToInt()) { "MIN" }
+            "skinv" -> when (value.roundToInt()) {
+                1 -> "1ST"
+                2 -> "2ND"
+                else -> "ROOT"
+            }
             "" -> if (kind == EngineTweakKind.MALLET && parameter.label == "DETUNE") "%.3f".format(Locale.ROOT, value) else "%.2f".format(Locale.ROOT, value)
             else -> "${value.roundToInt()}${parameter.unit}"
         }

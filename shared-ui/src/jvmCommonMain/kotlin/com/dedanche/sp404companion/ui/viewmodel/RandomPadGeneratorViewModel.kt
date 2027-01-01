@@ -300,7 +300,7 @@ class RandomPadGeneratorViewModel(
     val cowbellAgogoHistory = EngineHistory<Unit>(MAX_HISTORY)
     val hiHatHistory = EngineHistory<Unit>(MAX_HISTORY)
     val handclapHistory = EngineHistory<Unit>(MAX_HISTORY)
-    val skankHistory = EngineHistory<Unit>(MAX_HISTORY)
+    val skankHistory = EngineHistory<ReggaeSkankGenre>(MAX_HISTORY)
     val membraneHistory = EngineHistory<MembraneDrumGenre>(MAX_HISTORY)
     val africanPercHistory = EngineHistory<AfricanPercGenre>(MAX_HISTORY)
     val asianPercHistory = EngineHistory<AsianPercGenre>(MAX_HISTORY)
@@ -436,6 +436,7 @@ class RandomPadGeneratorViewModel(
                 val resAfricanPerc = restored.resolvedAfricanPercGenre ?: (if (restored.selectedAfricanPercGenre == AfricanPercGenre.ANY) AfricanPercGenre.WEST_AFRICAN_MANDE else restored.selectedAfricanPercGenre)
                 val resAsianPerc = restored.resolvedAsianPercGenre ?: (if (restored.selectedAsianPercGenre == AsianPercGenre.ANY) AsianPercGenre.TAIKO_MATSURI else restored.selectedAsianPercGenre)
                 val resMallet = restored.resolvedMalletGenre ?: (if (restored.selectedMalletGenre == MalletGenre.ANY) MalletGenre.CONCERT_MARIMBA else restored.selectedMalletGenre)
+                val resSkank = restored.resolvedSkankGenre ?: (if (restored.selectedSkankGenre == ReggaeSkankGenre.ANY) ReggaeSkankGenre.GUITAR else restored.selectedSkankGenre)
                 val resVintage = restored.resolvedVintageDrumGenre ?: (if (restored.selectedVintageDrumGenre == VintageDrumGenre.ANY) VintageDrumGenre.DMX_SYNTH else restored.selectedVintageDrumGenre)
 
                 withContext(Dispatchers.Main.immediate) {
@@ -481,6 +482,8 @@ class RandomPadGeneratorViewModel(
                         hiHatSeedHex = restored.hiHatSeedHex,
                         handclapSeedHex = restored.handclapSeedHex,
                         skankSeedHex = restored.skankSeedHex,
+                        selectedSkankGenre = restored.selectedSkankGenre,
+                        resolvedSkankGenre = resSkank,
                         selectedMembraneGenre = restored.selectedMembraneGenre,
                         resolvedMembraneGenre = resMembrane,
                         membraneSeedHex = restored.membraneSeedHex,
@@ -670,7 +673,7 @@ class RandomPadGeneratorViewModel(
                 DrumHitBank.COWBELL.tab -> if (current.cowbellAgogoPads.size != 16) "ROLLING CB..." else "CB: #${current.cowbellAgogoSeedHex}"
                 DrumHitBank.HI_HAT.tab -> if (current.hiHatPads.size != 16) "ROLLING HH..." else "HH: #${current.hiHatSeedHex}"
                 DrumHitBank.HANDCLAP.tab -> if (current.handclapPads.size != 16) "ROLLING HC..." else "HC: #${current.handclapSeedHex}"
-                ReggaeSkankSynth.TAB -> if (current.skankPads.size != 16) "ROLLING SK..." else "SK: #${current.skankSeedHex}"
+                ReggaeSkankSynth.TAB -> if (current.skankPads.size != 16) "ROLLING SK..." else "SK: ${current.resolvedSkankGenre.shortLabel.uppercase()} #${current.skankSeedHex}"
                 12 -> "PRC: ${current.resolvedMembraneGenre.shortLabel.uppercase()} #${current.membraneSeedHex}"
                 17 -> "AFR: ${current.resolvedAfricanPercGenre.shortLabel.uppercase()} #${current.africanPercSeedHex}"
                 18 -> "ASI: ${current.resolvedAsianPercGenre.shortLabel.uppercase()} #${current.asianPercSeedHex}"
@@ -759,7 +762,7 @@ class RandomPadGeneratorViewModel(
             EngineTab.CB -> install(cowbellAgogoHistory, current.cowbellAgogoSeedHex, Unit) { it.copy(cowbellAgogoPads = pads) }
             EngineTab.HH -> install(hiHatHistory, current.hiHatSeedHex, Unit) { it.copy(hiHatPads = pads) }
             EngineTab.HC -> install(handclapHistory, current.handclapSeedHex, Unit) { it.copy(handclapPads = pads) }
-            EngineTab.SK -> install(skankHistory, current.skankSeedHex, Unit) { it.copy(skankPads = pads) }
+            EngineTab.SK -> install(skankHistory, current.skankSeedHex, current.resolvedSkankGenre) { it.copy(skankPads = pads) }
             EngineTab.PRC -> install(membraneHistory, current.membraneSeedHex, current.resolvedMembraneGenre) { it.copy(membranePads = pads) }
             EngineTab.AFR -> install(africanPercHistory, current.africanPercSeedHex, current.resolvedAfricanPercGenre) { it.copy(africanPercPads = pads) }
             EngineTab.ASI -> install(asianPercHistory, current.asianPercSeedHex, current.resolvedAsianPercGenre) { it.copy(asianPercPads = pads) }
@@ -924,6 +927,17 @@ class RandomPadGeneratorViewModel(
             current.copy(selectedMalletGenre = genre, malletPads = updatedPads, kitBpmOverride = null, statusMessage = "MLT GENRE: ${genre.shortLabel.uppercase()}")
         }
         if (_state.value.autoRollOnGenreChange) rollMalletKit() else persistAsync()
+    }
+
+    fun selectSkankGenre(genre: ReggaeSkankGenre) {
+        cancelRollForTab(ReggaeSkankSynth.TAB)
+        tweakJob?.cancel()
+        clearPadUndoForTab(ReggaeSkankSynth.TAB)
+        _state.update { current ->
+            val updatedPads = if (current.keepLocksOnGenreChange) current.skankPads else current.skankPads.map { it.copy(isLocked = false) }
+            current.copy(selectedSkankGenre = genre, skankPads = updatedPads, kitBpmOverride = null, statusMessage = "SK GENRE: ${genre.shortLabel.uppercase()}")
+        }
+        if (_state.value.autoRollOnGenreChange) rollSkankKit() else persistAsync()
     }
 
     fun selectVintageDrumGenre(genre: VintageDrumGenre) {

@@ -133,7 +133,7 @@ enum class EngineTab(val tabId: Int, val tag: String, internal val storagePrefix
         AFR -> state.resolvedAfricanPercGenre.suggestedBpm()
         ASI -> state.resolvedAsianPercGenre.suggestedBpm()
         BD, SN, CB, HH, HC -> DrumHitBank.BPM
-        SK -> ReggaeSkankSynth.BPM
+        SK -> state.resolvedSkankGenre.suggestedBpm()
         MLT -> state.resolvedMalletGenre.suggestedBpm()
         OLD -> state.resolvedVintageDrumGenre.suggestedBpm()
     }

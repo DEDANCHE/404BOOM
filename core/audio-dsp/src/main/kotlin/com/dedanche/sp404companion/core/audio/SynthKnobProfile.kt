@@ -732,7 +732,7 @@ object SynthKnobBank {
         spec("decay", "DCAY", 32f, 750f, "ms", logScale = true),
         spec("tone", "TONE", 400f, 9500f, "Hz", logScale = true),
         spec("drive", "DRVE", 0f, 100f, "%"),
-        spec("sk.fx", "FX", 0f, 100f, "%"),
+        spec("sk.inv", "INV", 0f, 2f, "skinv", isInt = true),
         spec("sk.brgt", "BRGT", 5f, 100f, "%")
     )
 
@@ -1011,7 +1011,7 @@ object SynthKnobBank {
                 "decay" -> p.decayMs
                 "tone" -> p.toneHz
                 "drive" -> p.drive * 100f
-                "sk.fx" -> p.fxMix * 100f
+                "sk.inv" -> p.inversion.toFloat()
                 "sk.brgt" -> p.brightness * 100f
                 else -> 0f
             }
@@ -1086,6 +1086,11 @@ object SynthKnobBank {
                 else -> "OFF"
             }
             "skvoic" -> ReggaeSkankSynth.VOICING_NAMES.getOrElse(v.roundToInt()) { "MIN" }
+            "skinv" -> when (v.roundToInt()) {
+                1 -> "1ST"
+                2 -> "2ND"
+                else -> "ROOT"
+            }
             else -> "${v.roundToInt()}"
         }
         return when (spec.unit) {
@@ -1419,13 +1424,11 @@ object SynthKnobBank {
                 "decay" -> p.copy(decayMs = value)
                 "tone" -> p.copy(toneHz = value)
                 "drive" -> p.copy(drive = value / 100f)
-                "sk.fx" -> p.copy(fxMix = value / 100f)
+                "sk.inv" -> p.copy(inversion = value.roundToInt())
                 "sk.brgt" -> p.copy(brightness = value / 100f)
                 else -> p
             }.validated()
-            val name = if (specId == "sk.root" || specId == "sk.voic") {
-                "${q.style.displayName} ${Sub808Synth.noteName(q.rootMidi)}${ReggaeSkankSynth.VOICING_NAMES[q.voicing]}"
-            } else pad.name
+            val name = if (specId == "sk.root" || specId == "sk.voic") q.formattedName() else pad.name
             return pad.copy(name = name, skankPatch = q, pcm = ShortArray(0), stereoPcm = null, preserveRenderedAudio = false)
         }
         pad.vintageDrumPatch?.let { p ->

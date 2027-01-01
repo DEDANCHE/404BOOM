@@ -82,7 +82,7 @@ fun RandomPadGeneratorViewModel.queueActiveKitToBankImpl(bankChar: Char) {
         DrumHitBank.COWBELL.tab -> Triple("CB", DrumHitBank.COWBELL.label, current.cowbellAgogoSeedHex)
         DrumHitBank.HI_HAT.tab -> Triple("HH", DrumHitBank.HI_HAT.label, current.hiHatSeedHex)
         DrumHitBank.HANDCLAP.tab -> Triple("HC", DrumHitBank.HANDCLAP.label, current.handclapSeedHex)
-        ReggaeSkankSynth.TAB -> Triple("SK", ReggaeSkankSynth.GENRE, current.skankSeedHex)
+        ReggaeSkankSynth.TAB -> Triple("SK", current.resolvedSkankGenre.shortLabel, current.skankSeedHex)
         12 -> Triple("PRC", current.resolvedMembraneGenre.shortLabel, current.membraneSeedHex)
         17 -> Triple("AFR", current.resolvedAfricanPercGenre.shortLabel, current.africanPercSeedHex)
         18 -> Triple("ASI", current.resolvedAsianPercGenre.shortLabel, current.asianPercSeedHex)
@@ -510,7 +510,7 @@ fun RandomPadGeneratorViewModel.buildKitFolderName(
         DrumHitBank.COWBELL.tab -> DrumHitBank.COWBELL.label
         DrumHitBank.HI_HAT.tab -> DrumHitBank.HI_HAT.label
         DrumHitBank.HANDCLAP.tab -> DrumHitBank.HANDCLAP.label
-        ReggaeSkankSynth.TAB -> ReggaeSkankSynth.GENRE
+        ReggaeSkankSynth.TAB -> st.resolvedSkankGenre.shortLabel
         12 -> st.resolvedMembraneGenre.shortLabel
         17 -> st.resolvedAfricanPercGenre.shortLabel
         18 -> st.resolvedAsianPercGenre.shortLabel
@@ -586,7 +586,7 @@ fun RandomPadGeneratorViewModel.writeUnzippedKitToFolderImpl(folder: PlatformFol
         DrumHitBank.COWBELL.tab -> Triple(DrumHitBank.COWBELL.label, DrumHitBank.BPM, "CB")
         DrumHitBank.HI_HAT.tab -> Triple(DrumHitBank.HI_HAT.label, DrumHitBank.BPM, "HH")
         DrumHitBank.HANDCLAP.tab -> Triple(DrumHitBank.HANDCLAP.label, DrumHitBank.BPM, "HC")
-        ReggaeSkankSynth.TAB -> Triple(ReggaeSkankSynth.GENRE, ReggaeSkankSynth.BPM, "SK")
+        ReggaeSkankSynth.TAB -> Triple("SK_${current.resolvedSkankGenre.shortLabel}", current.resolvedSkankGenre.suggestedBpm(), "SK")
         12 -> Triple("PRC_${current.resolvedMembraneGenre.shortLabel}", current.resolvedMembraneGenre.suggestedBpm(), "PRC")
         17 -> Triple("AFR_${current.resolvedAfricanPercGenre.shortLabel}", current.resolvedAfricanPercGenre.suggestedBpm(), "AFR")
         18 -> Triple("ASI_${current.resolvedAsianPercGenre.shortLabel}", current.resolvedAsianPercGenre.suggestedBpm(), "ASI")
@@ -928,7 +928,7 @@ fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String? {
         DrumHitBank.COWBELL.tab -> DrumHitBank.COWBELL.label
         DrumHitBank.HI_HAT.tab -> DrumHitBank.HI_HAT.label
         DrumHitBank.HANDCLAP.tab -> DrumHitBank.HANDCLAP.label
-        ReggaeSkankSynth.TAB -> ReggaeSkankSynth.GENRE
+        ReggaeSkankSynth.TAB -> current.resolvedSkankGenre.shortLabel
         12 -> current.resolvedMembraneGenre.shortLabel
         17 -> current.resolvedAfricanPercGenre.shortLabel
         18 -> current.resolvedAsianPercGenre.shortLabel
@@ -1010,7 +1010,7 @@ fun RandomPadGeneratorViewModel.writeLocalZipImpl(destination: PlatformZipDestin
         DrumHitBank.COWBELL.tab -> Triple(DrumHitBank.COWBELL.label, DrumHitBank.BPM, "CB")
         DrumHitBank.HI_HAT.tab -> Triple(DrumHitBank.HI_HAT.label, DrumHitBank.BPM, "HH")
         DrumHitBank.HANDCLAP.tab -> Triple(DrumHitBank.HANDCLAP.label, DrumHitBank.BPM, "HC")
-        ReggaeSkankSynth.TAB -> Triple(ReggaeSkankSynth.GENRE, ReggaeSkankSynth.BPM, "SK")
+        ReggaeSkankSynth.TAB -> Triple("SK_${current.resolvedSkankGenre.shortLabel}", current.resolvedSkankGenre.suggestedBpm(), "SK")
         12 -> Triple("PRC_${current.resolvedMembraneGenre.shortLabel}", current.resolvedMembraneGenre.suggestedBpm(), "PRC")
         17 -> Triple("AFR_${current.resolvedAfricanPercGenre.shortLabel}", current.resolvedAfricanPercGenre.suggestedBpm(), "AFR")
         18 -> Triple("ASI_${current.resolvedAsianPercGenre.shortLabel}", current.resolvedAsianPercGenre.suggestedBpm(), "ASI")
@@ -1099,7 +1099,7 @@ fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsbExport, d
         DrumHitBank.COWBELL.tab -> Triple(DrumHitBank.BPM, DrumHitBank.COWBELL.label, "CB")
         DrumHitBank.HI_HAT.tab -> Triple(DrumHitBank.BPM, DrumHitBank.HI_HAT.label, "HH")
         DrumHitBank.HANDCLAP.tab -> Triple(DrumHitBank.BPM, DrumHitBank.HANDCLAP.label, "HC")
-        ReggaeSkankSynth.TAB -> Triple(ReggaeSkankSynth.BPM, ReggaeSkankSynth.GENRE, "SK")
+        ReggaeSkankSynth.TAB -> Triple(current.resolvedSkankGenre.suggestedBpm(), "SK_${current.resolvedSkankGenre.shortLabel}", "SK")
         12 -> Triple(current.resolvedMembraneGenre.suggestedBpm(), "PRC_${current.resolvedMembraneGenre.shortLabel}", "PRC")
         17 -> Triple(current.resolvedAfricanPercGenre.suggestedBpm(), "AFR_${current.resolvedAfricanPercGenre.shortLabel}", "AFR")
         18 -> Triple(current.resolvedAsianPercGenre.suggestedBpm(), "ASI_${current.resolvedAsianPercGenre.shortLabel}", "ASI")

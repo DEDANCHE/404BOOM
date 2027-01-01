@@ -39,6 +39,7 @@ fun GeneratorUiState.toKitSaveRequest(): KitSaveRequest = KitSaveRequest(
         "selectedAfricanPercGenre" to selectedAfricanPercGenre.name,
         "selectedAsianPercGenre" to selectedAsianPercGenre.name,
         "selectedMalletGenre" to selectedMalletGenre.name,
+        "selectedSkankGenre" to selectedSkankGenre.name,
         "selectedVintageDrumGenre" to selectedVintageDrumGenre.name
     ),
     resolvedGenreNames = linkedMapOf(
@@ -54,6 +55,7 @@ fun GeneratorUiState.toKitSaveRequest(): KitSaveRequest = KitSaveRequest(
         "resolvedAfricanPercGenre" to resolvedAfricanPercGenre.name,
         "resolvedAsianPercGenre" to resolvedAsianPercGenre.name,
         "resolvedMalletGenre" to resolvedMalletGenre.name,
+        "resolvedSkankGenre" to resolvedSkankGenre.name,
         "resolvedVintageDrumGenre" to resolvedVintageDrumGenre.name
     ),
     selectedScaleName = selectedScale.name,

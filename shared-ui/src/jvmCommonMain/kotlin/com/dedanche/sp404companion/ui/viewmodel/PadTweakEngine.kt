@@ -221,7 +221,7 @@ object PadTweakEngine {
                     1 -> p.copy(decayMs = (p.decayMs * (1f + amount * 0.14f)).coerceIn(32f, 750f))
                     2 -> p.copy(toneHz = (p.toneHz * (1f + amount * 0.18f)).coerceIn(400f, 9500f))
                     3 -> p.copy(drive = (p.drive + amount * 0.12f).coerceIn(0f, 1f))
-                    4 -> p.copy(fxMix = (p.fxMix + amount * 0.14f).coerceIn(0f, 1f))
+                    4 -> p.copy(inversion = (p.inversion + if (amount >= 0f) 1 else -1).coerceIn(0, 2))
                     5 -> p.copy(detuneCents = (p.detuneCents + amount * 2.5f).coerceIn(0f, 28f))
                     6 -> p.copy(brightness = (p.brightness + amount * 0.12f).coerceIn(0.05f, 1f))
                     7 -> p.copy(voicing = (p.voicing + if (amount >= 0f) 1 else -1).coerceIn(0, ReggaeSkankSynth.VOICING_NAMES.lastIndex))
@@ -229,9 +229,7 @@ object PadTweakEngine {
                     else -> p
                 }
                 val validated = q.validated()
-                val name = if (parameter == 7) {
-                    "${validated.style.displayName} ${Sub808Synth.noteName(validated.rootMidi)}${ReggaeSkankSynth.VOICING_NAMES[validated.voicing]}"
-                } else kp.name
+                val name = if (parameter == 7) validated.formattedName() else kp.name
                 kp.copy(name = name, skankPatch = validated, pcm = ShortArray(0), stereoPcm = null)
             }
             kp.vintageDrumPatch != null -> {
@@ -623,11 +621,9 @@ object PadTweakEngine {
                         toneHz = orig.toneHz * toneMult,
                         drive = orig.drive + driveDelta,
                         strumMs = orig.strumMs - punchDelta * 6f,
-                        fxMix = orig.fxMix + resDelta * 0.35f
+                        detuneCents = orig.detuneCents + resDelta * 4f
                     ).validated()
-                    val name = if (pitchDeltaSemis != 0f) {
-                        "${p.style.displayName} ${Sub808Synth.noteName(p.rootMidi)}${ReggaeSkankSynth.VOICING_NAMES[p.voicing]}"
-                    } else kp.name
+                    val name = if (pitchDeltaSemis != 0f) p.formattedName() else kp.name
                     kp.copy(name = name, skankPatch = p, pcm = ShortArray(0), stereoPcm = null)
                 }
                 else -> {
@@ -1117,7 +1113,6 @@ object PadTweakEngine {
                         decayMs = orig.decayMs * drift(0.84, 1.18),
                         toneHz = orig.toneHz * drift(0.85, 1.18),
                         drive = orig.drive + delta(0.08),
-                        fxMix = orig.fxMix + delta(0.14),
                         detuneCents = orig.detuneCents + delta(2.2),
                         brightness = orig.brightness + delta(0.12),
                         upstroke = if (rng.nextFloat() < 0.25f) !orig.upstroke else orig.upstroke,

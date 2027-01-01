@@ -230,6 +230,7 @@ fun AsciiGenrePickerModal(
                         17 -> "+-- SELECT AFRICAN PERC --+"
                         18 -> "+-- SELECT ASIAN PERC --+"
                         MalletBarSynth.TAB -> malletInstrument?.let { "[MLT] ${it.label.uppercase()}" } ?: "[INSTRUMENT]"
+                        ReggaeSkankSynth.TAB -> "+-- SELECT SKANK INSTRUMENT --+"
                         VintageDrumSynth.TAB -> oldSubmenuMachine?.let { "[OLD] ${it.shortLabel.uppercase()}" } ?: "[OLD] MACHINE"
                         else -> vaModel?.let { "[VA] ${it.label}" } ?: "[VA] MACHINE"
                     },
@@ -274,6 +275,7 @@ fun AsciiGenrePickerModal(
                 17 -> state.africanPercSeedHex
                 18 -> state.asianPercSeedHex
                 MalletBarSynth.TAB -> state.malletSeedHex
+                ReggaeSkankSynth.TAB -> state.skankSeedHex
                 else -> null
             }
             if (lastSeed != null && !inSubmenu) {
@@ -561,6 +563,18 @@ fun AsciiGenrePickerModal(
                             fontSize = 13.sp,
                             modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
                                 .clickable { viewModel.selectAsianPercGenre(genre); onDismiss() }.padding(8.dp)
+                        )
+                    }
+                    ReggaeSkankSynth.TAB -> items(ReggaeSkankGenre.entries, key = { it.name }) { genre ->
+                        val selected = genre == state.selectedSkankGenre
+                        val itemColor = if (isPrism) prismColors.prismAt(4) else accent
+                        Text(
+                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                            color = if (selected) bg else itemColor,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
+                                .clickable { viewModel.selectSkankGenre(genre); onDismiss() }.padding(8.dp)
                         )
                     }
                     MalletBarSynth.TAB -> {

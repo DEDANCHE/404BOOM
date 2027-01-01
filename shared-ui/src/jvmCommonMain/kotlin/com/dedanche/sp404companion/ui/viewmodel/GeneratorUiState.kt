@@ -264,6 +264,8 @@ data class GeneratorUiState(
     val cowbellAgogoSeedHex: String = "C8A0",
     val hiHatSeedHex: String = "A817",
     val handclapSeedHex: String = "C1A9",
+    val selectedSkankGenre: ReggaeSkankGenre = ReggaeSkankGenre.GUITAR,
+    val resolvedSkankGenre: ReggaeSkankGenre = ReggaeSkankGenre.GUITAR,
     val skankSeedHex: String = "5CA4",
     val bassDrumPads: List<PadSlotUi> = emptyList(),
     val snareDrumPads: List<PadSlotUi> = emptyList(),

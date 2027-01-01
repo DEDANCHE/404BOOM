@@ -103,7 +103,7 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                 isAdditive -> state.selectedAdditiveGenre.shortLabel.uppercase()
                 isPerc -> state.selectedPercGenre.shortLabel.uppercase()
                 drumHitBank != null -> "[${DrumHitBank.GENRE}]"
-                state.isSkankTab -> "[${ReggaeSkankSynth.GENRE}]"
+                state.isSkankTab -> state.selectedSkankGenre.shortLabel.uppercase()
                 isMembrane -> state.selectedMembraneGenre.shortLabel.uppercase()
                 isAfricanPerc -> state.selectedAfricanPercGenre.shortLabel.uppercase()
                 isAsianPerc -> state.selectedAsianPercGenre.shortLabel.uppercase()
@@ -710,7 +710,7 @@ private fun ColumnScope.WorkspaceActions(
         isVintageDrum -> "MACHINE"
         else -> "GENRE"
     }
-    val primaryEnabled = !state.isExporting && drumHitBank == null && !state.isSkankTab
+    val primaryEnabled = !state.isExporting && drumHitBank == null
     val rollEnabled = !state.isExporting && (!isPads || collectorFilledCount > 0)
     val onPrimary: () -> Unit = {
         if (isPads) {

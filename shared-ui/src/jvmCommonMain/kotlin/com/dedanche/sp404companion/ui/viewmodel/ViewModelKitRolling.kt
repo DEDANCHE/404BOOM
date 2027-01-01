@@ -109,7 +109,7 @@ fun RandomPadGeneratorViewModel.rollActiveKitImpl(explicitSeed: Int? = null) {
         DrumHitBank.COWBELL.tab -> rollCowbellAgogoKit(initial = false)
         DrumHitBank.HI_HAT.tab -> rollHiHatKit(initial = false)
         DrumHitBank.HANDCLAP.tab -> rollHandclapKit(initial = false)
-        ReggaeSkankSynth.TAB -> rollSkankKit(initial = false)
+        ReggaeSkankSynth.TAB -> rollSkankKit(initial = false, explicitSeed = explicitSeed)
         12 -> rollMembraneKitImpl(explicitSeed = explicitSeed)
         17 -> rollAfricanPercKitImpl(explicitSeed = explicitSeed)
         18 -> rollAsianPercKitImpl(explicitSeed = explicitSeed)
@@ -685,42 +685,47 @@ fun RandomPadGeneratorViewModel.rollHandclapKit(initial: Boolean = false) {
     }
 }
 
-fun RandomPadGeneratorViewModel.rollSkankKit(initial: Boolean = false) {
+fun RandomPadGeneratorViewModel.rollSkankKit(initial: Boolean = false, explicitSeed: Int? = null) {
     skankRollJob?.cancel()
     val rollGen = nextRollGeneration(ReggaeSkankSynth.TAB)
     skankRollJob = launchRender launch@{
         val startedNs = System.nanoTime()
         val current = _state.value
-        val roll = GenerationCoordinator.prepareSeed()
+        val roll = GenerationCoordinator.prepareLive(
+            current.selectedSkankGenre, ReggaeSkankSynth::resolveGenre,
+            current.resolvedSkankGenre, initial, explicitSeed, current.skankSeedHex, skankHistory.recentRolls
+        )
         val seed = roll.seedInt
         val seedHex = roll.seedHex
-        val unlocked = if (initial || current.skankPads.isEmpty()) {
+        val resolvedGenre = roll.resolvedGenre
+        val unlocked = if (initial || explicitSeed != null || current.skankPads.isEmpty()) {
             Sub808KitGenerator.ALL_PADS
         } else {
             current.skankPads.filterNot { it.isLocked }.map { it.index }.toSet()
         }
         if (unlocked.isEmpty()) return@launch
-        val raw = ReggaeSkankSynth.generateKit(current.rootNote, current.selectedScale, roll.random, unlocked) { ensureActive() }
+        val raw = ReggaeSkankSynth.generateKit(resolvedGenre, current.rootNote, current.selectedScale, roll.random, unlocked) { ensureActive() }
         val shaped = shapeLiveBank(
             raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked,
-            contextPads = if (initial) emptyList() else current.skankPads
+            contextPads = if (initial || explicitSeed != null) emptyList() else current.skankPads
         )
         ensureActive()
         withContext(Dispatchers.Main.immediate) {
             if (!isCurrentRollGeneration(ReggaeSkankSynth.TAB, rollGen)) return@withContext
             val livePads = _state.value.skankPads
             if (bankEditedDuringRoll(current.skankPads, livePads)) return@withContext
-            val merged = mergeRollAndInvalidateUndo(ReggaeSkankSynth.TAB, livePads, shaped, unlocked, initial)
+            val merged = mergeRollAndInvalidateUndo(ReggaeSkankSynth.TAB, livePads, shaped, unlocked, initial || explicitSeed != null)
             if (merged.indices.all { merged[it] === livePads.getOrNull(it) }) return@withContext
-            val (prev, next) = skankHistory.push(seedHex, Unit, merged, current.rootNote, current.selectedScale)
+            val (prev, next) = skankHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
             _state.update {
                 it.copy(
+                    resolvedSkankGenre = resolvedGenre,
                     skankSeedHex = seedHex,
                     kitTuning = it.kitTuning + (ReggaeSkankSynth.TAB to KitTuning(current.rootNote, current.selectedScale)),
                     skankPads = merged,
                     canPrevSkankKit = prev,
                     canNextSkankKit = next,
-                    statusMessage = if (it.isSkankTab) "SK: #$seedHex [${merged.count { pad -> pad.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
+                    statusMessage = if (it.isSkankTab) "SK: ${resolvedGenre.shortLabel.uppercase()} #$seedHex [${merged.count { pad -> pad.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
                 )
             }
         }
@@ -1032,7 +1037,7 @@ fun RandomPadGeneratorViewModel.stepPrevKitImpl() {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, kitTuning = it.kitTuning + (DrumHitBank.HANDCLAP.tab to KitTuning(e.rootNote, e.scale)), handclapSeedHex = e.seedHex, handclapPads = e.pads, canPrevHandclapKit = prev, canNextHandclapKit = next, statusMessage = "PREV HC: #${e.seedHex}") }
         } }
         ReggaeSkankSynth.TAB -> skankHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, kitTuning = it.kitTuning + (ReggaeSkankSynth.TAB to KitTuning(e.rootNote, e.scale)), skankSeedHex = e.seedHex, skankPads = e.pads, canPrevSkankKit = prev, canNextSkankKit = next, statusMessage = "PREV SK: #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedSkankGenre = if (it.selectedSkankGenre == ReggaeSkankGenre.ANY) ReggaeSkankGenre.ANY else e.genre, resolvedSkankGenre = e.genre, kitTuning = it.kitTuning + (ReggaeSkankSynth.TAB to KitTuning(e.rootNote, e.scale)), skankSeedHex = e.seedHex, skankPads = e.pads, canPrevSkankKit = prev, canNextSkankKit = next, statusMessage = "PREV SK: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         } }
         12 -> membraneHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedMembraneGenre = if (it.selectedMembraneGenre == MembraneDrumGenre.ANY) MembraneDrumGenre.ANY else e.genre, resolvedMembraneGenre = e.genre, membraneSeedHex = e.seedHex, membranePads = e.pads, canPrevMembraneKit = prev, canNextMembraneKit = next, statusMessage = "PREV PRC: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
@@ -1102,7 +1107,7 @@ fun RandomPadGeneratorViewModel.stepNextKitImpl() {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, kitTuning = it.kitTuning + (DrumHitBank.HANDCLAP.tab to KitTuning(e.rootNote, e.scale)), handclapSeedHex = e.seedHex, handclapPads = e.pads, canPrevHandclapKit = prev, canNextHandclapKit = next, statusMessage = "NEXT HC: #${e.seedHex}") }
         } }
         ReggaeSkankSynth.TAB -> skankHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, kitTuning = it.kitTuning + (ReggaeSkankSynth.TAB to KitTuning(e.rootNote, e.scale)), skankSeedHex = e.seedHex, skankPads = e.pads, canPrevSkankKit = prev, canNextSkankKit = next, statusMessage = "NEXT SK: #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedSkankGenre = if (it.selectedSkankGenre == ReggaeSkankGenre.ANY) ReggaeSkankGenre.ANY else e.genre, resolvedSkankGenre = e.genre, kitTuning = it.kitTuning + (ReggaeSkankSynth.TAB to KitTuning(e.rootNote, e.scale)), skankSeedHex = e.seedHex, skankPads = e.pads, canPrevSkankKit = prev, canNextSkankKit = next, statusMessage = "NEXT SK: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         } }
         12 -> membraneHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedMembraneGenre = if (it.selectedMembraneGenre == MembraneDrumGenre.ANY) MembraneDrumGenre.ANY else e.genre, resolvedMembraneGenre = e.genre, membraneSeedHex = e.seedHex, membranePads = e.pads, canPrevMembraneKit = prev, canNextMembraneKit = next, statusMessage = "NEXT PRC: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }

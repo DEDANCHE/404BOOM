@@ -152,8 +152,13 @@ object PadPatchStorage {
         }
         if (type == ReggaeSkankPatch::class.java) {
             val sk = tree.asJsonObject
-            val styleName = sk.get("style")?.takeIf { it.isJsonPrimitive }?.asString ?: return null
-            val style = ReggaeSkankStyle.entries.firstOrNull { it.name == styleName } ?: return null
+            val rawName = sk.get("style")?.takeIf { it.isJsonPrimitive }?.asString ?: return null
+            val style = ReggaeSkankStyle.entries.firstOrNull { it.name == rawName } ?: ReggaeSkankStyle.STRAT_CHOP
+            sk.addProperty("style", style.name)
+            sk.remove("fxMix")
+            val artName = sk.get("articulation")?.takeIf { it.isJsonPrimitive }?.asString
+            val art = ReggaeSkankArticulation.entries.firstOrNull { it.name == artName } ?: ReggaeSkankArticulation.CHOP
+            sk.addProperty("articulation", art.name)
             fun defaultFloat(key: String, value: Float) {
                 if (!sk.has(key)) sk.addProperty(key, value.toString().toDouble())
             }
@@ -164,7 +169,6 @@ object PadPatchStorage {
             defaultFloat("decayMs", style.defaultDecayMs)
             defaultFloat("toneHz", style.defaultToneHz)
             defaultFloat("drive", style.defaultDrive)
-            defaultFloat("fxMix", style.defaultFx)
             defaultFloat("detuneCents", style.defaultDetune)
             defaultFloat("brightness", style.defaultBrightness)
             defaultFloat("level", 0.92f)

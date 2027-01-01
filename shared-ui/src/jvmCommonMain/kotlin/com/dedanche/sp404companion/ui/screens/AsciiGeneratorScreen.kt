@@ -214,7 +214,7 @@ fun AsciiGeneratorScreen(
     LaunchedEffect(state.activeTab, state.activeCollectorBankIndex) {
         clearArmed = false
         if (state.activeTab == 20 || state.isTrXsTab ||
-            DrumHitBank.forTab(state.activeTab) != null || state.isSkankTab) {
+            DrumHitBank.forTab(state.activeTab) != null) {
             showGenrePicker = false
         }
     }

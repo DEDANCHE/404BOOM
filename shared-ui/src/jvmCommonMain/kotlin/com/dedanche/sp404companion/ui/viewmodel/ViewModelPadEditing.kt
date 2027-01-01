@@ -1115,7 +1115,8 @@ fun RandomPadGeneratorViewModel.rerollSelectedPad() {
             }
             ReggaeSkankSynth.TAB -> {
                 val t = snap.kitTuning[tab]
-                ReggaeSkankSynth.generateKit(t?.rootNote ?: snap.rootNote, t?.scale ?: snap.selectedScale, rng, emptySet(), checkCancel)
+                val g = snap.selectedSkankGenre.takeIf { it != ReggaeSkankGenre.ANY } ?: snap.resolvedSkankGenre
+                ReggaeSkankSynth.generateKit(g, t?.rootNote ?: snap.rootNote, t?.scale ?: snap.selectedScale, rng, emptySet(), checkCancel)
             }
             12 -> MembraneDrumSynth.generateRandomMembraneKit(
                 if (snap.selectedMembraneGenre != MembraneDrumGenre.ANY) snap.selectedMembraneGenre else snap.resolvedMembraneGenre,

@@ -445,6 +445,7 @@ class LocalKitStorage(private val filesDir: File) {
             val africanPercGenre = enumOrDefault(json.optString("selectedAfricanPercGenre"), AfricanPercGenre.WEST_AFRICAN_MANDE)
             val asianPercGenre = enumOrDefault(json.optString("selectedAsianPercGenre"), AsianPercGenre.TAIKO_MATSURI)
             val malletGenre = enumOrDefault(json.optString("selectedMalletGenre"), MalletGenre.CONCERT_MARIMBA)
+            val skankGenre = enumOrDefault(json.optString("selectedSkankGenre"), ReggaeSkankGenre.GUITAR)
             val vintageDrumGenre = VintageDrumSynth.parseGenre(json.optString("selectedVintageDrumGenre"), VintageDrumGenre.DMX_SYNTH)
             val scale = enumOrDefault(json.optString("selectedScale"), MusicalScale.NATURAL_MINOR)
             val rootNote = json.optInt("rootNote", 36).coerceIn(24, 84)
@@ -494,6 +495,7 @@ class LocalKitStorage(private val filesDir: File) {
                 resolvedAfricanPercGenre = runCatching { AfricanPercGenre.valueOf(json.optString("resolvedAfricanPercGenre")) }.getOrNull(),
                 resolvedAsianPercGenre = runCatching { AsianPercGenre.valueOf(json.optString("resolvedAsianPercGenre")) }.getOrNull(),
                 resolvedMalletGenre = runCatching { MalletGenre.valueOf(json.optString("resolvedMalletGenre")) }.getOrNull(),
+                resolvedSkankGenre = runCatching { ReggaeSkankGenre.valueOf(json.optString("resolvedSkankGenre")) }.getOrNull(),
                 resolvedVintageDrumGenre = VintageDrumSynth.parseGenreOrNull(json.optString("resolvedVintageDrumGenre")),
                 kitBpmOverride = (
                     json.optInt("kitBpmOverride").takeIf { it > 0 }
@@ -511,6 +513,7 @@ class LocalKitStorage(private val filesDir: File) {
                 selectedAfricanPercGenre = africanPercGenre,
                 selectedAsianPercGenre = asianPercGenre,
                 selectedMalletGenre = malletGenre,
+                selectedSkankGenre = skankGenre,
                 selectedVintageDrumGenre = vintageDrumGenre,
                 selectedScale = scale,
                 rootNote = rootNote,
