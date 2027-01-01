@@ -59,11 +59,155 @@ class ReggaeSkankSynthTest {
                     val buf96 = ReggaeSkankSynth.renderFloat(patch, sampleRate = 96000)
                     assertTrue(buf96.isNotEmpty())
                     assertTrue(buf96.all { it.isFinite() })
+                    val peak96 = buf96.maxOf { abs(it) }
+                    assertTrue("Silent 96k render for $style", peak96 > 0.01f)
+                    assertTrue("Over-unity 96k render for $style: $peak96", peak96 <= 1.001f)
                     val ratio = buf96.size.toDouble() / buf48.size.toDouble()
                     assertTrue("Expected ~2x sample count at 96k, got $ratio", ratio in 1.95..2.05)
                 }
             }
         }
+    }
+
+    @Test
+    fun allVoicingsAndInversionsProduceDistinctMusicalChordsAndArticulationContrast() {
+        assertEquals(9, ReggaeSkankSynth.VOICING_NAMES.size)
+        for (v in ReggaeSkankSynth.VOICING_NAMES.indices) {
+            for (inv in 0..2) {
+                val p = ReggaeSkankPatch(voicing = v, inversion = inv, rootMidi = 60).validated()
+                val hz = ReggaeSkankSynth.chordNotesHz(p)
+                assertTrue("Chord $v inv $inv should have >= 3 notes", hz.size >= 3)
+                assertTrue("Chord $v inv $inv should be finite positive Hz", hz.all { it.isFinite() && it in 60.0..4000.0 })
+            }
+        }
+
+        // Verify articulation acoustic contrast: MUTED decays faster than WIDE, SOFT < BRIGHT peak, DOUBLE has 2 hits.
+        val base = ReggaeSkankPatch(style = ReggaeSkankStyle.STRAT_CHOP, rootMidi = 60, decayMs = 130f, seed = 77)
+        val muted = ReggaeSkankSynth.renderFloat(base.copy(articulation = ReggaeSkankArticulation.MUTED), 48000)
+        val wide = ReggaeSkankSynth.renderFloat(base.copy(articulation = ReggaeSkankArticulation.WIDE), 48000)
+        assertTrue("WIDE should be longer than MUTED (${wide.size} vs ${muted.size})", wide.size > muted.size)
+
+        val soft = ReggaeSkankSynth.renderFloat(base.copy(articulation = ReggaeSkankArticulation.SOFT), 48000)
+        val bright = ReggaeSkankSynth.renderFloat(base.copy(articulation = ReggaeSkankArticulation.BRIGHT), 48000)
+        assertTrue("SOFT peak should be lower than BRIGHT", soft.maxOf { abs(it) } < bright.maxOf { abs(it) })
+
+        for (style in listOf(ReggaeSkankStyle.STRAT_CHOP, ReggaeSkankStyle.ORGAN_BUBBLE)) {
+            val dbl = ReggaeSkankSynth.renderFloat(
+                base.copy(style = style, articulation = ReggaeSkankArticulation.DOUBLE, bpm = 80),
+                48000
+            )
+            val gapFrame = (48000 * (60.0 / 80.0 * 0.275)).toInt()
+            val hit1Peak = (0 until gapFrame / 2).maxOf { abs(dbl[it]) }
+            val hit2Peak = (gapFrame until minOf(dbl.size, gapFrame + 4800)).maxOf { abs(dbl[it]) }
+            assertTrue("Expected audible first hit for $style DOUBLE ($hit1Peak)", hit1Peak > 0.15f)
+            assertTrue("Expected audible second hit for $style DOUBLE ($hit2Peak)", hit2Peak > 0.15f)
+        }
+
+        val voicParam = EngineTweakRegistry.parameters(EngineTweakKind.SKANK).firstOrNull { it.unit == "skvoic" }
+        assertNotNull("Expected skvoic parameter in EngineTweakRegistry", voicParam)
+        assertEquals(ReggaeSkankSynth.VOICING_NAMES.lastIndex.toFloat(), voicParam!!.max, 1e-4f)
+    }
+
+    @Test
+    fun padMutationSupportsSkankArticulationAttackColorAndTail() {
+        val base = ReggaeSkankPatch(
+            style = ReggaeSkankStyle.ORGAN_BUBBLE,
+            articulation = ReggaeSkankArticulation.CHOP,
+            rootMidi = 60,
+            voicing = 7, // DOM7
+            drive = 0.85f,
+            seed = 55
+        ).validated()
+        val pad = KitPad(0, base.formattedName(), ShortArray(0), skankPatch = base)
+        val targets = PadMutation.targets(pad, history = false)
+        assertTrue(MutationTarget.ART in targets)
+        assertTrue(MutationTarget.ATTACK in targets)
+        assertTrue(MutationTarget.COLOR in targets)
+        assertTrue(MutationTarget.TAIL in targets)
+
+        val artMutated = PadMutation.edit(pad, MutationTarget.ART, intensity = 2, rng = Random(11), original = null)
+        assertNotNull(artMutated)
+        val newSkank = artMutated!!.skankPatch!!
+        assertTrue(newSkank.articulation != base.articulation)
+        assertEquals(newSkank.formattedName(), artMutated.name)
+
+        // High drive + pre-speaker LPF produces finite, non-clipping audio across all 4 styles.
+        for (style in ReggaeSkankStyle.entries) {
+            val driven = ReggaeSkankSynth.renderFloat(base.copy(style = style, drive = 0.95f), 48000)
+            assertTrue(driven.isNotEmpty())
+            assertTrue(driven.all { it.isFinite() })
+            assertTrue(driven.maxOf { abs(it) } <= 1.001f)
+        }
+    }
+
+    @Test
+    fun renderEnergyIsConsistentBetween48kAnd96kAcrossAllStylesAndMuted() {
+        fun rms(buf: FloatArray): Double {
+            var acc = 0.0
+            for (v in buf) acc += v.toDouble() * v.toDouble()
+            return kotlin.math.sqrt(acc / buf.size.coerceAtLeast(1))
+        }
+        val cases = listOf(
+            ReggaeSkankPatch(style = ReggaeSkankStyle.STRAT_CHOP, articulation = ReggaeSkankArticulation.CHOP, seed = 21),
+            ReggaeSkankPatch(style = ReggaeSkankStyle.STRAT_CHOP, articulation = ReggaeSkankArticulation.MUTED, seed = 22),
+            ReggaeSkankPatch(style = ReggaeSkankStyle.PIANO_BANG, articulation = ReggaeSkankArticulation.CHOP, seed = 23),
+            ReggaeSkankPatch(style = ReggaeSkankStyle.ORGAN_BUBBLE, articulation = ReggaeSkankArticulation.BRIGHT, seed = 24),
+            ReggaeSkankPatch(style = ReggaeSkankStyle.NYABINGHI, articulation = ReggaeSkankArticulation.WIDE, seed = 25)
+        )
+        for (p in cases) {
+            val r48 = rms(ReggaeSkankSynth.renderFloat(p, 48000))
+            val r96 = rms(ReggaeSkankSynth.renderFloat(p, 96000))
+            val ratio = r96 / r48.coerceAtLeast(1e-9)
+            assertTrue("48k vs 96k RMS drift for ${p.style}/${p.articulation}: ratio=$ratio", ratio in 0.72..1.38)
+        }
+    }
+
+    @Test
+    fun externalBankCalibrationMatchesSpectralOrderingAndRegisterDecay() {
+        // High-frequency energy ratio via first-difference energy (proxy for spectral brightness/centroid).
+        fun hfProxy(buf: FloatArray): Double {
+            var diffE = 0.0
+            var totalE = 0.0
+            val n = minOf(buf.size, 48000 * 120 / 1000)
+            for (i in 1 until n) {
+                val x = buf[i].toDouble()
+                val d = x - buf[i - 1].toDouble()
+                totalE += x * x
+                diffE += d * d
+            }
+            return diffE / totalE.coerceAtLeast(1e-12)
+        }
+
+        val stratBright = ReggaeSkankCalibration.apply(
+            ReggaeSkankPatch(style = ReggaeSkankStyle.STRAT_CHOP, articulation = ReggaeSkankArticulation.CHOP, rootMidi = 60, seed = 31)
+        )
+        val stratSoft = ReggaeSkankCalibration.apply(
+            ReggaeSkankPatch(style = ReggaeSkankStyle.STRAT_CHOP, articulation = ReggaeSkankArticulation.SOFT, rootMidi = 60, seed = 31)
+        )
+        val nyab = ReggaeSkankCalibration.apply(
+            ReggaeSkankPatch(style = ReggaeSkankStyle.NYABINGHI, articulation = ReggaeSkankArticulation.CHOP, rootMidi = 60, seed = 31)
+        )
+        val piano = ReggaeSkankCalibration.apply(
+            ReggaeSkankPatch(style = ReggaeSkankStyle.PIANO_BANG, articulation = ReggaeSkankArticulation.CHOP, rootMidi = 60, seed = 31)
+        )
+
+        val stratHf = hfProxy(ReggaeSkankSynth.renderFloat(stratBright, 48000))
+        val softHf = hfProxy(ReggaeSkankSynth.renderFloat(stratSoft, 48000))
+        val nyabHf = hfProxy(ReggaeSkankSynth.renderFloat(nyab, 48000))
+        val pianoHf = hfProxy(ReggaeSkankSynth.renderFloat(piano, 48000))
+
+        assertTrue("Calibrated Strat should be brighter than Nylon ($stratHf vs $nyabHf)", stratHf > nyabHf)
+        assertTrue("Calibrated Strat should be brighter than Upright Piano ($stratHf vs $pianoHf)", stratHf > pianoHf)
+        assertTrue("Calibrated Strat SOFT should be warmer than loud CHOP ($softHf vs $stratHf)", softHf < stratHf)
+
+        // Register decay from FreePats Upright KW (710/430/305 ms) and Spanish Nylon (1665/1240/605 ms).
+        val lowPiano = ReggaeSkankCalibration.registerDecayScale(ReggaeSkankStyle.PIANO_BANG, ReggaeSkankArticulation.CHOP, 240.0)
+        val highPiano = ReggaeSkankCalibration.registerDecayScale(ReggaeSkankStyle.PIANO_BANG, ReggaeSkankArticulation.CHOP, 820.0)
+        assertTrue("Upright Piano low register should decay longer than high ($lowPiano vs $highPiano)", lowPiano > highPiano)
+
+        val lowNyab = ReggaeSkankCalibration.registerDecayScale(ReggaeSkankStyle.NYABINGHI, ReggaeSkankArticulation.CHOP, 190.0)
+        val highNyab = ReggaeSkankCalibration.registerDecayScale(ReggaeSkankStyle.NYABINGHI, ReggaeSkankArticulation.CHOP, 680.0)
+        assertTrue("Nylon low register should decay longer than high ($lowNyab vs $highNyab)", lowNyab > highNyab)
     }
 
     @Test

@@ -304,7 +304,7 @@ object KitShaper {
             return sub.decayMs * (if (heavy) 4f else 2f)
         }
         pad.malletPatch?.let { return it.decayMs * 2.2f }
-        pad.skankPatch?.let { return it.decayMs * 1.4f }
+        pad.skankPatch?.let { return it.decayMs * (if (it.articulation == ReggaeSkankArticulation.DOUBLE) 2.4f else 1.5f) }
         pad.fmPatch?.let { return it.decayMs * 1.5f }
         pad.africanPercPatch?.let { return it.decayMs * 1.4f }
         pad.asianPercPatch?.let { return it.decayMs * 1.4f }

@@ -12,6 +12,7 @@ import com.dedanche.sp404companion.core.audio.MalletGenre
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MembraneDrumGenre
 import com.dedanche.sp404companion.core.audio.MusicalScale
+import com.dedanche.sp404companion.core.audio.ReggaeSkankGenre
 import com.dedanche.sp404companion.core.audio.Sub808Synth
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 import com.dedanche.sp404companion.core.audio.TailLimitMode
@@ -162,6 +163,7 @@ object KitShareCodec {
         if (engineTag == "ADD" && AdditiveDrumGenre.entries.none { it.name == genreName }) return null
         if ((engineTag == "PRC" || engineTag == "DRM") && MembraneDrumGenre.entries.none { it.name == genreName }) return null
         if (engineTag == "ASI" && AsianPercGenre.entries.none { it.name == genreName }) return null
+        if (engineTag == "SK" && ReggaeSkankGenre.entries.none { it.name == genreName }) return null
         if (engineTag == "CHP" && ChipDrumSynth.parseGenreOrNull(genreName) == null) return null
         if (!exact && engineTag == "CHP") return null
         val rootNote = parseKeyName(parts[3]) ?: 36

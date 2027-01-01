@@ -1107,7 +1107,11 @@ object PadTweakEngine {
                 }
                 kp.skankPatch != null -> {
                     val orig = kp.skankPatch ?: return kp
+                    val nextArt = if (canChangeArticulation && rng.nextFloat() < 0.35f) {
+                        ReggaeSkankArticulation.entries.filterNot { it == orig.articulation }.random(rng)
+                    } else orig.articulation
                     val p = orig.copy(
+                        articulation = nextArt,
                         inversion = rng.nextInt(0, 3),
                         strumMs = orig.strumMs * drift(0.75, 1.25),
                         decayMs = orig.decayMs * drift(0.84, 1.18),
@@ -1115,10 +1119,12 @@ object PadTweakEngine {
                         drive = orig.drive + delta(0.08),
                         detuneCents = orig.detuneCents + delta(2.2),
                         brightness = orig.brightness + delta(0.12),
-                        upstroke = if (rng.nextFloat() < 0.25f) !orig.upstroke else orig.upstroke,
+                        upstroke = if (nextArt == ReggaeSkankArticulation.DOWN) false
+                            else if (rng.nextFloat() < 0.25f) !orig.upstroke else orig.upstroke,
                         seed = newSeed
                     ).validated()
-                    kp.copy(skankPatch = p, pcm = ShortArray(0), stereoPcm = null)
+                    val name = if (nextArt != orig.articulation) p.formattedName() else kp.name
+                    kp.copy(name = name, skankPatch = p, pcm = ShortArray(0), stereoPcm = null)
                 }
                 else -> {
                     val pitch = drift(0.95, 1.05)

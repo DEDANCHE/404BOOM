@@ -128,7 +128,7 @@ object EngineTweakRegistry {
             Triple("STRUM", "ms", 0f to 22f), Triple("DECAY", "ms", 32f to 750f),
             Triple("TONE", "Hz", 400f to 9500f), Triple("DRV", "%", 0f to 100f),
             Triple("INV", "skinv", 0f to 2f), Triple("DETUNE", "ct", 0f to 28f),
-            Triple("BRIGHT", "%", 5f to 100f), Triple("VOIC", "skvoic", 0f to 6f),
+            Triple("BRIGHT", "%", 5f to 100f), Triple("VOIC", "skvoic", 0f to ReggaeSkankSynth.VOICING_NAMES.lastIndex.toFloat()),
             Triple("LEVEL", "%", 0f to 100f)
         ))
         EngineTweakKind.VINTAGE -> parameters(listOf(

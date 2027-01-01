@@ -2,6 +2,7 @@ package com.dedanche.sp404companion.core.storage
 
 import com.dedanche.sp404companion.core.audio.AdditiveDrumGenre
 import com.dedanche.sp404companion.core.audio.MembraneDrumGenre
+import com.dedanche.sp404companion.core.audio.ReggaeSkankGenre
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -19,5 +20,15 @@ class KitShareCodecAuditTest {
         val invalidPrc = "SP404K1|PRC|BOGUS_PERC|C2|NATURAL_MINOR|120|0404|0000"
         assertNotNull(KitShareCodec.decode(validPrc))
         assertNull(KitShareCodec.decode(invalidPrc))
+    }
+
+    @Test
+    fun shareCodecValidatesSkGenres() {
+        for (genre in ReggaeSkankGenre.entries) {
+            val validSk = "SP404K1|SK|${genre.name}|C2|NATURAL_MINOR|76|0404|0000"
+            assertNotNull("Expected valid SK share code for $genre", KitShareCodec.decode(validSk))
+        }
+        val invalidSk = "SP404K1|SK|BOGUS_SKANK|C2|NATURAL_MINOR|76|0404|0000"
+        assertNull(KitShareCodec.decode(invalidSk))
     }
 }

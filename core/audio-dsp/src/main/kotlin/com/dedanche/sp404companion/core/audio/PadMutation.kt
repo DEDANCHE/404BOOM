@@ -8,13 +8,13 @@ enum class MutationTarget { ALL, BODY, ATTACK, TAIL, TEXTURE, COLOR, MORPH, REST
 object PadMutation {
     private val groups = mapOf(
         MutationTarget.BODY to "body shell barrel cavhz cavmix q res resmix resq bridge mod1 mod2 harm2 sub comb parts frm duty bell pos stiff",
-        MutationTarget.ATTACK to "attack atk punch click hard slap sweep bend pdec bms glide glms accent spread",
+        MutationTarget.ATTACK to "attack atk punch click hard slap sweep bend pdec bms glide glms accent spread strum",
         MutationTarget.TAIL to "decay ndec damp bloom",
         MutationTarget.TEXTURE to "noise wire grit buzz rattle beads snappy micro lfsr ring op4 fb stretch ombak syahi rad mdep color",
         MutationTarget.MATERIAL to "shell barrel cavmix resmix resq bridge stiff stretch odev odd harm2 ombak syahi buzz comb",
-        MutationTarget.GESTURE to "attack atk punch click hard slap pos accent spread beads bend sweep rad snappy",
+        MutationTarget.GESTURE to "attack atk punch click hard slap pos accent spread beads bend sweep rad snappy strum",
         MutationTarget.NOISE to "noise wire buzz rattle beads snappy lfsr ndec",
-        MutationTarget.COLOR to "tone drive tilt bright fenv"
+        MutationTarget.COLOR to "tone drive tilt bright brgt fenv"
     ).mapValues { it.value.split(' ').toSet() }
 
     private val soundControls = groups.values.flatten().toSet()
@@ -31,6 +31,16 @@ object PadMutation {
             val n = strokeCount(hybrid)
             if (n < 2) return null
             return pad.copy(hybridPatch = hybrid.copy(stroke = (hybrid.stroke.coerceAtLeast(0) + rng.nextInt(1, n)) % n))
+        }
+        val skank = pad.skankPatch
+        if (skank != null) {
+            val choices = ReggaeSkankArticulation.entries.filterNot { it == skank.articulation }
+            val nextArt = choices.random(rng)
+            val nextPatch = skank.copy(
+                articulation = nextArt,
+                upstroke = nextArt != ReggaeSkankArticulation.DOWN
+            ).validated()
+            return pad.copy(name = nextPatch.formattedName(), skankPatch = nextPatch)
         }
         val choices = pad.voice?.articulations()?.filterNot { it == pad.articulation }.orEmpty()
         if (choices.isEmpty()) return null
@@ -53,8 +63,11 @@ object PadMutation {
         return MutationTarget.entries.filter { target ->
             when (target) {
                 MutationTarget.ALL -> true
-                MutationTarget.ART -> pad.hybridPatch?.let { strokeCount(it) > 1 }
-                    ?: (pad.voice?.articulations()?.size ?: 0).let { it > 1 }
+                MutationTarget.ART -> when {
+                    pad.hybridPatch != null -> strokeCount(pad.hybridPatch) > 1
+                    pad.skankPatch != null -> true
+                    else -> (pad.voice?.articulations()?.size ?: 0) > 1
+                }
                 MutationTarget.MORPH, MutationTarget.RESTORE -> history
                 else -> specs.any { matches(it, target) }
             }
