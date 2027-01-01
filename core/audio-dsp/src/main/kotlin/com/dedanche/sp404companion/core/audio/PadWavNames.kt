@@ -40,6 +40,7 @@ object PadWavNames {
         pad.africanPercPatch != null -> "AFR"
         pad.asianPercPatch != null -> "ASI"
         pad.malletPatch != null -> "MLT"
+        pad.skankPatch != null -> "SK"
         pad.vintageDrumPatch != null -> "OLD"
         else -> null
     }
@@ -65,6 +66,7 @@ object PadWavNames {
             DrumHitBank.COWBELL.accepts(pad) -> "CB"
             pad.sub808Patch != null -> "SUB"
             pad.malletPatch != null -> "MLT"
+            pad.skankPatch != null -> "SK"
             pad.percPatch != null || pad.membranePatch != null ||
                 pad.africanPercPatch != null || pad.asianPercPatch != null || pad.vintageDrumPatch != null -> "PRC"
             else -> "SMP"

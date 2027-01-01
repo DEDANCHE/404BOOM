@@ -304,6 +304,7 @@ object KitShaper {
             return sub.decayMs * (if (heavy) 4f else 2f)
         }
         pad.malletPatch?.let { return it.decayMs * 2.2f }
+        pad.skankPatch?.let { return it.decayMs * 1.4f }
         pad.fmPatch?.let { return it.decayMs * 1.5f }
         pad.africanPercPatch?.let { return it.decayMs * 1.4f }
         pad.asianPercPatch?.let { return it.decayMs * 1.4f }
@@ -583,6 +584,7 @@ object KitShaper {
                 pad.africanPercPatch != null -> AfricanPercSynth.renderPad(pad.africanPercPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.asianPercPatch != null -> AsianPercSynth.renderPad(pad.asianPercPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.malletPatch != null -> MalletBarSynth.render(pad.malletPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                pad.skankPatch != null -> ReggaeSkankSynth.render(pad.skankPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.vintageDrumPatch != null -> VintageDrumSynth.render(pad.vintageDrumPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.sub808Patch != null -> Sub808Synth.render(
                     patch = pad.sub808Patch.copy(level = 1f),
@@ -693,7 +695,7 @@ object KitShaper {
         pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.hybridPatch?.level ?:
         pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.membranePatch?.level ?:
         pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?:
-        pad.vintageDrumPatch?.level ?: pad.sub808Patch?.level ?: 1f
+        pad.skankPatch?.level ?: pad.vintageDrumPatch?.level ?: pad.sub808Patch?.level ?: 1f
 
     // Peak relative to the first 120 ms including silence. See docs/strike-dynamics.csv.
     private fun crestReference(pad: KitPad): Double {
@@ -766,6 +768,7 @@ object KitShaper {
             val base = if (!it.refined) -15.0f else if (it.instrument == MalletInstrument.VIBRAPHONE) -20.0f else -18.0f
             return base + it.articulation.headroomOffsetDb
         }
+        pad.skankPatch?.let { return -16.5f }
         if (pad.percPatch != null) {
             return if (pad.percPatch.body == HandPercBody.SHAKER_GUIRO) -18.5f else -14.5f
         }
@@ -872,6 +875,7 @@ object KitShaper {
             pad.membranePatch != null ||
             pad.africanPercPatch != null || pad.asianPercPatch != null ||
             pad.malletPatch != null ||
+            pad.skankPatch != null ||
             pad.vintageDrumPatch != null ||
             pad.sub808Patch != null
 
@@ -885,6 +889,7 @@ object KitShaper {
         pad.modalPatch?.let { return ModalVoiceRenderer.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
         pad.hybridPatch?.let { return HybridDrumSynth.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
         pad.additivePatch?.let { return AdditiveVoiceRenderer.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
+        pad.skankPatch?.let { return ReggaeSkankSynth.renderFloat(it.copy(level = 1f), sampleRate = OfflineRenderRate.current, velocity = velocity, checkCancelled = checkCancelled) }
         pad.vintageDrumPatch?.let { return VintageDrumSynth.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
         val render: () -> ShortArray = {
             when {

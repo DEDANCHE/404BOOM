@@ -460,6 +460,7 @@ class LocalKitStorage(private val filesDir: File) {
             val cowbellAgogoSeedHex = json.optString("cowbellAgogoSeedHex", "C8A0")
             val hiHatSeedHex = json.optString("hiHatSeedHex", "A817")
             val handclapSeedHex = json.optString("handclapSeedHex", "C1A9")
+            val skankSeedHex = json.optString("skankSeedHex", "5CA4")
             val membraneSeedHex = json.optString("membraneSeedHex", "0D90")
             val africanPercSeedHex = json.optString("africanPercSeedHex", "0AF8")
             val asianPercSeedHex = json.optString("asianPercSeedHex", "0A51")
@@ -526,6 +527,7 @@ class LocalKitStorage(private val filesDir: File) {
                 cowbellAgogoSeedHex = cowbellAgogoSeedHex,
                 hiHatSeedHex = hiHatSeedHex,
                 handclapSeedHex = handclapSeedHex,
+                skankSeedHex = skankSeedHex,
                 membraneSeedHex = membraneSeedHex,
                 africanPercSeedHex = africanPercSeedHex,
                 asianPercSeedHex = asianPercSeedHex,
@@ -564,6 +566,7 @@ class LocalKitStorage(private val filesDir: File) {
                 cowbellAgogoPads = emptyList(),
                 hiHatPads = emptyList(),
                 handclapPads = emptyList(),
+                skankPads = emptyList(),
                 membranePads = emptyList(),
                 africanPercPads = emptyList(),
                 asianPercPads = emptyList(),
@@ -641,6 +644,7 @@ class LocalKitStorage(private val filesDir: File) {
             cowbellAgogoPads = loadEnginePads(json, 26),
             hiHatPads = loadEnginePads(json, 27),
             handclapPads = loadEnginePads(json, 32),
+            skankPads = loadEnginePads(json, 34),
             membranePads = loadEnginePads(json, 12),
             africanPercPads = loadEnginePads(json, 17),
             asianPercPads = loadEnginePads(json, 18),

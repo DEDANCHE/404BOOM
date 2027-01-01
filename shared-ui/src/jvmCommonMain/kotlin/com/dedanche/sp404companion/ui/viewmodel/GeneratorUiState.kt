@@ -264,21 +264,25 @@ data class GeneratorUiState(
     val cowbellAgogoSeedHex: String = "C8A0",
     val hiHatSeedHex: String = "A817",
     val handclapSeedHex: String = "C1A9",
+    val skankSeedHex: String = "5CA4",
     val bassDrumPads: List<PadSlotUi> = emptyList(),
     val snareDrumPads: List<PadSlotUi> = emptyList(),
     val cowbellAgogoPads: List<PadSlotUi> = emptyList(),
     val hiHatPads: List<PadSlotUi> = emptyList(),
     val handclapPads: List<PadSlotUi> = emptyList(),
+    val skankPads: List<PadSlotUi> = emptyList(),
     val canPrevBassDrumKit: Boolean = false,
     val canPrevSnareDrumKit: Boolean = false,
     val canPrevCowbellAgogoKit: Boolean = false,
     val canPrevHiHatKit: Boolean = false,
     val canPrevHandclapKit: Boolean = false,
+    val canPrevSkankKit: Boolean = false,
     val canNextBassDrumKit: Boolean = false,
     val canNextSnareDrumKit: Boolean = false,
     val canNextCowbellAgogoKit: Boolean = false,
     val canNextHiHatKit: Boolean = false,
     val canNextHandclapKit: Boolean = false,
+    val canNextSkankKit: Boolean = false,
     // Tab 12: 2D Bessel Membrane & Taiko/Frame-Drum Engine State
     val selectedMembraneGenre: MembraneDrumGenre = MembraneDrumGenre.TAIKO_CINEMA,
     val resolvedMembraneGenre: MembraneDrumGenre = MembraneDrumGenre.TAIKO_CINEMA,
@@ -508,6 +512,7 @@ data class GeneratorUiState(
     val isCowbellAgogoTab: Boolean get() = activeTab == DrumHitBank.COWBELL.tab
     val isHiHatTab: Boolean get() = activeTab == DrumHitBank.HI_HAT.tab
     val isHandclapTab: Boolean get() = activeTab == DrumHitBank.HANDCLAP.tab
+    val isSkankTab: Boolean get() = activeTab == ReggaeSkankSynth.TAB
     val isMembraneTab: Boolean get() = activeTab == 12
     val isAfricanPercTab: Boolean get() = activeTab == 17
     val isAsianPercTab: Boolean get() = activeTab == 18

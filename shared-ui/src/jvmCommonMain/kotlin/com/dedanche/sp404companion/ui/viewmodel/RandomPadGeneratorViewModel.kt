@@ -191,6 +191,9 @@ class RandomPadGeneratorViewModel(
     var handclapRollJob: Job?
         get() = rollJobs[EngineTab.HC]
         set(value) { if (value == null) rollJobs.remove(EngineTab.HC) else rollJobs[EngineTab.HC] = value }
+    var skankRollJob: Job?
+        get() = rollJobs[EngineTab.SK]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.SK) else rollJobs[EngineTab.SK] = value }
     var membraneRollJob: Job?
         get() = rollJobs[EngineTab.PRC]
         set(value) { if (value == null) rollJobs.remove(EngineTab.PRC) else rollJobs[EngineTab.PRC] = value }
@@ -297,6 +300,7 @@ class RandomPadGeneratorViewModel(
     val cowbellAgogoHistory = EngineHistory<Unit>(MAX_HISTORY)
     val hiHatHistory = EngineHistory<Unit>(MAX_HISTORY)
     val handclapHistory = EngineHistory<Unit>(MAX_HISTORY)
+    val skankHistory = EngineHistory<Unit>(MAX_HISTORY)
     val membraneHistory = EngineHistory<MembraneDrumGenre>(MAX_HISTORY)
     val africanPercHistory = EngineHistory<AfricanPercGenre>(MAX_HISTORY)
     val asianPercHistory = EngineHistory<AsianPercGenre>(MAX_HISTORY)
@@ -316,6 +320,7 @@ class RandomPadGeneratorViewModel(
             put(EngineTab.CB, cowbellAgogoHistory)
             put(EngineTab.HH, hiHatHistory)
             put(EngineTab.HC, handclapHistory)
+            put(EngineTab.SK, skankHistory)
             put(EngineTab.PRC, membraneHistory)
             put(EngineTab.AFR, africanPercHistory)
             put(EngineTab.ASI, asianPercHistory)
@@ -475,6 +480,7 @@ class RandomPadGeneratorViewModel(
                         cowbellAgogoSeedHex = restored.cowbellAgogoSeedHex,
                         hiHatSeedHex = restored.hiHatSeedHex,
                         handclapSeedHex = restored.handclapSeedHex,
+                        skankSeedHex = restored.skankSeedHex,
                         selectedMembraneGenre = restored.selectedMembraneGenre,
                         resolvedMembraneGenre = resMembrane,
                         membraneSeedHex = restored.membraneSeedHex,
@@ -664,6 +670,7 @@ class RandomPadGeneratorViewModel(
                 DrumHitBank.COWBELL.tab -> if (current.cowbellAgogoPads.size != 16) "ROLLING CB..." else "CB: #${current.cowbellAgogoSeedHex}"
                 DrumHitBank.HI_HAT.tab -> if (current.hiHatPads.size != 16) "ROLLING HH..." else "HH: #${current.hiHatSeedHex}"
                 DrumHitBank.HANDCLAP.tab -> if (current.handclapPads.size != 16) "ROLLING HC..." else "HC: #${current.handclapSeedHex}"
+                ReggaeSkankSynth.TAB -> if (current.skankPads.size != 16) "ROLLING SK..." else "SK: #${current.skankSeedHex}"
                 12 -> "PRC: ${current.resolvedMembraneGenre.shortLabel.uppercase()} #${current.membraneSeedHex}"
                 17 -> "AFR: ${current.resolvedAfricanPercGenre.shortLabel.uppercase()} #${current.africanPercSeedHex}"
                 18 -> "ASI: ${current.resolvedAsianPercGenre.shortLabel.uppercase()} #${current.asianPercSeedHex}"
@@ -752,6 +759,7 @@ class RandomPadGeneratorViewModel(
             EngineTab.CB -> install(cowbellAgogoHistory, current.cowbellAgogoSeedHex, Unit) { it.copy(cowbellAgogoPads = pads) }
             EngineTab.HH -> install(hiHatHistory, current.hiHatSeedHex, Unit) { it.copy(hiHatPads = pads) }
             EngineTab.HC -> install(handclapHistory, current.handclapSeedHex, Unit) { it.copy(handclapPads = pads) }
+            EngineTab.SK -> install(skankHistory, current.skankSeedHex, Unit) { it.copy(skankPads = pads) }
             EngineTab.PRC -> install(membraneHistory, current.membraneSeedHex, current.resolvedMembraneGenre) { it.copy(membranePads = pads) }
             EngineTab.AFR -> install(africanPercHistory, current.africanPercSeedHex, current.resolvedAfricanPercGenre) { it.copy(africanPercPads = pads) }
             EngineTab.ASI -> install(asianPercHistory, current.asianPercSeedHex, current.resolvedAsianPercGenre) { it.copy(asianPercPads = pads) }
@@ -785,6 +793,7 @@ class RandomPadGeneratorViewModel(
             DrumHitBank.COWBELL.tab -> if (st.cowbellAgogoPads.size != 16) rollCowbellAgogoKit(initial = true)
             DrumHitBank.HI_HAT.tab -> if (st.hiHatPads.size != 16) rollHiHatKit(initial = true)
             DrumHitBank.HANDCLAP.tab -> if (st.handclapPads.size != 16) rollHandclapKit(initial = true)
+            ReggaeSkankSynth.TAB -> if (st.skankPads.size != 16) rollSkankKit(initial = true)
             12 -> if (st.membranePads.size != 16) rollMembraneKit(initial = true)
             17 -> if (st.africanPercPads.size != 16) rollAfricanPercKit(initial = true)
             18 -> if (st.asianPercPads.size != 16) rollAsianPercKit(initial = true)
@@ -1024,6 +1033,12 @@ class RandomPadGeneratorViewModel(
                     val lockLabel = if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED"
                     current.copy(handclapPads = updated, statusMessage = "HC PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, lockLabel, updated.count { it.isLocked }))
                 }
+                ReggaeSkankSynth.TAB -> {
+                    val updated = current.skankPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
+                    skankHistory.updateCurrentPads(updated)
+                    val lockLabel = if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED"
+                    current.copy(skankPads = updated, statusMessage = "SK PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, lockLabel, updated.count { it.isLocked }))
+                }
                 12 -> {
                     val updated = current.membranePads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
                     membraneHistory.updateCurrentPads(updated)
@@ -1097,6 +1112,7 @@ class RandomPadGeneratorViewModel(
             val unlockedCowbellAgogo = current.cowbellAgogoPads.map { it.copy(isLocked = false) }
             val unlockedHiHat = current.hiHatPads.map { it.copy(isLocked = false) }
             val unlockedHandclap = current.handclapPads.map { it.copy(isLocked = false) }
+            val unlockedSkank = current.skankPads.map { it.copy(isLocked = false) }
             val u12 = current.membranePads.map { it.copy(isLocked = false) }
             val u17 = current.africanPercPads.map { it.copy(isLocked = false) }
             val u18 = current.asianPercPads.map { it.copy(isLocked = false) }
@@ -1120,6 +1136,7 @@ class RandomPadGeneratorViewModel(
             cowbellAgogoHistory.updateCurrentPads(unlockedCowbellAgogo)
             hiHatHistory.updateCurrentPads(unlockedHiHat)
             handclapHistory.updateCurrentPads(unlockedHandclap)
+            skankHistory.updateCurrentPads(unlockedSkank)
             membraneHistory.updateCurrentPads(u12)
             africanPercHistory.updateCurrentPads(u17)
             asianPercHistory.updateCurrentPads(u18)
@@ -1139,6 +1156,7 @@ class RandomPadGeneratorViewModel(
                 cowbellAgogoPads = unlockedCowbellAgogo,
                 hiHatPads = unlockedHiHat,
                 handclapPads = unlockedHandclap,
+                skankPads = unlockedSkank,
                 membranePads = u12,
                 africanPercPads = u17,
                 asianPercPads = u18,
@@ -1568,6 +1586,7 @@ class RandomPadGeneratorViewModel(
             DrumHitBank.BASS_DRUM.tab -> current.bassDrumSeedHex; DrumHitBank.SNARE_DRUM.tab -> current.snareDrumSeedHex
             DrumHitBank.COWBELL.tab -> current.cowbellAgogoSeedHex; DrumHitBank.HI_HAT.tab -> current.hiHatSeedHex
             DrumHitBank.HANDCLAP.tab -> current.handclapSeedHex
+            ReggaeSkankSynth.TAB -> current.skankSeedHex
             MalletBarSynth.TAB -> current.malletSeedHex
             VintageDrumSynth.TAB -> current.vintageDrumSeedHex
             else -> "4040"
@@ -1616,6 +1635,7 @@ class RandomPadGeneratorViewModel(
                             DrumHitBank.COWBELL.tab -> st.copy(cowbellAgogoPads = updatedSlots)
                             DrumHitBank.HI_HAT.tab -> st.copy(hiHatPads = updatedSlots)
                             DrumHitBank.HANDCLAP.tab -> st.copy(handclapPads = updatedSlots)
+                            ReggaeSkankSynth.TAB -> st.copy(skankPads = updatedSlots)
                             MalletBarSynth.TAB -> st.copy(malletPads = updatedSlots)
                             VintageDrumSynth.TAB -> st.copy(vintageDrumPads = updatedSlots)
                             else -> st

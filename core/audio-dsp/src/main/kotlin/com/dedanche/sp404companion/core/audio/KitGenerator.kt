@@ -19,6 +19,7 @@ data class KitPad(
     val africanPercPatch: AfricanPercPatch? = null,
     val asianPercPatch: AsianPercPatch? = null,
     val malletPatch: MalletBarPatch? = null,
+    val skankPatch: ReggaeSkankPatch? = null,
     val vintageDrumPatch: VintageDrumPatch? = null,
     val stereoPcm: ShortArray? = null,
     val preserveRenderedAudio: Boolean = false,
@@ -101,6 +102,7 @@ data class KitPad(
             africanPercPatch = africanPercPatch?.copy(level = 1f),
             asianPercPatch = asianPercPatch?.copy(level = 1f),
             malletPatch = malletPatch?.copy(level = 1f),
+            skankPatch = skankPatch?.copy(level = 1f),
             vintageDrumPatch = vintageDrumPatch?.copy(level = 1f),
             preserveRenderedAudio = false,
             renderRecipe = null,
@@ -133,6 +135,7 @@ data class KitPad(
             africanPercPatch == other.africanPercPatch &&
             asianPercPatch == other.asianPercPatch &&
             malletPatch == other.malletPatch &&
+            skankPatch == other.skankPatch &&
             vintageDrumPatch == other.vintageDrumPatch
     }
 
@@ -158,6 +161,7 @@ data class KitPad(
         result = 31 * result + (africanPercPatch?.hashCode() ?: 0)
         result = 31 * result + (asianPercPatch?.hashCode() ?: 0)
         result = 31 * result + (malletPatch?.hashCode() ?: 0)
+        result = 31 * result + (skankPatch?.hashCode() ?: 0)
         result = 31 * result + (vintageDrumPatch?.hashCode() ?: 0)
         return result
     }

@@ -63,6 +63,7 @@ import com.dedanche.sp404companion.core.storage.KitShareCodec
 import com.dedanche.sp404companion.core.audio.DrumHitBank
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.MalletBarSynth
+import com.dedanche.sp404companion.core.audio.ReggaeSkankSynth
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.core.audio.PadBlendConfig
@@ -213,7 +214,7 @@ fun AsciiGeneratorScreen(
     LaunchedEffect(state.activeTab, state.activeCollectorBankIndex) {
         clearArmed = false
         if (state.activeTab == 20 || state.isTrXsTab ||
-            DrumHitBank.forTab(state.activeTab) != null) {
+            DrumHitBank.forTab(state.activeTab) != null || state.isSkankTab) {
             showGenrePicker = false
         }
     }
@@ -415,7 +416,8 @@ fun AsciiGeneratorScreen(
                             Triple(DrumHitBank.SNARE_DRUM.tab, "[SN]", if (isPrism) prismColors.prismAt(3) else accent),
                             Triple(DrumHitBank.HI_HAT.tab, "[HH]", if (isPrism) prismColors.prismAt(5) else fg),
                             Triple(DrumHitBank.COWBELL.tab, "[CB]", if (isPrism) prismColors.prismAt(1) else accent),
-                            Triple(DrumHitBank.HANDCLAP.tab, "[HC]", if (isPrism) prismColors.prismAt(3) else accent)
+                            Triple(DrumHitBank.HANDCLAP.tab, "[HC]", if (isPrism) prismColors.prismAt(3) else accent),
+                            Triple(ReggaeSkankSynth.TAB, "[SK]", if (isPrism) prismColors.prismAt(4) else fg)
                         ))
                     )
                 }

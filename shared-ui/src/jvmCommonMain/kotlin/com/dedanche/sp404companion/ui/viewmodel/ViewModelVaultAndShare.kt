@@ -133,6 +133,7 @@ fun RandomPadGeneratorViewModel.buildActiveKitShareCodeImpl(current: GeneratorUi
         DrumHitBank.COWBELL.tab -> Triple("CB", DrumHitBank.GENRE, current.cowbellAgogoSeedHex)
         DrumHitBank.HI_HAT.tab -> Triple("HH", DrumHitBank.GENRE, current.hiHatSeedHex)
         DrumHitBank.HANDCLAP.tab -> Triple("HC", DrumHitBank.GENRE, current.handclapSeedHex)
+        ReggaeSkankSynth.TAB -> Triple("SK", ReggaeSkankSynth.GENRE, current.skankSeedHex)
         12 -> Triple("PRC", current.resolvedMembraneGenre.name, current.membraneSeedHex)
         17 -> Triple("AFR", current.resolvedAfricanPercGenre.name, current.africanPercSeedHex)
         18 -> Triple("ASI", current.resolvedAsianPercGenre.name, current.asianPercSeedHex)
@@ -249,6 +250,7 @@ fun RandomPadGeneratorViewModel.buildVaultKitSaveRequest(
         DrumHitBank.COWBELL.tab -> Triple("CB", DrumHitBank.GENRE, DrumHitBank.GENRE)
         DrumHitBank.HI_HAT.tab -> Triple("HH", DrumHitBank.GENRE, DrumHitBank.GENRE)
         DrumHitBank.HANDCLAP.tab -> Triple("HC", DrumHitBank.GENRE, DrumHitBank.GENRE)
+        ReggaeSkankSynth.TAB -> Triple("SK", ReggaeSkankSynth.GENRE, ReggaeSkankSynth.GENRE)
         12 -> Triple("PRC", current.resolvedMembraneGenre.shortLabel, current.resolvedMembraneGenre.name)
         17 -> Triple("AFR", current.resolvedAfricanPercGenre.shortLabel, current.resolvedAfricanPercGenre.name)
         18 -> Triple("ASI", current.resolvedAsianPercGenre.shortLabel, current.resolvedAsianPercGenre.name)
@@ -268,6 +270,7 @@ fun RandomPadGeneratorViewModel.buildVaultKitSaveRequest(
         DrumHitBank.COWBELL.tab -> current.cowbellAgogoSeedHex
         DrumHitBank.HI_HAT.tab -> current.hiHatSeedHex
         DrumHitBank.HANDCLAP.tab -> current.handclapSeedHex
+        ReggaeSkankSynth.TAB -> current.skankSeedHex
         12 -> current.membraneSeedHex
         17 -> current.africanPercSeedHex
         18 -> current.asianPercSeedHex
@@ -345,6 +348,7 @@ fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
             "CB" -> DrumHitBank.COWBELL.tab
             "HH" -> DrumHitBank.HI_HAT.tab
             "HC" -> DrumHitBank.HANDCLAP.tab
+            "SK" -> ReggaeSkankSynth.TAB
             "PRC", "DRM" -> 12
             "AFR" -> 17
             "ASI" -> 18
@@ -487,6 +491,19 @@ fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
                         )
                     }
                 }
+                ReggaeSkankSynth.TAB -> {
+                    skankRollJob?.cancel()
+                    val (prev, next) = skankHistory.push(kit.seedHex, Unit, loadedPads, kit.rootNote, kit.scale)
+                    _state.update {
+                        it.copy(
+                            kitTuning = it.kitTuning + (ReggaeSkankSynth.TAB to KitTuning(kit.rootNote, kit.scale)),
+                            activeTab = ReggaeSkankSynth.TAB, skankSeedHex = kit.seedHex, skankPads = loadedPads,
+                            canPrevSkankKit = prev, canNextSkankKit = next, rootNote = kit.rootNote,
+                            selectedScale = kit.scale, kitBpmOverride = kit.suggestedBpm,
+                            statusMessage = "LOADED SK: ${kit.name.uppercase()}"
+                        )
+                    }
+                }
                 12 -> {
                     membraneRollJob?.cancel()
                     val sel = runCatching { MembraneDrumGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedMembraneGenre }
@@ -594,6 +611,7 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
         "CB" -> DrumHitBank.COWBELL.tab
         "HH" -> DrumHitBank.HI_HAT.tab
         "HC" -> DrumHitBank.HANDCLAP.tab
+        "SK" -> ReggaeSkankSynth.TAB
         "PRC", "DRM" -> 12
         "AFR" -> 17
         "ASI" -> 18
@@ -862,6 +880,30 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
                             selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit,
                             masterColorMode = shaping.masterColor, kitBpmOverride = decoded.bpm,
                             statusMessage = "IMPORTED HC: #${decoded.seedHex}"
+                        )
+                    }
+                }
+            }
+            ReggaeSkankSynth.TAB -> {
+                val slots = exactPads ?: run {
+                    val raw = ReggaeSkankSynth.generateKit(decoded.rootNote, decoded.scale, seededRandom, emptySet(), checkCancelled)
+                    val shaped = shapeLegacyPads(raw)
+                    shaped.mapIndexed { index, pad -> PadSlotUi(index, pad, isLocked = decoded.lockMask and (1 shl index) != 0) }
+                }
+                withContext(Dispatchers.Main.immediate) {
+                    cancelRollForTab(targetTab)
+                    tweakJob?.cancel()
+                    clearPadUndoForTab(targetTab)
+                    lastKitTab = targetTab
+                    val (prev, next) = skankHistory.push(decoded.seedHex, Unit, slots, decoded.rootNote, decoded.scale)
+                    _state.update {
+                        it.copy(
+                            kitTuning = it.kitTuning + (ReggaeSkankSynth.TAB to KitTuning(decoded.rootNote, decoded.scale)),
+                            activeTab = ReggaeSkankSynth.TAB, skankSeedHex = decoded.seedHex, skankPads = slots,
+                            canPrevSkankKit = prev, canNextSkankKit = next, rootNote = decoded.rootNote,
+                            selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit,
+                            masterColorMode = shaping.masterColor, kitBpmOverride = decoded.bpm,
+                            statusMessage = "IMPORTED SK: #${decoded.seedHex}"
                         )
                     }
                 }

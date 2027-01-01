@@ -721,6 +721,7 @@ fun AsciiExportBankModal(
                         DrumHitBank.COWBELL.tab -> "+-- EXPORT 16 COWBELL / BELL PADS TO BANK --+"
                         DrumHitBank.HI_HAT.tab -> "+-- EXPORT 16 HI-HAT PADS TO BANK --+"
                         DrumHitBank.HANDCLAP.tab -> "+-- EXPORT 16 HANDCLAP PADS TO BANK --+"
+                        ReggaeSkankSynth.TAB -> "+-- EXPORT 16 REGGAE SKANK PADS TO BANK --+"
                         12 -> "+-- EXPORT 16 PRC PADS TO BANK --+"
                         17 -> "+-- EXPORT 16 AFR PADS TO BANK --+"
                         18 -> "+-- EXPORT 16 ASI PADS TO BANK --+"

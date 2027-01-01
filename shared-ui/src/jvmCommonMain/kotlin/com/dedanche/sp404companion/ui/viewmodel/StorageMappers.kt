@@ -72,6 +72,7 @@ fun GeneratorUiState.toKitSaveRequest(): KitSaveRequest = KitSaveRequest(
         "cowbellAgogoSeedHex" to cowbellAgogoSeedHex,
         "hiHatSeedHex" to hiHatSeedHex,
         "handclapSeedHex" to handclapSeedHex,
+        "skankSeedHex" to skankSeedHex,
         "membraneSeedHex" to membraneSeedHex,
         "africanPercSeedHex" to africanPercSeedHex,
         "asianPercSeedHex" to asianPercSeedHex,

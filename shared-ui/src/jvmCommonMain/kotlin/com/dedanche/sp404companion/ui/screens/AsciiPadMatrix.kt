@@ -356,7 +356,6 @@ private fun AsciiPadCell(
     AsciiPadFace(
         modifier = modifier.onGloballyPositioned { coords -> padPosInRoot = coords.positionInRoot() },
         number = PAD_NUMBERS[idx],
-        waveform = if (isEmptySlot || slot?.collectorMemoryDeferred == true) null else slot?.kitPad?.pcm,
         label = when {
             slot?.collectorMemoryDeferred == true -> "[ON DISK]"
             isEmptySlot -> "[EMPTY]"
@@ -483,8 +482,7 @@ fun AsciiPadFace(
     onMutatePad: (() -> Unit)? = null,
     onRerollPad: (() -> Unit)? = null,
     onOpenPadTweak: (() -> Unit)? = null,
-    input: Modifier,
-    waveform: ShortArray? = null
+    input: Modifier
 ) {
     val tr = LocalTrManagerSurface.current
     val border = when {
@@ -523,33 +521,7 @@ fun AsciiPadFace(
         isPrism -> padPrimary.copy(alpha = 0.72f)
         else -> dim
     }
-    val durationMs = waveform?.takeIf { it.isNotEmpty() }?.let { (it.size.toLong() + 24) / 48 }
     val keyboardKey = PAD_KEY_LABELS.getOrNull((number.toIntOrNull()?.minus(1) ?: -1))
-    // A thumbnail has a fixed sampling budget, even for long imported pads.
-    val silhouette = remember(waveform, compact) {
-        waveform?.takeIf { it.isNotEmpty() }?.let { pcm ->
-            val bins = if (isDesktopPlatform && !compact) 80 else 48
-            FloatArray(bins) { i ->
-                val from = (i.toLong() * pcm.size / bins).toInt()
-                val end = maxOf(from + 1, ((i + 1L) * pcm.size / bins).toInt())
-                // Resolve the attack more finely and include both edges of each bin.
-                val budget = if (i < 6) 64 else 24
-                val stride = (end - from - 1) / budget + 1
-                // Alternate the probe offset to avoid repeatedly hitting the same
-                // phase on periodic waveforms. Always sample both bin boundaries.
-                var peak = abs(pcm[from].toInt())
-                var n = from + stride
-                var odd = true
-                while (n < end) {
-                    val at = if (odd) n - stride / 2 else n
-                    peak = maxOf(peak, abs(pcm[at].toInt()))
-                    odd = !odd
-                    n += stride
-                }
-                kotlin.math.sqrt(maxOf(peak, abs(pcm[end - 1].toInt())) / 32768f)
-            }
-        }
-    }
     // Read animated state during drawing only, leaving the grid layout untouched.
     val glow = animateFloatAsState(if (lit) 1f else 0f, tween(if (lit) 0 else 115))
     val padShape = RoundedCornerShape(if (tr != null) 6.dp else if (isDesktopPlatform) 10.dp else 7.dp)
@@ -560,7 +532,6 @@ fun AsciiPadFace(
                     if (empty) append(", empty")
                     if (selected) append(", locked")
                     if ('*' in marker) append(", modified")
-                    if (durationMs != null) append(", $durationMs milliseconds")
                     if (editing) append(", editing")
                     if (lit) append(", playing")
                 } }
@@ -579,18 +550,6 @@ fun AsciiPadFace(
                         topLeft = Offset(0f, 0f),
                         size = Size(size.width, stripeH)
                     )
-                }
-                if (silhouette != null && size.height >= 48.dp.toPx()) {
-                    val ink = (if (lit) litText else padPrimary).copy(alpha = if (editing) .46f else .30f)
-                    val mid = size.height * if (isDesktopPlatform && !compact) .66f else .45f
-                    val stride = size.width * .84f / silhouette.size
-                    for (i in silhouette.indices) {
-                        val x = size.width * .08f + (i + .5f) * stride
-                        val amplitude = silhouette[i]
-                        val half = amplitude * size.height * (if (compact) .105f else .128f)
-                        val barInk = if (amplitude >= .9995f && !lit) Color(0xFFFF7043) else ink
-                        if (half > .2f) drawLine(barInk, Offset(x, mid - half), Offset(x, mid + half), stride * .78f)
-                    }
                 }
                 if (!empty && velocity > 0) {
                     val height = 3.dp.toPx()
@@ -612,21 +571,12 @@ fun AsciiPadFace(
                 DesktopTooltip(
                     text = buildString {
                         append(keyboardKey?.let { "Key $it" } ?: "Pad $number")
-                        if (durationMs != null) append("  •  $durationMs ms")
                         if ('*' in marker) append("  •  Edited")
                     }
                 ) {
                     Text(if (editing) ">" + number else number, color = header, fontFamily = FontFamily.Monospace,
                         fontSize = if (isDesktopPlatform && compact) 14.sp else if (isDesktopPlatform) 18.sp else if (compact) 9.sp else 11.sp,
                         fontWeight = FontWeight.Bold)
-                }
-                if (!compact && durationMs != null && !empty) {
-                    val ms = durationMs
-                    Text(if (ms < 1000) "$ms ms" else "${ms / 1000}.${ms % 1000 / 100}s",
-                        color = if (lit) litText else themeFg.copy(alpha = .80f),
-                        modifier = Modifier.weight(1f, fill = false),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        fontFamily = FontFamily.Monospace, fontSize = if (isDesktopPlatform) 11.sp else 9.sp)
                 }
                 if (marker.isNotEmpty()) {
                     Text(marker, color = if (selected && !lit) contrastOnFill(padPrimary, bg) else markerColor,

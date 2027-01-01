@@ -22,6 +22,7 @@ object PadPatchStorage {
         pad.africanPercPatch?.let { data.put("africanPercPatch", JSONObject(gson.toJson(it))) }
         pad.asianPercPatch?.let { data.put("asianPercPatch", JSONObject(gson.toJson(it))) }
         pad.malletPatch?.let { data.put("malletPatch", JSONObject(gson.toJson(it))) }
+        pad.skankPatch?.let { data.put("skankPatch", JSONObject(gson.toJson(it))) }
         pad.vintageDrumPatch?.let { data.put("vintageDrumPatch", JSONObject(gson.toJson(it))) }
         if (data.length() == 0) return null
         val wrapper = JSONObject().put("version", 1).put("data", data)
@@ -69,6 +70,7 @@ object PadPatchStorage {
                 africanPercPatch = decode(data, "africanPercPatch", AfricanPercPatch::class.java)?.validated(),
                 asianPercPatch = decode(data, "asianPercPatch", AsianPercPatch::class.java)?.validated(),
                 malletPatch = decode(data, "malletPatch", MalletBarPatch::class.java)?.validated(),
+                skankPatch = decode(data, "skankPatch", ReggaeSkankPatch::class.java)?.validated(),
                 vintageDrumPatch = vintage,
                 preserveRenderedAudio = pad.preserveRenderedAudio || preserveLegacyAudio || unreadableRecipe,
                 renderRecipe = recipe.takeUnless { preserveLegacyAudio },
@@ -147,6 +149,28 @@ object PadPatchStorage {
         if (type == Sub808Patch::class.java) {
             val sub = tree.asJsonObject
             if (!sub.has("tempoBpm")) sub.addProperty("tempoBpm", 128f)
+        }
+        if (type == ReggaeSkankPatch::class.java) {
+            val sk = tree.asJsonObject
+            val styleName = sk.get("style")?.takeIf { it.isJsonPrimitive }?.asString ?: return null
+            val style = ReggaeSkankStyle.entries.firstOrNull { it.name == styleName } ?: return null
+            fun defaultFloat(key: String, value: Float) {
+                if (!sk.has(key)) sk.addProperty(key, value.toString().toDouble())
+            }
+            if (!sk.has("rootMidi")) sk.addProperty("rootMidi", 60)
+            if (!sk.has("voicing")) sk.addProperty("voicing", 0)
+            if (!sk.has("inversion")) sk.addProperty("inversion", 0)
+            defaultFloat("strumMs", style.defaultStrumMs)
+            defaultFloat("decayMs", style.defaultDecayMs)
+            defaultFloat("toneHz", style.defaultToneHz)
+            defaultFloat("drive", style.defaultDrive)
+            defaultFloat("fxMix", style.defaultFx)
+            defaultFloat("detuneCents", style.defaultDetune)
+            defaultFloat("brightness", style.defaultBrightness)
+            defaultFloat("level", 0.92f)
+            if (!sk.has("seed")) sk.addProperty("seed", 1)
+            if (!sk.has("upstroke")) sk.addProperty("upstroke", true)
+            if (!sk.has("bpm")) sk.addProperty("bpm", ReggaeSkankSynth.BPM)
         }
         val restored = gson.fromJson(tree, type) ?: return null
         if (!hasValidNonNullProperties(restored)) return null

@@ -51,6 +51,7 @@ object StoredEngineDescriptors {
         StoredEngineDescriptor(26, "CB", "cowbellAgogoPads", "cowbellAgogo"),
         StoredEngineDescriptor(27, "HH", "hiHatPads", "hiHat"),
         StoredEngineDescriptor(32, "HC", "handclapPads", "handclap"),
+        StoredEngineDescriptor(34, "SK", "skankPads", "skank"),
         StoredEngineDescriptor(28, "MLT", "malletPads", "mallet"),
         StoredEngineDescriptor(31, "OLD", "vintageDrumPads", "vintageDrum")
     )

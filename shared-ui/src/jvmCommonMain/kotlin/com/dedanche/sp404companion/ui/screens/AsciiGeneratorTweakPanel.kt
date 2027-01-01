@@ -99,7 +99,7 @@ fun AsciiGeneratorTweakPanel(
     dim: Color,
     accent: Color
 ) {
-                    val openMutation = mutationPicker(state, viewModel)
+                    val openMutation = mutationPicker(state, viewModel, fg, bg, dim, accent)
                     var showPerformance by remember(state.activeTab) { mutableStateOf(false) }
                     if (showPerformance) PerformanceDialog(viewModel, state, fg, bg, accent, dim) { showPerformance = false }
                     val audioPerformance by viewModel.previewPerformance.collectAsState()

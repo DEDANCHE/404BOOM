@@ -38,7 +38,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -62,11 +61,6 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val TrTrackGreen = Color(0xFF008F3C)
-private val TrActiveGreen = Color(0xFF00E863)
-private val TrTickWhite = Color(0xFFECEFED)
-private val TrLabelWhite = Color(0xFFD8DCD9)
-
 /**
  * Android-only TR-style 4x2 rotary potentiometer panel rendered directly below the 16 pads
  * for every synthesis engine (including `[OLD]`).
@@ -79,6 +73,7 @@ fun AsciiRotaryKnobPanel(
     isLandscape: Boolean,
     bg: Color,
     fg: Color,
+    accent: Color = fg,
     onSetKnob: (specId: String, normalizedValue: Float) -> Unit,
     onLivePreview: ((specId: String, normalizedValue: Float) -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -91,13 +86,13 @@ fun AsciiRotaryKnobPanel(
     if (pad == null || knobs.isEmpty()) return
     val supportsLivePreview = pad.drumPatch != null || pad.sub808Patch != null
 
-    val isDarkBg = bg.luminance() < 0.5f
-    val panelBg = if (isDarkBg) Color(0xFF050706) else bg
-    val trackColor = if (isDarkBg) TrTrackGreen else fg.copy(alpha = 0.28f)
-    val activeColor = if (isDarkBg) TrActiveGreen else Color(0xFF00A847)
-    val tickColor = if (isDarkBg) TrTickWhite else Color(0xFF101612)
-    val valueColor = if (isDarkBg) TrTickWhite else fg
-    val labelColor = if (isDarkBg) TrLabelWhite else fg.copy(alpha = 0.85f)
+    val tr = LocalTrManagerSurface.current
+    val panelBg = tr?.panelLow ?: bg
+    val activeColor = tr?.accent ?: accent
+    val trackColor = if (tr != null) tr.border.copy(alpha = 0.72f) else accent.copy(alpha = 0.28f)
+    val tickColor = tr?.text ?: fg
+    val valueColor = tr?.text ?: fg
+    val labelColor = tr?.muted ?: fg.copy(alpha = 0.82f)
 
     val rowSpacing = if (isLandscape) 4.dp else 6.dp
     val vertPad = if (isLandscape) 3.dp else 4.dp

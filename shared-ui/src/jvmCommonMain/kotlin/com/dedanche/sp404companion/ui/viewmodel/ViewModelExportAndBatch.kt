@@ -38,6 +38,7 @@ fun RandomPadGeneratorViewModel.buildShapingConfig(st: GeneratorUiState, tab: In
         DrumHitBank.COWBELL.tab -> st.cowbellAgogoSeedHex
         DrumHitBank.HI_HAT.tab -> st.hiHatSeedHex
         DrumHitBank.HANDCLAP.tab -> st.handclapSeedHex
+        ReggaeSkankSynth.TAB -> st.skankSeedHex
         12 -> st.membraneSeedHex
         17 -> st.africanPercSeedHex
         18 -> st.asianPercSeedHex
@@ -81,6 +82,7 @@ fun RandomPadGeneratorViewModel.queueActiveKitToBankImpl(bankChar: Char) {
         DrumHitBank.COWBELL.tab -> Triple("CB", DrumHitBank.COWBELL.label, current.cowbellAgogoSeedHex)
         DrumHitBank.HI_HAT.tab -> Triple("HH", DrumHitBank.HI_HAT.label, current.hiHatSeedHex)
         DrumHitBank.HANDCLAP.tab -> Triple("HC", DrumHitBank.HANDCLAP.label, current.handclapSeedHex)
+        ReggaeSkankSynth.TAB -> Triple("SK", ReggaeSkankSynth.GENRE, current.skankSeedHex)
         12 -> Triple("PRC", current.resolvedMembraneGenre.shortLabel, current.membraneSeedHex)
         17 -> Triple("AFR", current.resolvedAfricanPercGenre.shortLabel, current.africanPercSeedHex)
         18 -> Triple("ASI", current.resolvedAsianPercGenre.shortLabel, current.asianPercSeedHex)
@@ -508,6 +510,7 @@ fun RandomPadGeneratorViewModel.buildKitFolderName(
         DrumHitBank.COWBELL.tab -> DrumHitBank.COWBELL.label
         DrumHitBank.HI_HAT.tab -> DrumHitBank.HI_HAT.label
         DrumHitBank.HANDCLAP.tab -> DrumHitBank.HANDCLAP.label
+        ReggaeSkankSynth.TAB -> ReggaeSkankSynth.GENRE
         12 -> st.resolvedMembraneGenre.shortLabel
         17 -> st.resolvedAfricanPercGenre.shortLabel
         18 -> st.resolvedAsianPercGenre.shortLabel
@@ -528,6 +531,7 @@ fun RandomPadGeneratorViewModel.buildKitFolderName(
         DrumHitBank.COWBELL.tab -> st.cowbellAgogoSeedHex
         DrumHitBank.HI_HAT.tab -> st.hiHatSeedHex
         DrumHitBank.HANDCLAP.tab -> st.handclapSeedHex
+        ReggaeSkankSynth.TAB -> st.skankSeedHex
         12 -> st.membraneSeedHex
         17 -> st.africanPercSeedHex
         18 -> st.asianPercSeedHex
@@ -548,6 +552,7 @@ fun RandomPadGeneratorViewModel.buildKitFolderName(
         DrumHitBank.COWBELL.tab -> "SP404_CB"
         DrumHitBank.HI_HAT.tab -> "SP404_HH"
         DrumHitBank.HANDCLAP.tab -> "SP404_HC"
+        ReggaeSkankSynth.TAB -> "SP404_SK"
         12 -> "SP404_PRC"
         17 -> "SP404_AFR"
         18 -> "SP404_ASI"
@@ -581,6 +586,7 @@ fun RandomPadGeneratorViewModel.writeUnzippedKitToFolderImpl(folder: PlatformFol
         DrumHitBank.COWBELL.tab -> Triple(DrumHitBank.COWBELL.label, DrumHitBank.BPM, "CB")
         DrumHitBank.HI_HAT.tab -> Triple(DrumHitBank.HI_HAT.label, DrumHitBank.BPM, "HH")
         DrumHitBank.HANDCLAP.tab -> Triple(DrumHitBank.HANDCLAP.label, DrumHitBank.BPM, "HC")
+        ReggaeSkankSynth.TAB -> Triple(ReggaeSkankSynth.GENRE, ReggaeSkankSynth.BPM, "SK")
         12 -> Triple("PRC_${current.resolvedMembraneGenre.shortLabel}", current.resolvedMembraneGenre.suggestedBpm(), "PRC")
         17 -> Triple("AFR_${current.resolvedAfricanPercGenre.shortLabel}", current.resolvedAfricanPercGenre.suggestedBpm(), "AFR")
         18 -> Triple("ASI_${current.resolvedAsianPercGenre.shortLabel}", current.resolvedAsianPercGenre.suggestedBpm(), "ASI")
@@ -922,6 +928,7 @@ fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String? {
         DrumHitBank.COWBELL.tab -> DrumHitBank.COWBELL.label
         DrumHitBank.HI_HAT.tab -> DrumHitBank.HI_HAT.label
         DrumHitBank.HANDCLAP.tab -> DrumHitBank.HANDCLAP.label
+        ReggaeSkankSynth.TAB -> ReggaeSkankSynth.GENRE
         12 -> current.resolvedMembraneGenre.shortLabel
         17 -> current.resolvedAfricanPercGenre.shortLabel
         18 -> current.resolvedAsianPercGenre.shortLabel
@@ -942,6 +949,7 @@ fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String? {
         DrumHitBank.COWBELL.tab -> current.cowbellAgogoSeedHex
         DrumHitBank.HI_HAT.tab -> current.hiHatSeedHex
         DrumHitBank.HANDCLAP.tab -> current.handclapSeedHex
+        ReggaeSkankSynth.TAB -> current.skankSeedHex
         12 -> current.membraneSeedHex
         17 -> current.africanPercSeedHex
         18 -> current.asianPercSeedHex
@@ -962,6 +970,7 @@ fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String? {
         DrumHitBank.COWBELL.tab -> "SP404_CB"
         DrumHitBank.HI_HAT.tab -> "SP404_HH"
         DrumHitBank.HANDCLAP.tab -> "SP404_HC"
+        ReggaeSkankSynth.TAB -> "SP404_SK"
         12 -> "SP404_PRC"
         17 -> "SP404_AFR"
         18 -> "SP404_ASI"
@@ -1001,6 +1010,7 @@ fun RandomPadGeneratorViewModel.writeLocalZipImpl(destination: PlatformZipDestin
         DrumHitBank.COWBELL.tab -> Triple(DrumHitBank.COWBELL.label, DrumHitBank.BPM, "CB")
         DrumHitBank.HI_HAT.tab -> Triple(DrumHitBank.HI_HAT.label, DrumHitBank.BPM, "HH")
         DrumHitBank.HANDCLAP.tab -> Triple(DrumHitBank.HANDCLAP.label, DrumHitBank.BPM, "HC")
+        ReggaeSkankSynth.TAB -> Triple(ReggaeSkankSynth.GENRE, ReggaeSkankSynth.BPM, "SK")
         12 -> Triple("PRC_${current.resolvedMembraneGenre.shortLabel}", current.resolvedMembraneGenre.suggestedBpm(), "PRC")
         17 -> Triple("AFR_${current.resolvedAfricanPercGenre.shortLabel}", current.resolvedAfricanPercGenre.suggestedBpm(), "AFR")
         18 -> Triple("ASI_${current.resolvedAsianPercGenre.shortLabel}", current.resolvedAsianPercGenre.suggestedBpm(), "ASI")
@@ -1089,6 +1099,7 @@ fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsbExport, d
         DrumHitBank.COWBELL.tab -> Triple(DrumHitBank.BPM, DrumHitBank.COWBELL.label, "CB")
         DrumHitBank.HI_HAT.tab -> Triple(DrumHitBank.BPM, DrumHitBank.HI_HAT.label, "HH")
         DrumHitBank.HANDCLAP.tab -> Triple(DrumHitBank.BPM, DrumHitBank.HANDCLAP.label, "HC")
+        ReggaeSkankSynth.TAB -> Triple(ReggaeSkankSynth.BPM, ReggaeSkankSynth.GENRE, "SK")
         12 -> Triple(current.resolvedMembraneGenre.suggestedBpm(), "PRC_${current.resolvedMembraneGenre.shortLabel}", "PRC")
         17 -> Triple(current.resolvedAfricanPercGenre.suggestedBpm(), "AFR_${current.resolvedAfricanPercGenre.shortLabel}", "AFR")
         18 -> Triple(current.resolvedAsianPercGenre.suggestedBpm(), "ASI_${current.resolvedAsianPercGenre.shortLabel}", "ASI")

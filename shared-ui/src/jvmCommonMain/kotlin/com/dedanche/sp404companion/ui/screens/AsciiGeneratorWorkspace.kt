@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 import com.dedanche.sp404companion.core.audio.DrumHitBank
+import com.dedanche.sp404companion.core.audio.ReggaeSkankSynth
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 import com.dedanche.sp404companion.core.trxs.MachineType
@@ -102,6 +103,7 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                 isAdditive -> state.selectedAdditiveGenre.shortLabel.uppercase()
                 isPerc -> state.selectedPercGenre.shortLabel.uppercase()
                 drumHitBank != null -> "[${DrumHitBank.GENRE}]"
+                state.isSkankTab -> "[${ReggaeSkankSynth.GENRE}]"
                 isMembrane -> state.selectedMembraneGenre.shortLabel.uppercase()
                 isAfricanPerc -> state.selectedAfricanPercGenre.shortLabel.uppercase()
                 isAsianPerc -> state.selectedAsianPercGenre.shortLabel.uppercase()
@@ -122,6 +124,7 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                 isAdditive -> "ROLL ADD"
                 isPerc -> "ROLL LAT"
                 drumHitBank != null -> "ROLL ${drumHitBank.tag}"
+                state.isSkankTab -> "ROLL SK"
                 isMembrane -> "ROLL PRC"
                 isAfricanPerc -> "ROLL AFR"
                 isAsianPerc -> "ROLL ASI"
@@ -199,6 +202,7 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                                     isLandscape = true,
                                     bg = bg,
                                     fg = primaryGridColor,
+                                    accent = accent,
                                     onSetKnob = { specId, value ->
                                         viewModel.setSelectedPadKnob(specId, value)
                                     },
@@ -343,6 +347,7 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                                 isLandscape = false,
                                 bg = bg,
                                 fg = primaryGridColor,
+                                accent = accent,
                                 onSetKnob = { specId, value ->
                                     viewModel.setSelectedPadKnob(specId, value)
                                 },
@@ -444,7 +449,7 @@ private fun AndroidPadQuickBar(
     val padName = slot?.kitPad?.name?.uppercase(Locale.ROOT)?.ifBlank { "EMPTY" } ?: "EMPTY"
     val canTwk = !isEmpty && !state.isExporting
     val canEdit = canTwk && !state.isVintageDrumTab
-    val openMutation = mutationPicker(state, viewModel)
+    val openMutation = mutationPicker(state, viewModel, fg, bg, dim, accent)
 
     Row(
         modifier = Modifier
@@ -705,7 +710,7 @@ private fun ColumnScope.WorkspaceActions(
         isVintageDrum -> "MACHINE"
         else -> "GENRE"
     }
-    val primaryEnabled = !state.isExporting && drumHitBank == null
+    val primaryEnabled = !state.isExporting && drumHitBank == null && !state.isSkankTab
     val rollEnabled = !state.isExporting && (!isPads || collectorFilledCount > 0)
     val onPrimary: () -> Unit = {
         if (isPads) {

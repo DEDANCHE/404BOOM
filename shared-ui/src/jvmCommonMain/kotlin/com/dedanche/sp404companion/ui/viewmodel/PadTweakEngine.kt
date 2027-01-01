@@ -214,6 +214,26 @@ object PadTweakEngine {
                 }
                 kp.copy(malletPatch = q.validated(), pcm = ShortArray(0), stereoPcm = null)
             }
+            kp.skankPatch != null -> {
+                val p = kp.skankPatch ?: return kp
+                val q = when (parameter) {
+                    0 -> p.copy(strumMs = (p.strumMs + amount * 2.2f).coerceIn(0f, 22f))
+                    1 -> p.copy(decayMs = (p.decayMs * (1f + amount * 0.14f)).coerceIn(32f, 750f))
+                    2 -> p.copy(toneHz = (p.toneHz * (1f + amount * 0.18f)).coerceIn(400f, 9500f))
+                    3 -> p.copy(drive = (p.drive + amount * 0.12f).coerceIn(0f, 1f))
+                    4 -> p.copy(fxMix = (p.fxMix + amount * 0.14f).coerceIn(0f, 1f))
+                    5 -> p.copy(detuneCents = (p.detuneCents + amount * 2.5f).coerceIn(0f, 28f))
+                    6 -> p.copy(brightness = (p.brightness + amount * 0.12f).coerceIn(0.05f, 1f))
+                    7 -> p.copy(voicing = (p.voicing + if (amount >= 0f) 1 else -1).coerceIn(0, ReggaeSkankSynth.VOICING_NAMES.lastIndex))
+                    8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0.08f, 1f))
+                    else -> p
+                }
+                val validated = q.validated()
+                val name = if (parameter == 7) {
+                    "${validated.style.displayName} ${Sub808Synth.noteName(validated.rootMidi)}${ReggaeSkankSynth.VOICING_NAMES[validated.voicing]}"
+                } else kp.name
+                kp.copy(name = name, skankPatch = validated, pcm = ShortArray(0), stereoPcm = null)
+            }
             kp.vintageDrumPatch != null -> {
                 val p = kp.vintageDrumPatch ?: return kp
                 val q = when (parameter) {
@@ -594,6 +614,21 @@ object PadTweakEngine {
                     ).validated()
                     val newName = if (pitchDeltaSemis != 0f) orig.retunedName(kp.name, p.fundamentalHz) else kp.name
                     kp.copy(name = newName, malletPatch = p, pcm = ShortArray(0), stereoPcm = null)
+                }
+                kp.skankPatch != null -> {
+                    val orig = kp.skankPatch ?: return kp
+                    val p = orig.copy(
+                        rootMidi = (orig.rootMidi + kotlin.math.round(pitchDeltaSemis).toInt()).coerceIn(43, 76),
+                        decayMs = orig.decayMs * decayMult,
+                        toneHz = orig.toneHz * toneMult,
+                        drive = orig.drive + driveDelta,
+                        strumMs = orig.strumMs - punchDelta * 6f,
+                        fxMix = orig.fxMix + resDelta * 0.35f
+                    ).validated()
+                    val name = if (pitchDeltaSemis != 0f) {
+                        "${p.style.displayName} ${Sub808Synth.noteName(p.rootMidi)}${ReggaeSkankSynth.VOICING_NAMES[p.voicing]}"
+                    } else kp.name
+                    kp.copy(name = name, skankPatch = p, pcm = ShortArray(0), stereoPcm = null)
                 }
                 else -> {
                     tweakPadChannels(kp) { pcm -> tweakRawPcm(pcm, pitchRatio, decayMult, toneMult, driveDelta, checkCancel, resDelta) }
@@ -1073,6 +1108,22 @@ object PadTweakEngine {
                         bodySeed = orig.cabinetSeed
                     ).validated()
                     kp.copy(malletPatch = p, pcm = ShortArray(0), stereoPcm = null)
+                }
+                kp.skankPatch != null -> {
+                    val orig = kp.skankPatch ?: return kp
+                    val p = orig.copy(
+                        inversion = rng.nextInt(0, 3),
+                        strumMs = orig.strumMs * drift(0.75, 1.25),
+                        decayMs = orig.decayMs * drift(0.84, 1.18),
+                        toneHz = orig.toneHz * drift(0.85, 1.18),
+                        drive = orig.drive + delta(0.08),
+                        fxMix = orig.fxMix + delta(0.14),
+                        detuneCents = orig.detuneCents + delta(2.2),
+                        brightness = orig.brightness + delta(0.12),
+                        upstroke = if (rng.nextFloat() < 0.25f) !orig.upstroke else orig.upstroke,
+                        seed = newSeed
+                    ).validated()
+                    kp.copy(skankPatch = p, pcm = ShortArray(0), stereoPcm = null)
                 }
                 else -> {
                     val pitch = drift(0.95, 1.05)

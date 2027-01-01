@@ -48,6 +48,7 @@ object SynthKnobBank {
         pad.africanPercPatch != null -> true
         pad.asianPercPatch != null -> true
         pad.malletPatch != null -> true
+        pad.skankPatch != null -> true
         pad.vintageDrumPatch != null -> true
         else -> false
     }
@@ -67,6 +68,7 @@ object SynthKnobBank {
             ?: pad.africanPercPatch?.let(::afrKnobs)
             ?: pad.asianPercPatch?.let(::asiKnobs)
             ?: pad.malletPatch?.let(::malletKnobs)
+            ?: pad.skankPatch?.let(::skankKnobs)
             ?: pad.vintageDrumPatch?.let(::vintageKnobs)
             ?: emptyList()
     }
@@ -723,6 +725,17 @@ object SynthKnobBank {
         return head + tail
     }
 
+    private fun skankKnobs(@Suppress("UNUSED_PARAMETER") p: ReggaeSkankPatch): List<SynthKnobSpec> = listOf(
+        spec("sk.root", "ROOT", 43f, 76f, "st", isNote = true),
+        spec("sk.voic", "VOIC", 0f, (ReggaeSkankSynth.VOICING_NAMES.lastIndex).toFloat(), "skvoic", isInt = true),
+        spec("sk.strum", "STRM", 0f, 22f, "ms"),
+        spec("decay", "DCAY", 32f, 750f, "ms", logScale = true),
+        spec("tone", "TONE", 400f, 9500f, "Hz", logScale = true),
+        spec("drive", "DRVE", 0f, 100f, "%"),
+        spec("sk.fx", "FX", 0f, 100f, "%"),
+        spec("sk.brgt", "BRGT", 5f, 100f, "%")
+    )
+
     private fun vintageKnobs(p: VintageDrumPatch): List<SynthKnobSpec> {
         val pid = p.presetId
         val pitchRange = when {
@@ -990,6 +1003,19 @@ object SynthKnobBank {
                 else -> 0f
             }
         }
+        pad.skankPatch?.let { p ->
+            return when (id) {
+                "sk.root" -> p.rootMidi.toFloat()
+                "sk.voic" -> p.voicing.toFloat()
+                "sk.strum" -> p.strumMs
+                "decay" -> p.decayMs
+                "tone" -> p.toneHz
+                "drive" -> p.drive * 100f
+                "sk.fx" -> p.fxMix * 100f
+                "sk.brgt" -> p.brightness * 100f
+                else -> 0f
+            }
+        }
         pad.vintageDrumPatch?.let { p ->
             val isBits = Sp12SynthBank.contains(p.presetId) || Tr626SynthBank.contains(p.presetId)
             return when (id) {
@@ -1059,6 +1085,7 @@ object SynthKnobBank {
                 4 -> "OCT"
                 else -> "OFF"
             }
+            "skvoic" -> ReggaeSkankSynth.VOICING_NAMES.getOrElse(v.roundToInt()) { "MIN" }
             else -> "${v.roundToInt()}"
         }
         return when (spec.unit) {
@@ -1383,6 +1410,23 @@ object SynthKnobBank {
             }.validated()
             val name = if (specId == "pitch") p.retunedName(pad.name, q.fundamentalHz) else pad.name
             return pad.copy(name = name, malletPatch = q, pcm = ShortArray(0), stereoPcm = null, preserveRenderedAudio = false)
+        }
+        pad.skankPatch?.let { p ->
+            val q = when (specId) {
+                "sk.root" -> p.copy(rootMidi = value.roundToInt())
+                "sk.voic" -> p.copy(voicing = value.roundToInt())
+                "sk.strum" -> p.copy(strumMs = value)
+                "decay" -> p.copy(decayMs = value)
+                "tone" -> p.copy(toneHz = value)
+                "drive" -> p.copy(drive = value / 100f)
+                "sk.fx" -> p.copy(fxMix = value / 100f)
+                "sk.brgt" -> p.copy(brightness = value / 100f)
+                else -> p
+            }.validated()
+            val name = if (specId == "sk.root" || specId == "sk.voic") {
+                "${q.style.displayName} ${Sub808Synth.noteName(q.rootMidi)}${ReggaeSkankSynth.VOICING_NAMES[q.voicing]}"
+            } else pad.name
+            return pad.copy(name = name, skankPatch = q, pcm = ShortArray(0), stereoPcm = null, preserveRenderedAudio = false)
         }
         pad.vintageDrumPatch?.let { p ->
             val isBits = Sp12SynthBank.contains(p.presetId) || Tr626SynthBank.contains(p.presetId)

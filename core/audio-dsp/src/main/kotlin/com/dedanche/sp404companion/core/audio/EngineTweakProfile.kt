@@ -4,7 +4,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 enum class EngineTweakKind {
-    VA, SUB808, FM, MODAL, HYBRID, ADDITIVE, CHIP, LAT, PRC, AFR, ASI, MALLET, VINTAGE
+    VA, SUB808, FM, MODAL, HYBRID, ADDITIVE, CHIP, LAT, PRC, AFR, ASI, MALLET, SKANK, VINTAGE
 }
 
 data class EngineTweakParameter(
@@ -34,6 +34,7 @@ object EngineTweakRegistry {
         pad?.africanPercPatch != null -> EngineTweakKind.AFR
         pad?.asianPercPatch != null -> EngineTweakKind.ASI
         pad?.malletPatch != null -> EngineTweakKind.MALLET
+        pad?.skankPatch != null -> EngineTweakKind.SKANK
         pad?.vintageDrumPatch != null -> EngineTweakKind.VINTAGE
         else -> EngineTweakKind.VA
     }
@@ -121,6 +122,13 @@ object EngineTweakRegistry {
             Triple("RES MIX", "%", 0f to 100f), Triple("RES Q", "Q", 1.5f to 12f),
             Triple("BUZZ", "%", 0f to 100f), Triple("DAMP", "%", 8f to 95f),
             Triple("Q", "Q", 0.5f to 6f), Triple("DETUNE", "", 0.94f to 1.06f),
+            Triple("LEVEL", "%", 0f to 100f)
+        ))
+        EngineTweakKind.SKANK -> parameters(listOf(
+            Triple("STRUM", "ms", 0f to 22f), Triple("DECAY", "ms", 32f to 750f),
+            Triple("TONE", "Hz", 400f to 9500f), Triple("DRV", "%", 0f to 100f),
+            Triple("FX", "%", 0f to 100f), Triple("DETUNE", "ct", 0f to 28f),
+            Triple("BRIGHT", "%", 5f to 100f), Triple("VOIC", "skvoic", 0f to 6f),
             Triple("LEVEL", "%", 0f to 100f)
         ))
         EngineTweakKind.VINTAGE -> parameters(listOf(
@@ -212,6 +220,13 @@ object EngineTweakRegistry {
                     6 -> it.resonance; 7 -> it.resonatorDetune; else -> it.level * 100f
                 }
             }
+            EngineTweakKind.SKANK -> pad?.skankPatch?.let {
+                when (index) {
+                    0 -> it.strumMs; 1 -> it.decayMs; 2 -> it.toneHz
+                    3 -> it.drive * 100f; 4 -> it.fxMix * 100f; 5 -> it.detuneCents
+                    6 -> it.brightness * 100f; 7 -> it.voicing.toFloat(); else -> it.level * 100f
+                }
+            }
             EngineTweakKind.VINTAGE -> pad?.vintageDrumPatch?.let {
                 when (index) {
                     0 -> it.pitchSemitones; 1 -> it.decayScale; 2 -> it.toneScale
@@ -244,6 +259,7 @@ object EngineTweakRegistry {
             "deg" -> "${value.roundToInt()}°"
             "b" -> "${value.roundToInt()}b"
             "Q" -> "%.1f".format(Locale.ROOT, value)
+            "skvoic" -> ReggaeSkankSynth.VOICING_NAMES.getOrElse(value.roundToInt()) { "MIN" }
             "" -> if (kind == EngineTweakKind.MALLET && parameter.label == "DETUNE") "%.3f".format(Locale.ROOT, value) else "%.2f".format(Locale.ROOT, value)
             else -> "${value.roundToInt()}${parameter.unit}"
         }

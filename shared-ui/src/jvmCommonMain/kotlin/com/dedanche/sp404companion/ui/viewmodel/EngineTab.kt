@@ -2,6 +2,7 @@ package com.dedanche.sp404companion.ui.viewmodel
 
 import com.dedanche.sp404companion.core.audio.DrumHitBank
 import com.dedanche.sp404companion.core.audio.MalletBarSynth
+import com.dedanche.sp404companion.core.audio.ReggaeSkankSynth
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 import com.dedanche.sp404companion.core.audio.suggestedBpm
 
@@ -25,6 +26,7 @@ enum class EngineTab(val tabId: Int, val tag: String, internal val storagePrefix
     CB(DrumHitBank.COWBELL.tab, "CB", "cowbellAgogo"),
     HH(DrumHitBank.HI_HAT.tab, "HH", "hiHat"),
     HC(DrumHitBank.HANDCLAP.tab, "HC", "handclap"),
+    SK(ReggaeSkankSynth.TAB, "SK", "skank"),
     MLT(MalletBarSynth.TAB, "MLT", "mallet"),
     OLD(VintageDrumSynth.TAB, "OLD", "vintageDrum");
 
@@ -48,6 +50,7 @@ enum class EngineTab(val tabId: Int, val tag: String, internal val storagePrefix
         CB -> state.cowbellAgogoPads
         HH -> state.hiHatPads
         HC -> state.handclapPads
+        SK -> state.skankPads
         MLT -> state.malletPads
         OLD -> state.vintageDrumPads
     }
@@ -70,6 +73,7 @@ enum class EngineTab(val tabId: Int, val tag: String, internal val storagePrefix
             CB -> state.copy(cowbellAgogoPads = pads, statusMessage = msg)
             HH -> state.copy(hiHatPads = pads, statusMessage = msg)
             HC -> state.copy(handclapPads = pads, statusMessage = msg)
+            SK -> state.copy(skankPads = pads, statusMessage = msg)
             MLT -> state.copy(malletPads = pads, statusMessage = msg)
             OLD -> state.copy(vintageDrumPads = pads, statusMessage = msg)
         }
@@ -91,6 +95,7 @@ enum class EngineTab(val tabId: Int, val tag: String, internal val storagePrefix
         CB -> state.canPrevCowbellAgogoKit
         HH -> state.canPrevHiHatKit
         HC -> state.canPrevHandclapKit
+        SK -> state.canPrevSkankKit
         MLT -> state.canPrevMalletKit
         OLD -> state.canPrevVintageDrumKit
     }
@@ -111,6 +116,7 @@ enum class EngineTab(val tabId: Int, val tag: String, internal val storagePrefix
         CB -> state.canNextCowbellAgogoKit
         HH -> state.canNextHiHatKit
         HC -> state.canNextHandclapKit
+        SK -> state.canNextSkankKit
         MLT -> state.canNextMalletKit
         OLD -> state.canNextVintageDrumKit
     }
@@ -127,6 +133,7 @@ enum class EngineTab(val tabId: Int, val tag: String, internal val storagePrefix
         AFR -> state.resolvedAfricanPercGenre.suggestedBpm()
         ASI -> state.resolvedAsianPercGenre.suggestedBpm()
         BD, SN, CB, HH, HC -> DrumHitBank.BPM
+        SK -> ReggaeSkankSynth.BPM
         MLT -> state.resolvedMalletGenre.suggestedBpm()
         OLD -> state.resolvedVintageDrumGenre.suggestedBpm()
     }

@@ -46,12 +46,12 @@ object KitShareCodec {
     private val VALID_PREFIXES = setOf(PREFIX, LEGACY_PREFIX, SNAPSHOT_PREFIX)
     private val VALID_ENGINE_TAGS = setOf(
         "VA", "808", "FM", "HYB", "CHP", "ADD", "LAT", "PER",
-        "BD", "SN", "CB", "HH", "HC", "PRC", "DRM", "AFR", "ASI", "MLT", "OLD"
+        "BD", "SN", "CB", "HH", "HC", "SK", "PRC", "DRM", "AFR", "ASI", "MLT", "OLD"
     )
     private val legacyShareEngines = setOf("FM", "PRC", "OLD")
     private val snapshotEngines = setOf(
         "VA", "808", "HYB", "ADD", "LAT", "AFR", "ASI",
-        "BD", "SN", "CB", "HH", "HC", "CHP", "MLT"
+        "BD", "SN", "CB", "HH", "HC", "SK", "CHP", "MLT"
     ) + legacyShareEngines
 
     private fun acceptsSnapshotPatch(engineTag: String, pad: KitPad): Boolean = when (engineTag) {
@@ -59,6 +59,7 @@ object KitShareCodec {
         "808" -> pad.sub808Patch != null
         "CHP" -> pad.chipPatch != null
         "MLT" -> pad.malletPatch?.refined == true
+        "SK" -> pad.skankPatch != null
         "FM" -> pad.fmPatch != null
         "HYB" -> pad.hybridPatch != null && pad.modalPatch == null
         "ADD" -> pad.additivePatch != null

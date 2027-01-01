@@ -29,6 +29,7 @@ fun KitPad.telemetrySummary(): String {
     val africanPercPatch = africanPercPatch
     val asianPercPatch = asianPercPatch
     val malletPatch = malletPatch
+    val skankPatch = skankPatch
     val vintageDrumPatch = vintageDrumPatch
     return when {
     drumPatch != null -> "%dHZ | %dMS | %.1fK | DRV %d%%".format(
@@ -230,6 +231,16 @@ fun KitPad.telemetrySummary(): String {
             malletPatch.decayT60Ms.roundToInt()
         )
     }
+    skankPatch != null -> {
+        "%s | %s%s | %dMS | FX %d%%".format(
+            Locale.ROOT,
+            skankPatch.style.shortLabel,
+            Sub808Synth.noteName(skankPatch.rootMidi),
+            ReggaeSkankSynth.VOICING_NAMES.getOrElse(skankPatch.voicing) { "MIN" },
+            skankPatch.decayMs.roundToInt(),
+            (skankPatch.fxMix * 100f).roundToInt()
+        )
+    }
     vintageDrumPatch?.isMachineVoice == true -> {
         val info = VintageDrumSynth.presetInfo(vintageDrumPatch.presetId)
         "${info.machineTag} · 8 CTRL"
@@ -269,6 +280,7 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues {
     val africanPercPatch = africanPercPatch
     val asianPercPatch = asianPercPatch
     val malletPatch = malletPatch
+    val skankPatch = skankPatch
     val vintageDrumPatch = vintageDrumPatch
     return when {
     drumPatch != null -> TweakDisplayValues(
@@ -374,6 +386,14 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues {
         drv = "%d%%".format(Locale.ROOT, (malletPatch.drive * 100f).roundToInt()),
         pnc = "%d%%".format(Locale.ROOT, (malletPatch.malletHardness * 100f).roundToInt()),
         res = "%d%%".format(Locale.ROOT, (malletPatch.resonatorMix * 100f).roundToInt())
+    )
+    skankPatch != null -> TweakDisplayValues(
+        pit = Sub808Synth.noteName(skankPatch.rootMidi),
+        dec = formatCompactMs(skankPatch.decayMs),
+        ton = formatCompactHz(skankPatch.toneHz),
+        drv = "%d%%".format(Locale.ROOT, (skankPatch.drive * 100f).roundToInt()),
+        pnc = "%.1fms".format(Locale.ROOT, skankPatch.strumMs),
+        res = "%d%%".format(Locale.ROOT, (skankPatch.fxMix * 100f).roundToInt())
     )
     vintageDrumPatch != null -> {
         TweakDisplayValues(
