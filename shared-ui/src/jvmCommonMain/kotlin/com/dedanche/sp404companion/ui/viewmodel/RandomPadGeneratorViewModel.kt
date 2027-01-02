@@ -24,6 +24,8 @@ import com.dedanche.sp404companion.core.trxs.TrXsMidiBackend
 import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
 import com.dedanche.sp404companion.core.usb.Sp404FxBus
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
+import com.dedanche.sp404companion.core.usb.ExportTargetProfile
+import com.dedanche.sp404companion.core.usb.MultiSamplerFormat
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
@@ -1474,6 +1476,11 @@ class RandomPadGeneratorViewModel(
     fun toggleExportWavFormat(format: WavBitFormat) = toggleExportWavFormatImpl(format)
     fun toggleExportAsZip() = toggleExportAsZipImpl()
     fun toggleExportStereo() = toggleExportStereoImpl()
+    fun selectExportTargetProfile(profile: ExportTargetProfile) = selectExportTargetProfileImpl(profile)
+    fun toggleExportSamplerFormat(format: MultiSamplerFormat) = toggleExportSamplerFormatImpl(format)
+    fun setExportSamplerFormats(formats: Set<MultiSamplerFormat>) = setExportSamplerFormatsImpl(formats)
+    fun setExportChainSampleRate(sampleRate: Int) = setExportChainSampleRateImpl(sampleRate)
+    fun toggleExportChainIncludeWavs() = toggleExportChainIncludeWavsImpl()
     fun requestKitExport(
         bank: Char,
         exportUsb: Boolean,

@@ -294,9 +294,10 @@ internal class Sp404LocalZipExporter(
         projectNum1Based: Int,
         entries: List<BatchBankEntry>,
         formats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
-        exportStereo: Boolean = false
+        exportStereo: Boolean = false,
+        samplerFormats: Set<MultiSamplerFormat> = MultiSamplerFormat.ALL
     ) = Sp404LocalZipBuilder.exportBatchLocalZip(
-        outputStream, projectNum1Based, entries, formats, exportStereo, reserveExportSequenceStart
+        outputStream, projectNum1Based, entries, formats, exportStereo, reserveExportSequenceStart, samplerFormats
     )
 
     fun exportLocalZip(
@@ -308,8 +309,9 @@ internal class Sp404LocalZipExporter(
         formats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
         engineTag: String = genreTag.substringBefore('_').ifBlank { "KIT" },
         exportStereo: Boolean = false,
-        shapingConfig: KitShapingConfig? = null
+        shapingConfig: KitShapingConfig? = null,
+        samplerFormats: Set<MultiSamplerFormat> = MultiSamplerFormat.ALL
     ) = Sp404LocalZipBuilder.exportLocalZip(
-        outputStream, bankChar, genreTag, suggestedBpm, pads, formats, engineTag, exportStereo, shapingConfig, reserveExportSequenceStart
+        outputStream, bankChar, genreTag, suggestedBpm, pads, formats, engineTag, exportStereo, shapingConfig, reserveExportSequenceStart, samplerFormats
     )
 }

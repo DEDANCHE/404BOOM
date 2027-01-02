@@ -215,7 +215,8 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
         entries: List<BatchBankEntry>,
         formats: Set<WavBitFormat>,
         exportStereo: Boolean,
-    ) = localZipExporter.exportBatchLocalZip(outputStream, projectNum1Based, entries, formats, exportStereo)
+        samplerFormats: Set<MultiSamplerFormat>,
+    ) = localZipExporter.exportBatchLocalZip(outputStream, projectNum1Based, entries, formats, exportStereo, samplerFormats)
 
     override fun exportLocalZip(
         outputStream: OutputStream,
@@ -227,9 +228,10 @@ class Sp404UsbBankExporter(context: Context) : Sp404UsbBackend {
         engineTag: String,
         exportStereo: Boolean,
         shapingConfig: KitShapingConfig?,
+        samplerFormats: Set<MultiSamplerFormat>,
     ) = localZipExporter.exportLocalZip(
         outputStream, bankChar, genreTag, suggestedBpm, pads, formats,
-        engineTag, exportStereo, shapingConfig
+        engineTag, exportStereo, shapingConfig, samplerFormats
     )
 
     override suspend fun exportUnzippedToFolder(

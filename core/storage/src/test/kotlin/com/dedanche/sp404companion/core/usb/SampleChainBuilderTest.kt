@@ -122,4 +122,32 @@ class SampleChainBuilderTest {
         assertTrue(readme.contains("SLICE 01"))
         assertTrue(readme.contains("SLICE 16"))
     }
+
+    @Test
+    fun exportSampleChainZipCanIncludeIndividualWavsAtSelectedRate() {
+        val out = ByteArrayOutputStream()
+        SampleChainBuilder.exportSampleChainZip(
+            outputStream = out,
+            bankChar = 'D',
+            genreTag = "DUB",
+            suggestedBpm = 136,
+            pads = listOf(testPad(0, "Kick", 480), testPad(1, "Snare", 600)),
+            exportStereo = false,
+            sampleRate = SampleChainBuilder.SAMPLE_RATE,
+            includeIndividualWavs = true
+        )
+        val entries = linkedMapOf<String, ByteArray>()
+        ZipInputStream(ByteArrayInputStream(out.toByteArray())).use { zis ->
+            while (true) {
+                val entry = zis.nextEntry ?: break
+                entries[entry.name] = zis.readBytes()
+                zis.closeEntry()
+            }
+        }
+        assertTrue(entries.keys.any { it.startsWith("SLICES/01_") && it.endsWith(".wav") })
+        assertTrue(entries.keys.any { it.startsWith("SLICES/02_") && it.endsWith(".wav") })
+        val readme = entries["README_CHAIN.txt"]?.toString(Charsets.UTF_8).orEmpty()
+        assertTrue(readme.contains("SLICES/"))
+        assertTrue(readme.contains("48000 Hz"))
+    }
 }

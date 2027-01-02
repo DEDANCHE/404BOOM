@@ -21,6 +21,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dedanche.sp404companion.core.usb.ExportTargetProfile
+import com.dedanche.sp404companion.core.usb.MultiSamplerFormat
+import com.dedanche.sp404companion.core.usb.SampleChainBuilder
 import com.dedanche.sp404companion.core.usb.WavBitFormat
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.ui.viewmodel.*
@@ -122,12 +125,31 @@ internal fun DesktopKitExport(
     val exportState = if (exportTab == state.activeTab) state else state.copy(activeTab = exportTab)
     val hasProtectedCollectorPads = exportTab == 20 &&
         exportState.activePads.any { it.collectorRecovery != null || it.collectorMemoryDeferred }
+    val profile = state.exportTargetProfile
+    val isChain = profile.isChain
+    val isSp404 = profile == ExportTargetProfile.SP404MK2
     var usb by remember(exportTab) { mutableStateOf(false) }
-    val direct = usb && state.exportTarget != UsbExportTarget.LOCAL_SD_ZIP
-    val ready = !state.isExporting && (direct || state.exportWavFormats.isNotEmpty()) && !hasProtectedCollectorPads
+    val direct = isSp404 && usb && state.exportTarget != UsbExportTarget.LOCAL_SD_ZIP
+    val ready = !state.isExporting && (direct || isChain || state.exportWavFormats.isNotEmpty()) && !hasProtectedCollectorPads
     val pads = exportState.activePads.count { !it.isEmptyCollectorSlot() && it.kitPad.pcm.isNotEmpty() }
-    val size = remember(exportState.activePads, state.exportWavFormats, state.exportStereo, state.exportAsZip) {
-        String.format(Locale.ROOT, "%.2f MiB", exportState.estimatedExportBytes() / 1048576.0)
+    val size = remember(exportState.activePads, state.exportWavFormats, state.exportStereo, state.exportAsZip, profile, state.exportChainSampleRate, state.exportChainIncludeWavs) {
+        val bytes = if (isChain) {
+            val maxFrames = exportState.activePads
+                .filter { !it.isEmptyCollectorSlot() && it.kitPad.pcm.isNotEmpty() }
+                .maxOfOrNull { it.kitPad.pcm.size.toLong() } ?: 0L
+            val rateRatio = state.exportChainSampleRate.toDouble() / SampleChainBuilder.SAMPLE_RATE.toDouble()
+            val ch = if (state.exportStereo) 2L else 1L
+            val chainBytes = (maxFrames * rateRatio * SampleChainBuilder.SLICE_COUNT * ch * 2L).toLong()
+            val extraBytes = if (state.exportChainIncludeWavs) {
+                (exportState.activePads
+                    .filter { !it.isEmptyCollectorSlot() && it.kitPad.pcm.isNotEmpty() }
+                    .sumOf { it.kitPad.pcm.size.toLong() } * rateRatio * ch * 2L).toLong()
+            } else 0L
+            chainBytes + extraBytes
+        } else {
+            exportState.estimatedExportBytes()
+        }
+        String.format(Locale.ROOT, "%.2f MiB", bytes / 1048576.0)
     }
     var bank by remember(exportTab, state.activeCollectorBankIndex) {
         mutableStateOf(if (exportTab == 20) 'A' + state.activeCollectorBankIndex.coerceIn(0, 9)
@@ -136,6 +158,20 @@ internal fun DesktopKitExport(
     val queued = state.batchQueue.containsKey(bank)
     var directSlots by remember(state.targetProject) { mutableStateOf<DirectRouting?>(null) }
     val exportShape = RoundedCornerShape(6.dp)
+    val presetCount = state.exportSamplerFormats.size
+    val ctaLabel = when {
+        isChain -> {
+            val rateTag = if (state.exportChainSampleRate == SampleChainBuilder.OCTATRACK_SAMPLE_RATE) "44.1k" else "48k"
+            "Export Octatrack Chain ($rateTag) · $bank"
+        }
+        direct -> "Send USB · ${state.exportTarget.label} · $bank"
+        !isSp404 -> "Export ${profile.label} (.${profile.presetFormat?.extension ?: "zip"}) · $bank"
+        !state.exportAsZip -> "Export bank $bank · WAV folder"
+        presetCount == 1 -> "Export bank $bank · ${state.exportSamplerFormats.first().shortLabel} ZIP"
+        presetCount == MultiSamplerFormat.entries.size -> "Export bank $bank · SP-404 + ALL ZIP"
+        presetCount > 1 -> "Export bank $bank · ZIP (+$presetCount presets)"
+        else -> "Export bank $bank · SP-404 ZIP"
+    }
     Column(
         Modifier.fillMaxSize()
             .clip(exportShape)
@@ -147,67 +183,182 @@ internal fun DesktopKitExport(
         DialogHeading("Export kit", "$pads / 16 pads   •   ~$size", onClose = onDismiss)
         Column(
             Modifier.weight(1f).fillMaxWidth().panelScroll(rememberScrollState(), tr.accent).padding(end = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("WAV FORMAT", color = tr.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                WavBitFormat.exportFormats.forEach { format ->
-                    val checked = format in state.exportWavFormats
-                    DialogChoice((if (checked) "✓  " else "") + format.label,
-                        Modifier.weight(1f), checked, !state.isExporting) {
-                        viewModel.toggleExportWavFormat(format)
-                    }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Mono", "Stereo").forEachIndexed { index, label ->
-                    val active = state.exportStereo == (index == 1)
-                    DialogChoice(label, Modifier.weight(1f), active, !state.isExporting) {
-                        if (!active) viewModel.toggleExportStereo()
-                    }
-                }
-            }
-            ExportTailHint(exportState, directSlots?.takeIf {
-                direct && state.exportTarget == UsbExportTarget.DIRECT_BANK && !it.isStale(exportState, bank)
-            }?.destinations?.keys)
-            Text("DESTINATION", color = tr.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("ZIP archive", "WAV folder").forEachIndexed { index, label ->
-                    val active = !direct && state.exportAsZip == (index == 0)
-                    DialogChoice(label, Modifier.weight(1f), active, !state.isExporting) {
-                        usb = false
-                        if (state.exportAsZip != (index == 0)) viewModel.toggleExportAsZip()
-                    }
-                }
-            }
-            if (!viewModel.localFileExportOnly) {
+            Text("EXPORT TARGET", color = tr.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            ExportTargetProfile.entries.chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (mode in listOf(UsbExportTarget.DIRECT_BANK, UsbExportTarget.SD_IMPORT_DIR)) {
-                        DialogChoice(if (mode == UsbExportTarget.DIRECT_BANK) "USB · SP-404MKII" else "USB · SD /IMPORT",
-                            Modifier.weight(1f), direct && state.exportTarget == mode, !state.isExporting) {
-                            viewModel.updateOptions(exportTarget = mode)
-                            usb = true
+                    row.forEach { target ->
+                        DialogChoice(
+                            label = target.label,
+                            modifier = Modifier.weight(1f),
+                            active = profile == target,
+                            enabled = !state.isExporting
+                        ) {
+                            if (target != ExportTargetProfile.SP404MK2) usb = false
+                            viewModel.selectExportTargetProfile(target)
                         }
                     }
                 }
             }
-            if (direct && state.exportTarget == UsbExportTarget.DIRECT_BANK) {
-                UsbPadSelection(viewModel.storage, exportState, bank, directSlots) { directSlots = it }
-                val snapshot = state.hardwareInspectResults
-                val caption = if (bank == state.hardwareInspectBank && snapshot.size == 16) {
-                    val occupied = snapshot.mapIndexedNotNull { i, pad -> if (pad.isEmpty) null else i + 1 }
-                    if (occupied.isEmpty()) "Last scan • all empty" else "Last scan • used " + occupied.joinToString(", ")
-                } else "Read pad occupancy"
-                DialogChoice("Scan $bank  ·  $caption", Modifier.fillMaxWidth(), enabled = !state.isExporting) {
-                    viewModel.scanHardwareBank(bank) { /* Windows uses COM access directly. */ }
+
+            if (isChain) {
+                Text("SAMPLE CHAIN FORMAT", color = tr.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        SampleChainBuilder.OCTATRACK_SAMPLE_RATE to "44.1 kHz (Octatrack)",
+                        SampleChainBuilder.SAMPLE_RATE to "48 kHz (DAW / SP-404)"
+                    ).forEach { (rate, label) ->
+                        DialogChoice(
+                            label = label,
+                            modifier = Modifier.weight(1f),
+                            active = state.exportChainSampleRate == rate,
+                            enabled = !state.isExporting
+                        ) {
+                            viewModel.setExportChainSampleRate(rate)
+                        }
+                    }
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Mono", "Stereo").forEachIndexed { index, label ->
+                        val active = state.exportStereo == (index == 1)
+                        DialogChoice(label, Modifier.weight(1f), active, !state.isExporting) {
+                            if (!active) viewModel.toggleExportStereo()
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DialogChoice(
+                        label = "Chain only (.wav + .ot)",
+                        modifier = Modifier.weight(1f),
+                        active = !state.exportChainIncludeWavs,
+                        enabled = !state.isExporting
+                    ) {
+                        if (state.exportChainIncludeWavs) viewModel.toggleExportChainIncludeWavs()
+                    }
+                    DialogChoice(
+                        label = "Chain + 16 WAVs",
+                        modifier = Modifier.weight(1f),
+                        active = state.exportChainIncludeWavs,
+                        enabled = !state.isExporting
+                    ) {
+                        if (!state.exportChainIncludeWavs) viewModel.toggleExportChainIncludeWavs()
+                    }
+                }
+                Text(
+                    "16 equidistant slices with embedded RIFF cue/LIST markers + 832-byte Elektron Octatrack .ot sidecar.",
+                    color = tr.muted,
+                    fontSize = 12.sp
+                )
+            } else {
+                Text("WAV FORMAT", color = tr.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WavBitFormat.exportFormats.forEach { format ->
+                        val checked = format in state.exportWavFormats
+                        DialogChoice((if (checked) "✓  " else "") + format.label,
+                            Modifier.weight(1f), checked, !state.isExporting) {
+                            viewModel.toggleExportWavFormat(format)
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Mono", "Stereo").forEachIndexed { index, label ->
+                        val active = state.exportStereo == (index == 1)
+                        DialogChoice(label, Modifier.weight(1f), active, !state.isExporting) {
+                            if (!active) viewModel.toggleExportStereo()
+                        }
+                    }
+                }
+                ExportTailHint(exportState, directSlots?.takeIf {
+                    direct && state.exportTarget == UsbExportTarget.DIRECT_BANK && !it.isStale(exportState, bank)
+                }?.destinations?.keys)
+
+                if (isSp404) {
+                    Text("DESTINATION", color = tr.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("ZIP archive", "WAV folder").forEachIndexed { index, label ->
+                            val active = !direct && state.exportAsZip == (index == 0)
+                            DialogChoice(label, Modifier.weight(1f), active, !state.isExporting) {
+                                usb = false
+                                if (state.exportAsZip != (index == 0)) viewModel.toggleExportAsZip()
+                            }
+                        }
+                    }
+                    if (!viewModel.localFileExportOnly) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (mode in listOf(UsbExportTarget.DIRECT_BANK, UsbExportTarget.SD_IMPORT_DIR)) {
+                                DialogChoice(if (mode == UsbExportTarget.DIRECT_BANK) "USB · SP-404MKII" else "USB · SD /IMPORT",
+                                    Modifier.weight(1f), direct && state.exportTarget == mode, !state.isExporting) {
+                                    viewModel.updateOptions(exportTarget = mode)
+                                    usb = true
+                                }
+                            }
+                        }
+                    }
+                    if (direct && state.exportTarget == UsbExportTarget.DIRECT_BANK) {
+                        UsbPadSelection(viewModel.storage, exportState, bank, directSlots) { directSlots = it }
+                        val snapshot = state.hardwareInspectResults
+                        val caption = if (bank == state.hardwareInspectBank && snapshot.size == 16) {
+                            val occupied = snapshot.mapIndexedNotNull { i, pad -> if (pad.isEmpty) null else i + 1 }
+                            if (occupied.isEmpty()) "Last scan • all empty" else "Last scan • used " + occupied.joinToString(", ")
+                        } else "Read pad occupancy"
+                        DialogChoice("Scan $bank  ·  $caption", Modifier.fillMaxWidth(), enabled = !state.isExporting) {
+                            viewModel.scanHardwareBank(bank) { /* Windows uses COM access directly. */ }
+                        }
+                    }
+                }
+
+                if (!direct && state.exportAsZip) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("PRESETS IN ZIP", color = tr.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            DialogChoice(
+                                label = "All",
+                                modifier = Modifier.width(56.dp),
+                                active = presetCount == MultiSamplerFormat.entries.size,
+                                enabled = !state.isExporting
+                            ) {
+                                viewModel.setExportSamplerFormats(MultiSamplerFormat.ALL)
+                            }
+                            DialogChoice(
+                                label = "None",
+                                modifier = Modifier.width(64.dp),
+                                active = presetCount == 0,
+                                enabled = !state.isExporting
+                            ) {
+                                viewModel.setExportSamplerFormats(emptySet())
+                            }
+                        }
+                    }
+                    MultiSamplerFormat.entries.chunked(2).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { fmt ->
+                                val checked = fmt in state.exportSamplerFormats
+                                DialogChoice(
+                                    label = (if (checked) "✓  " else "") + "${fmt.label} (.${fmt.shortLabel.lowercase(Locale.ROOT)})",
+                                    modifier = Modifier.weight(1f),
+                                    active = checked,
+                                    enabled = !state.isExporting
+                                ) {
+                                    viewModel.toggleExportSamplerFormat(fmt)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    if (direct && state.exportTarget == UsbExportTarget.DIRECT_BANK)
+                        "Project ${state.targetProject} · 48 kHz · empty destination pads only. Close other sampler apps."
+                    else if (direct) "Send WAV files to the sampler SD card via USB."
+                    else if (!state.exportAsZip) "Choose a folder on your PC or the IMPORT folder on your SD card."
+                    else if (presetCount == 0) "WAV files + README.txt only (no sampler preset)."
+                    else "Includes WAVs + selected presets with pad names & choke groups mapped.",
+                    color = tr.muted,
+                    fontSize = 12.sp
+                )
             }
-            Text(if (direct && state.exportTarget == UsbExportTarget.DIRECT_BANK)
-                "Project ${state.targetProject} · 48 kHz · empty destination pads only. Close other sampler apps."
-                else if (direct) "Send WAV files to the sampler SD card via USB."
-                else if (state.exportAsZip) "Choose a ZIP filename in the next window."
-                else "Choose a folder on your PC or the IMPORT folder on your SD card.",
-                color = tr.muted, fontSize = 13.sp)
+
             Text("TARGET BANK", color = tr.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             SP404_BANKS.chunked(5).forEach { group ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -230,24 +381,26 @@ internal fun DesktopKitExport(
                     onOpenBatch()
                 }
             }
-            DialogChoice("Sample Chain (.WAV + .OT)", Modifier.fillMaxWidth(),
-                enabled = !state.isExporting && pads > 0 && !hasProtectedCollectorPads) {
-                onDismiss()
-                viewModel.requestSampleChainExport(bank)
-            }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DialogChoice("Cancel", Modifier.weight(1f), onClick = onDismiss)
-            DialogChoice(if (direct) "Send USB · ${state.exportTarget.label} · $bank"
-                else "Export bank $bank  ·  " + if (state.exportAsZip) "ZIP" else "WAV folder",
-                Modifier.weight(2f), enabled = ready && pads > 0 &&
+            DialogChoice(
+                ctaLabel,
+                Modifier.weight(2f),
+                enabled = ready && pads > 0 &&
                     (!direct || state.exportTarget != UsbExportTarget.DIRECT_BANK ||
-                        directSlots?.isStale(exportState, bank) != true), primary = true) {
+                        directSlots?.isStale(exportState, bank) != true),
+                primary = true
+            ) {
                 if (exportTab != 20) viewModel.recordLastExportBank(bank)
                 onDismiss()
-                viewModel.requestKitExport(bank, exportUsb = direct, exportFile = !direct, directSlots = directSlots) {
-                    viewModel.finishKitUsbPermission(bank, null)
-                    viewModel.notifyUsbPermissionDenied("USB PORT CHANGED • RECONNECT ONE SP-404MKII")
+                if (isChain) {
+                    viewModel.requestSampleChainExport(bank)
+                } else {
+                    viewModel.requestKitExport(bank, exportUsb = direct, exportFile = !direct, directSlots = directSlots) {
+                        viewModel.finishKitUsbPermission(bank, null)
+                        viewModel.notifyUsbPermissionDenied("USB PORT CHANGED • RECONNECT ONE SP-404MKII")
+                    }
                 }
             }
         }

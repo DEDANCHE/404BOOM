@@ -4,6 +4,7 @@ import com.dedanche.sp404companion.core.audio.DecodedAudio
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
 import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
+import com.dedanche.sp404companion.core.usb.MultiSamplerFormat
 import com.dedanche.sp404companion.core.usb.Sp404FxBus
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
@@ -115,7 +116,8 @@ interface Sp404UsbBackend {
         projectNum1Based: Int,
         entries: List<BatchBankEntry>,
         formats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
-        exportStereo: Boolean = false
+        exportStereo: Boolean = false,
+        samplerFormats: Set<MultiSamplerFormat> = MultiSamplerFormat.ALL
     )
 
     fun reserveSlicerSequence(count: Int): Long = error("No WAV sequence store")
@@ -129,7 +131,8 @@ interface Sp404UsbBackend {
         formats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
         engineTag: String = genreTag.substringBefore('_').ifBlank { "KIT" },
         exportStereo: Boolean = false,
-        shapingConfig: KitShapingConfig? = null
+        shapingConfig: KitShapingConfig? = null,
+        samplerFormats: Set<MultiSamplerFormat> = MultiSamplerFormat.ALL
     )
 
     suspend fun exportUnzippedToFolder(

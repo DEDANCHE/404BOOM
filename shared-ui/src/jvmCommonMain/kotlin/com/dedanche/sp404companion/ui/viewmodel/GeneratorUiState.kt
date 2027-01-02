@@ -6,6 +6,9 @@ import com.dedanche.sp404companion.core.storage.SavedUserKit
 import com.dedanche.sp404companion.core.trxs.KitData
 import com.dedanche.sp404companion.core.trxs.MachineType
 import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
+import com.dedanche.sp404companion.core.usb.ExportTargetProfile
+import com.dedanche.sp404companion.core.usb.MultiSamplerFormat
+import com.dedanche.sp404companion.core.usb.SampleChainBuilder
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.UsbMidiLiveTarget
@@ -410,6 +413,10 @@ data class GeneratorUiState(
     val isExporting: Boolean = false,
     val statusMessage: String = "READY",
     val exportTarget: UsbExportTarget = UsbExportTarget.DIRECT_BANK,
+    val exportTargetProfile: ExportTargetProfile = ExportTargetProfile.SP404MK2,
+    val exportSamplerFormats: Set<MultiSamplerFormat> = MultiSamplerFormat.ALL,
+    val exportChainSampleRate: Int = SampleChainBuilder.OCTATRACK_SAMPLE_RATE,
+    val exportChainIncludeWavs: Boolean = false,
     val exportUsb404Banks: Boolean = true,
     val exportWavFormats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
     val exportAsZip: Boolean = true,

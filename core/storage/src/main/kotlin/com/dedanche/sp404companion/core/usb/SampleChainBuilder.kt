@@ -127,7 +127,8 @@ object SampleChainBuilder {
         pads: List<KitPad>,
         exportStereo: Boolean = false,
         sampleRate: Int = OCTATRACK_SAMPLE_RATE,
-        inputSampleRate: Int = SAMPLE_RATE
+        inputSampleRate: Int = SAMPLE_RATE,
+        includeIndividualWavs: Boolean = false
     ) {
         val bundle = buildChain(
             bankChar = bankChar,
@@ -138,6 +139,7 @@ object SampleChainBuilder {
             sampleRate = sampleRate,
             inputSampleRate = inputSampleRate
         )
+        val channels = if (exportStereo) 2 else 1
         ZipOutputStream(outputStream).use { zip ->
             zip.setLevel(Deflater.BEST_SPEED)
             zip.putNextEntry(ZipEntry("${bundle.baseName}.wav"))
@@ -148,8 +150,27 @@ object SampleChainBuilder {
             zip.write(bundle.otBytes)
             zip.closeEntry()
 
+            if (includeIndividualWavs) {
+                pads.take(SLICE_COUNT).forEachIndexed { idx, pad ->
+                    RenderCancellation.checkpoint(idx)
+                    if (pad.pcm.isEmpty()) return@forEachIndexed
+                    val basePcm = resolvePadPcm(pad, exportStereo)
+                    val pcm = if (sampleRate != inputSampleRate) {
+                        PcmResampler.resample(basePcm, channels, inputSampleRate, sampleRate) {
+                            RenderCancellation.checkpoint(idx)
+                        }
+                    } else basePcm
+                    val sliceName = sanitizeLabel(pad.name).replace(' ', '_')
+                    val entryName = "SLICES/%02d_%s.wav".format(Locale.ROOT, idx + 1, sliceName)
+                    zip.putNextEntry(ZipEntry(entryName))
+                    zip.write(Sp404UsbProtocol.pcmToWav(pcm, WavBitFormat.PCM_16BIT, sampleRate, channels))
+                    zip.closeEntry()
+                }
+            }
+
             zip.putNextEntry(ZipEntry("README_CHAIN.txt"))
-            zip.write(bundle.readmeText.toByteArray(Charsets.UTF_8))
+            val extra = if (includeIndividualWavs) "\nSLICES/ contains the individual 16-bit ${sampleRate} Hz WAV slices.\n" else ""
+            zip.write((bundle.readmeText + extra).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
         }
     }

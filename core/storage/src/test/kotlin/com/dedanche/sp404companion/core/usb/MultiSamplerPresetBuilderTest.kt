@@ -123,6 +123,49 @@ class MultiSamplerPresetBuilderTest {
     }
 
     @Test
+    fun exportLocalZipRespectsSelectiveSamplerFormats() {
+        val pads = listOf(testPad(0, "Kick"), testPad(1, "Hat", muteGroup = 1))
+
+        // MPC-only
+        val mpcOut = ByteArrayOutputStream()
+        Sp404LocalZipBuilder.exportLocalZip(
+            outputStream = mpcOut,
+            bankChar = 'A',
+            genreTag = "MPC_KIT",
+            suggestedBpm = 94,
+            pads = pads,
+            formats = setOf(WavBitFormat.PCM_16BIT),
+            reserveExportSequenceStart = { 1L },
+            samplerFormats = setOf(MultiSamplerFormat.MPC_XPM)
+        )
+        val mpcEntries = readZipEntries(mpcOut.toByteArray())
+        assertTrue(mpcEntries.keys.any { it.endsWith(".xpm") })
+        assertTrue(mpcEntries.keys.none { it.endsWith(".sfz") || it.endsWith(".adg") || it.endsWith(".RTrackTemplate") })
+        val mpcReadme = mpcEntries["README.txt"]?.toString(Charsets.UTF_8).orEmpty()
+        assertTrue(mpcReadme.contains(".xpm"))
+        assertTrue(!mpcReadme.contains(".adg"))
+
+        // WAV-only (no preset)
+        val wavOnlyOut = ByteArrayOutputStream()
+        Sp404LocalZipBuilder.exportLocalZip(
+            outputStream = wavOnlyOut,
+            bankChar = 'B',
+            genreTag = "RAW_WAV",
+            suggestedBpm = 120,
+            pads = pads,
+            formats = setOf(WavBitFormat.PCM_16BIT),
+            reserveExportSequenceStart = { 1L },
+            samplerFormats = emptySet()
+        )
+        val wavOnlyEntries = readZipEntries(wavOnlyOut.toByteArray())
+        assertTrue(wavOnlyEntries.keys.none {
+            it.endsWith(".xpm") || it.endsWith(".sfz") || it.endsWith(".adg") || it.endsWith(".RTrackTemplate")
+        })
+        val wavOnlyReadme = wavOnlyEntries["README.txt"]?.toString(Charsets.UTF_8).orEmpty()
+        assertTrue(!wavOnlyReadme.contains("Multi-sampler presets included"))
+    }
+
+    @Test
     fun buildAbletonDrumRackAdgAndReaperTemplateAreValid() {
         val pads = listOf(
             MultiSamplerPresetBuilder.MappedPadWav(0, "Kick & Sub", "KICK_&_SUB_P01.wav", 0),

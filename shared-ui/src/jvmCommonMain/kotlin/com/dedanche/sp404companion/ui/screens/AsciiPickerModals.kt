@@ -244,7 +244,11 @@ fun AsciiExportBankModal(
                 )
             }
 
-            // Multi-select Checkboxes: USB 404 Banks + 16-bit / 24-bit + ZIP or Not
+            val profile = state.exportTargetProfile
+            val isChain = profile.isChain
+            val isSp404 = profile == ExportTargetProfile.SP404MK2
+
+            // Harmonized Target Selector (SP-404MKII, Octatrack, Akai MPC, Ableton, Koala/SFZ, REAPER)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -252,12 +256,84 @@ fun AsciiExportBankModal(
                     .padding(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                if (!localSd) {
+                Text(
+                    text = "EXPORT TARGET:",
+                    color = dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                ExportTargetProfile.entries.chunked(3).forEach { rowTargets ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        rowTargets.forEach { target ->
+                            val selected = profile == target
+                            Text(
+                                text = "[${target.shortLabel}]",
+                                color = if (selected) contrastOnFill(accent, bg) else fg,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(if (selected) accent else bg)
+                                    .border(1.dp, if (selected) accent else dim)
+                                    .clickable(enabled = !state.isExporting) {
+                                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.selectExportTargetProfile(target)
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Target-specific options
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, dim)
+                    .padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (isChain) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(
+                            SampleChainBuilder.OCTATRACK_SAMPLE_RATE to "44.1 kHz (OT)",
+                            SampleChainBuilder.SAMPLE_RATE to "48 kHz (DAW)"
+                        ).forEach { (rate, label) ->
+                            val active = state.exportChainSampleRate == rate
+                            Text(
+                                text = if (active) "(*) $label" else "( ) $label",
+                                color = if (active) contrastOnFill(accent, bg) else fg,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(if (active) accent else bg)
+                                    .border(1.dp, if (active) accent else dim)
+                                    .clickable(enabled = !state.isExporting) {
+                                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.setExportChainSampleRate(rate)
+                                    }
+                                    .padding(vertical = 5.dp)
+                            )
+                        }
+                    }
                     AsciiExportCheckboxRow(
-                        checked = state.exportUsb404Banks,
-                        label = if (state.exportTarget == UsbExportTarget.SD_IMPORT_DIR) "USB TO SP-404 SD /IMPORT"
-                            else "USB 404 BANKS (PRJ %02d)".format(Locale.ROOT, state.targetProject),
-                        tag = if (state.usbConnected) "[404 OK]" else "[USB]",
+                        checked = state.exportChainIncludeWavs,
+                        label = if (state.exportChainIncludeWavs) "INCLUDE 16 WAV SLICES" else "CHAIN ONLY (.WAV + .OT)",
+                        tag = "[+WAV]",
                         fg = fg,
                         bg = bg,
                         accent = accent,
@@ -265,41 +341,95 @@ fun AsciiExportBankModal(
                         enabled = !state.isExporting
                     ) {
                         if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        viewModel.toggleExportUsb404Banks()
+                        viewModel.toggleExportChainIncludeWavs()
                     }
-                }
-
-                WavBitFormat.exportFormats.forEach { fmt ->
-                    val isChecked = fmt in state.exportWavFormats
-                    AsciiExportCheckboxRow(
-                        checked = isChecked,
-                        label = fmt.label,
-                        tag = "[WAV]",
-                        fg = fg,
-                        bg = bg,
-                        accent = accent,
-                        dim = dim,
-                        enabled = !state.isExporting
-                    ) {
-                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        viewModel.toggleExportWavFormat(fmt)
+                } else {
+                    if (isSp404 && !localSd) {
+                        AsciiExportCheckboxRow(
+                            checked = state.exportUsb404Banks,
+                            label = if (state.exportTarget == UsbExportTarget.SD_IMPORT_DIR) "USB TO SP-404 SD /IMPORT"
+                                else "USB 404 BANKS (PRJ %02d)".format(Locale.ROOT, state.targetProject),
+                            tag = if (state.usbConnected) "[404 OK]" else "[USB]",
+                            fg = fg,
+                            bg = bg,
+                            accent = accent,
+                            dim = dim,
+                            enabled = !state.isExporting
+                        ) {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.toggleExportUsb404Banks()
+                        }
                     }
-                }
 
-                Spacer(modifier = Modifier.height(2.dp))
+                    WavBitFormat.exportFormats.forEach { fmt ->
+                        val isChecked = fmt in state.exportWavFormats
+                        AsciiExportCheckboxRow(
+                            checked = isChecked,
+                            label = fmt.label,
+                            tag = "[WAV]",
+                            fg = fg,
+                            bg = bg,
+                            accent = accent,
+                            dim = dim,
+                            enabled = !state.isExporting
+                        ) {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.toggleExportWavFormat(fmt)
+                        }
+                    }
 
-                AsciiExportCheckboxRow(
-                    checked = state.exportAsZip,
-                    label = if (state.exportAsZip) "ZIP ARCHIVE (.ZIP)" else "NO ZIP (RAW WAV FOLDER)",
-                    tag = if (state.exportAsZip) "[ZIP]" else "[DIR]",
-                    fg = fg,
-                    bg = bg,
-                    accent = accent,
-                    dim = dim,
-                    enabled = hasWavSelection && !state.isExporting
-                ) {
-                    if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    viewModel.toggleExportAsZip()
+                    if (isSp404) {
+                        AsciiExportCheckboxRow(
+                            checked = state.exportAsZip,
+                            label = if (state.exportAsZip) "ZIP ARCHIVE (.ZIP)" else "NO ZIP (RAW WAV FOLDER)",
+                            tag = if (state.exportAsZip) "[ZIP]" else "[DIR]",
+                            fg = fg,
+                            bg = bg,
+                            accent = accent,
+                            dim = dim,
+                            enabled = hasWavSelection && !state.isExporting
+                        ) {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.toggleExportAsZip()
+                        }
+                    }
+
+                    if (state.exportAsZip) {
+                        Text(
+                            text = "PRESETS IN ZIP:",
+                            color = dim,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        MultiSamplerFormat.entries.chunked(2).forEach { row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                row.forEach { fmt ->
+                                    val checked = fmt in state.exportSamplerFormats
+                                    Text(
+                                        text = "${if (checked) "[x]" else "[ ]"} ${fmt.label}",
+                                        color = if (checked) contrastOnFill(accent, bg) else fg,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .background(if (checked) accent else bg)
+                                            .border(1.dp, if (checked) accent else dim)
+                                            .clickable(enabled = !state.isExporting) {
+                                                if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                viewModel.toggleExportSamplerFormat(fmt)
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 AsciiExportCheckboxRow(
@@ -317,7 +447,7 @@ fun AsciiExportBankModal(
                 }
             }
 
-            if (hasWavSelection && !state.exportAsZip) {
+            if (!isChain && hasWavSelection && !state.exportAsZip) {
                 Text(
                     text = "ON THE SD CARD, OPEN OR CREATE IMPORT, THEN TAP USE THIS FOLDER.",
                     color = dim,
@@ -377,17 +507,17 @@ fun AsciiExportBankModal(
             val hasProtectedCollectorPads = exportTab == 20 &&
                 exportState.activePads.any { it.collectorRecovery != null || it.collectorMemoryDeferred }
             val canExportNow = padCount > 0 && !hasProtectedCollectorPads &&
-                ((!localSd && state.exportUsb404Banks) || state.exportWavFormats.isNotEmpty()) && !state.isExporting
+                (isChain || (!localSd && isSp404 && state.exportUsb404Banks) || state.exportWavFormats.isNotEmpty()) && !state.isExporting
             var directSlots by remember(state.targetProject) { mutableStateOf<DirectRouting?>(null) }
-            var armedUsbBank by remember(directSlots, state.exportTarget, state.targetProject, exportState.activePads, state.exportUsb404Banks) { mutableStateOf<Char?>(null) }
-            if (state.exportUsb404Banks && state.exportTarget == UsbExportTarget.DIRECT_BANK) {
+            var armedUsbBank by remember(directSlots, state.exportTarget, state.targetProject, exportState.activePads, state.exportUsb404Banks, profile) { mutableStateOf<Char?>(null) }
+            if (isSp404 && state.exportUsb404Banks && state.exportTarget == UsbExportTarget.DIRECT_BANK) {
                 UsbPadSelection(viewModel.storage, exportState, null, directSlots) {
                     directSlots = it
                     armedUsbBank = null
                 }
             }
             ExportTailHint(exportState, directSlots?.takeIf {
-                !localSd && state.exportUsb404Banks && state.exportTarget == UsbExportTarget.DIRECT_BANK &&
+                isSp404 && !localSd && state.exportUsb404Banks && state.exportTarget == UsbExportTarget.DIRECT_BANK &&
                     state.exportWavFormats.isEmpty() && !it.isStale(exportState, null)
             }?.destinations?.keys)
             LaunchedEffect(armedUsbBank) {
@@ -397,21 +527,27 @@ fun AsciiExportBankModal(
                 }
             }
             val triggerBankExport: (Char, Boolean) -> Unit = { bank, recordBank ->
-                val doUsb = !localSd && state.exportUsb404Banks
-                if (doUsb && armedUsbBank != bank) {
-                    armedUsbBank = bank
-                } else {
-                    armedUsbBank = null
+                if (isChain) {
                     if (recordBank) viewModel.recordLastExportBank(bank)
                     onDismiss()
-                    val doWav = hasWavSelection
-                    viewModel.requestKitExport(
-                        bank,
-                        exportUsb = doUsb,
-                        exportFile = doWav,
-                        directSlots = directSlots?.takeIf { state.exportUsb404Banks && state.exportTarget == UsbExportTarget.DIRECT_BANK }
-                    ) { device ->
-                        onRequestUsbPermission(device, bank)
+                    viewModel.requestSampleChainExport(bank)
+                } else {
+                    val doUsb = isSp404 && !localSd && state.exportUsb404Banks
+                    if (doUsb && armedUsbBank != bank) {
+                        armedUsbBank = bank
+                    } else {
+                        armedUsbBank = null
+                        if (recordBank) viewModel.recordLastExportBank(bank)
+                        onDismiss()
+                        val doWav = hasWavSelection
+                        viewModel.requestKitExport(
+                            bank,
+                            exportUsb = doUsb,
+                            exportFile = doWav,
+                            directSlots = directSlots?.takeIf { isSp404 && state.exportUsb404Banks && state.exportTarget == UsbExportTarget.DIRECT_BANK }
+                        ) { device ->
+                            onRequestUsbPermission(device, bank)
+                        }
                     }
                 }
             }
@@ -510,9 +646,15 @@ fun AsciiExportBankModal(
             } else {
                 state.lastExportBank ?: 'A'
             }
+            val defaultCta = when {
+                armedUsbBank == defaultTargetBank -> "[ CONFIRM USB BANK $defaultTargetBank? ]"
+                isChain -> "[ EXPORT OCTA CHAIN (BANK $defaultTargetBank) ]"
+                !isSp404 -> "[ EXPORT ${profile.shortLabel} (BANK $defaultTargetBank) ]"
+                else -> "[ EXPORT NOW (BANK $defaultTargetBank) ]"
+            }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = if (armedUsbBank == defaultTargetBank) "[ CONFIRM USB BANK $defaultTargetBank? ]" else "[ EXPORT NOW (BANK $defaultTargetBank) ]",
+                text = defaultCta,
                 color = if (canExportNow) contrastOnFill(accent, bg) else dim,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
@@ -524,21 +666,6 @@ fun AsciiExportBankModal(
                         triggerBankExport(defaultTargetBank, exportTab != 20)
                     }
                     .padding(horizontal = 16.dp, vertical = 7.dp)
-            )
-            val canChainNow = !state.isExporting && padCount > 0 && !hasProtectedCollectorPads
-            Text(
-                text = "[ SAMPLE CHAIN (.WAV + .OT) ]",
-                color = if (canChainNow) fg else dim,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .border(1.dp, if (canChainNow) accent else dim)
-                    .clickable(enabled = canChainNow) {
-                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onDismiss()
-                        viewModel.requestSampleChainExport(defaultTargetBank)
-                    }
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (state.batchQueue.isNotEmpty()) {

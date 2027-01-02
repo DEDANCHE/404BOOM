@@ -4,6 +4,46 @@ import com.dedanche.sp404companion.core.storage.PresetVaultFilter
 import java.io.ByteArrayOutputStream
 import java.util.Locale
 import java.util.zip.GZIPOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * Selectable multi-sampler preset formats bundled alongside exported WAVs.
+ */
+enum class MultiSamplerFormat(
+    val id: String,
+    val label: String,
+    val shortLabel: String,
+    val extension: String,
+    val readmeNote: String
+) {
+    MPC_XPM("mpc", "Akai MPC", "MPC", "xpm", ".xpm (Akai MPC Drum Program)"),
+    ABLETON_ADG("ableton", "Ableton Live", "ADG", "adg", ".adg (Ableton Live Drum Rack)"),
+    KOALA_SFZ("sfz", "Koala / SFZ", "SFZ", "sfz", ".sfz (Koala / SFZ)"),
+    REAPER_RTT("reaper", "REAPER", "RTT", "RTrackTemplate", ".RTrackTemplate (REAPER)");
+
+    companion object {
+        val ALL: Set<MultiSamplerFormat> = entries.toSet()
+    }
+}
+
+/**
+ * Harmonized export target profiles shown in the Export popup (Desktop & Android).
+ */
+enum class ExportTargetProfile(
+    val id: String,
+    val label: String,
+    val shortLabel: String,
+    val isChain: Boolean = false,
+    val presetFormat: MultiSamplerFormat? = null
+) {
+    SP404MK2("sp404", "SP-404MKII", "SP-404"),
+    OCTATRACK("octatrack", "Octatrack", "OCTA", isChain = true),
+    MPC("mpc", "Akai MPC", "MPC", presetFormat = MultiSamplerFormat.MPC_XPM),
+    ABLETON("ableton", "Ableton Live", "LIVE", presetFormat = MultiSamplerFormat.ABLETON_ADG),
+    KOALA_SFZ("sfz", "Koala / SFZ", "SFZ", presetFormat = MultiSamplerFormat.KOALA_SFZ),
+    REAPER("reaper", "REAPER", "RPR", presetFormat = MultiSamplerFormat.REAPER_RTT)
+}
 
 /**
  * Pure-JVM generator for multi-sampler preset files bundled inside kit/batch/slicer ZIPs:
@@ -238,6 +278,38 @@ object MultiSamplerPresetBuilder {
                 appendLine("""  >""")
                 appendLine(""">""")
             }
+        }
+    }
+
+    fun writeSelectedPresets(
+        zip: ZipOutputStream,
+        prefixDir: String,
+        presetBase: String,
+        kitTitle: String,
+        suggestedBpm: Int,
+        mappedPads: List<MappedPadWav>,
+        formats: Set<MultiSamplerFormat>
+    ) {
+        if (mappedPads.isEmpty() || formats.isEmpty()) return
+        if (MultiSamplerFormat.KOALA_SFZ in formats) {
+            zip.putNextEntry(ZipEntry("$prefixDir$presetBase.sfz"))
+            zip.write(buildSfz(kitTitle, suggestedBpm, mappedPads).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+        if (MultiSamplerFormat.MPC_XPM in formats) {
+            zip.putNextEntry(ZipEntry("$prefixDir$presetBase.xpm"))
+            zip.write(buildMpcXpm(kitTitle, mappedPads).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+        if (MultiSamplerFormat.ABLETON_ADG in formats) {
+            zip.putNextEntry(ZipEntry("$prefixDir$presetBase.adg"))
+            zip.write(buildAbletonDrumRackAdg(kitTitle, mappedPads))
+            zip.closeEntry()
+        }
+        if (MultiSamplerFormat.REAPER_RTT in formats) {
+            zip.putNextEntry(ZipEntry("$prefixDir$presetBase.RTrackTemplate"))
+            zip.write(buildReaperTrackTemplate(kitTitle, mappedPads).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
         }
     }
 

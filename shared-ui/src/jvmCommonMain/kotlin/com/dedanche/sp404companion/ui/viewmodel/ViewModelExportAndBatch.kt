@@ -4,6 +4,9 @@ import com.dedanche.sp404companion.core.audio.*
 import com.dedanche.sp404companion.core.storage.PlatformFolderDestination
 import com.dedanche.sp404companion.core.storage.PlatformZipDestination
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
+import com.dedanche.sp404companion.core.usb.ExportTargetProfile
+import com.dedanche.sp404companion.core.usb.MultiSamplerFormat
+import com.dedanche.sp404companion.core.usb.SampleChainBuilder
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
 import com.dedanche.sp404companion.core.usb.WavBitFormat
@@ -375,6 +378,76 @@ fun RandomPadGeneratorViewModel.toggleExportAsZipImpl() {
 
 fun RandomPadGeneratorViewModel.toggleExportStereoImpl() {
     _state.update { cur -> if (cur.isExporting) cur else cur.copy(exportStereo = !cur.exportStereo) }
+    persistAsync()
+}
+
+fun RandomPadGeneratorViewModel.selectExportTargetProfileImpl(profile: ExportTargetProfile) {
+    _state.update { cur ->
+        if (cur.isExporting) return@update cur
+        when (profile) {
+            ExportTargetProfile.SP404MK2 -> cur.copy(
+                exportTargetProfile = profile
+            )
+            ExportTargetProfile.OCTATRACK -> cur.copy(
+                exportTargetProfile = profile,
+                exportAsZip = true
+            )
+            else -> {
+                val preset = profile.presetFormat
+                cur.copy(
+                    exportTargetProfile = profile,
+                    exportAsZip = true,
+                    exportUsb404Banks = false,
+                    exportWavFormats = cur.exportWavFormats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) },
+                    exportSamplerFormats = if (preset != null) setOf(preset) else cur.exportSamplerFormats
+                )
+            }
+        }
+    }
+    persistAsync()
+}
+
+fun RandomPadGeneratorViewModel.toggleExportSamplerFormatImpl(format: MultiSamplerFormat) {
+    _state.update { cur ->
+        if (cur.isExporting) return@update cur
+        val updated = if (format in cur.exportSamplerFormats) {
+            cur.exportSamplerFormats - format
+        } else {
+            cur.exportSamplerFormats + format
+        }
+        val nextProfile = when {
+            updated.size == 1 -> ExportTargetProfile.entries.firstOrNull { it.presetFormat == updated.first() }
+                ?: ExportTargetProfile.SP404MK2
+            else -> ExportTargetProfile.SP404MK2
+        }
+        cur.copy(
+            exportSamplerFormats = updated,
+            exportTargetProfile = if (cur.exportTargetProfile.isChain) cur.exportTargetProfile else nextProfile
+        )
+    }
+    persistAsync()
+}
+
+fun RandomPadGeneratorViewModel.setExportSamplerFormatsImpl(formats: Set<MultiSamplerFormat>) {
+    _state.update { cur ->
+        if (cur.isExporting) return@update cur
+        cur.copy(exportSamplerFormats = formats)
+    }
+    persistAsync()
+}
+
+fun RandomPadGeneratorViewModel.setExportChainSampleRateImpl(sampleRate: Int) {
+    val safeRate = if (sampleRate == SampleChainBuilder.SAMPLE_RATE) {
+        SampleChainBuilder.SAMPLE_RATE
+    } else {
+        SampleChainBuilder.OCTATRACK_SAMPLE_RATE
+    }
+    _state.update { cur -> if (cur.isExporting) cur else cur.copy(exportChainSampleRate = safeRate) }
+    persistAsync()
+}
+
+fun RandomPadGeneratorViewModel.toggleExportChainIncludeWavsImpl() {
+    _state.update { cur -> if (cur.isExporting) cur else cur.copy(exportChainIncludeWavs = !cur.exportChainIncludeWavs) }
     persistAsync()
 }
 
@@ -868,7 +941,8 @@ fun RandomPadGeneratorViewModel.writeBatchZipImpl(destination: PlatformZipDestin
                         entries = entries,
                         formats = current.exportWavFormats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) },
                         exportStereo = current.exportStereo,
-                        )
+                        samplerFormats = current.exportSamplerFormats
+                    )
                 }
             }
             _state.update {
@@ -960,11 +1034,15 @@ fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String? {
     val pending = pendingKitFileExport ?: return null
     pending.customZipBaseName?.takeIf { it.isNotBlank() }?.let { return "$it.zip" }
     val (current, bankChar, tab, collectorBankIdx, collectorBank) = pending
-    val chainSuffix = if (pending.sampleChainOnly) "_CHAIN" else ""
+    val suffix = when {
+        pending.sampleChainOnly -> "_OCTA_CHAIN"
+        current.exportSamplerFormats.size == 1 -> "_${current.exportSamplerFormats.first().shortLabel}"
+        else -> ""
+    }
     if (tab == EngineTab.SLICER_TAB_ID) {
         val name = current.importedSampleName.substringBeforeLast('.').replace(Regex("[^A-Za-z0-9_-]"), "")
             .take(24).ifBlank { "SAMPLE" }
-        return "SP404_SLICER_${bankChar}_$name$chainSuffix.zip"
+        return "SP404_SLICER_${bankChar}_$name$suffix.zip"
     }
     val rawGenre = when (tab) {
         1 -> current.resolved808Genre.shortLabel
@@ -1039,7 +1117,7 @@ fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String? {
         else -> "SP404_VA"
     }
     val cleanGenre = rawGenre.replace(Regex("[^A-Za-z0-9]"), "").take(10).ifEmpty { "KIT" }
-    return "${prefix}_BANK_${bankChar}_${cleanGenre}_$seedHex$chainSuffix.zip"
+    return "${prefix}_BANK_${bankChar}_${cleanGenre}_$seedHex$suffix.zip"
 }
 
 fun RandomPadGeneratorViewModel.writeLocalZipImpl(destination: PlatformZipDestination?) {
@@ -1104,18 +1182,20 @@ fun RandomPadGeneratorViewModel.writeLocalZipImpl(destination: PlatformZipDestin
                 publishLocalZip(destination) { stream ->
                     val plan = request.slicePlan
                     if (request.sampleChainOnly) {
-                        com.dedanche.sp404companion.core.usb.SampleChainBuilder.exportSampleChainZip(
+                        SampleChainBuilder.exportSampleChainZip(
                             outputStream = stream,
                             bankChar = bank,
                             genreTag = genreLabel,
                             suggestedBpm = bpm,
                             pads = pads.map { it.kitPad },
-                            exportStereo = current.exportStereo
+                            exportStereo = current.exportStereo,
+                            sampleRate = current.exportChainSampleRate,
+                            includeIndividualWavs = current.exportChainIncludeWavs
                         )
                     } else if (plan != null) {
                         com.dedanche.sp404companion.core.usb.Sp404LocalZipBuilder.exportSlicerZip(
                             stream, bank, bpm, current.exportStereo, exporter.reserveSlicerSequence(plan.count),
-                            plan, context::ensureActive
+                            plan, context::ensureActive, current.exportSamplerFormats
                         )
                     } else exporter.exportLocalZip(
                         outputStream = stream,
@@ -1127,7 +1207,8 @@ fun RandomPadGeneratorViewModel.writeLocalZipImpl(destination: PlatformZipDestin
                         engineTag = if (kindTag == "CHIP") "CHP" else kindTag,
                         exportStereo = current.exportStereo,
                         shapingConfig = buildShapingConfig(current, tab),
-                        )
+                        samplerFormats = current.exportSamplerFormats
+                    )
                 }
             }
             _state.update {
@@ -1135,8 +1216,14 @@ fun RandomPadGeneratorViewModel.writeLocalZipImpl(destination: PlatformZipDestin
                     statusMessage = res.fold(
                         onSuccess = {
                             when {
-                                request.sampleChainOnly -> "OK: SAVED SAMPLE CHAIN (.WAV + .OT) -> BANK $bank"
+                                request.sampleChainOnly -> {
+                                    val rateLabel = if (current.exportChainSampleRate == SampleChainBuilder.OCTATRACK_SAMPLE_RATE) "44.1 kHz" else "48 kHz"
+                                    val extra = if (current.exportChainIncludeWavs) " + 16 WAV" else ""
+                                    "OK: SAVED OCTATRACK CHAIN ($rateLabel$extra) -> BANK $bank"
+                                }
                                 request.customZipBaseName != null -> "OK: SAVED CHROMATIC 16-PAD ZIP"
+                                current.exportSamplerFormats.size == 1 ->
+                                    "OK: SAVED ${current.exportSamplerFormats.first().label.uppercase()} ZIP -> BANK $bank" + request.usbNote
                                 else -> "OK: SAVED $kindTag ZIP -> BANK $bank" + request.usbNote
                             }
                         },

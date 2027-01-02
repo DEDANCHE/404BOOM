@@ -10,6 +10,7 @@ import com.dedanche.sp404companion.core.storage.PlatformZipDestination
 import com.dedanche.sp404companion.core.storage.PulledSmpBank
 import com.dedanche.sp404companion.core.storage.Sp404UsbBackend
 import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
+import com.dedanche.sp404companion.core.usb.MultiSamplerFormat
 import com.dedanche.sp404companion.core.usb.Sp404CdcBankTransfer
 import com.dedanche.sp404companion.core.usb.Sp404LocalZipBuilder
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
@@ -135,14 +136,16 @@ class JvmSp404UsbBackend(
 
     override fun exportBatchLocalZip(
         outputStream: OutputStream, projectNum1Based: Int, entries: List<BatchBankEntry>,
-        formats: Set<WavBitFormat>, exportStereo: Boolean
-    ) = Sp404LocalZipBuilder.exportBatchLocalZip(outputStream, projectNum1Based, entries, formats, exportStereo, ::reserveSeq)
+        formats: Set<WavBitFormat>, exportStereo: Boolean,
+        samplerFormats: Set<MultiSamplerFormat>
+    ) = Sp404LocalZipBuilder.exportBatchLocalZip(outputStream, projectNum1Based, entries, formats, exportStereo, ::reserveSeq, samplerFormats)
 
     override fun exportLocalZip(
         outputStream: OutputStream, bankChar: Char, genreTag: String, suggestedBpm: Int,
         pads: List<KitPad>, formats: Set<WavBitFormat>, engineTag: String,
-        exportStereo: Boolean, shapingConfig: KitShapingConfig?
-    ) = Sp404LocalZipBuilder.exportLocalZip(outputStream, bankChar, genreTag, suggestedBpm, pads, formats, engineTag, exportStereo, shapingConfig, ::reserveSeq)
+        exportStereo: Boolean, shapingConfig: KitShapingConfig?,
+        samplerFormats: Set<MultiSamplerFormat>
+    ) = Sp404LocalZipBuilder.exportLocalZip(outputStream, bankChar, genreTag, suggestedBpm, pads, formats, engineTag, exportStereo, shapingConfig, ::reserveSeq, samplerFormats)
 
     private val windowsReservedFolderRegex = Regex("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\\..*)?$", RegexOption.IGNORE_CASE)
 
