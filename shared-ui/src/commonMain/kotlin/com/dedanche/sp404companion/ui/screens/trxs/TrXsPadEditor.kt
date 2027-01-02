@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -18,8 +19,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
@@ -36,6 +39,7 @@ import com.dedanche.sp404companion.core.trxs.MachineType
 import com.dedanche.sp404companion.core.trxs.PadSlot
 import com.dedanche.sp404companion.core.trxs.TrDspProcessor
 import com.dedanche.sp404companion.core.trxs.TrXsAudioBackend
+import com.dedanche.sp404companion.ui.screens.LocalTrManagerSurface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -123,27 +127,37 @@ fun TrXsPadEditorSection(
     } else rawSize
     val pitchFits = pitchInt == 0 || TrDspProcessor.pitchFits(rawSize, activeSlot.channels, pitchInt.toFloat())
     val previewPitchFits = pitchInt == 0 || TrDspProcessor.pitchFits(trimmedEstSize, activeSlot.channels, pitchInt.toFloat())
+    val tr = LocalTrManagerSurface.current
+    val hdrShape = if (tr != null) RoundedCornerShape(6.dp) else RectangleShape
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(if (tr != null) 8.dp else 6.dp)
     ) {
+        val hdrMod = if (tr != null) {
+            Modifier
+                .fillMaxWidth()
+                .clip(hdrShape)
+                .background(tr.screen, hdrShape)
+                .border(1.dp, tr.border, hdrShape)
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        } else Modifier.fillMaxWidth()
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = hdrMod,
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "PAD ${activeSlot.padId} EDITOR",
-                color = dim,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
+                color = tr?.muted ?: dim,
+                fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
+                fontSize = if (tr != null) 12.sp else 10.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
                 text = activeSlot.name.ifEmpty { if (activeSlot.isUserSample) "USER SAMPLE" else "909 ROM" },
-                color = if (activeSlot.isUserSample) accent else fg,
+                color = if (activeSlot.isUserSample) (tr?.signal ?: accent) else (tr?.text ?: fg),
                 fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
+                fontSize = if (tr != null) 12.sp else 10.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

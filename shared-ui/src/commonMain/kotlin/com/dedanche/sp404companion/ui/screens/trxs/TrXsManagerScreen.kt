@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -18,8 +19,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
@@ -37,8 +41,10 @@ import com.dedanche.sp404companion.core.trxs.PadSlot
 import com.dedanche.sp404companion.core.trxs.TrXsMidiBackend
 import com.dedanche.sp404companion.core.trxs.TrDspProcessor
 import com.dedanche.sp404companion.core.trxs.TrXsAudioBackend
+import com.dedanche.sp404companion.ui.screens.LocalTrManagerSurface
 import com.dedanche.sp404companion.ui.screens.isDesktopPlatform
 import com.dedanche.sp404companion.ui.screens.platformOutboundFilesDrag
+import com.dedanche.sp404companion.ui.screens.resolveTrButtonStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -247,17 +253,29 @@ fun TrXsManagerScreen(
     }
 
     val canExportKit = kit.userSampleCount > 0 && !kit.exceedsKitLimit
+    val tr = LocalTrManagerSurface.current
+    val panelShape = if (tr != null) RoundedCornerShape(6.dp) else RectangleShape
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(bg),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+            .background(tr?.window ?: bg),
+        verticalArrangement = Arrangement.spacedBy(if (tr != null) 8.dp else 5.dp)
     ) {
         // === TR-Xs FILE / EXPORT / USB ACTION BAR ===
+        val barModifier = if (tr != null) {
+            Modifier
+                .fillMaxWidth()
+                .clip(panelShape)
+                .background(Brush.verticalGradient(listOf(tr.panelHigh, tr.header)))
+                .border(1.dp, tr.border, panelShape)
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        } else {
+            Modifier.fillMaxWidth()
+        }
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = barModifier,
+            horizontalArrangement = Arrangement.spacedBy(if (tr != null) 6.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             TrAsciiPillButton(
@@ -305,12 +323,22 @@ fun TrXsManagerScreen(
                 }
             )
             if (isDesktopPlatform && prepareTrXsDragZip != null) {
+                val dragStyle = resolveTrButtonStyle(
+                    tr = tr,
+                    ink = palette.positive,
+                    base = bg,
+                    enabled = canExportKit,
+                    active = false,
+                    inactiveContent = palette.positive,
+                    disabledContent = dim
+                )
                 Box(
                     modifier = Modifier
                         .weight(1.05f)
                         .heightIn(min = 36.dp)
-                        .background(bg)
-                        .border(1.dp, if (canExportKit) palette.positive else dim)
+                        .clip(panelShape)
+                        .background(dragStyle.fill)
+                        .border(dragStyle.borderWidth, dragStyle.border, panelShape)
                         .platformOutboundFilesDrag(
                             enabled = canExportKit,
                             label = kit.name,
@@ -319,14 +347,14 @@ fun TrXsManagerScreen(
                                 prepareTrXsDragZip()?.let(::listOf).orEmpty()
                             }
                         )
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                        .padding(horizontal = if (tr != null) 8.dp else 4.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "[DRAG ZIP]",
-                        color = if (canExportKit) palette.positive else dim,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
+                        text = if (tr != null) "DRAG ZIP" else "[DRAG ZIP]",
+                        color = dragStyle.content,
+                        fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
+                        fontSize = if (tr != null) 11.sp else 10.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         softWrap = false,
@@ -496,6 +524,13 @@ fun TrXsManagerScreen(
         }
 
         // === BODY: RESPONSIVE LANDSCAPE / PORTRAIT ===
+        val cardMod = if (tr != null) {
+            Modifier
+                .clip(panelShape)
+                .background(Brush.verticalGradient(listOf(tr.panelHigh, tr.panel, tr.panelLow)))
+                .border(1.dp, tr.border, panelShape)
+                .padding(10.dp)
+        } else Modifier
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (isLandscape) {
                 Row(
@@ -507,12 +542,14 @@ fun TrXsManagerScreen(
                         mod = Modifier
                             .weight(0.95f)
                             .fillMaxHeight()
+                            .then(cardMod)
                             .verticalScroll(rememberScrollState())
                     )
                     padEditorSection(
                         mod = Modifier
                             .weight(1.05f)
                             .fillMaxHeight()
+                            .then(cardMod)
                             .verticalScroll(rememberScrollState())
                     )
                 }
@@ -523,8 +560,8 @@ fun TrXsManagerScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    kitPadsSection(landscape = false)
-                    padEditorSection()
+                    kitPadsSection(landscape = false, mod = cardMod)
+                    padEditorSection(mod = cardMod)
                     Spacer(modifier = Modifier.height(10.dp))
                 }
             }
@@ -640,31 +677,36 @@ private fun TrXsKitPadsSection(
 ) {
     val focusManager = LocalFocusManager.current
     var wasFocused by remember { mutableStateOf(false) }
+    val tr = LocalTrManagerSurface.current
+    val fieldShape = if (tr != null) RoundedCornerShape(5.dp) else RectangleShape
 
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        verticalArrangement = Arrangement.spacedBy(if (tr != null) 8.dp else 5.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .border(1.dp, dim)
-                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                    .heightIn(min = 36.dp)
+                    .clip(fieldShape)
+                    .background(tr?.screen ?: bg, fieldShape)
+                    .border(1.dp, tr?.border ?: dim, fieldShape)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "KIT:",
-                    color = dim,
+                    text = "KIT",
+                    color = tr?.muted ?: dim,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
-                Spacer(modifier = Modifier.width(5.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 BasicTextField(
                     value = kitName,
                     onValueChange = onKitNameDraft,
@@ -677,9 +719,9 @@ private fun TrXsKitPadsSection(
                         }
                     ),
                     textStyle = TextStyle(
-                        color = fg,
+                        color = tr?.signal ?: fg,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
+                        fontSize = if (tr != null) 12.sp else 11.sp,
                         fontWeight = FontWeight.Bold
                     ),
                     cursorBrush = SolidColor(accent),

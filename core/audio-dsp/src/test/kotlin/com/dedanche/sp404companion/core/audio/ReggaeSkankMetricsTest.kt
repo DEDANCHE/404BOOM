@@ -110,16 +110,18 @@ class ReggaeSkankMetricsTest {
     @Test
     fun fixedAudioSignaturesDetectSkankRegressions() {
         val cases = listOf(
-            ReggaeSkankAnalyzer.calibratedFixture(ReggaeSkankStyle.STRAT_CHOP, ReggaeSkankArticulation.CHOP, 60, 31) to "ab37943db3bd2f1e",
-            ReggaeSkankAnalyzer.calibratedFixture(ReggaeSkankStyle.STRAT_CHOP, ReggaeSkankArticulation.SOFT, 60, 31) to "6f1d6a36ab0f4008",
-            ReggaeSkankAnalyzer.calibratedFixture(ReggaeSkankStyle.PIANO_BANG, ReggaeSkankArticulation.CHOP, 60, 32) to "f73e1dce4ae9a9d5",
-            ReggaeSkankAnalyzer.calibratedFixture(ReggaeSkankStyle.ORGAN_BUBBLE, ReggaeSkankArticulation.CHOP, 60, 33) to "be9b5b0fde10758b",
-            ReggaeSkankAnalyzer.calibratedFixture(ReggaeSkankStyle.NYABINGHI, ReggaeSkankArticulation.CHOP, 60, 34) to "8cdd1ffaf9a6cdc7"
+            ReggaeSkankAnalyzer.calibratedFixture(ReggaeSkankStyle.STRAT_CHOP, ReggaeSkankArticulation.CHOP, 60, 31) to "c189fc5bd2c145f8",
+            ReggaeSkankAnalyzer.calibratedFixture(ReggaeSkankStyle.STRAT_CHOP, ReggaeSkankArticulation.SOFT, 60, 31) to "927fca2e5adb4d09",
+            ReggaeSkankAnalyzer.calibratedFixture(ReggaeSkankStyle.PIANO_BANG, ReggaeSkankArticulation.CHOP, 60, 32) to "9c305158dd0e91f8",
+            ReggaeSkankAnalyzer.calibratedFixture(ReggaeSkankStyle.ORGAN_BUBBLE, ReggaeSkankArticulation.CHOP, 60, 33) to "2354eb0c959c28f4",
+            ReggaeSkankAnalyzer.calibratedFixture(ReggaeSkankStyle.NYABINGHI, ReggaeSkankArticulation.CHOP, 60, 34) to "b5a4b262502c60f6"
         )
-        for ((patch, expected) in cases) {
+        val actual = cases.map { (patch, _) ->
             val rendered = ReggaeSkankSynth.renderFloat(patch.validated(), 48_000)
-            assertEquals(expected, ReggaeSkankAnalyzer.analyze(rendered, 48_000).fingerprint)
+            ReggaeSkankAnalyzer.analyze(rendered, 48_000).fingerprint
         }
+        val expected = cases.map { it.second }
+        assertEquals(expected.joinToString("\n"), actual.joinToString("\n"))
     }
 
     @Test

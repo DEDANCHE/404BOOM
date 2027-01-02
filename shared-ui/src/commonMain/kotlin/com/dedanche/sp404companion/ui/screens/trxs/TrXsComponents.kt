@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.RangeSlider
@@ -17,10 +18,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -29,7 +33,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import com.dedanche.sp404companion.ui.screens.LocalTrManagerSurface
 import com.dedanche.sp404companion.ui.screens.PlatformBackHandler
+import com.dedanche.sp404companion.ui.screens.resolveTrButtonStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -121,12 +127,18 @@ fun TrXsMemoryMeter(
         else -> accent
     }
 
+    val tr = LocalTrManagerSurface.current
+    val shape = if (tr != null) RoundedCornerShape(6.dp) else RectangleShape
+    val meterBg = tr?.screen ?: bg
+    val meterBorder = if (isOver) palette.danger else (tr?.border ?: dim)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(bg)
-            .border(1.dp, if (isOver) palette.danger else dim)
-            .padding(horizontal = 8.dp, vertical = 5.dp)
+            .clip(shape)
+            .background(meterBg, shape)
+            .border(1.dp, meterBorder, shape)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -135,7 +147,7 @@ fun TrXsMemoryMeter(
         ) {
             Text(
                 text = "${kit.machine.displayName} MEM",
-                color = dim,
+                color = tr?.muted ?: dim,
                 fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
@@ -153,21 +165,52 @@ fun TrXsMemoryMeter(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = if (isOver) {
-                "!! OVER 96-BLK LIMIT • TAP [AUTO-FIT] OR [->MONO] !!"
-            } else {
-                "$asciiBar ${(progress * 100).toInt()}% • ${kit.userSampleCount}/${kit.padCount} PADS"
-            },
-            color = if (isOver) palette.danger else fg,
-            fontSize = 10.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
+        if (tr != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(tr.panelLow)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(barColor)
+                )
+            }
+            Text(
+                text = if (isOver) {
+                    "OVER 96-BLK LIMIT • USE AUTO-FIT OR ->MONO"
+                } else {
+                    "${(progress * 100).toInt()}% USED • ${kit.userSampleCount}/${kit.padCount} USER PADS"
+                },
+                color = if (isOver) palette.danger else tr.muted,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        } else {
+            Text(
+                text = if (isOver) {
+                    "!! OVER 96-BLK LIMIT • TAP [AUTO-FIT] OR [->MONO] !!"
+                } else {
+                    "$asciiBar ${(progress * 100).toInt()}% • ${kit.userSampleCount}/${kit.padCount} PADS"
+                },
+                color = if (isOver) palette.danger else fg,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -420,12 +463,16 @@ private fun TrXsDrumPadItem(
 ) {
     var isHit by remember { mutableStateOf(false) }
     val padColor = palette.padColor(slot.index)
+    val tr = LocalTrManagerSurface.current
+    val padShape = if (tr != null) RoundedCornerShape(7.dp) else RectangleShape
+    val padBgTarget = when {
+        isHit -> padColor.copy(alpha = 0.42f)
+        isSelected -> padColor.copy(alpha = 0.20f)
+        tr != null -> tr.panelHigh
+        else -> bg
+    }
     val animatedBg by animateColorAsState(
-        targetValue = when {
-            isHit -> padColor.copy(alpha = 0.42f)
-            isSelected -> padColor.copy(alpha = 0.20f)
-            else -> bg
-        },
+        targetValue = padBgTarget,
         animationSpec = tween(durationMillis = 70),
         label = "trPadHit"
     )
@@ -440,6 +487,7 @@ private fun TrXsDrumPadItem(
         isPendingModeSource -> palette.secondary
         isSelected -> padColor
         slot.isUserSample -> padColor.copy(alpha = 0.72f)
+        tr != null -> tr.border
         else -> dim
     }
     val borderWidth = if (isPendingModeSource || isSelected) 2.dp else 1.dp
@@ -448,8 +496,18 @@ private fun TrXsDrumPadItem(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1f)
-            .background(animatedBg)
-            .border(borderWidth, borderColor)
+            .clip(padShape)
+            .background(animatedBg, padShape)
+            .border(borderWidth, borderColor, padShape)
+            .drawBehind {
+                if (tr != null && !isHit) {
+                    drawRect(
+                        color = if (slot.isUserSample) padColor else tr.border.copy(alpha = 0.5f),
+                        topLeft = Offset.Zero,
+                        size = Size(size.width, 4.dp.toPx())
+                    )
+                }
+            }
             .pointerInput(slot.index, slot.padId) {
                 detectTapGestures(
                     onPress = {
@@ -477,7 +535,12 @@ private fun TrXsDrumPadItem(
                 role = Role.Button
                 contentDescription = "Pad ${slot.padId}: ${slot.name.ifEmpty { "Default" }}"
             }
-            .padding(if (isLandscape) 3.dp else 5.dp)
+            .padding(
+                start = if (tr != null) 6.dp else if (isLandscape) 3.dp else 5.dp,
+                end = if (tr != null) 6.dp else if (isLandscape) 3.dp else 5.dp,
+                top = if (tr != null) 8.dp else if (isLandscape) 3.dp else 5.dp,
+                bottom = if (tr != null) 6.dp else if (isLandscape) 3.dp else 5.dp
+            )
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -947,21 +1010,37 @@ fun TrAsciiPillButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val effFg = if (enabled) fg else fg.copy(alpha = 0.35f)
+    val tr = LocalTrManagerSurface.current
+    val shape = if (tr != null) RoundedCornerShape(6.dp) else RectangleShape
+    val style = resolveTrButtonStyle(
+        tr = tr,
+        ink = fg,
+        base = bg,
+        enabled = enabled,
+        active = filled,
+        inactiveContent = fg,
+        disabledContent = fg.copy(alpha = 0.35f)
+    )
+    val displayLabel = if (tr != null && label.startsWith("[") && label.endsWith("]")) {
+        label.substring(1, label.length - 1)
+    } else {
+        label
+    }
     Box(
         modifier = modifier
             .heightIn(min = 36.dp)
-            .background(if (filled && enabled) effFg else bg)
-            .border(1.dp, effFg)
+            .clip(shape)
+            .background(style.fill)
+            .border(style.borderWidth, style.border, shape)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 6.dp),
+            .padding(horizontal = if (tr != null) 8.dp else 4.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = label,
-            color = if (filled && enabled) contrastOnFill(effFg, bg) else effFg,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
+            text = displayLabel,
+            color = style.content,
+            fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
+            fontSize = if (tr != null) 11.sp else 10.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
