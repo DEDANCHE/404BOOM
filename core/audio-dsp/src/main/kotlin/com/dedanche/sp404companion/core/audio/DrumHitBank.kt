@@ -110,7 +110,7 @@ enum class DrumHitBank(val tab: Int, val tag: String, val label: String) {
         if (group == Group.DEFAULT && this != HANDCLAP) {
             val latPool = if (this == SNARE_DRUM) {
                 HandPercGenre.entries.filter {
-                    it == HandPercGenre.AFRO_PERUVIAN || it == HandPercGenre.FLAMENCO || it == HandPercGenre.BAILE_PERC
+                    it == HandPercGenre.AFRO_PERUVIAN || it == HandPercGenre.FLAMENCO_CAJON || it == HandPercGenre.BAILE_FUNK_RIO
                 }.ifEmpty { HandPercGenre.entries }
             } else HandPercGenre.entries
             addSource("LAT", latPool, HandPercSynth::generateRandomPercKit)

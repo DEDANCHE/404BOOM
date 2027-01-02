@@ -954,20 +954,21 @@ object KitGenerator {
         // Render both Sub808 bass pads and VA drum pads through the unified worker pass with `checked`.
         val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
             checked()
-            if (pad.padIndex !in activePadIndices) return@renderPad pad
-            val patch = pad.drumPatch
-            val s808 = pad.sub808Patch
-            when {
-                patch != null -> pad.copy(pcm = DrumSynth.render(patch, checkCancelled = checked))
-                s808 != null -> pad.copy(
-                    pcm = Sub808Synth.render(
-                        patch = s808,
-                        overrideNote = if (s808.glideFromNote != null) bassRoot else s808.rootNote,
-                        fromNote = s808.glideFromNote,
-                        checkCancelled = checked
+            if (pad.padIndex !in activePadIndices) pad else {
+                val patch = pad.drumPatch
+                val s808 = pad.sub808Patch
+                when {
+                    patch != null -> pad.copy(pcm = DrumSynth.render(patch, checkCancelled = checked))
+                    s808 != null -> pad.copy(
+                        pcm = Sub808Synth.render(
+                            patch = s808,
+                            overrideNote = if (s808.glideFromNote != null) bassRoot else s808.rootNote,
+                            fromNote = s808.glideFromNote,
+                            checkCancelled = checked
+                        )
                     )
-                )
-                else -> pad
+                    else -> pad
+                }
             }
         }
         val activeCount = pads.count { (it.drumPatch != null || it.sub808Patch != null) && it.padIndex in activePadIndices }
