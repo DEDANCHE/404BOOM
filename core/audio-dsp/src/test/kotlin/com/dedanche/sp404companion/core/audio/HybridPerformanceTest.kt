@@ -55,4 +55,56 @@ class HybridPerformanceTest {
         val reduced = com.dedanche.sp404companion.core.usb.ExportRateConverter.halfRate(render(96000), 1)
         assertArrayEquals(reduced, render(48000), 0f)
     }
+
+    @Test fun lockedMainSnareKeepsItsGhostTuningOnReroll() {
+        for (genre in HybridDrumGenre.entries - HybridDrumGenre.ANY) {
+            val held = kit(genre, 404)
+            val rerolled = HybridDrumSynth.generateAtTempo(
+                genre = genre,
+                rootNote = 36,
+                scale = MusicalScale.NATURAL_MINOR,
+                random = Random(999),
+                activePadIndices = emptySet(),
+                tempo = null,
+                locked = mapOf(2 to held[2])
+            )
+            assertEquals(held[2], rerolled[2])
+            assertEquals(
+                "$genre ghost snare retuned against a locked main snare",
+                rerolled[2].hybridPatch?.baseHz,
+                rerolled[10].hybridPatch?.baseHz
+            )
+        }
+    }
+
+    @Test fun rawGeneratedSnaresDoNotHardClipAtFullVelocity() {
+        SynthesisRenderProfile.at(SynthesisRenderProfile.EXPRESSIVE) {
+            for (genre in listOf(HybridDrumGenre.HOODTRAP_JERSEY, HybridDrumGenre.BAILE_FUNK)) {
+                val snare = checkNotNull(kit(genre)[2].hybridPatch)
+                val rendered = HybridDrumSynth.renderFloat(snare, velocity = 127)
+                assertTrue("$genre", rendered.all { it.isFinite() && abs(it) < 1f })
+            }
+        }
+    }
+
+    @Test fun liveKickPreviewUsesDistinctRoundRobinAttacks() {
+        val raw = kit(HybridDrumGenre.UK_GARAGE)[0]
+        val pad = KitShaper.shapeKit(
+            pads = listOf(raw),
+            dynamics = KitDynamicsMode.HARD_127,
+            tailLimit = TailLimitMode.FULL,
+            seed = 404,
+            previewStandardRate = true
+        ).single()
+        val sample = requireNotNull(HybridPreviewSample.build(pad))
+        for (layer in 0 until 3) {
+            val first = layer * 2 * sample.frames
+            val second = first + sample.frames
+            assertFalse(
+                "HYB kick velocity layer $layer has duplicate round-robin attacks",
+                sample.attacks.sliceArray(first until first + sample.frames)
+                    .contentEquals(sample.attacks.sliceArray(second until second + sample.frames))
+            )
+        }
+    }
 }

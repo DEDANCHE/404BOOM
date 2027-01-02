@@ -59,7 +59,8 @@ internal fun HybridDrumPatch.balancePair(slot: Int, earlier: List<KitPad>): Hybr
             copy(decayMs = minOf(decayMs, main.decayMs * .91f),
                 level = if (naturalPair) minOf(level, main.level * .97f) else level)
         slot == 10 && voice == DrumVoice.SNARE && main.voice == voice ->
-            copy(level = if (naturalPair) minOf(level, main.level * .87f) else level,
+            copy(baseHz = main.baseHz,
+                level = if (naturalPair) minOf(level, main.level * .87f) else level,
                 toneHz = if (naturalPair && kotlin.math.abs(toneHz - main.toneHz) < main.toneHz * .06f)
                     main.toneHz * .91f else toneHz,
                 attackMix = minOf(attackMix, main.attackMix * .76f),

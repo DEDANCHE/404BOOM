@@ -118,7 +118,9 @@ object HybridDrumSynth {
         private val renderRate = sr * oversample
         private val dt = 1.0 / renderRate
         private val twoPiDt = TWO_PI * dt
-        private val surface = if (expressive || patch.noiseMode in HybridNoiseMode.BLUE..HybridNoiseMode.GRAIN)
+        private val surface = if (patch.noiseMix > 1e-4f &&
+            (expressive || patch.noiseMode in HybridNoiseMode.BLUE..HybridNoiseMode.GRAIN)
+        )
             SurfaceNoise(patch, renderRate, decaySec) else null
         private val rateRatio = renderRate / 48000.0
         private val noiseRateComp = kotlin.math.sqrt(renderRate / 96000.0)
@@ -158,13 +160,20 @@ object HybridDrumSynth {
 
         private val seed = patch.seed.toLong()
         private val dynamic = SynthesisRenderProfile.current.dynamicExcitation
+        private val hasNoiseLayer = patch.noiseMix > 1e-4f
+        private val isModalBody = patch.bodyMode == HybridBodyMode.MODAL_COMB
+        private val usesSharedNoise = hasNoiseLayer || !dynamic && (
+            isModalBody || patch.transientMode == HybridTransientMode.HP_CLICK ||
+                patch.transientMode == HybridTransientMode.NOISE_SNAP
+            )
         private val bodySource = if (patch.bodyMode == HybridBodyMode.MODAL_COMB)
             ExcitationNoise.forRender(seed xor 0x424F4459L, renderRate) else null
-        private val noiseGen = HybridNoiseGen(patch, seed, renderRate, rateRatio, noiseRateComp, toneHz, decaySec, style != null || dynamic, surface)
+        private val noiseGen = if (usesSharedNoise)
+            HybridNoiseGen(patch, seed, renderRate, rateRatio, noiseRateComp, toneHz, decaySec, style != null || dynamic, surface)
+            else null
 
         private var vaPhase = 0.0
         private var auxPhase = 0.0
-        private val isModalBody = patch.bodyMode == HybridBodyMode.MODAL_COMB
         private val modeBaseQ = patch.modalQ.toDouble()
         private val modalBank = if (isModalBody) {
             HybridModalBank(patch, style, isSnare, isHatOrCym, baseHz, toneHz, modeBaseQ, renderRate)
@@ -291,6 +300,7 @@ object HybridDrumSynth {
             applyVintageQuantize = false
         ).apply {
             outputHeadroom = 0.90
+            limitOutputPeak = true
         }
 
         private val character = style?.let { HybridColor(it, renderRate, grit, patch.seed) }
@@ -392,8 +402,10 @@ object HybridDrumSynth {
                     flushDenormals()
                 }
                 layer3State.updateFilter(tick)
-                val whiteFilt = noiseGen.nextWhite()
-                val noiseSample = noiseGen.nextColored(patch.noiseMode, whiteFilt, tick)
+                val whiteFilt = noiseGen?.nextWhite() ?: 0.0
+                val noiseSample = if (hasNoiseLayer)
+                    checkNotNull(noiseGen).nextColored(patch.noiseMode, whiteFilt, tick)
+                else 0.0
                 val centerHz = baseHz * (character?.pitchScale ?: 1.0)
                 val semiBend = pitchEnvSemis * pitchEnv
                 val curHz = (if (semiBend < 1e-6) centerHz else centerHz * VaPitchRatio.at(semiBend)).coerceIn(22.0, renderRate * .42)
@@ -1354,6 +1366,8 @@ object HybridDrumSynth {
             val held = locked[index]?.hybridPatch
             return if (held != null && held.voice == original.voice) held.familySeed else original.seed
         }
+        val kickFamilySeed = anchorSeed(0)
+        val snareFamilySeed = anchorSeed(2)
         val shell = anchorSeed(8)
         val plate = anchorSeed(4)
         val family = HybridFamily(shell, plate, bpm, style)
@@ -1367,9 +1381,9 @@ object HybridDrumSynth {
             }
             val pairSeed = when (raw.voice) {
                 DrumVoice.TOM -> shell
-                DrumVoice.KICK -> kick0.third.seed
+                DrumVoice.KICK -> kickFamilySeed
                 DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT -> plate
-                else -> pad2.third.seed
+                else -> snareFamilySeed
             }
             val shaped = style.shape(raw, idx, bpm, pairSeed)
             val patch = if (SynthesisRenderProfile.current.expressive) {

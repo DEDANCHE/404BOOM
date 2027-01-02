@@ -31,7 +31,6 @@ class HybridPreviewSample private constructor(
             }
             val baseline = sqrt(power / frames)
             val attacks = ShortArray(frames * VARIANTS)
-            val isKick = patch.voice == DrumVoice.KICK
             AudioRenderWorkers.mapIndexed((0 until VARIANTS).toList()) { variant, _ ->
                 checkCancelled()
                 val layer = variant / 2
@@ -39,7 +38,7 @@ class HybridPreviewSample private constructor(
                 val velocity = velocities[layer]
                 val strike = patch.copy(
                     level = 1f,
-                    seed = if (alternate == 0 || isKick) patch.seed else patch.seed xor 0x517CC1B7
+                    seed = if (alternate == 0) patch.seed else patch.seed xor 0x517CC1B7
                 )
                 val colored = SynthesisRenderProfile.at(recipe.profile) {
                     if (recipe.profile == SynthesisRenderProfile.ORIGINAL) {
