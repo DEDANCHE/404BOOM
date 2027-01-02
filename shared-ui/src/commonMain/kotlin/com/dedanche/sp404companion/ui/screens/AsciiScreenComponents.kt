@@ -327,8 +327,8 @@ fun AsciiActionButton(
             Text(
                 text = subtitle,
                 color = if (enabled) tr.muted else tr.muted.copy(alpha = 0.35f),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
+                fontFamily = FontFamily.SansSerif,
+                fontSize = 10.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -451,11 +451,13 @@ fun AsciiStatusText(
 ) {
     val trig by triggerStatusFlow.collectAsState()
     val shown = if (trig != null && trig!!.first == baseStatus) trig!!.second else baseStatus
+    val studio = LocalTrManagerSurface.current
     Text(
-        text = "> $shown",
-        color = accent,
-        fontFamily = FontFamily.Monospace,
+        text = if (studio != null) shown else "> $shown",
+        color = studio?.signal ?: accent,
+        fontFamily = if (studio != null) FontFamily.SansSerif else FontFamily.Monospace,
         fontSize = 11.sp,
+        fontWeight = if (studio != null) FontWeight.SemiBold else FontWeight.Normal,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier

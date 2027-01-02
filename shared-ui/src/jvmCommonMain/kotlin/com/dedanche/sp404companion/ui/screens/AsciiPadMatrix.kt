@@ -175,9 +175,9 @@ fun AsciiScaleStrip(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "KEY:${Sub808Synth.noteName(rootNote)}",
+                text = if (tr != null) "KEY  ${Sub808Synth.noteName(rootNote)}" else "KEY:${Sub808Synth.noteName(rootNote)}",
                 color = if (enabled) (tr?.accent ?: accent) else (tr?.accent ?: accent).copy(alpha = 0.4f),
-                fontFamily = FontFamily.Monospace,
+                fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
                 fontSize = if (isDesktopPlatform) 14.sp else 11.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
@@ -189,9 +189,9 @@ fun AsciiScaleStrip(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "SCALE: ${scale.shortAsciiLabel()}",
+                text = if (tr != null) "SCALE  ${scale.shortAsciiLabel()}" else "SCALE: ${scale.shortAsciiLabel()}",
                 color = if (enabled) (tr?.signal ?: fg) else (tr?.muted ?: fg).copy(alpha = 0.4f),
-                fontFamily = FontFamily.Monospace,
+                fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
                 fontSize = if (isDesktopPlatform) 14.sp else 11.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -589,6 +589,13 @@ fun AsciiPadFace(
         else -> dim
     }
     val keyboardKey = PAD_KEY_LABELS.getOrNull((number.toIntOrNull()?.minus(1) ?: -1))
+    val markerLabel = marker.removeSurrounding("[", "]").trim().let {
+        when (it) {
+            "*", "L*" -> "EDIT"
+            "L", "LCK" -> "LOCK"
+            else -> it
+        }
+    }
     // Read animated state during drawing only, leaving the grid layout untouched.
     val glow = animateFloatAsState(if (lit) 1f else 0f, tween(if (lit) 0 else 115))
     val padShape = RoundedCornerShape(if (tr != null) 6.dp else if (isDesktopPlatform) 10.dp else 7.dp)
@@ -671,6 +678,19 @@ fun AsciiPadFace(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (tr != null && keyboardKey != null) {
+                        Text(
+                            keyboardKey,
+                            color = tr.muted,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(tr.controlPress)
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
+                    }
                     if (isDesktopPlatform && !empty && prepareOutboundWav != null) {
                         val pillShape = RoundedCornerShape(4.dp)
                         val pillBg = tr?.control ?: bg.copy(alpha = 0.65f)
@@ -697,13 +717,18 @@ fun AsciiPadFace(
                             )
                         }
                     }
-                    if (marker.isNotEmpty()) {
-                        Text(marker, color = if (selected && !lit) contrastOnFill(padPrimary, bg) else markerColor,
-                            modifier = if (selected && !lit) Modifier.background(padPrimary, RoundedCornerShape(3.dp))
-                                .padding(horizontal = 2.dp) else Modifier,
+                    if (markerLabel.isNotBlank()) {
+                        Text(markerLabel, color = if (selected && !lit) contrastOnFill(padPrimary, bg) else markerColor,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(
+                                    if (selected && !lit) padPrimary
+                                    else tr?.control ?: Color.Transparent
+                                )
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = if (isDesktopPlatform) 14.sp else if (compact) 8.sp else 10.sp)
+                            fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
+                            fontSize = if (tr != null) 8.sp else if (isDesktopPlatform) 14.sp else if (compact) 8.sp else 10.sp)
                     }
                 }
             }
