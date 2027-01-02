@@ -192,6 +192,9 @@ fun AsciiExportBankModal(
                         DrumHitBank.HI_HAT.tab -> "+-- EXPORT 16 HI-HAT PADS TO BANK --+"
                         DrumHitBank.HANDCLAP.tab -> "+-- EXPORT 16 HANDCLAP PADS TO BANK --+"
                         ReggaeSkankSynth.TAB -> "+-- EXPORT 16 REGGAE SKANK PADS TO BANK --+"
+                        SfxSynth.TAB -> "+-- EXPORT 16 FX1 PADS TO BANK --+"
+                        ArcadeSynth.TAB -> "+-- EXPORT 16 8-BIT FX2 PADS TO BANK --+"
+                        GlitchSynth.TAB -> "+-- EXPORT 16 GLITCH FX3 PADS TO BANK --+"
                         12 -> "+-- EXPORT 16 PRC PADS TO BANK --+"
                         17 -> "+-- EXPORT 16 AFR PADS TO BANK --+"
                         18 -> "+-- EXPORT 16 ASI PADS TO BANK --+"
@@ -498,6 +501,21 @@ fun AsciiExportBankModal(
                         triggerBankExport(defaultTargetBank, exportTab != 20)
                     }
                     .padding(horizontal = 16.dp, vertical = 7.dp)
+            )
+            val canChainNow = !state.isExporting && padCount > 0 && !hasProtectedCollectorPads
+            Text(
+                text = "[ SAMPLE CHAIN (.WAV + .OT) ]",
+                color = if (canChainNow) fg else dim,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .border(1.dp, if (canChainNow) accent else dim)
+                    .clickable(enabled = canChainNow) {
+                        if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onDismiss()
+                        viewModel.requestSampleChainExport(defaultTargetBank)
+                    }
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (state.batchQueue.isNotEmpty()) {

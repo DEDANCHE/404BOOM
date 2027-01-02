@@ -1,6 +1,6 @@
 package com.dedanche.sp404companion.core.audio
 
-private fun availableCacheBudget(cap: Long): Long {
+internal fun availableCacheBudget(cap: Long): Long {
     val runtime = Runtime.getRuntime()
     val remaining = runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory()
     return when {

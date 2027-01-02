@@ -56,6 +56,7 @@ class PadPreviewPlayer(
     private var pendingPoll: ScheduledFuture<*>? = null
     private var nextServiceNs = 0L
     private var nextMetricsNs = 0L
+    private var nextDeviceCheckNs = 0L
     private var meterActiveUntilNs = 0L
     private var meterEnvelope = 0f
     // Keep 8 MiB headroom under the 32 MiB native sample budget so retiring tails don't block new uploads.
@@ -143,7 +144,10 @@ class PadPreviewPlayer(
         val now = System.nanoTime()
         val result = NativeAudio.service(handle)
         nextServiceNs = now + TimeUnit.MILLISECONDS.toNanos(if (result == 0) 50 else 500)
-        if (result != 0) publishError("Audio stream error $result; retrying")
+        if (result != 0) {
+            nextDeviceCheckNs = 0L
+            publishError("Audio stream error $result; retrying")
+        }
         else if (performance.error?.startsWith("Audio stream error") == true) {
             performance = performance.copy(error = null)
             _performance.value = performance
@@ -191,9 +195,12 @@ class PadPreviewPlayer(
             val peak = NativeAudio.peak(handle).let { if (it.isFinite()) it else 0f }
             meterEnvelope = max(peak, meterEnvelope * .89f).coerceIn(0f, 1f)
             _peakBars.value = (meterEnvelope * 8f).toInt()
+            if (nextDeviceCheckNs == 0L || now - nextDeviceCheckNs >= 0L) {
+                nextDeviceCheckNs = now + TimeUnit.SECONDS.toNanos(5)
+                applyDevice()
+            }
             if (nextMetricsNs == 0L || now - nextMetricsNs >= 0L) {
                 nextMetricsNs = now + TimeUnit.SECONDS.toNanos(1)
-                applyDevice()
                 val metrics = NativeAudio.metrics(handle)
                 val engineMode = when {
                     metrics.size > 6 && metrics[6] == 1L -> "WASAPI EVENT-DRIVEN"
@@ -217,7 +224,7 @@ class PadPreviewPlayer(
             }
         }.onFailure { publishError("Audio control error: ${it.message}") }
         val active = _peakBars.value > 0 || (meterActiveUntilNs != 0L && now - meterActiveUntilNs < 0L)
-        schedulePoll(if (active) 10 else 50)
+        schedulePoll(if (active) 10 else 150)
     }
 
     private fun wakeMeter(frames: Int, sampleRate: Int = DrumSynth.SAMPLE_RATE) {

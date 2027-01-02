@@ -43,4 +43,21 @@ class PerformanceProfileTest {
         assertTrue(a in 1..127 && b in 1..127)
         assertTrue("Expected alternating accent on skank TOUCH curve ($a vs $b)", a > b)
     }
+
+    @Test fun controllerPresetsMatchConnectedDevicesAndMapMpdChannel10() {
+        assertEquals(ControllerMidiPreset.LAUNCHPAD, ControllerMidiPreset.matchDevice(listOf("Novation Launchpad Mini MK3"))?.first)
+        assertEquals(ControllerMidiPreset.MPD, ControllerMidiPreset.matchDevice(listOf("Akai MPD218"))?.first)
+        assertEquals(ControllerMidiPreset.SP404MK2, ControllerMidiPreset.matchDevice(listOf("Roland SP-404MKII"))?.first)
+        assertNull(ControllerMidiPreset.matchDevice(listOf("Roland TR-8S")))
+        assertNull(ControllerMidiPreset.matchDevice(listOf("Unknown Generic USB Device")))
+
+        val mpd = ControllerMidiPreset.MPD.buildDefaultProfile()
+        assertEquals("mpd", mpd.controllerKey)
+        assertEquals("Akai MPD", mpd.name)
+        assertEquals(StrikeCurve.FIRM, mpd.curve)
+        assertEquals(9, mpd.defaultChannel)
+        assertNull(mpd.pad(0, 36))
+        assertEquals(0, mpd.pad(9, 36))
+        assertEquals(15, mpd.pad(9, 51))
+    }
 }

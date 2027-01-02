@@ -23,6 +23,9 @@ object PadPatchStorage {
         pad.asianPercPatch?.let { data.put("asianPercPatch", JSONObject(gson.toJson(it))) }
         pad.malletPatch?.let { data.put("malletPatch", JSONObject(gson.toJson(it))) }
         pad.skankPatch?.let { data.put("skankPatch", JSONObject(gson.toJson(it))) }
+        pad.sfxPatch?.let { data.put("sfxPatch", JSONObject(gson.toJson(it))) }
+        pad.arcadePatch?.let { data.put("arcadePatch", JSONObject(gson.toJson(it))) }
+        pad.glitchPatch?.let { data.put("glitchPatch", JSONObject(gson.toJson(it))) }
         pad.vintageDrumPatch?.let { data.put("vintageDrumPatch", JSONObject(gson.toJson(it))) }
         if (data.length() == 0) return null
         val wrapper = JSONObject().put("version", 1).put("data", data)
@@ -71,6 +74,9 @@ object PadPatchStorage {
                 asianPercPatch = decode(data, "asianPercPatch", AsianPercPatch::class.java)?.validated(),
                 malletPatch = decode(data, "malletPatch", MalletBarPatch::class.java)?.validated(),
                 skankPatch = decode(data, "skankPatch", ReggaeSkankPatch::class.java)?.validated(),
+                sfxPatch = decode(data, "sfxPatch", SfxPatch::class.java)?.validated(),
+                arcadePatch = decode(data, "arcadePatch", ArcadePatch::class.java)?.validated(),
+                glitchPatch = decode(data, "glitchPatch", GlitchPatch::class.java)?.validated(),
                 vintageDrumPatch = vintage,
                 preserveRenderedAudio = pad.preserveRenderedAudio || preserveLegacyAudio || unreadableRecipe,
                 renderRecipe = recipe.takeUnless { preserveLegacyAudio },
@@ -175,6 +181,66 @@ object PadPatchStorage {
             if (!sk.has("seed")) sk.addProperty("seed", 1)
             if (!sk.has("upstroke")) sk.addProperty("upstroke", true)
             if (!sk.has("bpm")) sk.addProperty("bpm", ReggaeSkankSynth.BPM)
+        }
+        if (type == SfxPatch::class.java) {
+            val sfx = tree.asJsonObject
+            val rawStyle = sfx.get("style")?.takeIf { it.isJsonPrimitive }?.asString ?: return null
+            val style = SfxStyle.entries.firstOrNull { it.name == rawStyle } ?: SfxStyle.LASER_BEAM
+            sfx.addProperty("style", style.name)
+            fun defaultFloat(key: String, value: Float) {
+                if (!sfx.has(key)) sfx.addProperty(key, value.toString().toDouble())
+            }
+            defaultFloat("freqHz", style.defaultFreqHz)
+            defaultFloat("endFreqHz", style.defaultEndFreqHz)
+            defaultFloat("decayMs", style.defaultDecayMs)
+            defaultFloat("lfoRateHz", style.defaultLfoRateHz)
+            defaultFloat("lfoDepth", style.defaultLfoDepth)
+            defaultFloat("toneHz", style.defaultToneHz)
+            defaultFloat("resonance", style.defaultResonance)
+            defaultFloat("drive", style.defaultDrive)
+            defaultFloat("level", 0.92f)
+            if (!sfx.has("seed")) sfx.addProperty("seed", 1)
+            if (!sfx.has("bpm")) sfx.addProperty("bpm", SfxSynth.BPM)
+        }
+        if (type == ArcadePatch::class.java) {
+            val arc = tree.asJsonObject
+            val rawStyle = arc.get("style")?.takeIf { it.isJsonPrimitive }?.asString ?: return null
+            val style = ArcadeStyle.entries.firstOrNull { it.name == rawStyle } ?: ArcadeStyle.COIN_PICKUP
+            arc.addProperty("style", style.name)
+            fun defaultFloat(key: String, value: Float) {
+                if (!arc.has(key)) arc.addProperty(key, value.toString().toDouble())
+            }
+            defaultFloat("freqHz", style.defaultFreqHz)
+            defaultFloat("decayMs", style.defaultDecayMs)
+            defaultFloat("arpRateHz", style.defaultArpRateHz)
+            defaultFloat("duty", style.defaultDuty)
+            if (!arc.has("bits")) arc.addProperty("bits", style.defaultBits)
+            defaultFloat("toneHz", style.defaultToneHz)
+            defaultFloat("noiseMix", style.defaultNoiseMix)
+            defaultFloat("drive", style.defaultDrive)
+            defaultFloat("level", 0.92f)
+            if (!arc.has("seed")) arc.addProperty("seed", 1)
+            if (!arc.has("bpm")) arc.addProperty("bpm", ArcadeSynth.BPM)
+        }
+        if (type == GlitchPatch::class.java) {
+            val glt = tree.asJsonObject
+            val rawStyle = glt.get("style")?.takeIf { it.isJsonPrimitive }?.asString ?: return null
+            val style = GlitchStyle.entries.firstOrNull { it.name == rawStyle } ?: GlitchStyle.MODEM_FSK
+            glt.addProperty("style", style.name)
+            fun defaultFloat(key: String, value: Float) {
+                if (!glt.has(key)) glt.addProperty(key, value.toString().toDouble())
+            }
+            defaultFloat("freqHz", style.defaultFreqHz)
+            defaultFloat("decayMs", style.defaultDecayMs)
+            defaultFloat("rateHz", style.defaultRateHz)
+            defaultFloat("crush", style.defaultCrush)
+            if (!glt.has("bits")) glt.addProperty("bits", style.defaultBits)
+            defaultFloat("toneHz", style.defaultToneHz)
+            defaultFloat("noiseMix", style.defaultNoiseMix)
+            defaultFloat("drive", style.defaultDrive)
+            defaultFloat("level", 0.92f)
+            if (!glt.has("seed")) glt.addProperty("seed", 1)
+            if (!glt.has("bpm")) glt.addProperty("bpm", GlitchSynth.BPM)
         }
         val restored = gson.fromJson(tree, type) ?: return null
         if (!hasValidNonNullProperties(restored)) return null

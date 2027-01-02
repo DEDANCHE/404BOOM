@@ -41,6 +41,9 @@ object PadWavNames {
         pad.asianPercPatch != null -> "ASI"
         pad.malletPatch != null -> "MLT"
         pad.skankPatch != null -> "SK"
+        pad.sfxPatch != null -> "SFX"
+        pad.arcadePatch != null -> "ARC"
+        pad.glitchPatch != null -> "GLT"
         pad.vintageDrumPatch != null -> "OLD"
         else -> null
     }
@@ -67,6 +70,9 @@ object PadWavNames {
             pad.sub808Patch != null -> "SUB"
             pad.malletPatch != null -> "MLT"
             pad.skankPatch != null -> "SK"
+            pad.sfxPatch != null -> "SFX"
+            pad.arcadePatch != null -> "ARC"
+            pad.glitchPatch != null -> "GLT"
             pad.percPatch != null || pad.membranePatch != null ||
                 pad.africanPercPatch != null || pad.asianPercPatch != null || pad.vintageDrumPatch != null -> "PRC"
             else -> "SMP"

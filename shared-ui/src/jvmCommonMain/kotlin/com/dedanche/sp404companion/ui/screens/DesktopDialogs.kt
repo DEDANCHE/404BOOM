@@ -214,6 +214,11 @@ internal fun DesktopKitExport(
                     onOpenBatch()
                 }
             }
+            DialogChoice("Sample Chain (.WAV + .OT)", Modifier.fillMaxWidth(),
+                enabled = !state.isExporting && pads > 0 && !hasProtectedCollectorPads) {
+                onDismiss()
+                viewModel.requestSampleChainExport(bank)
+            }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DialogChoice("Cancel", Modifier.weight(1f), onClick = onDismiss)

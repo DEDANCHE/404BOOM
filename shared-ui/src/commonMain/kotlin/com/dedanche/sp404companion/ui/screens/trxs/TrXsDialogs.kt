@@ -154,6 +154,7 @@ fun TrXsUsbTransferDialog(
     var devices by remember { mutableStateOf(usbMidi.listMidiDevices()) }
     var selectedDeviceIdx by remember { mutableIntStateOf(0) }
     var targetSlot by rememberSaveable { mutableIntStateOf(1) }
+    var midiDeviceId by remember { mutableIntStateOf(usbMidi.savedDeviceId().coerceIn(17, 32)) }
     var isTransferring by remember { mutableStateOf(false) }
     var fetchArmed by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
@@ -281,6 +282,34 @@ fun TrXsUsbTransferDialog(
                     }
                 }
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("DEV ID:", color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TrAsciiPillButton("[-]", fg, bg, enabled = !isTransferring && midiDeviceId > 17) {
+                            midiDeviceId = (midiDeviceId - 1).coerceIn(17, 32)
+                            usbMidi.saveDeviceId(midiDeviceId)
+                        }
+                        Text(
+                            text = midiDeviceId.toString(),
+                            color = accent,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                        TrAsciiPillButton("[+]", fg, bg, enabled = !isTransferring && midiDeviceId < 32) {
+                            midiDeviceId = (midiDeviceId + 1).coerceIn(17, 32)
+                            usbMidi.saveDeviceId(midiDeviceId)
+                        }
+                    }
+                }
+
                 val uploadBlockReason = when {
                     kit.userSampleCount == 0 -> "UPLOAD DISABLED: LOAD AT LEAST 1 USER SAMPLE FIRST."
                     kit.exceedsKitLimit -> "UPLOAD DISABLED: KIT EXCEEDS 12 MB (96 BLK) — TAP [AUTO-FIT]."
@@ -341,6 +370,7 @@ fun TrXsUsbTransferDialog(
                         device = devices[safeIdx],
                         machine = kit.machine,
                         targetSlot = targetSlot,
+                        deviceId = midiDeviceId,
                         progressCallback = { p, msg ->
                             if (!dialogActive) return@requestHardwareKit
                             progress = p
@@ -377,6 +407,7 @@ fun TrXsUsbTransferDialog(
                         sourceKit = kit,
                         targetSlot = targetSlot,
                         restartAfter = previousUpload,
+                        deviceId = midiDeviceId,
                         progressCallback = { p, msg ->
                             if (!dialogActive) return@uploadKitToHardware
                             progress = p

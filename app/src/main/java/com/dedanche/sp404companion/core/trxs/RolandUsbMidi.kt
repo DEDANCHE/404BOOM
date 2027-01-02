@@ -18,9 +18,15 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
 
     companion object {
         const val ROLAND_ID: Byte = 0x41
+        const val MIN_DEVICE_ID = 17
+        const val MAX_DEVICE_ID = 32
+        const val DEFAULT_DEVICE_ID_NUMBER = 17
         const val DEFAULT_DEVICE_ID: Byte = 0x10
         const val CMD_RQ1: Byte = 0x11
         const val CMD_DT1: Byte = 0x12
+
+        fun deviceIdToByte(deviceId: Int): Byte =
+            (deviceId.coerceIn(MIN_DEVICE_ID, MAX_DEVICE_ID) - 1).toByte()
 
         val MODEL_ID_TR8S = byteArrayOf(0x00, 0x00, 0x00, 0x45)
         val MODEL_ID_TR6S = byteArrayOf(0x00, 0x00, 0x00, 0x6D)
@@ -144,11 +150,19 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
     override fun interruptedUpload(machine: MachineType, targetSlot: Int): String? =
         transfers.getString("${machine.name}/$targetSlot", null)
 
+    override fun savedDeviceId(): Int =
+        transfers.getInt("midi_device_id", DEFAULT_DEVICE_ID_NUMBER).coerceIn(MIN_DEVICE_ID, MAX_DEVICE_ID)
+
+    override fun saveDeviceId(deviceId: Int) {
+        transfers.edit().putInt("midi_device_id", deviceId.coerceIn(MIN_DEVICE_ID, MAX_DEVICE_ID)).apply()
+    }
+
     override fun uploadKitToHardware(
         device: TrXsMidiDevice,
         sourceKit: KitData,
         targetSlot: Int,
         restartAfter: String?,
+        deviceId: Int,
         progressCallback: (Float, String) -> Unit,
         completionCallback: (Boolean, String) -> Unit
     ) {
@@ -157,13 +171,14 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
             completionCallback(false, "Invalid MIDI device handle")
             return
         }
-        uploadKitToHardware(info, sourceKit, targetSlot, restartAfter, progressCallback, completionCallback)
+        uploadKitToHardware(info, sourceKit, targetSlot, restartAfter, deviceId, progressCallback, completionCallback)
     }
 
     override fun requestHardwareKit(
         device: TrXsMidiDevice,
         machine: MachineType,
         targetSlot: Int,
+        deviceId: Int,
         progressCallback: (Float, String) -> Unit,
         completionCallback: (Boolean, KitData?, String) -> Unit
     ) {
@@ -172,7 +187,7 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
             completionCallback(false, null, "Invalid MIDI device handle")
             return
         }
-        requestHardwareKit(info, machine, targetSlot, progressCallback, completionCallback)
+        requestHardwareKit(info, machine, targetSlot, deviceId, progressCallback, completionCallback)
     }
 
     private fun openDeviceWithTimeout(
@@ -215,7 +230,10 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
 
     private val transferInProgress = AtomicBoolean(false)
 
-    private class SysExReceiver(private val modelId: ByteArray) : MidiReceiver() {
+    private class SysExReceiver(
+        private val modelId: ByteArray,
+        private val deviceIdByte: Byte = DEFAULT_DEVICE_ID
+    ) : MidiReceiver() {
         private val partial = ByteArrayOutputStream()
         private var inSysEx = false
         private val lock = Object()
@@ -252,7 +270,7 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
         private fun parseIfValidRolandDt1(pkt: ByteArray) {
             // Minimum: F0 41 dev model(4) 12 addr(4) cs F7 = 14 bytes
             if (pkt.size < 14) return
-            if (pkt[1] != ROLAND_ID || pkt[2] != DEFAULT_DEVICE_ID || pkt[7] != CMD_DT1) return
+            if (pkt[1] != ROLAND_ID || pkt[2] != deviceIdByte || pkt[7] != CMD_DT1) return
             for (i in 0 until 4) {
                 if (pkt[3 + i] != modelId[i]) return
             }
@@ -293,13 +311,14 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
         inputPort: MidiInputPort,
         receiver: SysExReceiver,
         modelId: ByteArray,
+        deviceIdByte: Byte,
         cmdOffset: Int,
         data: ByteArray = byteArrayOf(0),
         timeoutMs: Long = 2000L
     ): ByteArray {
         val addr = addrOffset(UTILITY_BASE, intArrayOf(cmdOffset))
         receiver.clearQueue()
-        val msg = buildSysExMessage(modelId, CMD_DT1, addr, data)
+        val msg = buildSysExMessage(modelId, deviceIdByte, CMD_DT1, addr, data)
         inputPort.send(msg, 0, msg.size)
         val deadlineNs = System.nanoTime() + timeoutMs * 1_000_000L
         while (true) {
@@ -317,6 +336,7 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
         inputPort: MidiInputPort,
         receiver: SysExReceiver?,
         modelId: ByteArray,
+        deviceIdByte: Byte,
         sendCmdOffset: Int,
         params: IntArray,
         payloadData: ByteArray,
@@ -330,7 +350,7 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
             val enc = enc7(p, 4)
             System.arraycopy(enc, 0, paramBytes, idx * 4, 4)
         }
-        val startMsg = buildSysExMessage(modelId, CMD_DT1, startAddr, paramBytes)
+        val startMsg = buildSysExMessage(modelId, deviceIdByte, CMD_DT1, startAddr, paramBytes)
         inputPort.send(startMsg, 0, startMsg.size)
 
         if (receiver == null) {
@@ -346,7 +366,7 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                 val bitPow = 31 - Integer.numberOfLeadingZeros(chunkSz)
                 val chunkAddr = addrOffset(UTILITY_BASE, intArrayOf(0x01, bitPow))
                 val packed = pack7(slice)
-                val chunkMsg = buildSysExMessage(modelId, CMD_DT1, chunkAddr, packed)
+                val chunkMsg = buildSysExMessage(modelId, deviceIdByte, CMD_DT1, chunkAddr, packed)
                 inputPort.send(chunkMsg, 0, chunkMsg.size)
                 pos = end
                 onChunkSent?.invoke(slice.size)
@@ -390,7 +410,7 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                 val bitPow = 31 - Integer.numberOfLeadingZeros(chunkSz)
                 val chunkAddr = addrOffset(UTILITY_BASE, intArrayOf(0x01, bitPow))
                 val packed = pack7(slice)
-                val chunkMsg = buildSysExMessage(modelId, CMD_DT1, chunkAddr, packed)
+                val chunkMsg = buildSysExMessage(modelId, deviceIdByte, CMD_DT1, chunkAddr, packed)
                 Thread.sleep(12)
                 inputPort.send(chunkMsg, 0, chunkMsg.size)
                 pos = end
@@ -404,6 +424,7 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
         sourceKit: KitData,
         targetSlot: Int, // 1 to 128
         restartAfter: String?,
+        deviceId: Int = savedDeviceId(),
         progressCallback: (Float, String) -> Unit,
         completionCallback: (Boolean, String) -> Unit
     ) {
@@ -466,9 +487,10 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                     }
 
                     val modelId = if (kit.machine == MachineType.TR_6S) MODEL_ID_TR6S else MODEL_ID_TR8S
+                    val devIdByte = deviceIdToByte(deviceId)
                     val outPortInfo = deviceInfo.ports.firstOrNull { it.type == MidiDeviceInfo.PortInfo.TYPE_OUTPUT }
                     outputPort = outPortInfo?.let { midiDevice.openOutputPort(it.portNumber) }
-                    receiver = outputPort?.let { port -> SysExReceiver(modelId).also { port.connect(it) } }
+                    receiver = outputPort?.let { port -> SysExReceiver(modelId, devIdByte).also { port.connect(it) } }
                     if (receiver == null) {
                         handler.post { completionCallback(false, "Device does not provide bidirectional USB MIDI output port") }
                         return@Thread
@@ -477,7 +499,7 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                     val slotIdx = (targetSlot - 1).coerceIn(0, 127)
                     val padIds = if (kit.machine == MachineType.TR_6S) KitData.TR6S_PADS else KitData.TR8S_PADS
 
-                    val playing = askCommand(inputPort, receiver, modelId, CMD_PLAYING)
+                    val playing = askCommand(inputPort, receiver, modelId, devIdByte, CMD_PLAYING)
                     if ((playing.firstOrNull()?.toInt() ?: 0) != 0) {
                         throw IllegalStateException("Stop playback on the ${kit.machine.displayName} before transferring data.")
                     }
@@ -487,13 +509,13 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                     // Pre-flight check total free memory and user sample slots before writing any pads to flash
                     val totalUser = kit.slots.take(kit.padCount).count { it.isUserSample }
                     if (totalUser > 0) {
-                        val freeAreaPre = askCommand(inputPort, receiver, modelId, CMD_FREE_AREA)
+                        val freeAreaPre = askCommand(inputPort, receiver, modelId, devIdByte, CMD_FREE_AREA)
                         if (freeAreaPre.size < 12) {
                             throw IllegalStateException("Truncated free-area reply from ${kit.machine.displayName}.")
                         }
                         val longestFreePre = dec7(freeAreaPre.copyOfRange(4, 8)).toLong()
                         val topFreePre = dec7(freeAreaPre.copyOfRange(8, 12)).toLong()
-                        val freeTonesPreReply = askCommand(inputPort, receiver, modelId, CMD_FREE_TONE_COUNT)
+                        val freeTonesPreReply = askCommand(inputPort, receiver, modelId, devIdByte, CMD_FREE_TONE_COUNT)
                         val freeTonesPre = if (freeTonesPreReply.size >= 2) dec7(freeTonesPreReply.copyOfRange(0, 2)) else 0
                         val totalAllocLong = kit.totalAllocatedBytes.toLong()
                         if (freeTonesPre < totalUser || totalAllocLong > longestFreePre ||
@@ -505,7 +527,7 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
 
                     // 1. Lock panel and show transfer message on hardware display (guarded by try/finally unlock)
                     val lockAddr = addrOffset(UTILITY_BASE, intArrayOf(CMD_LOCK))
-                    val lockAck = askCommand(inputPort, receiver, modelId, CMD_LOCK, byteArrayOf(1))
+                    val lockAck = askCommand(inputPort, receiver, modelId, devIdByte, CMD_LOCK, byteArrayOf(1))
                     if ((lockAck.firstOrNull()?.toInt() ?: 0) != 0) {
                         throw IllegalStateException("The ${kit.machine.displayName} refused to lock its panel.")
                     }
@@ -514,7 +536,7 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                         Thread.sleep(250)
                         val dispAddr = addrOffset(UTILITY_BASE, intArrayOf(CMD_DISPLAY))
                         val dispText = FormatT8kT6k.formatAsciiName("LOAD ${kit.name.take(10)}", 32, false)
-                        val dispMsg = buildSysExMessage(modelId, CMD_DT1, dispAddr, dispText)
+                        val dispMsg = buildSysExMessage(modelId, devIdByte, CMD_DT1, dispAddr, dispText)
                         inputPort.send(dispMsg, 0, dispMsg.size)
                         Thread.sleep(40)
                         val toneIds = mutableListOf<Int>()
@@ -566,13 +588,13 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                             }
 
                             // Query hardware free area & free tone slot when bidirectional MIDI is available
-                            val freeArea = askCommand(inputPort, receiver, modelId, CMD_FREE_AREA)
+                            val freeArea = askCommand(inputPort, receiver, modelId, devIdByte, CMD_FREE_AREA)
                             if (freeArea.size < 12) {
                                 throw IllegalStateException("Truncated free-area reply from ${kit.machine.displayName}.")
                             }
                             val longestFree = dec7(freeArea.copyOfRange(4, 8)).toLong()
                             val topFree = dec7(freeArea.copyOfRange(8, 12)).toLong()
-                            val freeTonesReply = askCommand(inputPort, receiver, modelId, CMD_FREE_TONE_COUNT)
+                            val freeTonesReply = askCommand(inputPort, receiver, modelId, devIdByte, CMD_FREE_TONE_COUNT)
                             val freeTones = if (freeTonesReply.size >= 2) dec7(freeTonesReply.copyOfRange(0, 2)) else 0
                             val ch = slot.channels.coerceIn(1, 2)
                             val raw = (slot.audio!!.size.toLong() / ch) * ch * 2L
@@ -581,7 +603,7 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                                 throw IllegalStateException("Not enough free sample memory or slots on ${kit.machine.displayName} (run Optimize on hardware).")
                             }
                             val targetAddr = topFree.toInt()
-                            val freeToneReply = askCommand(inputPort, receiver, modelId, CMD_FREE_TONE)
+                            val freeToneReply = askCommand(inputPort, receiver, modelId, devIdByte, CMD_FREE_TONE)
                             check(freeToneReply.size >= 2) { "Incomplete free tone reply" }
                             val toneId = dec7(freeToneReply.copyOfRange(0, 2))
                             if (toneId !in MIN_USER_TONE..MAX_USER_TONE) {
@@ -603,16 +625,17 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                                 inputPort,
                                 receiver,
                                 modelId,
+                                devIdByte,
                                 CMD_SEND_SAMPLE,
                                 intArrayOf(targetAddr, rec.paddedAudio.size),
                                 rec.paddedAudio,
                                 onChunkSent
                             )
-                            sendDataStream(inputPort, receiver, modelId, CMD_SEND_TONE, intArrayOf(toneId, 1), rec.toneEntry, onChunkSent)
-                            sendDataStream(inputPort, receiver, modelId, CMD_SEND_PCM_TONE, intArrayOf(toneId, 1), rec.pcmtEntry, onChunkSent)
+                            sendDataStream(inputPort, receiver, modelId, devIdByte, CMD_SEND_TONE, intArrayOf(toneId, 1), rec.toneEntry, onChunkSent)
+                            sendDataStream(inputPort, receiver, modelId, devIdByte, CMD_SEND_PCM_TONE, intArrayOf(toneId, 1), rec.pcmtEntry, onChunkSent)
 
                             saveProgress("$pid=$toneId ?")
-                            val toneWriteAck = askCommand(inputPort, receiver, modelId, CMD_WRITE_TONE, enc7(toneId, 2))
+                            val toneWriteAck = askCommand(inputPort, receiver, modelId, devIdByte, CMD_WRITE_TONE, enc7(toneId, 2))
                             if (toneWriteAck.firstOrNull()?.toInt() != 0) {
                                 throw IllegalStateException("The ${kit.machine.displayName} rejected sample write for '${slot.name.ifEmpty { pid }}'.")
                             }
@@ -626,10 +649,10 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                         // 2. Build and send 1312-byte KIT body and commit to target slot
                         handler.post { progressCallback(0.95f, "Writing kit '${kit.name}' to Slot $targetSlot...") }
                         val kitBodyBytes = FormatT8kT6k.buildKitBody(kit, toneIds)
-                        sendDataStream(inputPort, receiver, modelId, CMD_SEND_KIT, intArrayOf(slotIdx, 1), kitBodyBytes, onChunkSent)
+                        sendDataStream(inputPort, receiver, modelId, devIdByte, CMD_SEND_KIT, intArrayOf(slotIdx, 1), kitBodyBytes, onChunkSent)
 
                         saveProgress("kit write unconfirmed")
-                        val kitWriteAck = askCommand(inputPort, receiver, modelId, CMD_WRITE_KIT, enc7(slotIdx, 2))
+                        val kitWriteAck = askCommand(inputPort, receiver, modelId, devIdByte, CMD_WRITE_KIT, enc7(slotIdx, 2))
                         if (kitWriteAck.firstOrNull()?.toInt() != 0) {
                             throw IllegalStateException("The ${kit.machine.displayName} rejected kit write to Slot $targetSlot.")
                         }
@@ -638,7 +661,7 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                         }
                     } finally {
                         // Unlock panel
-                        val unlockMsg = buildSysExMessage(modelId, CMD_DT1, lockAddr, byteArrayOf(0))
+                        val unlockMsg = buildSysExMessage(modelId, devIdByte, CMD_DT1, lockAddr, byteArrayOf(0))
                         runCatching { inputPort.send(unlockMsg, 0, unlockMsg.size) }
                     }
 
@@ -671,6 +694,7 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
         deviceInfo: MidiDeviceInfo,
         machine: MachineType,
         targetSlot: Int,
+        deviceId: Int = savedDeviceId(),
         progressCallback: (Float, String) -> Unit,
         completionCallback: (Boolean, KitData?, String) -> Unit
     ) {
@@ -713,15 +737,16 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
                     mainHandler.post { progressCallback(0.1f, "Requesting Kit Slot $targetSlot from ${machine.displayName}...") }
 
                     val modelId = if (machine == MachineType.TR_6S) MODEL_ID_TR6S else MODEL_ID_TR8S
+                    val devIdByte = deviceIdToByte(deviceId)
                     val startAddr = addrOffset(UTILITY_BASE, intArrayOf(CMD_GET_KIT))
                     val chunkAddrVals = (0..10).map { dec7(addrOffset(UTILITY_BASE, intArrayOf(0x01, it))) }.toSet()
                     val payload = ByteArray(8).apply {
                         System.arraycopy(enc7(slotIdx, 4), 0, this, 0, 4)
                         System.arraycopy(enc7(1, 4), 0, this, 4, 4)
                     }
-                    val reqMsg = buildSysExMessage(modelId, CMD_DT1, startAddr, payload)
+                    val reqMsg = buildSysExMessage(modelId, devIdByte, CMD_DT1, startAddr, payload)
 
-                    receiver = SysExReceiver(modelId)
+                    receiver = SysExReceiver(modelId, devIdByte)
                     outputPort.connect(receiver)
                     inputPort.send(reqMsg, 0, reqMsg.size)
 
@@ -771,7 +796,13 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
         }
     }
 
-    private fun buildSysExMessage(modelId: ByteArray, cmd: Byte, address: ByteArray, payload: ByteArray): ByteArray {
+    private fun buildSysExMessage(
+        modelId: ByteArray,
+        deviceIdByte: Byte,
+        cmd: Byte,
+        address: ByteArray,
+        payload: ByteArray
+    ): ByteArray {
         val checkable = ByteArray(address.size + payload.size)
         System.arraycopy(address, 0, checkable, 0, address.size)
         System.arraycopy(payload, 0, checkable, address.size, payload.size)
@@ -781,7 +812,7 @@ class RolandUsbMidi(private val context: Context) : TrXsMidiBackend {
         var p = 0
         msg[p++] = 0xF0.toByte() // Sysex start
         msg[p++] = ROLAND_ID
-        msg[p++] = DEFAULT_DEVICE_ID
+        msg[p++] = deviceIdByte
         for (b in modelId) msg[p++] = b
         msg[p++] = cmd
         for (b in address) msg[p++] = b

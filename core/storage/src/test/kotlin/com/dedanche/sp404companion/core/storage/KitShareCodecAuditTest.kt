@@ -2,7 +2,10 @@ package com.dedanche.sp404companion.core.storage
 
 import com.dedanche.sp404companion.core.audio.AdditiveDrumGenre
 import com.dedanche.sp404companion.core.audio.MembraneDrumGenre
+import com.dedanche.sp404companion.core.audio.ArcadeGenre
+import com.dedanche.sp404companion.core.audio.GlitchGenre
 import com.dedanche.sp404companion.core.audio.ReggaeSkankGenre
+import com.dedanche.sp404companion.core.audio.SfxGenre
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -30,5 +33,35 @@ class KitShareCodecAuditTest {
         }
         val invalidSk = "SP404K1|SK|BOGUS_SKANK|C2|NATURAL_MINOR|76|0404|0000"
         assertNull(KitShareCodec.decode(invalidSk))
+    }
+
+    @Test
+    fun shareCodecValidatesSfxGenres() {
+        for (genre in SfxGenre.entries) {
+            val validSfx = "SP404K1|SFX|${genre.name}|C2|NATURAL_MINOR|120|5F70|0000"
+            assertNotNull("Expected valid SFX share code for $genre", KitShareCodec.decode(validSfx))
+        }
+        val invalidSfx = "SP404K1|SFX|BOGUS_SFX|C2|NATURAL_MINOR|120|5F70|0000"
+        assertNull(KitShareCodec.decode(invalidSfx))
+    }
+
+    @Test
+    fun shareCodecValidatesArcadeGenres() {
+        for (genre in ArcadeGenre.entries) {
+            val validArc = "SP404K1|ARC|${genre.name}|C2|NATURAL_MINOR|120|A8C2|0000"
+            assertNotNull("Expected valid ARC share code for $genre", KitShareCodec.decode(validArc))
+        }
+        val invalidArc = "SP404K1|ARC|BOGUS_ARC|C2|NATURAL_MINOR|120|A8C2|0000"
+        assertNull(KitShareCodec.decode(invalidArc))
+    }
+
+    @Test
+    fun shareCodecValidatesGlitchGenres() {
+        for (genre in GlitchGenre.entries) {
+            val validGlt = "SP404K1|GLT|${genre.name}|C2|NATURAL_MINOR|120|D47A|0000"
+            assertNotNull("Expected valid GLT share code for $genre", KitShareCodec.decode(validGlt))
+        }
+        val invalidGlt = "SP404K1|GLT|BOGUS_GLT|C2|NATURAL_MINOR|120|D47A|0000"
+        assertNull(KitShareCodec.decode(invalidGlt))
     }
 }

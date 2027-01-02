@@ -145,7 +145,7 @@ fun AsciiPadBlenderModal(
 
             if (filledIndices.isEmpty()) {
                 Text(
-                    text = "BANK IS EMPTY • DRAG PADS FROM [ENG1-3] OR IMPORT WAV FIRST.",
+                    text = "BANK IS EMPTY • DRAG PADS FROM [PG1-4] OR IMPORT WAV FIRST.",
                     color = accent,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,

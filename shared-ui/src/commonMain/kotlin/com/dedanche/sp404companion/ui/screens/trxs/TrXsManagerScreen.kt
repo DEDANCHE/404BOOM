@@ -37,6 +37,8 @@ import com.dedanche.sp404companion.core.trxs.PadSlot
 import com.dedanche.sp404companion.core.trxs.TrXsMidiBackend
 import com.dedanche.sp404companion.core.trxs.TrDspProcessor
 import com.dedanche.sp404companion.core.trxs.TrXsAudioBackend
+import com.dedanche.sp404companion.ui.screens.isDesktopPlatform
+import com.dedanche.sp404companion.ui.screens.platformOutboundFilesDrag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -88,6 +90,7 @@ fun TrXsManagerScreen(
     onExportSdZip: () -> Unit,
     onShareSdZip: () -> Unit,
     onClearKit: () -> Unit,
+    prepareTrXsDragZip: (() -> String?)? = null,
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
@@ -301,6 +304,36 @@ fun TrXsManagerScreen(
                     onShareSdZip()
                 }
             )
+            if (isDesktopPlatform && prepareTrXsDragZip != null) {
+                Box(
+                    modifier = Modifier
+                        .weight(1.05f)
+                        .heightIn(min = 36.dp)
+                        .background(bg)
+                        .border(1.dp, if (canExportKit) palette.positive else dim)
+                        .platformOutboundFilesDrag(
+                            enabled = canExportKit,
+                            label = kit.name,
+                            prepareFiles = {
+                                commitKitNameIfDirty(clearFocus = true)
+                                prepareTrXsDragZip()?.let(::listOf).orEmpty()
+                            }
+                        )
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "[DRAG ZIP]",
+                        color = if (canExportKit) palette.positive else dim,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
             TrAsciiPillButton(
                 label = "[USB]",
                 fg = palette.danger,

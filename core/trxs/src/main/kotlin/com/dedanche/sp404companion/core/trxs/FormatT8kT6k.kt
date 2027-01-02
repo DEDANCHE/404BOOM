@@ -539,7 +539,7 @@ object FormatT8kT6k {
                 decodedPcmBytes += audioByteCount
 
                 val rawBlock = waveBody.copyOfRange(q + 16, q + 16 + smplSize)
-                val planarDelta = rightAddr.toLong() - leftAddr.toLong()
+                val planarDelta = (rightAddr.toLong() and 0xFFFFFFFFL) - (leftAddr.toLong() and 0xFFFFFFFFL)
                 val rightByteOffset = if (sCh == 2 && planarDelta >= actualFrames * 2L &&
                     planarDelta + actualFrames * 2L <= smplSize.toLong()
                 ) {

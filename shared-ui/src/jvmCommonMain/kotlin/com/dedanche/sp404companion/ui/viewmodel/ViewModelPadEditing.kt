@@ -1118,6 +1118,21 @@ fun RandomPadGeneratorViewModel.rerollSelectedPad() {
                 val g = snap.selectedSkankGenre.takeIf { it != ReggaeSkankGenre.ANY } ?: snap.resolvedSkankGenre
                 ReggaeSkankSynth.generateKit(g, t?.rootNote ?: snap.rootNote, t?.scale ?: snap.selectedScale, rng, emptySet(), checkCancel)
             }
+            SfxSynth.TAB -> {
+                val t = snap.kitTuning[tab]
+                val g = snap.selectedSfxGenre.takeIf { it != SfxGenre.ANY } ?: snap.resolvedSfxGenre
+                SfxSynth.generateKit(g, t?.rootNote ?: snap.rootNote, t?.scale ?: snap.selectedScale, rng, emptySet(), checkCancel)
+            }
+            ArcadeSynth.TAB -> {
+                val t = snap.kitTuning[tab]
+                val g = snap.selectedArcadeGenre.takeIf { it != ArcadeGenre.ANY } ?: snap.resolvedArcadeGenre
+                ArcadeSynth.generateKit(g, t?.rootNote ?: snap.rootNote, t?.scale ?: snap.selectedScale, rng, emptySet(), checkCancel)
+            }
+            GlitchSynth.TAB -> {
+                val t = snap.kitTuning[tab]
+                val g = snap.selectedGlitchGenre.takeIf { it != GlitchGenre.ANY } ?: snap.resolvedGlitchGenre
+                GlitchSynth.generateKit(g, t?.rootNote ?: snap.rootNote, t?.scale ?: snap.selectedScale, rng, emptySet(), checkCancel)
+            }
             12 -> MembraneDrumSynth.generateRandomMembraneKit(
                 if (snap.selectedMembraneGenre != MembraneDrumGenre.ANY) snap.selectedMembraneGenre else snap.resolvedMembraneGenre,
                 snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel

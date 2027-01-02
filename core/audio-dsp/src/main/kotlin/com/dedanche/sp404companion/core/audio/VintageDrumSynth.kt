@@ -25,7 +25,7 @@ enum class VintageMachineGroup(
 }
 
 /**
- * Genre / machine bank selector for the `[OLD]` VintageDrumEngine tab inside `[ENG2]`.
+ * Genre / machine bank selector for the `[OLD]` VintageDrumEngine tab inside `[PG2]`.
  * Synthesized kits are grouped by machine.
  */
 enum class VintageDrumGenre(

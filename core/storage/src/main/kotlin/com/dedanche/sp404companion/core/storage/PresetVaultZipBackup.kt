@@ -217,7 +217,11 @@ object PresetVaultZipBackup {
                 val revision = "rev_${UUID.randomUUID()}"
                 val destination = File(kitFolder, revision)
                 check(kitFolder.isDirectory || kitFolder.mkdirs())
-                check(File(stagingDir, id).renameTo(destination)) { "Cannot publish audio for $id" }
+                runCatching {
+                    moveReplacing(File(stagingDir, id), destination, replaceExisting = false)
+                }.getOrElse { error ->
+                    throw IllegalStateException("Cannot publish audio for $id", error)
+                }
                 unpublished.add(destination)
                 PcmStorageIo.syncDirectory(destination)
                 PcmStorageIo.syncDirectory(kitFolder)

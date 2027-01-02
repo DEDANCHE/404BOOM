@@ -64,7 +64,7 @@ class LocalKitRecoveryJournal(
         val oversized = stateFile.exists() && stateFile.length() > 16L * 1024 * 1024
         if (oversized) {
             val quarantine = File(filesDir, "sp404_ascii_state_oversized_${System.currentTimeMillis()}.json")
-            if (stateFile.renameTo(quarantine)) {
+            if (runCatching { moveReplacing(stateFile, quarantine, replaceExisting = true) }.isSuccess) {
                 warn("Quarantined oversized session manifest ${quarantine.name}")
             } else {
                 check(stateFile.delete()) { "Cannot quarantine oversized session manifest" }

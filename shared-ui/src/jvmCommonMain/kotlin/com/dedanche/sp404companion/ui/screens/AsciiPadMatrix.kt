@@ -388,6 +388,9 @@ private fun AsciiPadCell(
         onOpenPadTweak = if (isDesktopPlatform && canEditPadActions && !isEmptySlot) {
             { onOpenPadTweak(idx) }
         } else null,
+        prepareOutboundWav = if (isDesktopPlatform && !isEmptySlot) {
+            { viewModel.stagePadWavForDrag(idx) }
+        } else null,
         input = Modifier.pointerInput(idx, tabAtGesture, enableDragDrop) {
             val dragSlopPx = viewConfig.touchSlop * 1.5f
             val cancelHoldSlopPx = viewConfig.touchSlop * 0.6f
@@ -415,7 +418,7 @@ private fun AsciiPadCell(
                                             onHoldActions()
                                         }
                                     }
-                                } else if (change.pressed) {
+                                } else if (change.pressed && !change.isConsumed) {
                                     val outOfBounds = change.position.x < 0f ||
                                         change.position.x > size.width.toFloat() ||
                                         change.position.y < 0f ||
@@ -482,6 +485,7 @@ fun AsciiPadFace(
     onMutatePad: (() -> Unit)? = null,
     onRerollPad: (() -> Unit)? = null,
     onOpenPadTweak: (() -> Unit)? = null,
+    prepareOutboundWav: (() -> String?)? = null,
     input: Modifier
 ) {
     val tr = LocalTrManagerSurface.current
@@ -567,7 +571,11 @@ fun AsciiPadFace(
             )
     ) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 DesktopTooltip(
                     text = buildString {
                         append(keyboardKey?.let { "Key $it" } ?: "Pad $number")
@@ -578,13 +586,42 @@ fun AsciiPadFace(
                         fontSize = if (isDesktopPlatform && compact) 14.sp else if (isDesktopPlatform) 18.sp else if (compact) 9.sp else 11.sp,
                         fontWeight = FontWeight.Bold)
                 }
-                if (marker.isNotEmpty()) {
-                    Text(marker, color = if (selected && !lit) contrastOnFill(padPrimary, bg) else markerColor,
-                        modifier = if (selected && !lit) Modifier.background(padPrimary, RoundedCornerShape(3.dp))
-                            .padding(horizontal = 2.dp) else Modifier,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = if (isDesktopPlatform) 14.sp else if (compact) 8.sp else 10.sp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isDesktopPlatform && !empty && prepareOutboundWav != null) {
+                        val pillShape = RoundedCornerShape(3.dp)
+                        DesktopTooltip("Drag WAV to DAW or Explorer") {
+                            Text(
+                                text = "WAV",
+                                color = if (lit) litText else (tr?.muted ?: padPrimary),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = if (compact) 9.sp else 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier
+                                    .clip(pillShape)
+                                    .border(1.dp, if (lit) litText.copy(alpha = 0.7f) else border.copy(alpha = 0.7f), pillShape)
+                                    .background(if (lit) bg.copy(alpha = 0.18f) else bg.copy(alpha = 0.65f))
+                                    .platformOutboundWavDrag(
+                                        enabled = true,
+                                        label = label,
+                                        prepareWavFile = prepareOutboundWav
+                                    )
+                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                    if (marker.isNotEmpty()) {
+                        Text(marker, color = if (selected && !lit) contrastOnFill(padPrimary, bg) else markerColor,
+                            modifier = if (selected && !lit) Modifier.background(padPrimary, RoundedCornerShape(3.dp))
+                                .padding(horizontal = 2.dp) else Modifier,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = if (isDesktopPlatform) 14.sp else if (compact) 8.sp else 10.sp)
+                    }
                 }
             }
             val baseSize = if (isDesktopPlatform) (if (compact) 13 else 17) else (if (compact) 9 else 11)

@@ -11,7 +11,10 @@ import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.KitFlavor
 import com.dedanche.sp404companion.core.audio.KitTuning
 import com.dedanche.sp404companion.core.audio.MalletGenre
+import com.dedanche.sp404companion.core.audio.ArcadeGenre
+import com.dedanche.sp404companion.core.audio.GlitchGenre
 import com.dedanche.sp404companion.core.audio.ReggaeSkankGenre
+import com.dedanche.sp404companion.core.audio.SfxGenre
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MembraneDrumGenre
 import com.dedanche.sp404companion.core.audio.ModalDrumGenre
@@ -38,6 +41,9 @@ data class RestoredAppSnapshot(
     val selectedAsianPercGenre: AsianPercGenre,
     val selectedMalletGenre: MalletGenre = MalletGenre.CONCERT_MARIMBA,
     val selectedSkankGenre: ReggaeSkankGenre = ReggaeSkankGenre.GUITAR,
+    val selectedSfxGenre: SfxGenre = SfxGenre.ANY,
+    val selectedArcadeGenre: ArcadeGenre = ArcadeGenre.ANY,
+    val selectedGlitchGenre: GlitchGenre = GlitchGenre.ANY,
     val selectedVintageDrumGenre: VintageDrumGenre = VintageDrumGenre.DMX_SYNTH,
     val selectedScale: MusicalScale,
     val rootNote: Int,
@@ -55,6 +61,9 @@ data class RestoredAppSnapshot(
     val hiHatSeedHex: String = "A817",
     val handclapSeedHex: String = "C1A9",
     val skankSeedHex: String = "5CA4",
+    val sfxSeedHex: String = "5F70",
+    val arcadeSeedHex: String = "A8C2",
+    val glitchSeedHex: String = "D47A",
     val membraneSeedHex: String,
     val africanPercSeedHex: String,
     val asianPercSeedHex: String,
@@ -85,6 +94,9 @@ data class RestoredAppSnapshot(
     val hiHatPads: List<StoredPadSlot> = emptyList(),
     val handclapPads: List<StoredPadSlot> = emptyList(),
     val skankPads: List<StoredPadSlot> = emptyList(),
+    val sfxPads: List<StoredPadSlot> = emptyList(),
+    val arcadePads: List<StoredPadSlot> = emptyList(),
+    val glitchPads: List<StoredPadSlot> = emptyList(),
     val membranePads: List<StoredPadSlot>,
     val africanPercPads: List<StoredPadSlot>,
     val asianPercPads: List<StoredPadSlot>,
@@ -112,6 +124,9 @@ data class RestoredAppSnapshot(
     val resolvedAsianPercGenre: AsianPercGenre? = null,
     val resolvedMalletGenre: MalletGenre? = null,
     val resolvedSkankGenre: ReggaeSkankGenre? = null,
+    val resolvedSfxGenre: SfxGenre? = null,
+    val resolvedArcadeGenre: ArcadeGenre? = null,
+    val resolvedGlitchGenre: GlitchGenre? = null,
     val resolvedVintageDrumGenre: VintageDrumGenre? = null,
     val kitBpmOverride: Int? = null
 )

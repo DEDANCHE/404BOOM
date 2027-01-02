@@ -173,6 +173,23 @@ internal fun AsciiPadActionPopup(
                     enabled = canSend && !state.isPadsTab,
                     onClick = { viewModel.dropPadToCollector(padIndex) }
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PopupActionButton(
+                        label = "[CHROMATIC -> PADS]",
+                        enabled = canSend,
+                        modifier = Modifier.weight(1f),
+                        onClick = { viewModel.generateChromaticBankToCollector(padIndex) }
+                    )
+                    PopupActionButton(
+                        label = "[CHROMATIC -> ZIP]",
+                        enabled = canSend,
+                        modifier = Modifier.weight(1f),
+                        onClick = { viewModel.exportChromaticBankZip(padIndex) }
+                    )
+                }
                 if (!isDesktopPlatform) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

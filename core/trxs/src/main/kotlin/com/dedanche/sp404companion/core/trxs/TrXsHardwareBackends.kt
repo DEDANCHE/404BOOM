@@ -23,11 +23,14 @@ data class TrXsMidiDevice(
 interface TrXsMidiBackend {
     fun listMidiDevices(): List<TrXsMidiDevice>
     fun interruptedUpload(machine: MachineType, targetSlot: Int): String? = null
+    fun savedDeviceId(): Int = 17
+    fun saveDeviceId(deviceId: Int) {}
     fun uploadKitToHardware(
         device: TrXsMidiDevice,
         sourceKit: KitData,
         targetSlot: Int,
         restartAfter: String? = null,
+        deviceId: Int = savedDeviceId(),
         progressCallback: (Float, String) -> Unit,
         completionCallback: (Boolean, String) -> Unit
     )
@@ -35,6 +38,7 @@ interface TrXsMidiBackend {
         device: TrXsMidiDevice,
         machine: MachineType,
         targetSlot: Int,
+        deviceId: Int = savedDeviceId(),
         progressCallback: (Float, String) -> Unit,
         completionCallback: (Boolean, KitData?, String) -> Unit
     )

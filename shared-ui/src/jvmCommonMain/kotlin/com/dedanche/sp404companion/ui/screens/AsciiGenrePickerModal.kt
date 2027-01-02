@@ -91,7 +91,7 @@ fun AsciiGenrePickerModal(
     var malletInstrument by remember(state.activeTab) { mutableStateOf<MalletInstrument?>(null) }
     var vaModel by remember(state.activeTab) { mutableStateOf<VaRhythmModel?>(null) }
     var oldSubmenuMachine by remember(state.activeTab) { mutableStateOf<VintageMachineGroup?>(null) }
-    val showSearch = state.activeTab != ReggaeSkankSynth.TAB
+    val showSearch = state.activeTab != ReggaeSkankSynth.TAB && state.activeTab != SfxSynth.TAB && state.activeTab != ArcadeSynth.TAB && state.activeTab != GlitchSynth.TAB
     val inSubmenu = (searchQuery.isNotBlank()) ||
         (state.isChipTab && (chipFamily != null || nesChipSubmenuOpen)) ||
         (state.isMalletTab && malletInstrument != null) ||
@@ -269,6 +269,9 @@ fun AsciiGenrePickerModal(
                         18 -> "+-- SELECT ASIAN PERC --+"
                         MalletBarSynth.TAB -> malletInstrument?.let { "[MLT] ${it.label.uppercase()}" } ?: "[INSTRUMENT]"
                         ReggaeSkankSynth.TAB -> "+-- SELECT SKANK INSTRUMENT --+"
+                        SfxSynth.TAB -> "+-- SELECT FX1 SFX --+"
+                        ArcadeSynth.TAB -> "+-- SELECT 8-BIT ARCADE --+"
+                        GlitchSynth.TAB -> "+-- SELECT GLITCH / MODEM --+"
                         VintageDrumSynth.TAB -> oldSubmenuMachine?.let { "[OLD] ${it.shortLabel.uppercase()}" } ?: "[OLD] MACHINE"
                         else -> vaModel?.let { "[VA] ${it.label}" } ?: "[VA] MACHINE"
                     },
@@ -314,6 +317,9 @@ fun AsciiGenrePickerModal(
                 18 -> state.asianPercSeedHex
                 MalletBarSynth.TAB -> state.malletSeedHex
                 ReggaeSkankSynth.TAB -> state.skankSeedHex
+                SfxSynth.TAB -> state.sfxSeedHex
+                ArcadeSynth.TAB -> state.arcadeSeedHex
+                GlitchSynth.TAB -> state.glitchSeedHex
                 else -> null
             }
             if (lastSeed != null && !inSubmenu) {
@@ -625,6 +631,42 @@ fun AsciiGenrePickerModal(
                             fontSize = 13.sp,
                             modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
                                 .clickable { viewModel.selectSkankGenre(genre); onDismiss() }.padding(8.dp)
+                        )
+                    }
+                    SfxSynth.TAB -> items(SfxGenre.entries, key = { it.name }) { genre ->
+                        val selected = genre == state.selectedSfxGenre
+                        val itemColor = if (isPrism) prismColors.prismAt(5) else accent
+                        Text(
+                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                            color = if (selected) bg else itemColor,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
+                                .clickable { viewModel.selectSfxGenre(genre); onDismiss() }.padding(8.dp)
+                        )
+                    }
+                    ArcadeSynth.TAB -> items(ArcadeGenre.entries, key = { it.name }) { genre ->
+                        val selected = genre == state.selectedArcadeGenre
+                        val itemColor = if (isPrism) prismColors.prismAt(3) else accent
+                        Text(
+                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                            color = if (selected) bg else itemColor,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
+                                .clickable { viewModel.selectArcadeGenre(genre); onDismiss() }.padding(8.dp)
+                        )
+                    }
+                    GlitchSynth.TAB -> items(GlitchGenre.entries, key = { it.name }) { genre ->
+                        val selected = genre == state.selectedGlitchGenre
+                        val itemColor = if (isPrism) prismColors.prismAt(2) else accent
+                        Text(
+                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
+                            color = if (selected) bg else itemColor,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().background(if (selected) itemColor else bg).border(1.dp, dim)
+                                .clickable { viewModel.selectGlitchGenre(genre); onDismiss() }.padding(8.dp)
                         )
                     }
                     MalletBarSynth.TAB -> {

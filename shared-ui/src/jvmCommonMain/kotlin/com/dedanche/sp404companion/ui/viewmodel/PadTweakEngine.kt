@@ -127,7 +127,7 @@ object PadTweakEngine {
                     }
                     4 -> p.copy(dutyCycleEnd = if (p.dutyCycleEnd >= 0f) (p.dutyCycleEnd + amount * 0.10f).coerceIn(0.05f, 0.95f) else p.dutyCycleEnd)
                     5 -> p.copy(filterEnvSemi = (p.filterEnvSemi + amount * 8f).coerceIn(-36f, 48f))
-                    6 -> p.copy(bitDepth = (p.bitDepth + if (amount > 0f) 1 else -1).coerceIn(3, 8))
+                    6 -> p.copy(bitDepth = (p.bitDepth + if (amount > 0f) 1 else if (amount < 0f) -1 else 0).coerceIn(3, 8))
                     7 -> p.copy(lfsrRateHz = (p.lfsrRateHz + amount * 3000f).coerceIn(300f, 48000f))
                     8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0f, 1f))
                     else -> p
@@ -221,16 +221,67 @@ object PadTweakEngine {
                     1 -> p.copy(decayMs = (p.decayMs * (1f + amount * 0.14f)).coerceIn(32f, 750f))
                     2 -> p.copy(toneHz = (p.toneHz * (1f + amount * 0.18f)).coerceIn(400f, 9500f))
                     3 -> p.copy(drive = (p.drive + amount * 0.12f).coerceIn(0f, 1f))
-                    4 -> p.copy(inversion = (p.inversion + if (amount >= 0f) 1 else -1).coerceIn(0, 2))
+                    4 -> p.copy(inversion = (p.inversion + if (amount > 0f) 1 else if (amount < 0f) -1 else 0).coerceIn(0, 2))
                     5 -> p.copy(detuneCents = (p.detuneCents + amount * 2.5f).coerceIn(0f, 28f))
                     6 -> p.copy(brightness = (p.brightness + amount * 0.12f).coerceIn(0.05f, 1f))
-                    7 -> p.copy(voicing = (p.voicing + if (amount >= 0f) 1 else -1).coerceIn(0, ReggaeSkankSynth.VOICING_NAMES.lastIndex))
+                    7 -> p.copy(voicing = (p.voicing + if (amount > 0f) 1 else if (amount < 0f) -1 else 0).coerceIn(0, ReggaeSkankSynth.VOICING_NAMES.lastIndex))
                     8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0.08f, 1f))
                     else -> p
                 }
                 val validated = q.validated()
                 val name = if (parameter == 7) validated.formattedName() else kp.name
                 kp.copy(name = name, skankPatch = validated, pcm = ShortArray(0), stereoPcm = null)
+            }
+            kp.sfxPatch != null -> {
+                val p = kp.sfxPatch ?: return kp
+                val q = when (parameter) {
+                    0 -> p.copy(freqHz = (p.freqHz * (1f + amount * 0.18f)).coerceIn(80f, 6400f))
+                    1 -> p.copy(endFreqHz = (p.endFreqHz * (1f + amount * 0.18f)).coerceIn(40f, 6400f))
+                    2 -> p.copy(decayMs = (p.decayMs * (1f + amount * 0.16f)).coerceIn(40f, 1800f))
+                    3 -> p.copy(lfoRateHz = (p.lfoRateHz * (1f + amount * 0.20f)).coerceIn(0.2f, 28f))
+                    4 -> p.copy(lfoDepth = (p.lfoDepth + amount * 0.12f).coerceIn(0f, 1f))
+                    5 -> p.copy(toneHz = (p.toneHz * (1f + amount * 0.18f)).coerceIn(350f, 12000f))
+                    6 -> p.copy(resonance = (p.resonance + amount * 0.10f).coerceIn(0f, 0.90f))
+                    7 -> p.copy(drive = (p.drive + amount * 0.12f).coerceIn(0f, 1f))
+                    8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0.08f, 1f))
+                    else -> p
+                }.validated()
+                val name = if (parameter == 0) q.formattedName() else kp.name
+                kp.copy(name = name, sfxPatch = q, pcm = ShortArray(0), stereoPcm = null)
+            }
+            kp.arcadePatch != null -> {
+                val p = kp.arcadePatch ?: return kp
+                val q = when (parameter) {
+                    0 -> p.copy(freqHz = (p.freqHz * (1f + amount * 0.18f)).coerceIn(65f, 4800f))
+                    1 -> p.copy(decayMs = (p.decayMs * (1f + amount * 0.16f)).coerceIn(35f, 1600f))
+                    2 -> p.copy(arpRateHz = (p.arpRateHz * (1f + amount * 0.20f)).coerceIn(3f, 60f))
+                    3 -> p.copy(duty = (p.duty + amount * 0.125f).coerceIn(0.125f, 0.75f))
+                    4 -> p.copy(bits = (p.bits + (if (amount > 0f) 1 else if (amount < 0f) -1 else 0)).coerceIn(3, 12))
+                    5 -> p.copy(toneHz = (p.toneHz * (1f + amount * 0.18f)).coerceIn(450f, 14000f))
+                    6 -> p.copy(noiseMix = (p.noiseMix + amount * 0.12f).coerceIn(0f, 1f))
+                    7 -> p.copy(drive = (p.drive + amount * 0.12f).coerceIn(0f, 1f))
+                    8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0.08f, 1f))
+                    else -> p
+                }.validated()
+                val name = if (parameter == 0) q.formattedName() else kp.name
+                kp.copy(name = name, arcadePatch = q, pcm = ShortArray(0), stereoPcm = null)
+            }
+            kp.glitchPatch != null -> {
+                val p = kp.glitchPatch ?: return kp
+                val q = when (parameter) {
+                    0 -> p.copy(freqHz = (p.freqHz * (1f + amount * 0.18f)).coerceIn(80f, 8000f))
+                    1 -> p.copy(decayMs = (p.decayMs * (1f + amount * 0.16f)).coerceIn(40f, 1600f))
+                    2 -> p.copy(rateHz = (p.rateHz * (1f + amount * 0.20f)).coerceIn(4f, 90f))
+                    3 -> p.copy(crush = (p.crush + amount * 0.12f).coerceIn(0f, 1f))
+                    4 -> p.copy(bits = (p.bits + (if (amount > 0f) 1 else if (amount < 0f) -1 else 0)).coerceIn(3, 12))
+                    5 -> p.copy(toneHz = (p.toneHz * (1f + amount * 0.18f)).coerceIn(400f, 14000f))
+                    6 -> p.copy(noiseMix = (p.noiseMix + amount * 0.12f).coerceIn(0f, 1f))
+                    7 -> p.copy(drive = (p.drive + amount * 0.12f).coerceIn(0f, 1f))
+                    8 -> p.copy(level = (p.level + amount * 0.12f).coerceIn(0.08f, 1f))
+                    else -> p
+                }.validated()
+                val name = if (parameter == 0) q.formattedName() else kp.name
+                kp.copy(name = name, glitchPatch = q, pcm = ShortArray(0), stereoPcm = null)
             }
             kp.vintageDrumPatch != null -> {
                 val p = kp.vintageDrumPatch ?: return kp
@@ -625,6 +676,46 @@ object PadTweakEngine {
                     ).validated()
                     val name = if (pitchDeltaSemis != 0f) p.formattedName() else kp.name
                     kp.copy(name = name, skankPatch = p, pcm = ShortArray(0), stereoPcm = null)
+                }
+                kp.sfxPatch != null -> {
+                    val orig = kp.sfxPatch ?: return kp
+                    val p = orig.copy(
+                        freqHz = (orig.freqHz * pitchRatio).coerceIn(80f, 6400f),
+                        endFreqHz = (orig.endFreqHz * pitchRatio).coerceIn(40f, 6400f),
+                        decayMs = orig.decayMs * decayMult,
+                        toneHz = orig.toneHz * toneMult,
+                        drive = orig.drive + driveDelta,
+                        lfoDepth = orig.lfoDepth + punchDelta * 0.25f,
+                        resonance = orig.resonance + resDelta * 0.18f
+                    ).validated()
+                    val name = if (pitchDeltaSemis != 0f) p.formattedName() else kp.name
+                    kp.copy(name = name, sfxPatch = p, pcm = ShortArray(0), stereoPcm = null)
+                }
+                kp.arcadePatch != null -> {
+                    val orig = kp.arcadePatch ?: return kp
+                    val p = orig.copy(
+                        freqHz = (orig.freqHz * pitchRatio).coerceIn(65f, 4800f),
+                        decayMs = orig.decayMs * decayMult,
+                        toneHz = orig.toneHz * toneMult,
+                        drive = orig.drive + driveDelta,
+                        bits = (orig.bits - (punchDelta * 3f).roundToInt()).coerceIn(3, 12),
+                        noiseMix = orig.noiseMix + resDelta * 0.20f
+                    ).validated()
+                    val name = if (pitchDeltaSemis != 0f) p.formattedName() else kp.name
+                    kp.copy(name = name, arcadePatch = p, pcm = ShortArray(0), stereoPcm = null)
+                }
+                kp.glitchPatch != null -> {
+                    val orig = kp.glitchPatch ?: return kp
+                    val p = orig.copy(
+                        freqHz = (orig.freqHz * pitchRatio).coerceIn(80f, 8000f),
+                        decayMs = orig.decayMs * decayMult,
+                        toneHz = orig.toneHz * toneMult,
+                        drive = orig.drive + driveDelta,
+                        crush = (orig.crush + punchDelta * 0.25f).coerceIn(0f, 1f),
+                        noiseMix = orig.noiseMix + resDelta * 0.20f
+                    ).validated()
+                    val name = if (pitchDeltaSemis != 0f) p.formattedName() else kp.name
+                    kp.copy(name = name, glitchPatch = p, pcm = ShortArray(0), stereoPcm = null)
                 }
                 else -> {
                     tweakPadChannels(kp) { pcm -> tweakRawPcm(pcm, pitchRatio, decayMult, toneMult, driveDelta, checkCancel, resDelta) }
@@ -1125,6 +1216,52 @@ object PadTweakEngine {
                     ).validated()
                     val name = if (nextArt != orig.articulation) p.formattedName() else kp.name
                     kp.copy(name = name, skankPatch = p, pcm = ShortArray(0), stereoPcm = null)
+                }
+                kp.sfxPatch != null -> {
+                    val orig = kp.sfxPatch ?: return kp
+                    val p = orig.copy(
+                        freqHz = orig.freqHz * drift(0.76, 1.32),
+                        endFreqHz = orig.endFreqHz * drift(0.75, 1.35),
+                        decayMs = orig.decayMs * drift(0.80, 1.24),
+                        lfoRateHz = orig.lfoRateHz * drift(0.72, 1.35),
+                        lfoDepth = orig.lfoDepth + delta(0.18),
+                        toneHz = orig.toneHz * drift(0.82, 1.22),
+                        resonance = orig.resonance + delta(0.14),
+                        drive = orig.drive + delta(0.12),
+                        seed = newSeed
+                    ).validated()
+                    kp.copy(name = p.formattedName(), sfxPatch = p, pcm = ShortArray(0), stereoPcm = null)
+                }
+                kp.arcadePatch != null -> {
+                    val orig = kp.arcadePatch ?: return kp
+                    val dutyChoices = floatArrayOf(0.125f, 0.25f, 0.50f, 0.75f)
+                    val p = orig.copy(
+                        freqHz = orig.freqHz * drift(0.78, 1.28),
+                        decayMs = orig.decayMs * drift(0.80, 1.24),
+                        arpRateHz = orig.arpRateHz * drift(0.76, 1.32),
+                        duty = if (rng.nextFloat() < 0.35f) dutyChoices[rng.nextInt(dutyChoices.size)] else orig.duty,
+                        bits = (orig.bits + rng.nextInt(-1, 2)).coerceIn(3, 12),
+                        toneHz = orig.toneHz * drift(0.82, 1.22),
+                        noiseMix = orig.noiseMix + delta(0.14),
+                        drive = orig.drive + delta(0.12),
+                        seed = newSeed
+                    ).validated()
+                    kp.copy(name = p.formattedName(), arcadePatch = p, pcm = ShortArray(0), stereoPcm = null)
+                }
+                kp.glitchPatch != null -> {
+                    val orig = kp.glitchPatch ?: return kp
+                    val p = orig.copy(
+                        freqHz = orig.freqHz * drift(0.76, 1.32),
+                        decayMs = orig.decayMs * drift(0.78, 1.26),
+                        rateHz = orig.rateHz * drift(0.74, 1.34),
+                        crush = orig.crush + delta(0.18),
+                        bits = (orig.bits + rng.nextInt(-1, 2)).coerceIn(3, 12),
+                        toneHz = orig.toneHz * drift(0.80, 1.24),
+                        noiseMix = orig.noiseMix + delta(0.16),
+                        drive = orig.drive + delta(0.14),
+                        seed = newSeed
+                    ).validated()
+                    kp.copy(name = p.formattedName(), glitchPatch = p, pcm = ShortArray(0), stereoPcm = null)
                 }
                 else -> {
                     val pitch = drift(0.95, 1.05)

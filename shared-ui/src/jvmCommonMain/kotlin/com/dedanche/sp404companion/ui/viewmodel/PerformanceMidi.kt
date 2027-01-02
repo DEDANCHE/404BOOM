@@ -13,8 +13,19 @@ internal data class LearnTarget(val bank: Int, val pad: Int, val spec: String?)
 
 internal class PerformanceMidi(dir: File, private val scope: CoroutineScope) {
     private val file = File(dir, "performance-midi.properties")
-    data class Selection(val slot: Int, val profile: PerformanceProfile)
-    private val profiles = Array(4) { PerformanceProfile() }
+    data class Selection(
+        val slot: Int,
+        val profile: PerformanceProfile,
+        val slotLabels: List<String> = emptyList()
+    )
+    private val defaultPresets = arrayOf(
+        ControllerMidiPreset.SP404MK2,
+        ControllerMidiPreset.LAUNCHPAD,
+        ControllerMidiPreset.MPD,
+        ControllerMidiPreset.CUSTOM
+    )
+    private val profiles = Array(4) { i -> defaultPresets[i].buildDefaultProfile() }
+    @Volatile private var pendingConnectedDevices: List<String> = emptyList()
     val selection = MutableStateFlow<Selection?>(null)
     @Volatile private var saveFailed = false
     val learn = MutableStateFlow<LearnTarget?>(null)
@@ -60,13 +71,37 @@ internal class PerformanceMidi(dir: File, private val scope: CoroutineScope) {
                         }
                     }
                 }
+                val defaults = defaultPresets[i].buildDefaultProfile()
+                val savedController = data.getProperty("$i.controller")?.takeIf { it.isNotBlank() }
+                    ?: defaults.controllerKey
+                val savedName = data.getProperty("$i.name")?.takeIf { it.isNotBlank() }
+                    ?: ControllerMidiPreset.fromId(savedController)?.label
+                    ?: defaults.name
+                val savedCurve = data.getProperty("$i.curve")?.let { c -> StrikeCurve.entries.find { it.name == c } }
+                    ?: defaults.curve
+                val savedPedal = if (data.containsKey("$i.pedal")) data.getProperty("$i.pedal").toBoolean() else defaults.pedal
+                val savedPressure = if (data.containsKey("$i.pressure")) data.getProperty("$i.pressure").toBoolean() else defaults.pressure
+                val savedChannel = if (data.containsKey("$i.channel")) {
+                    data.getProperty("$i.channel").toIntOrNull()?.takeIf { it in 0..15 }
+                } else defaults.defaultChannel
                 profiles[i] = PerformanceProfile(
-                    StrikeCurve.entries.find { it.name == data.getProperty("$i.curve") } ?: StrikeCurve.LINEAR,
-                    data.getProperty("$i.pedal").toBoolean(), data.getProperty("$i.pressure", "true").toBoolean(),
-                    notes, knobs)
+                    curve = savedCurve,
+                    pedal = savedPedal,
+                    pressure = savedPressure,
+                    notes = notes,
+                    knobs = knobs,
+                    name = savedName,
+                    controllerKey = savedController,
+                    defaultChannel = savedChannel
+                )
             }
             val slot = (data.getProperty("slot")?.toIntOrNull() ?: 0).coerceIn(profiles.indices)
-            selection.value = Selection(slot, profiles[slot])
+            selection.value = Selection(slot, profiles[slot], currentSlotLabels())
+            val queuedDevices = pendingConnectedDevices
+            if (queuedDevices.isNotEmpty()) {
+                pendingConnectedDevices = emptyList()
+                autoSelectForConnectedDevices(queuedDevices)
+            }
         }
     }
 
@@ -84,6 +119,9 @@ internal class PerformanceMidi(dir: File, private val scope: CoroutineScope) {
                 data["$i.curve"] = p.curve.name
                 data["$i.pedal"] = p.pedal.toString()
                 data["$i.pressure"] = p.pressure.toString()
+                if (p.defaultChannel != null) data["$i.channel"] = p.defaultChannel.toString()
+                if (p.name.isNotBlank()) data["$i.name"] = p.name
+                if (p.controllerKey.isNotBlank()) data["$i.controller"] = p.controllerKey
                 p.notes.forEach { (id, pad) -> data["$i.n.$id"] = pad.toString() }
                 p.knobs.forEach { (k, knob) ->
                     val ccId = k % 2048
@@ -100,13 +138,15 @@ internal class PerformanceMidi(dir: File, private val scope: CoroutineScope) {
         if (!saved) message.value = "Profile save failed"
     }
 
+    private fun currentSlotLabels(): List<String> = List(profiles.size) { slotLabel(it) }
+
     // Only the main dispatcher mutates the four profiles. Background writers see immutable snapshots.
     private fun publish(slot: Int) {
         learn.value = null
         lastDampable.fill(-1)
         alternate.fill(false)
         pedal.fill(0)
-        selection.value = Selection(slot, profiles[slot])
+        selection.value = Selection(slot, profiles[slot], currentSlotLabels())
         val snapshot = profiles.copyOf()
         val previous = saveJob
         saveJob = scope.launch(Dispatchers.IO) {
@@ -123,6 +163,33 @@ internal class PerformanceMidi(dir: File, private val scope: CoroutineScope) {
         if (selection.value?.slot != slot) return
         profiles[slot] = change(profiles[slot])
         publish(slot)
+    }
+
+    fun slotLabel(index: Int): String {
+        val profile = profiles.getOrNull(index) ?: return "P${index + 1}"
+        val preset = ControllerMidiPreset.fromId(profile.controllerKey)
+        return preset?.shortTag ?: profile.name.take(5).uppercase().ifBlank { "P${index + 1}" }
+    }
+
+    fun applyControllerPreset(slot: Int, preset: ControllerMidiPreset) {
+        if (slot !in profiles.indices) return
+        profiles[slot] = preset.buildDefaultProfile()
+        message.value = "PRESET LOADED: ${preset.label}"
+        publish(slot)
+    }
+
+    fun autoSelectForConnectedDevices(deviceNames: List<String>) {
+        if (deviceNames.isEmpty()) return
+        if (selection.value == null) {
+            pendingConnectedDevices = deviceNames
+            return
+        }
+        val (preset, deviceName) = ControllerMidiPreset.matchDevice(deviceNames) ?: return
+        val matchingSlot = profiles.indexOfFirst { it.controllerKey.equals(preset.id, ignoreCase = true) }
+        if (matchingSlot >= 0 && selection.value?.slot != matchingSlot) {
+            publish(matchingSlot)
+            message.value = "AUTO: ${preset.label} ($deviceName)"
+        }
     }
 }
 

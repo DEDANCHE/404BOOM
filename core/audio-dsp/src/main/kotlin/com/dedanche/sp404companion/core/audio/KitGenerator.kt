@@ -20,6 +20,9 @@ data class KitPad(
     val asianPercPatch: AsianPercPatch? = null,
     val malletPatch: MalletBarPatch? = null,
     val skankPatch: ReggaeSkankPatch? = null,
+    val sfxPatch: SfxPatch? = null,
+    val arcadePatch: ArcadePatch? = null,
+    val glitchPatch: GlitchPatch? = null,
     val vintageDrumPatch: VintageDrumPatch? = null,
     val stereoPcm: ShortArray? = null,
     val preserveRenderedAudio: Boolean = false,
@@ -103,6 +106,9 @@ data class KitPad(
             asianPercPatch = asianPercPatch?.copy(level = 1f),
             malletPatch = malletPatch?.copy(level = 1f),
             skankPatch = skankPatch?.copy(level = 1f),
+            sfxPatch = sfxPatch?.copy(level = 1f),
+            arcadePatch = arcadePatch?.copy(level = 1f),
+            glitchPatch = glitchPatch?.copy(level = 1f),
             vintageDrumPatch = vintageDrumPatch?.copy(level = 1f),
             preserveRenderedAudio = false,
             renderRecipe = null,
@@ -136,6 +142,9 @@ data class KitPad(
             asianPercPatch == other.asianPercPatch &&
             malletPatch == other.malletPatch &&
             skankPatch == other.skankPatch &&
+            sfxPatch == other.sfxPatch &&
+            arcadePatch == other.arcadePatch &&
+            glitchPatch == other.glitchPatch &&
             vintageDrumPatch == other.vintageDrumPatch
     }
 
@@ -162,6 +171,9 @@ data class KitPad(
         result = 31 * result + (asianPercPatch?.hashCode() ?: 0)
         result = 31 * result + (malletPatch?.hashCode() ?: 0)
         result = 31 * result + (skankPatch?.hashCode() ?: 0)
+        result = 31 * result + (sfxPatch?.hashCode() ?: 0)
+        result = 31 * result + (arcadePatch?.hashCode() ?: 0)
+        result = 31 * result + (glitchPatch?.hashCode() ?: 0)
         result = 31 * result + (vintageDrumPatch?.hashCode() ?: 0)
         return result
     }

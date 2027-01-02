@@ -3,7 +3,20 @@
 package com.dedanche.sp404companion.ui.screens
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import kotlin.math.roundToLong
+
+expect fun Modifier.platformOutboundWavDrag(
+    enabled: Boolean,
+    label: String,
+    prepareWavFile: () -> String?
+): Modifier
+
+expect fun Modifier.platformOutboundFilesDrag(
+    enabled: Boolean,
+    label: String,
+    prepareFiles: () -> List<String>
+): Modifier
 
 @Composable
 expect fun PlatformBackHandler(enabled: Boolean = true, onBack: () -> Unit)

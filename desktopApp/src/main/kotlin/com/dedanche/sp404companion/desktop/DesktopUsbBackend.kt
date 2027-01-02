@@ -1,83 +1,34 @@
 package com.dedanche.sp404companion.desktop
 
-import com.dedanche.sp404companion.core.audio.AudioPlatformBridge
-import com.dedanche.sp404companion.core.audio.DecodedAudio
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.KitShapingConfig
-import com.dedanche.sp404companion.core.audio.NativeAudio
-import com.dedanche.sp404companion.core.audio.PcmResampler
-import com.dedanche.sp404companion.core.audio.PreviewAudioRouting
-import com.dedanche.sp404companion.core.audio.WavFileDecoder
-import com.dedanche.sp404companion.core.audio.generateWaveformPeaks
-import com.dedanche.sp404companion.core.storage.AudioDecoderBackend
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
-import com.dedanche.sp404companion.core.storage.JvmAtomicFile
 import com.dedanche.sp404companion.core.storage.KeyValueStore
 import com.dedanche.sp404companion.core.storage.PcmStorageIo
-import com.dedanche.sp404companion.core.storage.PlatformDocumentSink
-import com.dedanche.sp404companion.core.storage.PlatformDocumentSource
 import com.dedanche.sp404companion.core.storage.PlatformFolderDestination
-import com.dedanche.sp404companion.core.storage.PlatformFolderSource
-import com.dedanche.sp404companion.core.storage.PlatformPaths
 import com.dedanche.sp404companion.core.storage.PlatformZipDestination
 import com.dedanche.sp404companion.core.storage.PulledSmpBank
-import com.dedanche.sp404companion.core.storage.Sp404MidiBackend
 import com.dedanche.sp404companion.core.storage.Sp404UsbBackend
-import com.dedanche.sp404companion.core.storage.UsbPowerBackend
 import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
-import com.dedanche.sp404companion.core.usb.Sp404FxBus
+import com.dedanche.sp404companion.core.usb.Sp404CdcBankTransfer
 import com.dedanche.sp404companion.core.usb.Sp404LocalZipBuilder
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
 import com.dedanche.sp404companion.core.usb.UsbExportTarget
 import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
 import com.dedanche.sp404companion.core.usb.WavBitFormat
-import com.dedanche.sp404companion.core.trxs.KitData
-import com.dedanche.sp404companion.core.trxs.MachineType
-import com.dedanche.sp404companion.core.trxs.TrXsAudioBackend
-import com.dedanche.sp404companion.core.trxs.TrXsMidiBackend
-import com.dedanche.sp404companion.core.trxs.TrXsMidiDevice
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.io.ByteArrayInputStream
 import java.io.File
-import java.util.Properties
 import java.util.Locale
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.util.concurrent.Executors
-import java.util.concurrent.ScheduledFuture
-import java.util.concurrent.ScheduledThreadPoolExecutor
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
-import javax.sound.midi.MidiDevice
-import javax.sound.midi.MidiMessage
-import javax.sound.midi.MidiSystem
-import javax.sound.midi.Receiver
-import javax.sound.midi.ShortMessage
-import javax.sound.sampled.AudioFormat
-import javax.sound.sampled.AudioSystem
-import javax.sound.sampled.DataLine
-import javax.sound.sampled.SourceDataLine
-import javax.sound.sampled.UnsupportedAudioFileException
-import kotlin.math.PI
-import kotlin.math.exp
-import kotlin.math.pow
-import kotlin.math.roundToInt
-import kotlin.math.sin
-import kotlin.math.tanh
 
 
 class JvmSp404UsbBackend(
@@ -159,7 +110,7 @@ class JvmSp404UsbBackend(
 
     override suspend fun discardUnusedZip(destination: PlatformZipDestination): Boolean = false
 
-    private val transfer = DesktopBankTransfer(TransferReceipts(prefs))
+    private val transfer = Sp404CdcBankTransfer(DesktopSp404LinkOpener, TransferReceipts(prefs))
     override fun findSp404SamplerDevice(): UsbSamplerDevice? = WindowsSamplerPort.find()
     override fun hasPermission(device: UsbSamplerDevice): Boolean = WindowsSamplerPort.resolve(device) != null
 

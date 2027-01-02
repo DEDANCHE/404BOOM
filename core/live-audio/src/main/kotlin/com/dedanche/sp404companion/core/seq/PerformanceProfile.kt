@@ -21,6 +21,9 @@ enum class StrikeCurve(val exponent: Double) {
             null -> when {
                 pad.malletPatch != null -> 1.12
                 pad.skankPatch != null -> 1.14
+                pad.sfxPatch != null -> 1.10
+                pad.arcadePatch != null -> 1.12
+                pad.glitchPatch != null -> 1.14
                 pad.membranePatch != null || pad.percPatch != null ||
                     pad.africanPercPatch != null || pad.asianPercPatch != null -> 1.08
                 else -> return apply(value)
@@ -37,16 +40,89 @@ enum class StrikeCurve(val exponent: Double) {
 
 data class LearnedKnob(val bank: Int, val pad: Int, val spec: String)
 
+enum class ControllerMidiPreset(
+    val id: String,
+    val label: String,
+    val shortTag: String,
+    val matchKeywords: List<String>
+) {
+    SP404MK2("sp404mk2", "SP-404MKII", "SP404", listOf("sp-404", "sp404")),
+    LAUNCHPAD("launchpad", "Launchpad", "LPAD", listOf("launchpad", "novation")),
+    MPD("mpd", "Akai MPD", "MPD", listOf("mpd", "akai", "mpc")),
+    CUSTOM("custom", "Custom", "CUST", emptyList());
+
+    fun buildDefaultProfile(): PerformanceProfile = when (this) {
+        SP404MK2 -> PerformanceProfile(
+            curve = StrikeCurve.LINEAR,
+            pedal = false,
+            pressure = false,
+            defaultChannel = 0,
+            name = label,
+            controllerKey = id
+        )
+        LAUNCHPAD -> PerformanceProfile(
+            curve = StrikeCurve.SOFT,
+            pedal = false,
+            pressure = true,
+            defaultChannel = 0,
+            name = label,
+            controllerKey = id
+        )
+        MPD -> PerformanceProfile(
+            curve = StrikeCurve.FIRM,
+            pedal = false,
+            pressure = true,
+            // Standard Akai MPD Bank A on MIDI Channel 10 (index 9)
+            defaultChannel = 9,
+            name = label,
+            controllerKey = id
+        )
+        CUSTOM -> PerformanceProfile(
+            curve = StrikeCurve.LINEAR,
+            pedal = false,
+            pressure = true,
+            defaultChannel = null,
+            name = label,
+            controllerKey = id
+        )
+    }
+
+    companion object {
+        fun fromId(id: String?): ControllerMidiPreset? =
+            if (id.isNullOrBlank()) null else entries.firstOrNull { it.id.equals(id, ignoreCase = true) }
+
+        fun matchDevice(deviceNames: List<String>): Pair<ControllerMidiPreset, String>? {
+            for (deviceName in deviceNames) {
+                val lower = deviceName.lowercase()
+                for (preset in entries) {
+                    if (preset.matchKeywords.any { lower.contains(it) }) {
+                        return preset to deviceName
+                    }
+                }
+            }
+            return null
+        }
+    }
+}
+
 /** Keys include MIDI channel. A learned CC takes precedence over default CC 1..8. */
 data class PerformanceProfile(
     val curve: StrikeCurve = StrikeCurve.LINEAR,
     val pedal: Boolean = false,
     val pressure: Boolean = true,
     val notes: Map<Int, Int> = emptyMap(),
-    val knobs: Map<Int, LearnedKnob> = emptyMap()
+    val knobs: Map<Int, LearnedKnob> = emptyMap(),
+    val name: String = "",
+    val controllerKey: String = "",
+    val defaultChannel: Int? = null
 ) {
-    fun pad(channel: Int, note: Int): Int? =
-        notes[channel * 128 + note] ?: (note - 36).takeIf { it in 0..15 && channel in 0..9 }
+    fun pad(channel: Int, note: Int): Int? {
+        notes[channel * 128 + note]?.let { return it }
+        val fallbackPad = (note - 36).takeIf { it in 0..15 } ?: return null
+        if (fallbackPad in notes.values) return null
+        val channelOk = defaultChannel?.let { channel == it } ?: (channel in 0..9)
+        return fallbackPad.takeIf { channelOk }
+    }
 
     fun knobKey(bank: Int, id: Int): Int = bank * 2048 + id
     fun knobFor(bank: Int, id: Int): LearnedKnob? =

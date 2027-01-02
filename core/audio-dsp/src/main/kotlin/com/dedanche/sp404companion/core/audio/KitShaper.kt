@@ -295,6 +295,7 @@ object KitShaper {
         rawSynthCache.clear()
         Sub808Synth.clearPreviewCache()
         ReggaeSkankSynth.clearPreviewCache()
+        WavFileDecoder.clearKernelCache()
     }
 
     // Start longer/heavier voices early so a late tail doesn't hold up the whole parallel batch.
@@ -307,6 +308,9 @@ object KitShaper {
         }
         pad.malletPatch?.let { return it.decayMs * 2.2f }
         pad.skankPatch?.let { return it.decayMs * (if (it.articulation == ReggaeSkankArticulation.DOUBLE) 2.4f else 1.5f) }
+        pad.sfxPatch?.let { return it.decayMs * 1.2f }
+        pad.arcadePatch?.let { return it.decayMs * 1.2f }
+        pad.glitchPatch?.let { return it.decayMs * 1.2f }
         pad.fmPatch?.let { return it.decayMs * 1.5f }
         pad.africanPercPatch?.let { return it.decayMs * 1.4f }
         pad.asianPercPatch?.let { return it.decayMs * 1.4f }
@@ -587,6 +591,9 @@ object KitShaper {
                 pad.asianPercPatch != null -> AsianPercSynth.renderPad(pad.asianPercPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.malletPatch != null -> MalletBarSynth.render(pad.malletPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.skankPatch != null -> ReggaeSkankSynth.render(pad.skankPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                pad.sfxPatch != null -> SfxSynth.render(pad.sfxPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                pad.arcadePatch != null -> ArcadeSynth.render(pad.arcadePatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
+                pad.glitchPatch != null -> GlitchSynth.render(pad.glitchPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.vintageDrumPatch != null -> VintageDrumSynth.render(pad.vintageDrumPatch.copy(level = 1f), velocity = vel, checkCancelled = checkCancelled)
                 pad.sub808Patch != null -> Sub808Synth.render(
                     patch = pad.sub808Patch.copy(level = 1f),
@@ -697,7 +704,7 @@ object KitShaper {
         pad.drumPatch?.level ?: pad.fmPatch?.level ?: pad.modalPatch?.level ?: pad.hybridPatch?.level ?:
         pad.chipPatch?.level ?: pad.additivePatch?.level ?: pad.percPatch?.level ?: pad.membranePatch?.level ?:
         pad.africanPercPatch?.level ?: pad.asianPercPatch?.level ?: pad.malletPatch?.level ?:
-        pad.skankPatch?.level ?: pad.vintageDrumPatch?.level ?: pad.sub808Patch?.level ?: 1f
+        pad.sfxPatch?.level ?: pad.arcadePatch?.level ?: pad.glitchPatch?.level ?: pad.skankPatch?.level ?: pad.vintageDrumPatch?.level ?: pad.sub808Patch?.level ?: 1f
 
     // Peak relative to the first 120 ms including silence. See docs/strike-dynamics.csv.
     private fun crestReference(pad: KitPad): Double {
@@ -771,6 +778,9 @@ object KitShaper {
             return base + it.articulation.headroomOffsetDb
         }
         pad.skankPatch?.let { return -16.5f }
+        pad.sfxPatch?.let { return -15.5f }
+        pad.arcadePatch?.let { return -15.5f }
+        pad.glitchPatch?.let { return -15.5f }
         if (pad.percPatch != null) {
             return if (pad.percPatch.body == HandPercBody.SHAKER_GUIRO) -18.5f else -14.5f
         }
@@ -878,6 +888,9 @@ object KitShaper {
             pad.africanPercPatch != null || pad.asianPercPatch != null ||
             pad.malletPatch != null ||
             pad.skankPatch != null ||
+            pad.sfxPatch != null ||
+            pad.arcadePatch != null ||
+            pad.glitchPatch != null ||
             pad.vintageDrumPatch != null ||
             pad.sub808Patch != null
 
@@ -892,6 +905,9 @@ object KitShaper {
         pad.hybridPatch?.let { return HybridDrumSynth.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
         pad.additivePatch?.let { return AdditiveVoiceRenderer.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
         pad.skankPatch?.let { return ReggaeSkankSynth.renderFloat(it.copy(level = 1f), sampleRate = OfflineRenderRate.current, velocity = velocity, checkCancelled = checkCancelled) }
+        pad.sfxPatch?.let { return SfxSynth.renderFloat(it.copy(level = 1f), sampleRate = OfflineRenderRate.current, velocity = velocity, checkCancelled = checkCancelled) }
+        pad.arcadePatch?.let { return ArcadeSynth.renderFloat(it.copy(level = 1f), sampleRate = OfflineRenderRate.current, velocity = velocity, checkCancelled = checkCancelled) }
+        pad.glitchPatch?.let { return GlitchSynth.renderFloat(it.copy(level = 1f), sampleRate = OfflineRenderRate.current, velocity = velocity, checkCancelled = checkCancelled) }
         pad.vintageDrumPatch?.let { return VintageDrumSynth.renderFloat(it.copy(level = 1f), velocity, checkCancelled) }
         val render: () -> ShortArray = {
             when {

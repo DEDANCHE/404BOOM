@@ -52,6 +52,9 @@ object StoredEngineDescriptors {
         StoredEngineDescriptor(27, "HH", "hiHatPads", "hiHat"),
         StoredEngineDescriptor(32, "HC", "handclapPads", "handclap"),
         StoredEngineDescriptor(34, "SK", "skankPads", "skank"),
+        StoredEngineDescriptor(35, "SFX", "sfxPads", "sfx"),
+        StoredEngineDescriptor(36, "ARC", "arcadePads", "arcade"),
+        StoredEngineDescriptor(37, "GLT", "glitchPads", "glitch"),
         StoredEngineDescriptor(28, "MLT", "malletPads", "mallet"),
         StoredEngineDescriptor(31, "OLD", "vintageDrumPads", "vintageDrum")
     )

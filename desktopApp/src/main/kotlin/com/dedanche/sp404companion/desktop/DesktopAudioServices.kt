@@ -1,72 +1,25 @@
 package com.dedanche.sp404companion.desktop
 
-import com.dedanche.sp404companion.core.audio.AudioPlatformBridge
 import com.dedanche.sp404companion.core.audio.DecodedAudio
-import com.dedanche.sp404companion.core.audio.KitPad
-import com.dedanche.sp404companion.core.audio.KitShapingConfig
-import com.dedanche.sp404companion.core.audio.NativeAudio
 import com.dedanche.sp404companion.core.audio.PcmResampler
-import com.dedanche.sp404companion.core.audio.PreviewAudioRouting
 import com.dedanche.sp404companion.core.audio.WavFileDecoder
 import com.dedanche.sp404companion.core.audio.generateWaveformPeaks
 import com.dedanche.sp404companion.core.storage.AudioDecoderBackend
-import com.dedanche.sp404companion.core.storage.BatchBankEntry
-import com.dedanche.sp404companion.core.storage.JvmAtomicFile
-import com.dedanche.sp404companion.core.storage.KeyValueStore
 import com.dedanche.sp404companion.core.storage.PcmStorageIo
-import com.dedanche.sp404companion.core.storage.PlatformDocumentSink
 import com.dedanche.sp404companion.core.storage.PlatformDocumentSource
-import com.dedanche.sp404companion.core.storage.PlatformFolderDestination
-import com.dedanche.sp404companion.core.storage.PlatformFolderSource
-import com.dedanche.sp404companion.core.storage.PlatformPaths
-import com.dedanche.sp404companion.core.storage.PlatformZipDestination
-import com.dedanche.sp404companion.core.storage.PulledSmpBank
-import com.dedanche.sp404companion.core.storage.Sp404MidiBackend
-import com.dedanche.sp404companion.core.storage.Sp404UsbBackend
-import com.dedanche.sp404companion.core.storage.UsbPowerBackend
-import com.dedanche.sp404companion.core.usb.BusFxRoutingMode
-import com.dedanche.sp404companion.core.usb.Sp404FxBus
-import com.dedanche.sp404companion.core.usb.Sp404LocalZipBuilder
-import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
-import com.dedanche.sp404companion.core.usb.UsbExportTarget
-import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
-import com.dedanche.sp404companion.core.usb.WavBitFormat
-import com.dedanche.sp404companion.core.trxs.KitData
-import com.dedanche.sp404companion.core.trxs.MachineType
 import com.dedanche.sp404companion.core.trxs.TrXsAudioBackend
-import com.dedanche.sp404companion.core.trxs.TrXsMidiBackend
-import com.dedanche.sp404companion.core.trxs.TrXsMidiDevice
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.ByteArrayInputStream
-import java.io.File
-import java.util.Properties
-import java.util.Locale
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.io.InputStream
-import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
-import java.util.concurrent.ScheduledFuture
-import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
-import javax.sound.midi.MidiDevice
-import javax.sound.midi.MidiMessage
-import javax.sound.midi.MidiSystem
-import javax.sound.midi.Receiver
-import javax.sound.midi.ShortMessage
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.DataLine
@@ -82,6 +35,8 @@ import kotlin.math.tanh
 
 class JvmAudioDecoder : AudioDecoderBackend {
     override suspend fun decode(source: PlatformDocumentSource): Result<DecodedAudio> = withContext(Dispatchers.IO) {
+        val ctx = kotlin.coroutines.coroutineContext
+        val checkCancelled: () -> Unit = { ctx.ensureActive() }
         runCatching {
             val limit = 48 * 1024 * 1024
             require((source.sizeBytes ?: 0L) <= limit) { "Audio source exceeds 48 MiB" }
@@ -89,7 +44,7 @@ class JvmAudioDecoder : AudioDecoderBackend {
                 ?: error("Cannot open audio source: ${source.displayName}")
             val bytes = stream.use { PcmStorageIo.readBoundedBytes(it, limit) }
                 ?: error("Audio source exceeds 48 MiB")
-            WavFileDecoder.decodeOrNull(bytes) { }?.let { return@runCatching it }
+            WavFileDecoder.decodeOrNull(bytes, checkCancelled)?.let { return@runCatching it }
 
             try {
                 AudioSystem.getAudioInputStream(ByteArrayInputStream(bytes)).use { ais ->
@@ -119,7 +74,7 @@ class JvmAudioDecoder : AudioDecoderBackend {
                         val pcm = ShortArray(totalShorts)
                         ByteBuffer.wrap(rawBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm)
                         val sr = targetFormat.sampleRate.roundToInt().coerceIn(8000, 192000)
-                        val resampled = PcmResampler.resample(pcm, channels, sr, 48000)
+                        val resampled = PcmResampler.resample(pcm, channels, sr, 48000, checkCancelled)
                         val outputFrames = resampled.size / channels
                         DecodedAudio(
                             pcmData = resampled,
@@ -132,12 +87,12 @@ class JvmAudioDecoder : AudioDecoderBackend {
                     }
                 }
             } catch (_: UnsupportedAudioFileException) {
-                decodeWithFfmpeg(bytes, source.displayName)
+                decodeWithFfmpeg(bytes, source.displayName, checkCancelled)
             }
         }
     }
 
-    private fun decodeWithFfmpeg(bytes: ByteArray, displayName: String): DecodedAudio {
+    private fun decodeWithFfmpeg(bytes: ByteArray, displayName: String, checkCancelled: () -> Unit): DecodedAudio {
         val rawExt = displayName.substringAfterLast('.', "")
             .lowercase()
             .filter { it in 'a'..'z' || it in '0'..'9' }
@@ -153,23 +108,38 @@ class JvmAudioDecoder : AudioDecoderBackend {
             } catch (e: Exception) {
                 error("Unsupported audio format '$displayName' (install ffmpeg for MP3/FLAC/OGG): ${e.message}")
             }
+            val readFuture = java.util.concurrent.CompletableFuture.supplyAsync {
+                process.inputStream.use { PcmStorageIo.readBoundedBytes(it, 32 * 1024 * 1024) }
+            }
             val rawBytes = try {
-                val readFuture = java.util.concurrent.CompletableFuture.supplyAsync {
-                    process.inputStream.use { PcmStorageIo.readBoundedBytes(it, 32 * 1024 * 1024) }
+                val deadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(30L)
+                var pcm: ByteArray? = null
+                while (true) {
+                    checkCancelled()
+                    val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNs - System.nanoTime())
+                    if (remainingMs <= 0L) {
+                        if (process.isAlive) process.destroyForcibly()
+                        readFuture.cancel(true)
+                        error("Audio decode timed out for '$displayName'")
+                    }
+                    try {
+                        pcm = readFuture.get(minOf(250L, remainingMs), TimeUnit.MILLISECONDS)
+                        break
+                    } catch (_: java.util.concurrent.TimeoutException) {
+                        // Loop to check coroutine cancellation and overall deadline
+                    }
                 }
-                val pcm = try {
-                    readFuture.get(30L, java.util.concurrent.TimeUnit.SECONDS)
-                        ?: error("Decoded audio exceeds 32 MB limit for '$displayName'")
-                } catch (_: java.util.concurrent.TimeoutException) {
-                    if (process.isAlive) process.destroyForcibly()
-                    readFuture.cancel(true)
-                    error("Audio decode timed out for '$displayName'")
-                }
-                val finished = process.waitFor(5L, java.util.concurrent.TimeUnit.SECONDS)
+                pcm ?: error("Decoded audio exceeds 32 MB limit for '$displayName'")
+            } catch (t: Throwable) {
+                readFuture.cancel(true)
+                if (process.isAlive) process.destroyForcibly()
+                throw t
+            }
+            val finished = process.waitFor(5L, TimeUnit.SECONDS)
+            try {
                 check(finished) { "Audio decode timed out for '$displayName'" }
                 val exitCode = process.exitValue()
-                check(exitCode == 0 && pcm.size >= 4 && pcm.size % 4 == 0) { "Audio decode failed for '$displayName' (ffmpeg exit $exitCode)" }
-                pcm
+                check(exitCode == 0 && rawBytes.size >= 4 && rawBytes.size % 4 == 0) { "Audio decode failed for '$displayName' (ffmpeg exit $exitCode)" }
             } finally {
                 if (process.isAlive) process.destroyForcibly()
             }

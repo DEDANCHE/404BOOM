@@ -26,6 +26,9 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 import com.dedanche.sp404companion.core.audio.DrumHitBank
 import com.dedanche.sp404companion.core.audio.ReggaeSkankSynth
+import com.dedanche.sp404companion.core.audio.ArcadeSynth
+import com.dedanche.sp404companion.core.audio.GlitchSynth
+import com.dedanche.sp404companion.core.audio.SfxSynth
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 import com.dedanche.sp404companion.core.trxs.MachineType
@@ -104,6 +107,9 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                 isPerc -> state.selectedPercGenre.shortLabel.uppercase()
                 drumHitBank != null -> "[${DrumHitBank.GENRE}]"
                 state.isSkankTab -> state.selectedSkankGenre.shortLabel.uppercase()
+                state.isSfxTab -> state.selectedSfxGenre.shortLabel.uppercase()
+                state.isArcadeTab -> state.selectedArcadeGenre.shortLabel.uppercase()
+                state.isGlitchTab -> state.selectedGlitchGenre.shortLabel.uppercase()
                 isMembrane -> state.selectedMembraneGenre.shortLabel.uppercase()
                 isAfricanPerc -> state.selectedAfricanPercGenre.shortLabel.uppercase()
                 isAsianPerc -> state.selectedAsianPercGenre.shortLabel.uppercase()
@@ -125,6 +131,9 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                 isPerc -> "ROLL LAT"
                 drumHitBank != null -> "ROLL ${drumHitBank.tag}"
                 state.isSkankTab -> "ROLL SK"
+                state.isSfxTab -> "ROLL FX1"
+                state.isArcadeTab -> "ROLL FX2"
+                state.isGlitchTab -> "ROLL FX3"
                 isMembrane -> "ROLL PRC"
                 isAfricanPerc -> "ROLL AFR"
                 isAsianPerc -> "ROLL ASI"
@@ -298,6 +307,7 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                             btn2Color = btn2Color,
                             btn3Color = btn3Color,
                             bg = bg,
+                            dim = dim,
                             accent = accent,
                             clearArmed = clearArmed,
                             onClearArmedChange = onClearArmedChange,
@@ -408,6 +418,7 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                         btn2Color = btn2Color,
                         btn3Color = btn3Color,
                         bg = bg,
+                        dim = dim,
                         accent = accent,
                         clearArmed = clearArmed,
                         onClearArmedChange = onClearArmedChange,
@@ -698,6 +709,7 @@ private fun ColumnScope.WorkspaceActions(
     btn2Color: Color,
     btn3Color: Color,
     bg: Color,
+    dim: Color,
     accent: Color,
     clearArmed: Boolean,
     onClearArmedChange: (Boolean) -> Unit,
@@ -770,6 +782,67 @@ private fun ColumnScope.WorkspaceActions(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = onExport
             )
+            Column(
+                modifier = Modifier.width(96.dp).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                DesktopTooltip(
+                    text = "Drag all 16 WAV files to DAW or Explorer",
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .border(1.dp, if (rollEnabled) btn3Color else dim)
+                            .background(bg)
+                            .platformOutboundFilesDrag(
+                                enabled = rollEnabled,
+                                label = "16 WAV",
+                                prepareFiles = viewModel::stageActiveKitWavFilesForDrag
+                            )
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "DRAG 16 WAV",
+                            color = if (rollEnabled) btn3Color else dim,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                DesktopTooltip(
+                    text = "Drag full kit .ZIP archive to Desktop or Explorer",
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .border(1.dp, if (rollEnabled) btn2Color else dim)
+                            .background(bg)
+                            .platformOutboundWavDrag(
+                                enabled = rollEnabled,
+                                label = "KIT ZIP",
+                                prepareWavFile = viewModel::stageActiveKitZipForDrag
+                            )
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "DRAG ZIP",
+                            color = if (rollEnabled) btn2Color else dim,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
         }
     } else if (isLandscape) {
         Column(

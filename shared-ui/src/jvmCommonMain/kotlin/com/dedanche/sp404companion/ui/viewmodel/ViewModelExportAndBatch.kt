@@ -39,6 +39,9 @@ fun RandomPadGeneratorViewModel.buildShapingConfig(st: GeneratorUiState, tab: In
         DrumHitBank.HI_HAT.tab -> st.hiHatSeedHex
         DrumHitBank.HANDCLAP.tab -> st.handclapSeedHex
         ReggaeSkankSynth.TAB -> st.skankSeedHex
+        SfxSynth.TAB -> st.sfxSeedHex
+        ArcadeSynth.TAB -> st.arcadeSeedHex
+        GlitchSynth.TAB -> st.glitchSeedHex
         12 -> st.membraneSeedHex
         17 -> st.africanPercSeedHex
         18 -> st.asianPercSeedHex
@@ -83,6 +86,9 @@ fun RandomPadGeneratorViewModel.queueActiveKitToBankImpl(bankChar: Char) {
         DrumHitBank.HI_HAT.tab -> Triple("HH", DrumHitBank.HI_HAT.label, current.hiHatSeedHex)
         DrumHitBank.HANDCLAP.tab -> Triple("HC", DrumHitBank.HANDCLAP.label, current.handclapSeedHex)
         ReggaeSkankSynth.TAB -> Triple("SK", current.resolvedSkankGenre.shortLabel, current.skankSeedHex)
+        SfxSynth.TAB -> Triple("SFX", current.resolvedSfxGenre.shortLabel, current.sfxSeedHex)
+        ArcadeSynth.TAB -> Triple("ARC", current.resolvedArcadeGenre.shortLabel, current.arcadeSeedHex)
+        GlitchSynth.TAB -> Triple("GLT", current.resolvedGlitchGenre.shortLabel, current.glitchSeedHex)
         12 -> Triple("PRC", current.resolvedMembraneGenre.shortLabel, current.membraneSeedHex)
         17 -> Triple("AFR", current.resolvedAfricanPercGenre.shortLabel, current.africanPercSeedHex)
         18 -> Triple("ASI", current.resolvedAsianPercGenre.shortLabel, current.asianPercSeedHex)
@@ -478,10 +484,39 @@ fun RandomPadGeneratorViewModel.launchKitFilePicker(kit: PendingKitFileExport) {
     }
 }
 
+fun RandomPadGeneratorViewModel.requestSampleChainExportImpl(bank: Char) {
+    if (_state.value.isExporting || pendingKitUsbExport != null || pendingKitFileExport != null) return
+    val state = _state.value
+    val tab = resolveExportTab(state)
+    val current = state.copy(activeTab = tab)
+    val collectorIndex = if (tab == 20) current.activeCollectorBankIndex else -1
+    val pads = current.activePads
+    if (pads.any { it.collectorRecovery != null && !it.collectorMemoryDeferred }) {
+        _state.update { it.copy(statusMessage = "ERR: UNREADABLE PADS. RECOVER THE BANK FIRST") }
+        return
+    }
+    if (pads.any { it.collectorMemoryDeferred }) {
+        _state.update { it.copy(statusMessage = "LOAD THE PADS ON DISK BEFORE EXPORTING THIS BANK") }
+        return
+    }
+    if (pads.size != 16 || pads.none { it.kitPad.pcm.isNotEmpty() }) {
+        _state.update { it.copy(statusMessage = "ERR: KIT HAS NO AUDIO TO EXPORT") }
+        return
+    }
+    val kit = PendingKitFileExport(
+        state = current.copy(exportAsZip = true),
+        bank = bank,
+        tab = tab,
+        collectorIndex = collectorIndex,
+        pads = pads,
+        sampleChainOnly = true
+    )
+    launchKitFilePicker(kit)
+}
+
 fun RandomPadGeneratorViewModel.cleanKitAfterExport(kit: PendingKitFileExport) {
-    // An explicit USB selection is never permission to clear the source bank,
-    // including when a simultaneous full local backup succeeds.
-    if (kit.directSlots != null) return
+    // An explicit USB selection, sample chain, or chromatic export never clears the source bank.
+    if (kit.directSlots != null || kit.sampleChainOnly || kit.customZipBaseName != null) return
     if (kit.collectorIndex >= 0) {
         cleanExportedCollectorBanks(listOf(kit.collectorIndex to kit.pads.map { it.kitPad }))
     }
@@ -511,6 +546,9 @@ fun RandomPadGeneratorViewModel.buildKitFolderName(
         DrumHitBank.HI_HAT.tab -> DrumHitBank.HI_HAT.label
         DrumHitBank.HANDCLAP.tab -> DrumHitBank.HANDCLAP.label
         ReggaeSkankSynth.TAB -> st.resolvedSkankGenre.shortLabel
+        SfxSynth.TAB -> st.resolvedSfxGenre.shortLabel
+        ArcadeSynth.TAB -> st.resolvedArcadeGenre.shortLabel
+        GlitchSynth.TAB -> st.resolvedGlitchGenre.shortLabel
         12 -> st.resolvedMembraneGenre.shortLabel
         17 -> st.resolvedAfricanPercGenre.shortLabel
         18 -> st.resolvedAsianPercGenre.shortLabel
@@ -532,6 +570,9 @@ fun RandomPadGeneratorViewModel.buildKitFolderName(
         DrumHitBank.HI_HAT.tab -> st.hiHatSeedHex
         DrumHitBank.HANDCLAP.tab -> st.handclapSeedHex
         ReggaeSkankSynth.TAB -> st.skankSeedHex
+        SfxSynth.TAB -> st.sfxSeedHex
+        ArcadeSynth.TAB -> st.arcadeSeedHex
+        GlitchSynth.TAB -> st.glitchSeedHex
         12 -> st.membraneSeedHex
         17 -> st.africanPercSeedHex
         18 -> st.asianPercSeedHex
@@ -553,6 +594,9 @@ fun RandomPadGeneratorViewModel.buildKitFolderName(
         DrumHitBank.HI_HAT.tab -> "SP404_HH"
         DrumHitBank.HANDCLAP.tab -> "SP404_HC"
         ReggaeSkankSynth.TAB -> "SP404_SK"
+        SfxSynth.TAB -> "SP404_SFX"
+        ArcadeSynth.TAB -> "SP404_FX2"
+        GlitchSynth.TAB -> "SP404_FX3"
         12 -> "SP404_PRC"
         17 -> "SP404_AFR"
         18 -> "SP404_ASI"
@@ -587,6 +631,9 @@ fun RandomPadGeneratorViewModel.writeUnzippedKitToFolderImpl(folder: PlatformFol
         DrumHitBank.HI_HAT.tab -> Triple(DrumHitBank.HI_HAT.label, DrumHitBank.BPM, "HH")
         DrumHitBank.HANDCLAP.tab -> Triple(DrumHitBank.HANDCLAP.label, DrumHitBank.BPM, "HC")
         ReggaeSkankSynth.TAB -> Triple("SK_${current.resolvedSkankGenre.shortLabel}", current.resolvedSkankGenre.suggestedBpm(), "SK")
+        SfxSynth.TAB -> Triple("SFX_${current.resolvedSfxGenre.shortLabel}", current.resolvedSfxGenre.suggestedBpm(), "SFX")
+        ArcadeSynth.TAB -> Triple("FX2_${current.resolvedArcadeGenre.shortLabel}", current.resolvedArcadeGenre.suggestedBpm(), "ARC")
+        GlitchSynth.TAB -> Triple("FX3_${current.resolvedGlitchGenre.shortLabel}", current.resolvedGlitchGenre.suggestedBpm(), "GLT")
         12 -> Triple("PRC_${current.resolvedMembraneGenre.shortLabel}", current.resolvedMembraneGenre.suggestedBpm(), "PRC")
         17 -> Triple("AFR_${current.resolvedAfricanPercGenre.shortLabel}", current.resolvedAfricanPercGenre.suggestedBpm(), "AFR")
         18 -> Triple("ASI_${current.resolvedAsianPercGenre.shortLabel}", current.resolvedAsianPercGenre.suggestedBpm(), "ASI")
@@ -910,11 +957,14 @@ fun RandomPadGeneratorViewModel.exportBatchQueueToSp404Impl(
 }
 
 fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String? {
-    val (current, bankChar, tab, collectorBankIdx, collectorBank) = pendingKitFileExport ?: return null
+    val pending = pendingKitFileExport ?: return null
+    pending.customZipBaseName?.takeIf { it.isNotBlank() }?.let { return "$it.zip" }
+    val (current, bankChar, tab, collectorBankIdx, collectorBank) = pending
+    val chainSuffix = if (pending.sampleChainOnly) "_CHAIN" else ""
     if (tab == EngineTab.SLICER_TAB_ID) {
         val name = current.importedSampleName.substringBeforeLast('.').replace(Regex("[^A-Za-z0-9_-]"), "")
             .take(24).ifBlank { "SAMPLE" }
-        return "SP404_SLICER_${bankChar}_$name.zip"
+        return "SP404_SLICER_${bankChar}_$name$chainSuffix.zip"
     }
     val rawGenre = when (tab) {
         1 -> current.resolved808Genre.shortLabel
@@ -929,6 +979,9 @@ fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String? {
         DrumHitBank.HI_HAT.tab -> DrumHitBank.HI_HAT.label
         DrumHitBank.HANDCLAP.tab -> DrumHitBank.HANDCLAP.label
         ReggaeSkankSynth.TAB -> current.resolvedSkankGenre.shortLabel
+        SfxSynth.TAB -> current.resolvedSfxGenre.shortLabel
+        ArcadeSynth.TAB -> current.resolvedArcadeGenre.shortLabel
+        GlitchSynth.TAB -> current.resolvedGlitchGenre.shortLabel
         12 -> current.resolvedMembraneGenre.shortLabel
         17 -> current.resolvedAfricanPercGenre.shortLabel
         18 -> current.resolvedAsianPercGenre.shortLabel
@@ -950,6 +1003,9 @@ fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String? {
         DrumHitBank.HI_HAT.tab -> current.hiHatSeedHex
         DrumHitBank.HANDCLAP.tab -> current.handclapSeedHex
         ReggaeSkankSynth.TAB -> current.skankSeedHex
+        SfxSynth.TAB -> current.sfxSeedHex
+        ArcadeSynth.TAB -> current.arcadeSeedHex
+        GlitchSynth.TAB -> current.glitchSeedHex
         12 -> current.membraneSeedHex
         17 -> current.africanPercSeedHex
         18 -> current.asianPercSeedHex
@@ -971,6 +1027,9 @@ fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String? {
         DrumHitBank.HI_HAT.tab -> "SP404_HH"
         DrumHitBank.HANDCLAP.tab -> "SP404_HC"
         ReggaeSkankSynth.TAB -> "SP404_SK"
+        SfxSynth.TAB -> "SP404_SFX"
+        ArcadeSynth.TAB -> "SP404_FX2"
+        GlitchSynth.TAB -> "SP404_FX3"
         12 -> "SP404_PRC"
         17 -> "SP404_AFR"
         18 -> "SP404_ASI"
@@ -980,7 +1039,7 @@ fun RandomPadGeneratorViewModel.preparedLocalZipFilenameImpl(): String? {
         else -> "SP404_VA"
     }
     val cleanGenre = rawGenre.replace(Regex("[^A-Za-z0-9]"), "").take(10).ifEmpty { "KIT" }
-    return "${prefix}_BANK_${bankChar}_${cleanGenre}_$seedHex.zip"
+    return "${prefix}_BANK_${bankChar}_${cleanGenre}_$seedHex$chainSuffix.zip"
 }
 
 fun RandomPadGeneratorViewModel.writeLocalZipImpl(destination: PlatformZipDestination?) {
@@ -1011,6 +1070,9 @@ fun RandomPadGeneratorViewModel.writeLocalZipImpl(destination: PlatformZipDestin
         DrumHitBank.HI_HAT.tab -> Triple(DrumHitBank.HI_HAT.label, DrumHitBank.BPM, "HH")
         DrumHitBank.HANDCLAP.tab -> Triple(DrumHitBank.HANDCLAP.label, DrumHitBank.BPM, "HC")
         ReggaeSkankSynth.TAB -> Triple("SK_${current.resolvedSkankGenre.shortLabel}", current.resolvedSkankGenre.suggestedBpm(), "SK")
+        SfxSynth.TAB -> Triple("SFX_${current.resolvedSfxGenre.shortLabel}", current.resolvedSfxGenre.suggestedBpm(), "SFX")
+        ArcadeSynth.TAB -> Triple("FX2_${current.resolvedArcadeGenre.shortLabel}", current.resolvedArcadeGenre.suggestedBpm(), "ARC")
+        GlitchSynth.TAB -> Triple("FX3_${current.resolvedGlitchGenre.shortLabel}", current.resolvedGlitchGenre.suggestedBpm(), "GLT")
         12 -> Triple("PRC_${current.resolvedMembraneGenre.shortLabel}", current.resolvedMembraneGenre.suggestedBpm(), "PRC")
         17 -> Triple("AFR_${current.resolvedAfricanPercGenre.shortLabel}", current.resolvedAfricanPercGenre.suggestedBpm(), "AFR")
         18 -> Triple("ASI_${current.resolvedAsianPercGenre.shortLabel}", current.resolvedAsianPercGenre.suggestedBpm(), "ASI")
@@ -1041,7 +1103,16 @@ fun RandomPadGeneratorViewModel.writeLocalZipImpl(destination: PlatformZipDestin
                 val context = kotlin.coroutines.coroutineContext
                 publishLocalZip(destination) { stream ->
                     val plan = request.slicePlan
-                    if (plan != null) {
+                    if (request.sampleChainOnly) {
+                        com.dedanche.sp404companion.core.usb.SampleChainBuilder.exportSampleChainZip(
+                            outputStream = stream,
+                            bankChar = bank,
+                            genreTag = genreLabel,
+                            suggestedBpm = bpm,
+                            pads = pads.map { it.kitPad },
+                            exportStereo = current.exportStereo
+                        )
+                    } else if (plan != null) {
                         com.dedanche.sp404companion.core.usb.Sp404LocalZipBuilder.exportSlicerZip(
                             stream, bank, bpm, current.exportStereo, exporter.reserveSlicerSequence(plan.count),
                             plan, context::ensureActive
@@ -1062,7 +1133,13 @@ fun RandomPadGeneratorViewModel.writeLocalZipImpl(destination: PlatformZipDestin
             _state.update {
                 it.copy(
                     statusMessage = res.fold(
-                        onSuccess = { "OK: SAVED $kindTag ZIP -> BANK $bank" + request.usbNote },
+                        onSuccess = {
+                            when {
+                                request.sampleChainOnly -> "OK: SAVED SAMPLE CHAIN (.WAV + .OT) -> BANK $bank"
+                                request.customZipBaseName != null -> "OK: SAVED CHROMATIC 16-PAD ZIP"
+                                else -> "OK: SAVED $kindTag ZIP -> BANK $bank" + request.usbNote
+                            }
+                        },
                         onFailure = { err -> "ERR: ${err.message ?: "ZIP FAIL"}" }
                     )
                 )
@@ -1100,6 +1177,9 @@ fun RandomPadGeneratorViewModel.exportKitToSp404(request: PendingKitUsbExport, d
         DrumHitBank.HI_HAT.tab -> Triple(DrumHitBank.BPM, DrumHitBank.HI_HAT.label, "HH")
         DrumHitBank.HANDCLAP.tab -> Triple(DrumHitBank.BPM, DrumHitBank.HANDCLAP.label, "HC")
         ReggaeSkankSynth.TAB -> Triple(current.resolvedSkankGenre.suggestedBpm(), "SK_${current.resolvedSkankGenre.shortLabel}", "SK")
+        SfxSynth.TAB -> Triple(current.resolvedSfxGenre.suggestedBpm(), "SFX_${current.resolvedSfxGenre.shortLabel}", "SFX")
+        ArcadeSynth.TAB -> Triple(current.resolvedArcadeGenre.suggestedBpm(), "FX2_${current.resolvedArcadeGenre.shortLabel}", "ARC")
+        GlitchSynth.TAB -> Triple(current.resolvedGlitchGenre.suggestedBpm(), "FX3_${current.resolvedGlitchGenre.shortLabel}", "GLT")
         12 -> Triple(current.resolvedMembraneGenre.suggestedBpm(), "PRC_${current.resolvedMembraneGenre.shortLabel}", "PRC")
         17 -> Triple(current.resolvedAfricanPercGenre.suggestedBpm(), "AFR_${current.resolvedAfricanPercGenre.shortLabel}", "AFR")
         18 -> Triple(current.resolvedAsianPercGenre.suggestedBpm(), "ASI_${current.resolvedAsianPercGenre.shortLabel}", "ASI")

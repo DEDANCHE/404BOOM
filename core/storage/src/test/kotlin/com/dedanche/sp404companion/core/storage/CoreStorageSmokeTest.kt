@@ -5,6 +5,12 @@ import com.dedanche.sp404companion.core.audio.MembraneDrumPatch
 import com.dedanche.sp404companion.core.audio.ReggaeSkankArticulation
 import com.dedanche.sp404companion.core.audio.ReggaeSkankPatch
 import com.dedanche.sp404companion.core.audio.ReggaeSkankStyle
+import com.dedanche.sp404companion.core.audio.ArcadePatch
+import com.dedanche.sp404companion.core.audio.ArcadeStyle
+import com.dedanche.sp404companion.core.audio.GlitchPatch
+import com.dedanche.sp404companion.core.audio.GlitchStyle
+import com.dedanche.sp404companion.core.audio.SfxPatch
+import com.dedanche.sp404companion.core.audio.SfxStyle
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
 import com.dedanche.sp404companion.core.usb.WavBitFormat
 import org.junit.Assert.assertArrayEquals
@@ -130,5 +136,61 @@ class CoreStorageSmokeTest {
         json.getJSONObject("data").getJSONObject("membranePatch").remove("rollStrength")
         val restored = PadPatchStorage.restore(KitPad(0, "EMPTY", ShortArray(0)), json.toString())
         assertEquals(0.55f, restored.membranePatch?.rollStrength ?: 0f, 1e-6f)
+    }
+
+    @Test
+    fun sfxPatchRoundTripsCleanly() {
+        val original = SfxPatch(
+            style = SfxStyle.DUB_SIREN,
+            freqHz = 560f,
+            endFreqHz = 1120f,
+            decayMs = 940f,
+            lfoRateHz = 4.2f,
+            lfoDepth = 0.75f
+        ).validated()
+        val pad = KitPad(0, original.formattedName(), ShortArray(0), sfxPatch = original)
+        val encoded = PadPatchStorage.encode(pad)!!
+        val restored = PadPatchStorage.restore(KitPad(0, "EMPTY", ShortArray(0)), encoded)
+        assertEquals(SfxStyle.DUB_SIREN, restored.sfxPatch?.style)
+        assertEquals(560f, restored.sfxPatch?.freqHz ?: 0f, 1e-3f)
+        assertEquals(4.2f, restored.sfxPatch?.lfoRateHz ?: 0f, 1e-3f)
+    }
+
+    @Test
+    fun arcadePatchRoundTripsCleanly() {
+        val original = ArcadePatch(
+            style = ArcadeStyle.EXPLOSION_8BIT,
+            freqHz = 150f,
+            decayMs = 560f,
+            arpRateHz = 28f,
+            duty = 0.50f,
+            bits = 4,
+            noiseMix = 0.92f
+        ).validated()
+        val pad = KitPad(0, original.formattedName(), ShortArray(0), arcadePatch = original)
+        val encoded = PadPatchStorage.encode(pad)!!
+        val restored = PadPatchStorage.restore(KitPad(0, "EMPTY", ShortArray(0)), encoded)
+        assertEquals(ArcadeStyle.EXPLOSION_8BIT, restored.arcadePatch?.style)
+        assertEquals(4, restored.arcadePatch?.bits)
+        assertEquals(0.92f, restored.arcadePatch?.noiseMix ?: 0f, 1e-3f)
+    }
+
+    @Test
+    fun glitchPatchRoundTripsCleanly() {
+        val original = GlitchPatch(
+            style = GlitchStyle.MODEM_FSK,
+            freqHz = 1270f,
+            decayMs = 620f,
+            rateHz = 48f,
+            crush = 0.14f,
+            bits = 8,
+            noiseMix = 0.08f
+        ).validated()
+        val pad = KitPad(0, original.formattedName(), ShortArray(0), glitchPatch = original)
+        val encoded = PadPatchStorage.encode(pad)!!
+        val restored = PadPatchStorage.restore(KitPad(0, "EMPTY", ShortArray(0)), encoded)
+        assertEquals(GlitchStyle.MODEM_FSK, restored.glitchPatch?.style)
+        assertEquals(8, restored.glitchPatch?.bits)
+        assertEquals(48f, restored.glitchPatch?.rateHz ?: 0f, 1e-3f)
     }
 }

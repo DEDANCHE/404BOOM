@@ -251,6 +251,14 @@ fun AsciiGeneratorTweakPanel(
                         onCycleMalletGliss = {
                             if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.cycleSelectedPadMalletGliss()
+                        },
+                        onChromaticToCollector = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.generateChromaticBankToCollector()
+                        },
+                        onChromaticToZip = {
+                            if (state.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.exportChromaticBankZip()
                         }
                     )
 

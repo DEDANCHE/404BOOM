@@ -10,7 +10,10 @@ import com.dedanche.sp404companion.core.audio.ChokeGroups
 import com.dedanche.sp404companion.core.audio.DrumHitBank
 import com.dedanche.sp404companion.core.audio.MalletBarSynth
 import com.dedanche.sp404companion.core.audio.MalletGenre
+import com.dedanche.sp404companion.core.audio.ArcadeGenre
+import com.dedanche.sp404companion.core.audio.GlitchGenre
 import com.dedanche.sp404companion.core.audio.ReggaeSkankGenre
+import com.dedanche.sp404companion.core.audio.SfxGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumGenre
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 import com.dedanche.sp404companion.core.audio.FmDrumGenre
@@ -447,6 +450,9 @@ class LocalKitStorage(private val filesDir: File) {
             val asianPercGenre = enumOrDefault(json.optString("selectedAsianPercGenre"), AsianPercGenre.TAIKO_MATSURI)
             val malletGenre = enumOrDefault(json.optString("selectedMalletGenre"), MalletGenre.CONCERT_MARIMBA)
             val skankGenre = enumOrDefault(json.optString("selectedSkankGenre"), ReggaeSkankGenre.GUITAR)
+            val sfxGenre = enumOrDefault(json.optString("selectedSfxGenre"), SfxGenre.ANY)
+            val arcadeGenre = enumOrDefault(json.optString("selectedArcadeGenre"), ArcadeGenre.ANY)
+            val glitchGenre = enumOrDefault(json.optString("selectedGlitchGenre"), GlitchGenre.ANY)
             val vintageDrumGenre = VintageDrumSynth.parseGenre(json.optString("selectedVintageDrumGenre"), VintageDrumGenre.DMX_SYNTH)
             val scale = enumOrDefault(json.optString("selectedScale"), MusicalScale.NATURAL_MINOR)
             val rootNote = json.optInt("rootNote", 36).coerceIn(24, 84)
@@ -463,6 +469,9 @@ class LocalKitStorage(private val filesDir: File) {
             val hiHatSeedHex = json.optString("hiHatSeedHex", "A817")
             val handclapSeedHex = json.optString("handclapSeedHex", "C1A9")
             val skankSeedHex = json.optString("skankSeedHex", "5CA4")
+            val sfxSeedHex = json.optString("sfxSeedHex", "5F70")
+            val arcadeSeedHex = json.optString("arcadeSeedHex", "A8C2")
+            val glitchSeedHex = json.optString("glitchSeedHex", "D47A")
             val membraneSeedHex = json.optString("membraneSeedHex", "0D90")
             val africanPercSeedHex = json.optString("africanPercSeedHex", "0AF8")
             val asianPercSeedHex = json.optString("asianPercSeedHex", "0A51")
@@ -497,6 +506,9 @@ class LocalKitStorage(private val filesDir: File) {
                 resolvedAsianPercGenre = runCatching { AsianPercGenre.valueOf(json.optString("resolvedAsianPercGenre")) }.getOrNull(),
                 resolvedMalletGenre = runCatching { MalletGenre.valueOf(json.optString("resolvedMalletGenre")) }.getOrNull(),
                 resolvedSkankGenre = runCatching { ReggaeSkankGenre.valueOf(json.optString("resolvedSkankGenre")) }.getOrNull(),
+                resolvedSfxGenre = runCatching { SfxGenre.valueOf(json.optString("resolvedSfxGenre")) }.getOrNull(),
+                resolvedArcadeGenre = runCatching { ArcadeGenre.valueOf(json.optString("resolvedArcadeGenre")) }.getOrNull(),
+                resolvedGlitchGenre = runCatching { GlitchGenre.valueOf(json.optString("resolvedGlitchGenre")) }.getOrNull(),
                 resolvedVintageDrumGenre = VintageDrumSynth.parseGenreOrNull(json.optString("resolvedVintageDrumGenre")),
                 kitBpmOverride = (
                     json.optInt("kitBpmOverride").takeIf { it > 0 }
@@ -515,6 +527,9 @@ class LocalKitStorage(private val filesDir: File) {
                 selectedAsianPercGenre = asianPercGenre,
                 selectedMalletGenre = malletGenre,
                 selectedSkankGenre = skankGenre,
+                selectedSfxGenre = sfxGenre,
+                selectedArcadeGenre = arcadeGenre,
+                selectedGlitchGenre = glitchGenre,
                 selectedVintageDrumGenre = vintageDrumGenre,
                 selectedScale = scale,
                 rootNote = rootNote,
@@ -532,6 +547,9 @@ class LocalKitStorage(private val filesDir: File) {
                 hiHatSeedHex = hiHatSeedHex,
                 handclapSeedHex = handclapSeedHex,
                 skankSeedHex = skankSeedHex,
+                sfxSeedHex = sfxSeedHex,
+                arcadeSeedHex = arcadeSeedHex,
+                glitchSeedHex = glitchSeedHex,
                 membraneSeedHex = membraneSeedHex,
                 africanPercSeedHex = africanPercSeedHex,
                 asianPercSeedHex = asianPercSeedHex,
@@ -571,6 +589,9 @@ class LocalKitStorage(private val filesDir: File) {
                 hiHatPads = emptyList(),
                 handclapPads = emptyList(),
                 skankPads = emptyList(),
+                sfxPads = emptyList(),
+                arcadePads = emptyList(),
+                glitchPads = emptyList(),
                 membranePads = emptyList(),
                 africanPercPads = emptyList(),
                 asianPercPads = emptyList(),
@@ -649,6 +670,9 @@ class LocalKitStorage(private val filesDir: File) {
             hiHatPads = loadEnginePads(json, 27),
             handclapPads = loadEnginePads(json, 32),
             skankPads = loadEnginePads(json, 34),
+            sfxPads = loadEnginePads(json, 35),
+            arcadePads = loadEnginePads(json, 36),
+            glitchPads = loadEnginePads(json, 37),
             membranePads = loadEnginePads(json, 12),
             africanPercPads = loadEnginePads(json, 17),
             asianPercPads = loadEnginePads(json, 18),
@@ -790,11 +814,11 @@ class LocalKitStorage(private val filesDir: File) {
 
     private fun readKitTuning(data: JSONObject?): Map<Int, KitTuning> = buildMap {
         if (data == null) return@buildMap
-        for (bank in DrumHitBank.entries) {
-            val entry = data.optJSONObject(bank.tab.toString()) ?: continue
+        for (descriptor in StoredEngineDescriptors.all) {
+            val entry = data.optJSONObject(descriptor.tabId.toString()) ?: continue
             val root = entry.optInt("root", -1)
             val scale = runCatching { MusicalScale.valueOf(entry.optString("scale")) }.getOrNull()
-            if (root in 24..84 && scale != null) put(bank.tab, KitTuning(root, scale))
+            if (root in 24..84 && scale != null) put(descriptor.tabId, KitTuning(root, scale))
         }
     }
 

@@ -31,7 +31,8 @@ object NativeAudio {
 /** A stored recording and a hardware emulation must replay their exact PCM. */
 internal fun KitPad.expressiveStrikes(): Boolean =
     renderRecipe?.profile?.expressive == true && !preserveRenderedAudio && KitShaper.hasPatch(this) &&
-        chipPatch == null && vintageDrumPatch == null && sub808Patch == null && drumPatch?.rhythmModel == null
+        chipPatch == null && vintageDrumPatch == null && sub808Patch == null && drumPatch?.rhythmModel == null &&
+        skankPatch == null && sfxPatch == null && arcadePatch == null && glitchPatch == null
 
 internal fun KitPad.strikeFamily(): Int = if (!expressiveStrikes()) 0 else when (voice) {
     DrumVoice.KICK -> 1

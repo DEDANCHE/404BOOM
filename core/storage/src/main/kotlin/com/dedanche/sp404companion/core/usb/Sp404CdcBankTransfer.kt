@@ -1,35 +1,90 @@
-package com.dedanche.sp404companion.desktop
+package com.dedanche.sp404companion.core.usb
 
-import com.dedanche.sp404companion.core.usb.*
-
-import com.dedanche.sp404companion.core.audio.TempoLimits
 import com.dedanche.sp404companion.core.audio.KitPad
 import com.dedanche.sp404companion.core.audio.PadWavNames
+import com.dedanche.sp404companion.core.audio.TempoLimits
 import com.dedanche.sp404companion.core.storage.BatchBankEntry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.security.MessageDigest
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.Locale
+import java.util.UUID
 
-private typealias UsbSession = DesktopCdcTransport.UsbSession
+internal data class FlashTarget(val device: String, val project: Int, val bank: Char)
 
-internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
-    private fun usbIdentity(device: UsbSamplerDevice) = device.deviceName
+internal data class FlashReceipt(
+    val pads: List<KitPad>,
+    val routing: BusFxRoutingMode,
+    val bass: Boolean,
+    val stereo: Boolean,
+    val fingerprint: String,
+    val attempts: MutableMap<Int, FlashPadAttempt> = mutableMapOf(),
+    val confirmed: MutableSet<Int> = mutableSetOf(),
+    var ownerRecorded: Boolean = false,
+    var completedBpm: Int? = null
+)
+
+internal data class FlashPadAttempt(
+    val originalBlock: ByteArray,
+    val stagingPath: String,
+    var publishStarted: Boolean = false,
+    var metadataStarted: Boolean = false
+)
+
+internal data class SdStage(
+    val path: String,
+    val files: MutableList<String> = mutableListOf(),
+    val destination: String? = null,
+    val receiptKey: String? = null
+)
+
+internal data class PublishedSdBank(val receiptKey: String, val path: String)
+
+/**
+ * Shared SP-404MKII Flash / SD-Import / Bank-Inspect state machine used by both Android USB host
+ * and Windows Desktop CDC serial backends.
+ */
+class Sp404CdcBankTransfer<D>(
+    private val opener: Sp404LinkOpener<D>,
+    private val exportPrefs: Sp404ReceiptStore
+) {
+    private val transport: Sp404CdcTransport<D> by lazy {
+        Sp404CdcTransport(opener, exportPrefs, ::cleanFlashOwnerFiles)
+    }
+
+    private companion object {
+        const val FLASH_OWNER_CLEANUP_PREFIX = Sp404CdcTransport.FLASH_OWNER_CLEANUP_PREFIX
+        val flashOwnerPathPattern = Regex(
+            "/SP404REMOTE///ROLAND/SP-404MKII/PROJECT_(0[1-9]|1[0-6])/SMPL/" +
+                "BANK([1-9]|10)-(0[1-9]|1[0-6])_[0-9a-f-]{36}[.]PART[.]OWNER"
+        )
+        val sdDirPattern = Regex("/IMPORT/KIT_[A-J]_[a-zA-Z0-9]{1,10}_[0-9a-f]{32}")
+        val sdStagePattern = Regex("/404BOOM_STAGE_[0-9a-f]{32}")
+        val sdGenreCleanRegex = Regex("[^A-Za-z0-9]")
+        const val SD_CARD_ID_PATH = "/404BOOM_CARD.ID"
+        const val SD_CARD_ID_STAGING_PATH = "/404BOOM_CARD.ID.PART"
+    }
 
     private suspend fun flashReceipt(
-        session: UsbSession, device: UsbSamplerDevice, project: Int, bank: Char, pads: List<KitPad>,
-        routing: BusFxRoutingMode, bass: Boolean, stereo: Boolean
+        session: Sp404CdcTransport.UsbSession,
+        device: D,
+        project: Int,
+        bank: Char,
+        pads: List<KitPad>,
+        routing: BusFxRoutingMode,
+        bass: Boolean,
+        stereo: Boolean
     ): Pair<FlashTarget, FlashReceipt> {
-        val attached = FlashTarget(usbIdentity(device), project, bank)
+        val attached = FlashTarget(opener.deviceIdentity(device), project, bank)
         val fingerprint = flashFingerprint(pads, routing, bass, stereo)
         val receipt = FlashReceipt(pads, routing, bass, stereo, fingerprint)
         val currentKey = flashReceiptKey(attached)
@@ -40,7 +95,7 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
                 val candidate = receipt.copy(attempts = mutableMapOf(), confirmed = mutableSetOf())
                 restoreFlashAttempts(attached, candidate, record)
                 hasFlashOwner(session, candidate) ||
-                    (!candidate.ownerRecorded && candidate.attempts.values.any { statFileSize(session, it.stagingPath) != null })
+                    (!candidate.ownerRecorded && candidate.attempts.values.any { transport.statFileSize(session, it.stagingPath) != null })
             }
         } == true
         val recovered = if (!hasSerial && !directMatch) {
@@ -51,28 +106,28 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         }
         val target = recovered?.first ?: if (currentRecord != null && saved == null) {
             // Keep the other sampler's receipt under its existing key.
-            attached.copy(device = "attempt:${java.util.UUID.randomUUID()}")
+            attached.copy(device = "attempt:${UUID.randomUUID()}")
         } else attached
         if (saved != null) {
             val hadConfirmedPads = restoreFlashAttempts(target, receipt, saved)
             if (!target.device.startsWith("serial:") && !receipt.ownerRecorded && receipt.attempts.values.any { it.publishStarted }) {
                 val legacyHasProof = hasFlashOwner(session, receipt) ||
-                    receipt.attempts.values.any { statFileSize(session, it.stagingPath) != null }
+                    receipt.attempts.values.any { transport.statFileSize(session, it.stagingPath) != null }
                 check(legacyHasProof || receipt.attempts.keys.none {
-                    statFileSize(session, flashSamplePath(project, bank, it)) != null
+                    transport.statFileSize(session, flashSamplePath(project, bank, it)) != null
                 }) { "This older flash receipt has no ownership proof. Inspect bank $bank before resuming." }
             }
             val sameKit = saved.getString("fingerprint") == fingerprint
             if (!sameKit || hadConfirmedPads) {
                 // Allow a fresh export once the user has cleared the affected slots on the sampler.
                 val samplesStillPresent = receipt.attempts.keys.any {
-                    statFileSize(session, flashSamplePath(project, bank, it)) != null
+                    transport.statFileSize(session, flashSamplePath(project, bank, it)) != null
                 }
                 check(sameKit || !samplesStillPresent) {
                     "Bank $bank has an interrupted export. Resume it with the original kit and routing."
                 }
                 if (!samplesStillPresent) {
-                    for (attempt in receipt.attempts.values) unlinkRemoteFile(session, attempt.stagingPath)
+                    for (attempt in receipt.attempts.values) transport.unlinkRemoteFile(session, attempt.stagingPath)
                     retireFlashExport(session, target, receipt)
                     receipt.ownerRecorded = false
                     receipt.completedBpm = null
@@ -85,7 +140,9 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
     }
 
     private suspend fun findReconnectedFlashReceipt(
-        session: UsbSession, target: FlashTarget, receipt: FlashReceipt
+        session: Sp404CdcTransport.UsbSession,
+        target: FlashTarget,
+        receipt: FlashReceipt
     ): Pair<FlashTarget, JSONObject>? {
         val prefix = "flash_receipt_v1_"
         val suffix = "_${target.project}_${target.bank}"
@@ -103,7 +160,7 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
             }.getOrNull() ?: continue
             val (record, candidate) = parsed
             val matches = hasFlashOwner(session, candidate) ||
-                (!candidate.ownerRecorded && candidate.attempts.values.any { statFileSize(session, it.stagingPath) != null })
+                (!candidate.ownerRecorded && candidate.attempts.values.any { transport.statFileSize(session, it.stagingPath) != null })
             if (!matches) continue
             check(match == null) { "Multiple interrupted flash exports match bank ${target.bank}. Inspect the sampler before resuming." }
             match = target.copy(device = previousDevice) to record
@@ -120,10 +177,12 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         for (index in 0 until attempts.length()) {
             val record = attempts.getJSONObject(index)
             val offset = record.getInt("offset")
-            val block = java.util.Base64.getDecoder().decode(record.getString("block"))
+            val block = Base64.getDecoder().decode(record.getString("block"))
             val token = record.getString("token")
-            check(offset in receipt.pads.indices && block.size == Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN &&
-                token.length == 36 && java.util.UUID.fromString(token).toString() == token)
+            check(
+                offset in receipt.pads.indices && block.size == Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN &&
+                    token.length == 36 && UUID.fromString(token).toString() == token
+            )
             check(offset !in receipt.attempts)
             receipt.attempts[offset] = FlashPadAttempt(
                 originalBlock = block,
@@ -151,22 +210,27 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
     private fun flashOwnerBytes(path: String): ByteArray =
         path.substringAfterLast('_').removeSuffix(".PART.OWNER").toByteArray(Charsets.US_ASCII)
 
-    private suspend fun hasFlashOwner(session: UsbSession, receipt: FlashReceipt): Boolean {
+    private suspend fun hasFlashOwner(session: Sp404CdcTransport.UsbSession, receipt: FlashReceipt): Boolean {
         val path = flashOwnerPath(receipt) ?: return false
         val token = flashOwnerBytes(path)
-        return statFileSize(session, path) == token.size.toLong() && remoteFileMatches(session, path, token)
+        return transport.statFileSize(session, path) == token.size.toLong() &&
+            transport.remoteFileMatches(session, path, token)
     }
 
-    private suspend fun ensureFlashOwner(session: UsbSession, target: FlashTarget, receipt: FlashReceipt) {
+    private suspend fun ensureFlashOwner(
+        session: Sp404CdcTransport.UsbSession,
+        target: FlashTarget,
+        receipt: FlashReceipt
+    ) {
         if (target.device.startsWith("serial:") || receipt.ownerRecorded) return
         val path = checkNotNull(flashOwnerPath(receipt))
         val token = flashOwnerBytes(path)
         if (!hasFlashOwner(session, receipt)) {
-            val handle = openFileWrite(session, path, "flash ownership file")
+            val handle = transport.openFileWrite(session, path, "flash ownership file")
             try {
-                writeBatchedChecked(session, handle, token, "write flash ownership file")
+                transport.writeBatchedChecked(session, handle, token, "write flash ownership file")
             } finally {
-                closeRemoteFileHandle(session, handle, path)
+                transport.closeRemoteFileHandle(session, handle, path)
             }
             check(hasFlashOwner(session, receipt)) { "Cannot verify the flash ownership file" }
         }
@@ -192,21 +256,26 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
             digest.update(name)
             digest.update(Sp404UsbProtocol.pcmToBigEndianBytes(pcm))
         }
-        return java.util.Base64.getEncoder().encodeToString(digest.digest())
+        return Base64.getEncoder().encodeToString(digest.digest())
     }
 
     private fun saveFlashReceipt(target: FlashTarget, receipt: FlashReceipt) {
         val attempts = JSONArray()
         for ((offset, pad) in receipt.attempts) {
-            attempts.put(JSONObject()
-                .put("offset", offset)
-                .put("block", java.util.Base64.getEncoder().encodeToString(pad.originalBlock))
-                .put("token", pad.stagingPath.substringAfterLast('_').removeSuffix(".PART"))
-                .put("publish", pad.publishStarted)
-                .put("metadata", pad.metadataStarted)
-                .put("confirmed", offset in receipt.confirmed))
+            attempts.put(
+                JSONObject()
+                    .put("offset", offset)
+                    .put("block", Base64.getEncoder().encodeToString(pad.originalBlock))
+                    .put("token", pad.stagingPath.substringAfterLast('_').removeSuffix(".PART"))
+                    .put("publish", pad.publishStarted)
+                    .put("metadata", pad.metadataStarted)
+                    .put("confirmed", offset in receipt.confirmed)
+            )
         }
-        val record = JSONObject().put("version", 3).put("fingerprint", receipt.fingerprint).put("pads", attempts)
+        val record = JSONObject()
+            .put("version", 3)
+            .put("fingerprint", receipt.fingerprint)
+            .put("pads", attempts)
             .put("ownerRecorded", receipt.ownerRecorded)
         receipt.completedBpm?.let { record.put("completedBpm", it) }
         check(exportPrefs.edit().putString(flashReceiptKey(target), record.toString()).commit()) {
@@ -214,12 +283,11 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         }
     }
 
-    private val flashOwnerPathPattern = Regex(
-        "/SP404REMOTE///ROLAND/SP-404MKII/PROJECT_(0[1-9]|1[0-6])/SMPL/" +
-            "BANK([1-9]|10)-(0[1-9]|1[0-6])_[0-9a-f-]{36}[.]PART[.]OWNER"
-    )
-
-    private suspend fun retireFlashExport(session: UsbSession, target: FlashTarget, receipt: FlashReceipt) {
+    private suspend fun retireFlashExport(
+        session: Sp404CdcTransport.UsbSession,
+        target: FlashTarget,
+        receipt: FlashReceipt
+    ) {
         val edit = exportPrefs.edit().remove(flashReceiptKey(target))
         val cleanup = linkedMapOf<String, String>()
         if (receipt.ownerRecorded) flashOwnerPath(receipt)?.let { path ->
@@ -237,7 +305,7 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         }
     }
 
-    private suspend fun cleanFlashOwnerFiles(session: UsbSession, pending: Map<String, *>) {
+    private suspend fun cleanFlashOwnerFiles(session: Sp404CdcTransport.UsbSession, pending: Map<String, *>) {
         for ((key, value) in pending) {
             if (!key.startsWith(FLASH_OWNER_CLEANUP_PREFIX) || value !is String) continue
             try {
@@ -251,19 +319,19 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         }
     }
 
-    private suspend fun recoverFlashOwnerCleanup(session: UsbSession, key: String, value: String) {
+    private suspend fun recoverFlashOwnerCleanup(session: Sp404CdcTransport.UsbSession, key: String, value: String) {
         // Older receipts store the marker path alone.
         val record = if (value.startsWith("{")) JSONObject(value) else JSONObject().put("path", value)
         val path = record.getString("path")
         if (!flashOwnerPathPattern.matches(path) || key != FLASH_OWNER_CLEANUP_PREFIX + sha256Key(path)) return
         val recordedIdentity = record.optString("identity").takeIf { it.isNotEmpty() }
         val identityPath = path.substringBeforeLast('/') + "/404BOOM_CLEANUP.ID"
-        val size = statFileSize(session, path)
+        val size = transport.statFileSize(session, path)
         if (size == null) {
             if (recordedIdentity == null || readRemoteIdentity(session, identityPath, "flash cleanup identity") != recordedIdentity) return
         } else {
             val token = flashOwnerBytes(path)
-            if (size != token.size.toLong() || !remoteFileMatches(session, path, token)) return
+            if (size != token.size.toLong() || !transport.remoteFileMatches(session, path, token)) return
             if (recordedIdentity == null) {
                 val identity = readRemoteIdentity(session, identityPath, "flash cleanup identity")
                     ?: createFlashCleanupIdentity(session, identityPath)
@@ -272,96 +340,53 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
                     "Cannot save flash cleanup identity"
                 }
             } else if (readRemoteIdentity(session, identityPath, "flash cleanup identity") != recordedIdentity) return
-            unlinkRemoteFile(session, path)
+            transport.unlinkRemoteFile(session, path)
         }
         check(exportPrefs.edit().remove(key).commit()) { "Cannot save flash cleanup progress" }
     }
 
-    private suspend fun readRemoteIdentity(session: UsbSession, path: String, label: String): String? {
-        val size = statFileSize(session, path) ?: return null
+    private suspend fun readRemoteIdentity(session: Sp404CdcTransport.UsbSession, path: String, label: String): String? {
+        val size = transport.statFileSize(session, path) ?: return null
         check(size == 36L) { "Invalid $label" }
         val bytes = ByteArray(36)
-        val handle = openRemoteFile(session, path, label, write = false)
+        val handle = transport.openRemoteFile(session, path, label, write = false)
         try {
-            check(readRemoteChunk(session, path, handle, bytes.size) { offset, data ->
+            check(transport.readRemoteChunk(session, path, handle, bytes.size) { offset, data ->
                 data.copyInto(bytes, destinationOffset = offset)
             }) { "Incomplete $label" }
         } finally {
-            closeRemoteFileHandle(session, handle, path)
+            transport.closeRemoteFileHandle(session, handle, path)
         }
         val identity = bytes.toString(Charsets.US_ASCII)
-        check(java.util.UUID.fromString(identity).toString() == identity) { "Invalid $label" }
+        check(UUID.fromString(identity).toString() == identity) { "Invalid $label" }
         return identity
     }
 
-    private suspend fun createFlashCleanupIdentity(session: UsbSession, path: String): String {
-        val identity = java.util.UUID.randomUUID().toString()
+    private suspend fun createFlashCleanupIdentity(session: Sp404CdcTransport.UsbSession, path: String): String {
+        val identity = UUID.randomUUID().toString()
         val token = identity.toByteArray(Charsets.US_ASCII)
         val staging = "$path.PART"
-        val handle = openFileWrite(session, staging, "flash cleanup identity")
+        val handle = transport.openFileWrite(session, staging, "flash cleanup identity")
         try {
-            writeBatchedChecked(session, handle, token, "write flash cleanup identity")
+            transport.writeBatchedChecked(session, handle, token, "write flash cleanup identity")
         } finally {
-            closeRemoteFileHandle(session, handle, staging)
+            transport.closeRemoteFileHandle(session, handle, staging)
         }
-        check(statFileSize(session, staging) == token.size.toLong() &&
-            remoteFileMatches(session, staging, token)) { "Cannot verify the staged flash cleanup identity" }
+        check(
+            transport.statFileSize(session, staging) == token.size.toLong() &&
+                transport.remoteFileMatches(session, staging, token)
+        ) { "Cannot verify the staged flash cleanup identity" }
         val existing = readRemoteIdentity(session, path, "flash cleanup identity")
         if (existing != null) {
-            unlinkRemoteFile(session, staging)
+            transport.unlinkRemoteFile(session, staging)
             return existing
         }
-        renameRemotePath(session, staging, path)
-        check(readRemoteIdentity(session, path, "flash cleanup identity") == identity) { "Cannot verify flash cleanup identity" }
+        transport.renameRemotePath(session, staging, path)
+        check(readRemoteIdentity(session, path, "flash cleanup identity") == identity) {
+            "Cannot verify flash cleanup identity"
+        }
         return identity
     }
-
-
-    private val transport by lazy { DesktopCdcTransport(exportPrefs, ::cleanFlashOwnerFiles) }
-
-    companion object {
-        private const val FLASH_OWNER_CLEANUP_PREFIX = DesktopCdcTransport.FLASH_OWNER_CLEANUP_PREFIX
-    }
-
-    private suspend fun withSp404Session(
-        device: UsbSamplerDevice,
-        recoverFlashCleanup: Boolean = false,
-        block: suspend (session: UsbSession) -> Unit
-    ): Result<Unit> = transport.withSp404Session(device, recoverFlashCleanup, block)
-
-    private suspend fun unlinkRemoteFile(session: UsbSession, path: String) = transport.unlinkRemoteFile(session, path)
-    private suspend fun renameRemotePath(session: UsbSession, from: String, to: String) = transport.renameRemotePath(session, from, to)
-    private suspend fun remotePathCommand(session: UsbSession, operation: String, allowMissing: Boolean = false, frame: () -> ByteArray) =
-        transport.remotePathCommand(session, operation, allowMissing, frame)
-    private suspend fun sendShortCommandChecked(session: UsbSession, frame: ByteArray, expectedReply: Byte, operation: String, timeoutMs: Long = 3000L) =
-        transport.sendShortCommandChecked(session, frame, expectedReply, operation, timeoutMs)
-    private suspend fun setGlobalParamChecked(session: UsbSession, paramId: Int, value: Int) =
-        transport.setGlobalParamChecked(session, paramId, value)
-    private suspend fun ensureDirAllowExists(session: UsbSession, remotePath: String, allowExisting: Boolean = true) =
-        transport.ensureDirAllowExists(session, remotePath, allowExisting)
-    private suspend fun openFileWrite(session: UsbSession, remotePath: String, label: String): Int =
-        transport.openFileWrite(session, remotePath, label)
-    private suspend fun openRemoteFile(session: UsbSession, remotePath: String, label: String, write: Boolean): Int =
-        transport.openRemoteFile(session, remotePath, label, write)
-    private suspend fun seekFileChecked(session: UsbSession, handle: Int, offset: Int, label: String) =
-        transport.seekFileChecked(session, handle, offset, label)
-    private suspend fun writeBatchedChecked(session: UsbSession, handle: Int, data: ByteArray, label: String) =
-        transport.writeBatchedChecked(session, handle, data, label)
-    private suspend fun closeWrittenFileChecked(session: UsbSession, handle: Int, label: String, timeoutMs: Long = Sp404UsbProtocol.CLOSE_AFTER_WRITE_TIMEOUT_MS) =
-        transport.closeWrittenFileChecked(session, handle, label, timeoutMs)
-    private suspend fun remoteFileMatches(session: UsbSession, path: String, vararg segments: ByteArray): Boolean =
-        transport.remoteFileMatches(session, path, *segments)
-    private suspend fun closeRemoteFileHandle(session: UsbSession, handle: Int, path: String) =
-        transport.closeRemoteFileHandle(session, handle, path)
-    private suspend fun readRemoteChunk(session: UsbSession, path: String, handle: Int, count: Int, onData: (Int, ByteArray) -> Unit): Boolean =
-        transport.readRemoteChunk(session, path, handle, count, onData)
-    private suspend fun statFileSize(session: UsbSession, remotePath: String): Long? =
-        transport.statFileSize(session, remotePath)
-    private fun throwIfDeviceError(framer: SerialStreamFramer, operation: String) =
-        transport.throwIfDeviceError(framer, operation)
-    private suspend fun sendRawLocked(session: UsbSession, data: ByteArray) = transport.sendRawLocked(session, data)
-    private suspend fun awaitControlReply(session: UsbSession, timeoutMs: Long, predicate: (ByteArray) -> Boolean): ByteArray? =
-        transport.awaitControlReply(session, timeoutMs, predicate)
 
     private fun validateTransfer(bank: Char, pads: List<KitPad>, stereo: Boolean) {
         require(pads.size == 16) { "Expected 16 pads, got ${pads.size}" }
@@ -375,7 +400,7 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
     }
 
     suspend fun exportBank(
-        device: UsbSamplerDevice,
+        device: D,
         projectNum1Based: Int,
         targetBank: Char,
         pads: List<KitPad>,
@@ -394,7 +419,7 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         validateTransfer(targetBank, pads, exportStereo)
         require(mode != UsbExportTarget.LOCAL_SD_ZIP) { "Use exportLocalZip for offline ZIP export" }
 
-        return withSp404Session(device, recoverFlashCleanup = mode == UsbExportTarget.DIRECT_BANK) { session ->
+        return transport.withSp404Session(device, recoverFlashCleanup = mode == UsbExportTarget.DIRECT_BANK) { session ->
             if (mode == UsbExportTarget.SD_IMPORT_DIR) {
                 val fingerprint = sdFingerprint(targetBank, sdGenre(genreTag), pads, exportStereo)
                 val published = exportToUsbSdImport(
@@ -425,7 +450,7 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
     }
 
     suspend fun exportBatchBanks(
-        device: UsbSamplerDevice,
+        device: D,
         projectNum1Based: Int,
         entries: List<BatchBankEntry>,
         mode: UsbExportTarget,
@@ -442,11 +467,13 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         require(entries.map { it.bankChar }.toSet().size == entries.size) { "Duplicate destination banks" }
         val totalPads = entries.size * 16
 
-        return withSp404Session(device, recoverFlashCleanup = mode == UsbExportTarget.DIRECT_BANK) { session ->
+        return transport.withSp404Session(device, recoverFlashCleanup = mode == UsbExportTarget.DIRECT_BANK) { session ->
             val receipts = if (mode == UsbExportTarget.DIRECT_BANK) {
                 entries.associate { entry ->
-                    entry.bankChar to flashReceipt(session, device, projectNum1Based, entry.bankChar, entry.pads,
-                        busFxMode, entry.is808Kit, exportStereo)
+                    entry.bankChar to flashReceipt(
+                        session, device, projectNum1Based, entry.bankChar, entry.pads,
+                        busFxMode, entry.is808Kit, exportStereo
+                    )
                 }
             } else emptyMap()
             if (mode == UsbExportTarget.DIRECT_BANK) {
@@ -458,16 +485,22 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
                 )
                 val plannedPads = mutableSetOf<Int>()
                 for (entry in entries) {
-                    preflightFlashBank(session, projectNum1Based, entry.bankChar, entry.pads, plannedPads,
-                        receipts.getValue(entry.bankChar).second)
+                    preflightFlashBank(
+                        session, projectNum1Based, entry.bankChar, entry.pads, plannedPads,
+                        receipts.getValue(entry.bankChar).second
+                    )
                 }
             }
 
             val sdCard = if (mode == UsbExportTarget.SD_IMPORT_DIR) sdCardIdentity(session) else null
             val sdFingerprints = if (sdCard != null) {
                 entries.associate { entry ->
-                    entry.bankChar to sdFingerprint(entry.bankChar, sdGenre("${entry.engineTag}_${entry.genreLabel}"),
-                        entry.pads, exportStereo)
+                    entry.bankChar to sdFingerprint(
+                        entry.bankChar,
+                        sdGenre("${entry.engineTag}_${entry.genreLabel}"),
+                        entry.pads,
+                        exportStereo
+                    )
                 }
             } else emptyMap()
             val sdScope = "batch_" + sha256Key(buildString {
@@ -520,14 +553,14 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
      * of [bankChar] in [projectNum1Based] from a connected SP-404MKII over USB CDC control frames.
      */
     suspend fun inspectHardwareBank(
-        device: UsbSamplerDevice,
+        device: D,
         projectNum1Based: Int,
         bankChar: Char
     ): Result<List<Sp404UsbProtocol.ParsedPadBlockMetadata>> {
         require(projectNum1Based in 1..16) { "Invalid SP-404 project: $projectNum1Based" }
         require(bankChar in 'A'..'J') { "Invalid bank: $bankChar" }
         val results = ArrayList<Sp404UsbProtocol.ParsedPadBlockMetadata>(16)
-        val res = withSp404Session(device) { session ->
+        val res = transport.withSp404Session(device) { session ->
             // A scan is read-only. Never switch the active project just to display occupancy.
             requireActiveFlashProject(session, projectNum1Based - 1)
             for (offset in 0 until 16) {
@@ -542,15 +575,13 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         return res.map { results }
     }
 
-    // PulledSmpBank moved to com.dedanche.sp404companion.core.storage.PulledSmpBank
-
-    private suspend fun ensureProjectSelected(session: UsbSession, targetProj0: Int) {
+    private suspend fun ensureProjectSelected(session: Sp404CdcTransport.UsbSession, targetProj0: Int) {
         session.framer.clearQueues()
         val currentProj0 = queryCurrentProject(session)
         if (currentProj0 != targetProj0) {
             var refusalCode: Int? = null
-            sendRawLocked(session, Sp404UsbProtocol.selectProject(targetProj0))
-            val selectDone = awaitControlReply(session, timeoutMs = 10_000L) { p ->
+            transport.sendRawLocked(session, Sp404UsbProtocol.selectProject(targetProj0))
+            val selectDone = transport.awaitControlReply(session, timeoutMs = 10_000L) { p ->
                 if (p.size < 2 || p[0] != Sp404UsbProtocol.REPLY_CHANGED) return@awaitControlReply false
                 if (p.size == 2) {
                     val code = p[1].toInt() and 0xFF
@@ -578,7 +609,7 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
     }
 
     private suspend fun selectProjectAndCheckProtect(
-        session: UsbSession,
+        session: Sp404CdcTransport.UsbSession,
         targetProj0: Int,
         banksToCheck: List<Char>,
         activeOnly: Boolean = false
@@ -594,35 +625,35 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         }
     }
 
-    private suspend fun readProjectSettings(session: UsbSession, targetProj0: Int): ByteArray {
+    private suspend fun readProjectSettings(session: Sp404CdcTransport.UsbSession, targetProj0: Int): ByteArray {
         fun matchesSettings(p: ByteArray) =
             p.size >= Sp404UsbProtocol.PROJECT_SETTINGS_LEN &&
                 p[0] == Sp404UsbProtocol.REPLY_PROJECT_SETTINGS &&
                 (p[1].toInt() and 0xFF) == targetProj0
         session.framer.discardControl(::matchesSettings)
-        sendRawLocked(session, Sp404UsbProtocol.projectSettingsRequest(targetProj0))
-        return awaitControlReply(session, timeoutMs = 3000L, ::matchesSettings)
+        transport.sendRawLocked(session, Sp404UsbProtocol.projectSettingsRequest(targetProj0))
+        return transport.awaitControlReply(session, timeoutMs = 3000L, ::matchesSettings)
             ?: throw IllegalStateException("Timeout reading SP-404MKII project settings")
     }
 
-    private suspend fun readFlashBankTempo(session: UsbSession, project: Int, bank: Int): Int {
+    private suspend fun readFlashBankTempo(session: Sp404CdcTransport.UsbSession, project: Int, bank: Int): Int {
         requireActiveFlashProject(session, project)
         val settings = readProjectSettings(session, project)
         requireActiveFlashProject(session, project)
         return checkNotNull(Sp404UsbProtocol.bankTempoHundredthsIn7D(settings, bank))
     }
 
-    private suspend fun queryCurrentProject(session: UsbSession): Int {
+    private suspend fun queryCurrentProject(session: Sp404CdcTransport.UsbSession): Int {
         // Drop stale keepalive 0x7E replies so we observe the active project after any recent switch
         session.framer.discardControl { it.isNotEmpty() && it[0] == Sp404UsbProtocol.REPLY_STATUS }
-        sendRawLocked(session, Sp404UsbProtocol.STATUS_KEEPALIVE)
-        val status = awaitControlReply(session, timeoutMs = 3000L) { p ->
+        transport.sendRawLocked(session, Sp404UsbProtocol.STATUS_KEEPALIVE)
+        val status = transport.awaitControlReply(session, timeoutMs = 3000L) { p ->
             p.size >= 2 && p[0] == Sp404UsbProtocol.REPLY_STATUS
         } ?: throw IllegalStateException("Timeout querying SP-404MKII active project")
         return status[1].toInt() and 0xFF
     }
 
-    private suspend fun requireActiveFlashProject(session: UsbSession, expected: Int) {
+    private suspend fun requireActiveFlashProject(session: Sp404CdcTransport.UsbSession, expected: Int) {
         val active = queryCurrentProject(session)
         check(active == expected) {
             "SP-404MKII switched from project ${expected + 1} to ${active + 1}. Export stopped."
@@ -634,7 +665,11 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
             .format(Locale.ROOT, projectNum, bank - 'A' + 1, offset + 1)
 
     private suspend fun preflightFlashBank(
-        session: UsbSession, projectNum: Int, bank: Char, pads: List<KitPad>, plannedPads: MutableSet<Int>,
+        session: Sp404CdcTransport.UsbSession,
+        projectNum: Int,
+        bank: Char,
+        pads: List<KitPad>,
+        plannedPads: MutableSet<Int>,
         receipt: FlashReceipt
     ) {
         for ((offset, pad) in pads.withIndex()) {
@@ -647,30 +682,35 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         }
     }
 
-    private suspend fun readFlashPad(session: UsbSession, bank: Char, offset: Int): ByteArray {
+    private suspend fun readFlashPad(session: Sp404CdcTransport.UsbSession, bank: Char, offset: Int): ByteArray {
         val id = (bank - 'A') * 16 + offset
         val label = "$bank${offset + 1}"
         fun matches(p: ByteArray) = p.size >= Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN &&
             p[0] == Sp404UsbProtocol.REPLY_PAD_BLOCK && p[1] == id.toByte() && p[2] == 0.toByte()
         session.framer.discardControl(::matches)
-        sendRawLocked(session, Sp404UsbProtocol.padBlockRequest(id))
-        return awaitControlReply(session, 3000L, ::matches)
+        transport.sendRawLocked(session, Sp404UsbProtocol.padBlockRequest(id))
+        return transport.awaitControlReply(session, 3000L, ::matches)
             ?: throw IllegalStateException("Timeout reading pad $label")
     }
 
     /** Returns true when this attempt has already published its SMP. */
     private suspend fun checkFlashPadTarget(
-        session: UsbSession, bank: Char, offset: Int, path: String, block: ByteArray, receipt: FlashReceipt,
+        session: Sp404CdcTransport.UsbSession,
+        bank: Char,
+        offset: Int,
+        path: String,
+        block: ByteArray,
+        receipt: FlashReceipt,
         requirePublishedMetadata: Boolean = false
     ): Boolean {
         val label = "$bank${offset + 1}"
         val metadata = checkNotNull(Sp404UsbProtocol.parsePadBlockMetadata(block)) { "Invalid pad $label" }
         val attempt = receipt.attempts[offset]
-        val size = statFileSize(session, path)
+        val size = transport.statFileSize(session, path)
         val confirmed = requirePublishedMetadata || offset in receipt.confirmed
         val unchanged = attempt == null ||
             attempt.originalBlock.contentEquals(block.copyOf(Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN))
-        check(statFileSize(session, path.removeSuffix(".SMP") + ".TMP") == null) {
+        check(transport.statFileSize(session, path.removeSuffix(".SMP") + ".TMP") == null) {
             "Pad $label has an unfinished file. Inspect the bank before resuming."
         }
         if (size == null) {
@@ -693,8 +733,10 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
             metadata.name == expectedName &&
             metadata.muteGroup == pad.muteGroup.coerceIn(0, Sp404UsbProtocol.MAX_MUTE_GROUP) &&
             metadata.busFxAssign == expectedBus
-        check((expectedMetadata || (!confirmed && unchanged && metadata.fileSize >= 0 && metadata.isEmpty)) &&
-            size == expectedSize.toLong() && remoteFileMatches(session, path, header, pcmBytes)) {
+        check(
+            (expectedMetadata || (!confirmed && unchanged && metadata.fileSize >= 0 && metadata.isEmpty)) &&
+                size == expectedSize.toLong() && transport.remoteFileMatches(session, path, header, pcmBytes)
+        ) {
             "Pad $label audio or metadata changed. Inspect the bank before resuming."
         }
         return true
@@ -703,7 +745,7 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
     private suspend fun exportDirectToFlashBank(
         target: FlashTarget,
         receipt: FlashReceipt,
-        session: UsbSession,
+        session: Sp404CdcTransport.UsbSession,
         projectNum: Int,
         bankChar: Char,
         pads: List<KitPad>,
@@ -758,13 +800,13 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
             try {
                 requireActiveFlashProject(session, targetProj0)
                 importStarted = true
-                sendRawLocked(session, Sp404UsbProtocol.importBegin())
+                transport.sendRawLocked(session, Sp404UsbProtocol.importBegin())
                 delay(20)
                 requireActiveFlashProject(session, targetProj0)
                 val liveBlock = readFlashPad(session, bankChar, padOffset)
                 val alreadyPublished = checkFlashPadTarget(session, bankChar, padOffset, samplePath, liveBlock, receipt)
                 val attempt = receipt.attempts.getOrPut(padOffset) {
-                    val token = java.util.UUID.randomUUID().toString()
+                    val token = UUID.randomUUID().toString()
                     FlashPadAttempt(liveBlock.copyOf(Sp404UsbProtocol.PAD_BLOCK_WRITE_LEN), flashStagingPath(samplePath, token))
                 }
                 currentAttempt = attempt
@@ -772,28 +814,28 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
                 ensureFlashOwner(session, target, receipt)
                 if (!alreadyPublished) {
                     requireActiveFlashProject(session, targetProj0)
-                    sendShortCommandChecked(
+                    transport.sendShortCommandChecked(
                         session = session,
                         frame = Sp404UsbProtocol.importReleaseSlot(padId),
                         expectedReply = Sp404UsbProtocol.REPLY_PAD_SLOT,
                         operation = "release slot $bankChar${padOffset + 1}"
                     )
-                    sendShortCommandChecked(
+                    transport.sendShortCommandChecked(
                         session = session,
                         frame = Sp404UsbProtocol.stopCommand(),
                         expectedReply = Sp404UsbProtocol.REPLY_STOP,
                         operation = "stop before write $bankChar${padOffset + 1}"
                     )
 
-                    val handle = openFileWrite(session, attempt.stagingPath, "pad $bankChar${padOffset + 1}")
+                    val handle = transport.openFileWrite(session, attempt.stagingPath, "pad $bankChar${padOffset + 1}")
                     var fileClosed = false
                     try {
-                        seekFileChecked(session, handle, Sp404UsbProtocol.SMP_HEADER_LEN, "$bankChar${padOffset + 1}")
-                        writeBatchedChecked(session, handle, pcmBE, "flash PCM $bankChar${padOffset + 1}")
-                        seekFileChecked(session, handle, 0, "$bankChar${padOffset + 1}")
-                        writeBatchedChecked(session, handle, rfwvHeader, "flash RFWV header $bankChar${padOffset + 1}")
+                        transport.seekFileChecked(session, handle, Sp404UsbProtocol.SMP_HEADER_LEN, "$bankChar${padOffset + 1}")
+                        transport.writeBatchedChecked(session, handle, pcmBE, "flash PCM $bankChar${padOffset + 1}")
+                        transport.seekFileChecked(session, handle, 0, "$bankChar${padOffset + 1}")
+                        transport.writeBatchedChecked(session, handle, rfwvHeader, "flash RFWV header $bankChar${padOffset + 1}")
 
-                        closeWrittenFileChecked(session, handle, "flash close $bankChar${padOffset + 1}")
+                        transport.closeWrittenFileChecked(session, handle, "flash close $bankChar${padOffset + 1}")
                         fileClosed = true
                     } finally {
                         if (!fileClosed) {
@@ -801,10 +843,15 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
                                 withTimeoutOrNull(2000L) {
                                     runCatching {
                                         if (session.fileRepliesReliable && !session.fileReplyPending) {
-                                            closeWrittenFileChecked(session, handle, "cleanup close $bankChar${padOffset + 1}", timeoutMs = 1500L)
+                                            transport.closeWrittenFileChecked(
+                                                session,
+                                                handle,
+                                                "cleanup close $bankChar${padOffset + 1}",
+                                                timeoutMs = 1500L
+                                            )
                                         } else {
                                             session.writeMutex.withLock {
-                                                transport.sendRaw(session.conn, Sp404UsbProtocol.fileClose(handle))
+                                                transport.sendRaw(session.link, Sp404UsbProtocol.fileClose(handle))
                                             }
                                         }
                                     }
@@ -813,21 +860,21 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
                         }
                     }
 
-                    val statSize = statFileSize(session, attempt.stagingPath)
+                    val statSize = transport.statFileSize(session, attempt.stagingPath)
                     kotlin.coroutines.coroutineContext.ensureActive()
                     onProgress(padOffset + 1, 16, "BANK $bankChar • VERIFY ${padOffset + 1}/16")
                     Sp404UsbProtocol.verifyStagedPad("$bankChar${padOffset + 1}", statSize, rfwvHeader, pcmBE) { header, pcm ->
-                        remoteFileMatches(session, attempt.stagingPath, header, pcm)
+                        transport.remoteFileMatches(session, attempt.stagingPath, header, pcm)
                     }
 
                     requireActiveFlashProject(session, targetProj0)
-                    check(statFileSize(session, samplePath) == null) {
+                    check(transport.statFileSize(session, samplePath) == null) {
                         "Pad $bankChar${padOffset + 1} was filled during export"
                     }
                     kotlin.coroutines.coroutineContext.ensureActive()
                     attempt.publishStarted = true
                     saveFlashReceipt(target, receipt)
-                    renameRemotePath(session, attempt.stagingPath, samplePath)
+                    transport.renameRemotePath(session, attempt.stagingPath, samplePath)
                 }
 
                 if (!alreadyPublished || checkNotNull(Sp404UsbProtocol.parsePadBlockMetadata(liveBlock)).isEmpty) {
@@ -844,33 +891,36 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
                     attempt.metadataStarted = true
                     saveFlashReceipt(target, receipt)
                     requireActiveFlashProject(session, targetProj0)
-                    sendRawLocked(session, patchedBlockFrame)
-                    val padWriteReply = awaitControlReply(session, 3000L, ::matchesWriteReply) ?: throw IllegalStateException("Timeout writing pad $bankChar${padOffset + 1} metadata")
+                    transport.sendRawLocked(session, patchedBlockFrame)
+                    val padWriteReply = transport.awaitControlReply(session, 3000L, ::matchesWriteReply)
+                        ?: throw IllegalStateException("Timeout writing pad $bankChar${padOffset + 1} metadata")
                     val writeStatus = checkNotNull(Sp404UsbProtocol.padMetadataWriteStatusOrNull(padWriteReply, padLo, padHi))
                     if (writeStatus != 0) {
                         throw IllegalStateException("Pad metadata write refused (status $writeStatus) on $bankChar${padOffset + 1}")
                     }
-                    throwIfDeviceError(session.framer, "pad metadata write $bankChar${padOffset + 1}")
+                    transport.throwIfDeviceError(session.framer, "pad metadata write $bankChar${padOffset + 1}")
                 }
 
                 fun matchesCommit(p: ByteArray) =
                     p.size >= 4 && p[0] == Sp404UsbProtocol.REPLY_PAD_COMMIT && p[1] == padLo && p[2] == padHi
                 requireActiveFlashProject(session, targetProj0)
                 session.framer.discardControl(::matchesCommit)
-                sendRawLocked(session, Sp404UsbProtocol.importCommit(padId))
-                val commitReply = awaitControlReply(session, timeoutMs = 3000L, ::matchesCommit)
+                transport.sendRawLocked(session, Sp404UsbProtocol.importCommit(padId))
+                val commitReply = transport.awaitControlReply(session, timeoutMs = 3000L, ::matchesCommit)
                     ?: throw IllegalStateException("Timeout committing pad $bankChar${padOffset + 1}")
                 if (commitReply[3] != 0.toByte()) {
                     throw IllegalStateException("Commit refused (code ${commitReply[3].toInt() and 0xFF}) on $bankChar${padOffset + 1}")
                 }
-                sendRawLocked(session, Sp404UsbProtocol.importEnd())
+                transport.sendRawLocked(session, Sp404UsbProtocol.importEnd())
                 importEnded = true
                 // The sampler can acknowledge an edit before sending its separate error frame.
-                awaitControlReply(session, timeoutMs = 250L) { false }
+                transport.awaitControlReply(session, timeoutMs = 250L) { false }
                 requireActiveFlashProject(session, targetProj0)
                 val publishedBlock = readFlashPad(session, bankChar, padOffset)
-                checkFlashPadTarget(session, bankChar, padOffset, samplePath, publishedBlock, receipt,
-                    requirePublishedMetadata = true)
+                checkFlashPadTarget(
+                    session, bankChar, padOffset, samplePath, publishedBlock, receipt,
+                    requirePublishedMetadata = true
+                )
                 requireActiveFlashProject(session, targetProj0)
                 committedPads.add(padOffset)
                 receipt.confirmed.add(padOffset)
@@ -885,14 +935,14 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
                 if (stagingToClean != null && !importEnded && session.fileRepliesReliable && !session.fileReplyPending) {
                     withContext(NonCancellable) {
                         withTimeoutOrNull(2000L) {
-                            runCatching { unlinkRemoteFile(session, stagingToClean) }
+                            runCatching { transport.unlinkRemoteFile(session, stagingToClean) }
                         }
                     }
                 }
                 if (importStarted && !importEnded) {
                     withContext(NonCancellable) {
                         withTimeoutOrNull(2800L) {
-                            runCatching { sendRawLocked(session, Sp404UsbProtocol.importEnd()) }
+                            runCatching { transport.sendRawLocked(session, Sp404UsbProtocol.importEnd()) }
                         }
                     }
                 }
@@ -910,12 +960,12 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         val tempoParamId = Sp404UsbProtocol.BANK_TEMPO_BASE + bankIdx
         try {
             requireActiveFlashProject(session, targetProj0)
-            setGlobalParamChecked(session, tempoParamId, tempoHundredths)
+            transport.setGlobalParamChecked(session, tempoParamId, tempoHundredths)
             requireActiveFlashProject(session, targetProj0)
-            setGlobalParamChecked(session, Sp404UsbProtocol.PARAM_SELECTED_BANK, bankIdx)
+            transport.setGlobalParamChecked(session, Sp404UsbProtocol.PARAM_SELECTED_BANK, bankIdx)
             requireActiveFlashProject(session, targetProj0)
-            setGlobalParamChecked(session, Sp404UsbProtocol.PARAM_SELECTED_PAD, 0)
-            if (committedPads.isNotEmpty()) awaitControlReply(session, timeoutMs = 250L) { false }
+            transport.setGlobalParamChecked(session, Sp404UsbProtocol.PARAM_SELECTED_PAD, 0)
+            if (committedPads.isNotEmpty()) transport.awaitControlReply(session, timeoutMs = 250L) { false }
             check(readFlashBankTempo(session, targetProj0, bankIdx) == tempoHundredths) {
                 "SP-404 did not retain the requested bank tempo"
             }
@@ -932,7 +982,7 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
     }
 
     private suspend fun exportToUsbSdImport(
-        session: UsbSession,
+        session: Sp404CdcTransport.UsbSession,
         card: String,
         operationScope: String,
         fingerprint: String,
@@ -961,13 +1011,15 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
             val record = JSONObject(saved)
             val oldPath = record.getString("path")
             val files = record.getJSONArray("files")
-            check(Regex("/404BOOM_STAGE_[0-9a-f]{32}").matches(oldPath))
+            check(sdStagePattern.matches(oldPath))
             val destination = record.optString("destination").takeIf { it.isNotEmpty() }
             val oldReceiptKey = record.optString("receiptKey").takeIf { it.isNotEmpty() }
             if (destination != null) {
-                require(isSdExportDirectory(destination) &&
-                    destination.endsWith(oldPath.substringAfterLast('_')) &&
-                    oldReceiptKey != null && oldReceiptKey.startsWith(pendingReceiptPrefix))
+                require(
+                    isSdExportDirectory(destination) &&
+                        destination.endsWith(oldPath.substringAfterLast('_')) &&
+                        oldReceiptKey != null && oldReceiptKey.startsWith(pendingReceiptPrefix)
+                )
             }
             val old = SdStage(oldPath, destination = destination, receiptKey = oldReceiptKey)
             for (index in 0 until files.length()) {
@@ -975,8 +1027,8 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
                 check(PadWavNames.isStagedSdName(name))
                 old.files.add("$oldPath/$name")
             }
-            if (destination != null && statFileSize(session, destination) != null) {
-                check(statFileSize(session, oldPath) == null) { "Conflicting SD export directories" }
+            if (destination != null && transport.statFileSize(session, destination) != null) {
+                check(transport.statFileSize(session, oldPath) == null) { "Conflicting SD export directories" }
                 saveSdReceipt(checkNotNull(oldReceiptKey), destination)
             } else {
                 removeSdStage(session, old)
@@ -991,7 +1043,7 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         for (key in listOf(receiptKey) + legacyReceipts) {
             val previous = exportPrefs.getString(key, null) ?: continue
             require(isSdExportDirectory(previous))
-            if (statFileSize(session, previous) != null &&
+            if (transport.statFileSize(session, previous) != null &&
                 publishedSdBankMismatch(session, card, previous, pads, exportStereo) == null
             ) {
                 if (key != receiptKey) {
@@ -1004,15 +1056,15 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
             }
             clearSdReceipts(listOf(key))
         }
-        val token = java.util.UUID.randomUUID().toString().replace("-", "")
+        val token = UUID.randomUUID().toString().replace("-", "")
         val dirPath = "/IMPORT/KIT_${bankChar}_${cleanGenre}_$token"
         val stage = SdStage("/404BOOM_STAGE_$token")
-        ensureDirAllowExists(session, "/IMPORT")
-        check(statFileSize(session, stage.path) == null) { "SD staging path is already in use" }
+        transport.ensureDirAllowExists(session, "/IMPORT")
+        check(transport.statFileSize(session, stage.path) == null) { "SD staging path is already in use" }
         saveSdStage(stageKey, stage)
         var publicationStarted = false
         try {
-            ensureDirAllowExists(session, stage.path, allowExisting = false)
+            transport.ensureDirAllowExists(session, stage.path, allowExisting = false)
             for (i in 0 until 16) {
                 kotlin.coroutines.coroutineContext.ensureActive()
                 val pad = pads[i]
@@ -1024,11 +1076,11 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
                 stage.files.add(filePath)
                 saveSdStage(stageKey, stage)
 
-                val handle = openFileWrite(session, filePath, filePath)
+                val handle = transport.openFileWrite(session, filePath, filePath)
                 var fileClosed = false
                 try {
-                    writeBatchedChecked(session, handle, wavBytes, "SD write $filePath")
-                    closeWrittenFileChecked(session, handle, "SD close $filePath")
+                    transport.writeBatchedChecked(session, handle, wavBytes, "SD write $filePath")
+                    transport.closeWrittenFileChecked(session, handle, "SD close $filePath")
                     fileClosed = true
                 } finally {
                     if (!fileClosed) {
@@ -1036,10 +1088,15 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
                             withTimeoutOrNull(2000L) {
                                 runCatching {
                                     if (session.fileRepliesReliable && !session.fileReplyPending) {
-                                        closeWrittenFileChecked(session, handle, "SD cleanup close $filePath", timeoutMs = 1500L)
+                                        transport.closeWrittenFileChecked(
+                                            session,
+                                            handle,
+                                            "SD cleanup close $filePath",
+                                            timeoutMs = 1500L
+                                        )
                                     } else {
                                         session.writeMutex.withLock {
-                                            transport.sendRaw(session.conn, Sp404UsbProtocol.fileClose(handle))
+                                            transport.sendRaw(session.link, Sp404UsbProtocol.fileClose(handle))
                                         }
                                     }
                                 }
@@ -1048,17 +1105,17 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
                     }
                 }
 
-                val statSize = statFileSize(session, filePath)
+                val statSize = transport.statFileSize(session, filePath)
                 if (statSize == null || statSize != wavBytes.size.toLong()) {
                     throw IllegalStateException("SD size mismatch on $filePath (got $statSize, expected ${wavBytes.size})")
                 }
             }
             check(readSdCardIdentity(session) == card) { "SD card changed during export" }
-            check(statFileSize(session, dirPath) == null) { "SD import directory is already in use" }
+            check(transport.statFileSize(session, dirPath) == null) { "SD import directory is already in use" }
             kotlin.coroutines.coroutineContext.ensureActive()
             saveSdStage(stageKey, stage.copy(destination = dirPath, receiptKey = receiptKey))
             publicationStarted = true
-            renameRemotePath(session, stage.path, dirPath)
+            transport.renameRemotePath(session, stage.path, dirPath)
             val mismatch = publishedSdBankMismatch(session, card, dirPath, pads, exportStereo)
             check(mismatch == null) { "SD export verification failed at $mismatch. Retry to write a new folder." }
             saveSdReceipt(receiptKey, dirPath)
@@ -1079,7 +1136,7 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
     }
 
     private suspend fun publishedSdBankMismatch(
-        session: UsbSession,
+        session: Sp404CdcTransport.UsbSession,
         card: String,
         directory: String,
         pads: List<KitPad>,
@@ -1091,7 +1148,9 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
             val (pcm, channels) = pad.resolvedPcm(stereo)
             val wav = Sp404UsbProtocol.pcmToStandardWav(pcm, channels = channels)
             val path = "$directory/${PadWavNames.sdFileName(pad, index)}"
-            if (statFileSize(session, path) != wav.size.toLong() || !remoteFileMatches(session, path, wav)) {
+            if (transport.statFileSize(session, path) != wav.size.toLong() ||
+                !transport.remoteFileMatches(session, path, wav)
+            ) {
                 check(readSdCardIdentity(session) == card) { "SD card changed during verification" }
                 return path
             }
@@ -1100,45 +1159,47 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         return null
     }
 
-    private val sdCardIdPath = "/404BOOM_CARD.ID"
-    private val sdCardIdStagingPath = "/404BOOM_CARD.ID.PART"
-
-    private suspend fun sdCardIdentity(session: UsbSession): String {
+    private suspend fun sdCardIdentity(session: Sp404CdcTransport.UsbSession): String {
         readSdCardIdentity(session)?.let { id ->
-            if (statFileSize(session, sdCardIdStagingPath) != null) unlinkRemoteFile(session, sdCardIdStagingPath)
+            if (transport.statFileSize(session, SD_CARD_ID_STAGING_PATH) != null) {
+                transport.unlinkRemoteFile(session, SD_CARD_ID_STAGING_PATH)
+            }
             return id
         }
 
-        val token = java.util.UUID.randomUUID().toString().toByteArray(Charsets.US_ASCII)
-        val handle = openFileWrite(session, sdCardIdStagingPath, "SD card identifier")
+        val token = UUID.randomUUID().toString().toByteArray(Charsets.US_ASCII)
+        val handle = transport.openFileWrite(session, SD_CARD_ID_STAGING_PATH, "SD card identifier")
         try {
-            writeBatchedChecked(session, handle, token, "Write SD card identifier")
+            transport.writeBatchedChecked(session, handle, token, "Write SD card identifier")
         } finally {
-            closeRemoteFileHandle(session, handle, sdCardIdStagingPath)
+            transport.closeRemoteFileHandle(session, handle, SD_CARD_ID_STAGING_PATH)
         }
-        check(statFileSize(session, sdCardIdStagingPath) == token.size.toLong() &&
-            remoteFileMatches(session, sdCardIdStagingPath, token)) { "Cannot verify the staged SD card identifier" }
-        if (statFileSize(session, sdCardIdPath) == null) {
-            renameRemotePath(session, sdCardIdStagingPath, sdCardIdPath)
+        check(
+            transport.statFileSize(session, SD_CARD_ID_STAGING_PATH) == token.size.toLong() &&
+                transport.remoteFileMatches(session, SD_CARD_ID_STAGING_PATH, token)
+        ) { "Cannot verify the staged SD card identifier" }
+        if (transport.statFileSize(session, SD_CARD_ID_PATH) == null) {
+            transport.renameRemotePath(session, SD_CARD_ID_STAGING_PATH, SD_CARD_ID_PATH)
         } else {
-            unlinkRemoteFile(session, sdCardIdStagingPath)
+            transport.unlinkRemoteFile(session, SD_CARD_ID_STAGING_PATH)
         }
         return checkNotNull(readSdCardIdentity(session)) { "Cannot verify the SD card identifier" }
     }
 
-    private suspend fun readSdCardIdentity(session: UsbSession): String? =
-        readRemoteIdentity(session, sdCardIdPath, "SD card identifier")
+    private suspend fun readSdCardIdentity(session: Sp404CdcTransport.UsbSession): String? =
+        readRemoteIdentity(session, SD_CARD_ID_PATH, "SD card identifier")
 
-    private fun isSdExportDirectory(path: String): Boolean =
-        Regex("/IMPORT/KIT_[A-J]_[a-zA-Z0-9]{1,10}_[0-9a-f]{32}").matches(path)
+    private fun isSdExportDirectory(path: String): Boolean = sdDirPattern.matches(path)
 
     private fun sdGenre(tag: String): String =
-        tag.replace(Regex("[^A-Za-z0-9]"), "").take(10).ifEmpty { "KIT" }
+        tag.replace(sdGenreCleanRegex, "").take(10).ifEmpty { "KIT" }
 
     private fun sha256Key(value: String): String =
-        java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)))
+        Base64.getUrlEncoder().withoutPadding().encodeToString(
+            MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+        )
 
-    private fun sdFingerprint(bank: Char, genre: String, pads: List<KitPad>, stereo: Boolean): String {
+    fun sdFingerprint(bank: Char, genre: String, pads: List<KitPad>, stereo: Boolean): String {
         val digest = MessageDigest.getInstance("SHA-256")
         digest.update("$bank:$genre\n".toByteArray(Charsets.US_ASCII))
         val metadata = ByteBuffer.allocate(8)
@@ -1152,7 +1213,7 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
             digest.update(metadata.array())
             digest.update(Sp404UsbProtocol.pcmToBigEndianBytes(pcm))
         }
-        return java.util.Base64.getUrlEncoder().encodeToString(digest.digest())
+        return Base64.getUrlEncoder().encodeToString(digest.digest())
     }
 
     private fun saveSdReceipt(key: String, destination: String) {
@@ -1170,7 +1231,8 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         if (stage == null) {
             edit.remove(key)
         } else {
-            val record = JSONObject().put("path", stage.path)
+            val record = JSONObject()
+                .put("path", stage.path)
                 .put("files", JSONArray(stage.files.map { it.substringAfterLast('/') }))
                 .put("destination", stage.destination)
                 .put("receiptKey", stage.receiptKey)
@@ -1179,13 +1241,11 @@ internal class DesktopBankTransfer(private val exportPrefs: TransferReceipts) {
         check(edit.commit()) { "Cannot save the SD export receipt" }
     }
 
-    private suspend fun removeSdStage(session: UsbSession, stage: SdStage) {
-        if (statFileSize(session, stage.path) == null) return
-        for (file in stage.files) unlinkRemoteFile(session, file)
-        remotePathCommand(session, "rmdir ${stage.path}", allowMissing = true) {
+    private suspend fun removeSdStage(session: Sp404CdcTransport.UsbSession, stage: SdStage) {
+        if (transport.statFileSize(session, stage.path) == null) return
+        for (file in stage.files) transport.unlinkRemoteFile(session, file)
+        transport.remotePathCommand(session, "rmdir ${stage.path}", allowMissing = true) {
             Sp404UsbProtocol.fileRmdir(stage.path)
         }
     }
-
-    internal class SerialStreamFramer : Sp404StreamFramer()
 }

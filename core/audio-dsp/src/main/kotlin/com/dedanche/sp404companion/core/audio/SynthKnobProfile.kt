@@ -49,6 +49,9 @@ object SynthKnobBank {
         pad.asianPercPatch != null -> true
         pad.malletPatch != null -> true
         pad.skankPatch != null -> true
+        pad.sfxPatch != null -> true
+        pad.arcadePatch != null -> true
+        pad.glitchPatch != null -> true
         pad.vintageDrumPatch != null -> true
         else -> false
     }
@@ -69,6 +72,9 @@ object SynthKnobBank {
             ?: pad.asianPercPatch?.let(::asiKnobs)
             ?: pad.malletPatch?.let(::malletKnobs)
             ?: pad.skankPatch?.let(::skankKnobs)
+            ?: pad.sfxPatch?.let(::sfxKnobs)
+            ?: pad.arcadePatch?.let(::arcadeKnobs)
+            ?: pad.glitchPatch?.let(::glitchKnobs)
             ?: pad.vintageDrumPatch?.let(::vintageKnobs)
             ?: emptyList()
     }
@@ -736,6 +742,39 @@ object SynthKnobBank {
         spec("sk.brgt", "BRGT", 5f, 100f, "%")
     )
 
+    private fun sfxKnobs(@Suppress("UNUSED_PARAMETER") p: SfxPatch): List<SynthKnobSpec> = listOf(
+        spec("sfx.f0", "STRT", 80f, 6400f, "Hz", logScale = true),
+        spec("sfx.f1", "END", 40f, 6400f, "Hz", logScale = true),
+        spec("decay", "DCAY", 40f, 1800f, "ms", logScale = true),
+        spec("sfx.rate", "RATE", 0.2f, 28f, "Hz", logScale = true),
+        spec("sfx.dep", "DPTH", 0f, 100f, "%"),
+        spec("tone", "TONE", 350f, 12000f, "Hz", logScale = true),
+        spec("sfx.res", "RES", 0f, 90f, "%"),
+        spec("drive", "DRVE", 0f, 100f, "%")
+    )
+
+    private fun arcadeKnobs(@Suppress("UNUSED_PARAMETER") p: ArcadePatch): List<SynthKnobSpec> = listOf(
+        spec("arc.f0", "FREQ", 65f, 4800f, "Hz", logScale = true),
+        spec("decay", "DCAY", 35f, 1600f, "ms", logScale = true),
+        spec("arc.arp", "ARP", 3f, 60f, "Hz", logScale = true),
+        spec("arc.duty", "DUTY", 12.5f, 75f, "%"),
+        spec("arc.bits", "BITS", 3f, 12f, "b", isInt = true),
+        spec("tone", "TONE", 450f, 14000f, "Hz", logScale = true),
+        spec("arc.nois", "NOIS", 0f, 100f, "%"),
+        spec("drive", "DRVE", 0f, 100f, "%")
+    )
+
+    private fun glitchKnobs(@Suppress("UNUSED_PARAMETER") p: GlitchPatch): List<SynthKnobSpec> = listOf(
+        spec("glt.f0", "FREQ", 80f, 8000f, "Hz", logScale = true),
+        spec("decay", "DCAY", 40f, 1600f, "ms", logScale = true),
+        spec("glt.rate", "RATE", 4f, 90f, "Hz", logScale = true),
+        spec("glt.crsh", "CRSH", 0f, 100f, "%"),
+        spec("glt.bits", "BITS", 3f, 12f, "b", isInt = true),
+        spec("tone", "TONE", 400f, 14000f, "Hz", logScale = true),
+        spec("glt.nois", "NOIS", 0f, 100f, "%"),
+        spec("drive", "DRVE", 0f, 100f, "%")
+    )
+
     private fun vintageKnobs(p: VintageDrumPatch): List<SynthKnobSpec> {
         val pid = p.presetId
         val pitchRange = when {
@@ -1013,6 +1052,45 @@ object SynthKnobBank {
                 "drive" -> p.drive * 100f
                 "sk.inv" -> p.inversion.toFloat()
                 "sk.brgt" -> p.brightness * 100f
+                else -> 0f
+            }
+        }
+        pad.sfxPatch?.let { p ->
+            return when (id) {
+                "sfx.f0" -> p.freqHz
+                "sfx.f1" -> p.endFreqHz
+                "decay" -> p.decayMs
+                "sfx.rate" -> p.lfoRateHz
+                "sfx.dep" -> p.lfoDepth * 100f
+                "tone" -> p.toneHz
+                "sfx.res" -> p.resonance * 100f
+                "drive" -> p.drive * 100f
+                else -> 0f
+            }
+        }
+        pad.arcadePatch?.let { p ->
+            return when (id) {
+                "arc.f0" -> p.freqHz
+                "decay" -> p.decayMs
+                "arc.arp" -> p.arpRateHz
+                "arc.duty" -> p.duty * 100f
+                "arc.bits" -> p.bits.toFloat()
+                "tone" -> p.toneHz
+                "arc.nois" -> p.noiseMix * 100f
+                "drive" -> p.drive * 100f
+                else -> 0f
+            }
+        }
+        pad.glitchPatch?.let { p ->
+            return when (id) {
+                "glt.f0" -> p.freqHz
+                "decay" -> p.decayMs
+                "glt.rate" -> p.rateHz
+                "glt.crsh" -> p.crush * 100f
+                "glt.bits" -> p.bits.toFloat()
+                "tone" -> p.toneHz
+                "glt.nois" -> p.noiseMix * 100f
+                "drive" -> p.drive * 100f
                 else -> 0f
             }
         }
@@ -1430,6 +1508,51 @@ object SynthKnobBank {
             }.validated()
             val name = if (specId == "sk.root" || specId == "sk.voic") q.formattedName() else pad.name
             return pad.copy(name = name, skankPatch = q, pcm = ShortArray(0), stereoPcm = null, preserveRenderedAudio = false)
+        }
+        pad.sfxPatch?.let { p ->
+            val q = when (specId) {
+                "sfx.f0" -> p.copy(freqHz = value)
+                "sfx.f1" -> p.copy(endFreqHz = value)
+                "decay" -> p.copy(decayMs = value)
+                "sfx.rate" -> p.copy(lfoRateHz = value)
+                "sfx.dep" -> p.copy(lfoDepth = value / 100f)
+                "tone" -> p.copy(toneHz = value)
+                "sfx.res" -> p.copy(resonance = value / 100f)
+                "drive" -> p.copy(drive = value / 100f)
+                else -> p
+            }.validated()
+            val name = if (specId == "sfx.f0") q.formattedName() else pad.name
+            return pad.copy(name = name, sfxPatch = q, pcm = ShortArray(0), stereoPcm = null, preserveRenderedAudio = false)
+        }
+        pad.arcadePatch?.let { p ->
+            val q = when (specId) {
+                "arc.f0" -> p.copy(freqHz = value)
+                "decay" -> p.copy(decayMs = value)
+                "arc.arp" -> p.copy(arpRateHz = value)
+                "arc.duty" -> p.copy(duty = value / 100f)
+                "arc.bits" -> p.copy(bits = value.roundToInt())
+                "tone" -> p.copy(toneHz = value)
+                "arc.nois" -> p.copy(noiseMix = value / 100f)
+                "drive" -> p.copy(drive = value / 100f)
+                else -> p
+            }.validated()
+            val name = if (specId == "arc.f0") q.formattedName() else pad.name
+            return pad.copy(name = name, arcadePatch = q, pcm = ShortArray(0), stereoPcm = null, preserveRenderedAudio = false)
+        }
+        pad.glitchPatch?.let { p ->
+            val q = when (specId) {
+                "glt.f0" -> p.copy(freqHz = value)
+                "decay" -> p.copy(decayMs = value)
+                "glt.rate" -> p.copy(rateHz = value)
+                "glt.crsh" -> p.copy(crush = value / 100f)
+                "glt.bits" -> p.copy(bits = value.roundToInt())
+                "tone" -> p.copy(toneHz = value)
+                "glt.nois" -> p.copy(noiseMix = value / 100f)
+                "drive" -> p.copy(drive = value / 100f)
+                else -> p
+            }.validated()
+            val name = if (specId == "glt.f0") q.formattedName() else pad.name
+            return pad.copy(name = name, glitchPatch = q, pcm = ShortArray(0), stereoPcm = null, preserveRenderedAudio = false)
         }
         pad.vintageDrumPatch?.let { p ->
             val isBits = Sp12SynthBank.contains(p.presetId) || Tr626SynthBank.contains(p.presetId)

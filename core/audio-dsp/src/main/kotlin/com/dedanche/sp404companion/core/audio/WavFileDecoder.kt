@@ -61,6 +61,12 @@ object WavFileDecoder {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ResampleKernelKey, CachedResampleKernel>?): Boolean = size > 16
     }
 
+    internal fun clearKernelCache() {
+        synchronized(kernelCache) {
+            kernelCache.clear()
+        }
+    }
+
     private fun cachedKernel(step: Double, maxRadius: Int, checkCancelled: () -> Unit): CachedResampleKernel {
         val key = ResampleKernelKey(Math.round(step * 1_000_000.0), maxRadius)
         synchronized(kernelCache) {
@@ -199,13 +205,26 @@ object WavFileDecoder {
         return offset == limit
     }
 
+    internal const val DEFAULT_FLOAT_BUDGET_BYTES = 48L * 1024 * 1024
+
     fun decodeOrNull(bytes: ByteArray, checkCancelled: () -> Unit = {}): DecodedAudio? =
         decode(bytes, DrumSynth.SAMPLE_RATE, checkCancelled)
 
     fun decodeAtSourceRate(bytes: ByteArray, checkCancelled: () -> Unit): DecodedAudio? =
         decode(bytes, null, checkCancelled)
 
-    private fun decode(bytes: ByteArray, playbackRate: Int?, checkCancelled: () -> Unit): DecodedAudio? {
+    internal fun decodeWithFloatBudgetOrNull(
+        bytes: ByteArray,
+        maxFloatBytes: Long,
+        checkCancelled: () -> Unit = {}
+    ): DecodedAudio? = decode(bytes, DrumSynth.SAMPLE_RATE, checkCancelled, maxFloatBytes)
+
+    private fun decode(
+        bytes: ByteArray,
+        playbackRate: Int?,
+        checkCancelled: () -> Unit,
+        maxFloatBytes: Long = DEFAULT_FLOAT_BUDGET_BYTES
+    ): DecodedAudio? {
         if (bytes.size < 44) return null
         if (String(bytes, 0, 4, Charsets.US_ASCII) != "RIFF") return null
         if (String(bytes, 8, 4, Charsets.US_ASCII) != "WAVE") return null
@@ -288,9 +307,22 @@ object WavFileDecoder {
         if (frames * channels > maxSamples || targetFrames * channels > maxSamples) return null
 
         // Bound simultaneous source, resampled and playback buffers.
-        val highResolution = bitsPerSample >= 24 || sampleRate != targetRate
+        // 24/32-bit inputs keep the Float32 path; 8/16-bit resampled inputs fall back to
+        // direct ShortArray resampling when the Float32 working set exceeds maxFloatBytes.
         val floatBytes = if (sampleRate == targetRate) frames * channels * 6 else (frames * 4 + targetFrames * 6) * channels
-        if (highResolution && floatBytes > 48L * 1024 * 1024) return null
+        val highResolution = if (bitsPerSample >= 24) {
+            if (floatBytes > maxFloatBytes) return null
+            true
+        } else if (sampleRate != targetRate) {
+            if (floatBytes <= maxFloatBytes) {
+                true
+            } else {
+                if ((frames + targetFrames) * channels * Short.SIZE_BYTES > 48L * 1024 * 1024) return null
+                false
+            }
+        } else {
+            false
+        }
         val pcmFloat = if (highResolution) FloatArray((frames * channels).toInt()) { i ->
             if (i % 4096 == 0) checkCancelled()
             val offset = dataOffset + i * bytesPerSample
@@ -312,53 +344,57 @@ object WavFileDecoder {
         val decodedShorts: ShortArray = if (sampleRate != targetRate && finalFloat != null) ShortArray(finalFloat.size) { i ->
             if (i % 4096 == 0) checkCancelled()
             (finalFloat[i].coerceIn(-1f, 1f) * 32768f).roundToInt().coerceIn(-32768, 32767).toShort()
-        } else when (audioFormat) {
-            1 -> when (bitsPerSample) {
-                8 -> ShortArray(dataSize) { i ->
-                    if (i % 4096 == 0) checkCancelled()
-                    val unsigned = bytes[dataOffset + i].toInt() and 0xFF
-                    ((unsigned - 128) shl 8).coerceIn(-32768, 32767).toShort()
-                }
-                16 -> {
-                    val count = dataSize / 2
-                    ShortArray(count) { i ->
+        } else {
+            val rawShorts = when (audioFormat) {
+                1 -> when (bitsPerSample) {
+                    8 -> ShortArray(dataSize) { i ->
                         if (i % 4096 == 0) checkCancelled()
-                        buf.getShort(dataOffset + i * 2)
+                        val unsigned = bytes[dataOffset + i].toInt() and 0xFF
+                        ((unsigned - 128) shl 8).coerceIn(-32768, 32767).toShort()
                     }
-                }
-                24 -> {
-                    val count = dataSize / 3
-                    ShortArray(count) { i ->
-                        if (i % 4096 == 0) checkCancelled()
-                        val b0 = bytes[dataOffset + i * 3].toInt() and 0xFF
-                        val b1 = bytes[dataOffset + i * 3 + 1].toInt() and 0xFF
-                        val b2 = bytes[dataOffset + i * 3 + 2].toInt() // signed high byte
-                        val v24 = (b2 shl 16) or (b1 shl 8) or b0
-                        (v24 shr 8).coerceIn(-32768, 32767).toShort()
+                    16 -> {
+                        val count = dataSize / 2
+                        ShortArray(count) { i ->
+                            if (i % 4096 == 0) checkCancelled()
+                            buf.getShort(dataOffset + i * 2)
+                        }
                     }
+                    24 -> {
+                        val count = dataSize / 3
+                        ShortArray(count) { i ->
+                            if (i % 4096 == 0) checkCancelled()
+                            val b0 = bytes[dataOffset + i * 3].toInt() and 0xFF
+                            val b1 = bytes[dataOffset + i * 3 + 1].toInt() and 0xFF
+                            val b2 = bytes[dataOffset + i * 3 + 2].toInt() // signed high byte
+                            val v24 = (b2 shl 16) or (b1 shl 8) or b0
+                            (v24 shr 8).coerceIn(-32768, 32767).toShort()
+                        }
+                    }
+                    32 -> {
+                        val count = dataSize / 4
+                        ShortArray(count) { i ->
+                            if (i % 4096 == 0) checkCancelled()
+                            val v32 = buf.getInt(dataOffset + i * 4)
+                            (v32 shr 16).coerceIn(-32768, 32767).toShort()
+                        }
+                    }
+                    else -> return null
                 }
-                32 -> {
+                3 -> if (bitsPerSample == 32) {
                     val count = dataSize / 4
                     ShortArray(count) { i ->
                         if (i % 4096 == 0) checkCancelled()
-                        val v32 = buf.getInt(dataOffset + i * 4)
-                        (v32 shr 16).coerceIn(-32768, 32767).toShort()
+                        val f = buf.getFloat(dataOffset + i * 4)
+                        val safe = if (f.isFinite()) f.coerceIn(-1.0f, 1.0f) else 0f
+                        (safe * 32767.0f).roundToInt().coerceIn(-32768, 32767).toShort()
                     }
+                } else {
+                    return null
                 }
                 else -> return null
             }
-            3 -> if (bitsPerSample == 32) {
-                val count = dataSize / 4
-                ShortArray(count) { i ->
-                    if (i % 4096 == 0) checkCancelled()
-                    val f = buf.getFloat(dataOffset + i * 4)
-                    val safe = if (f.isFinite()) f.coerceIn(-1.0f, 1.0f) else 0f
-                    (safe * 32767.0f).roundToInt().coerceIn(-32768, 32767).toShort()
-                }
-            } else {
-                return null
-            }
-            else -> return null
+            if (sampleRate != targetRate) PcmResampler.resample(rawShorts, channels, sampleRate, targetRate, checkCancelled)
+            else rawShorts
         }
 
         if (decodedShorts.isEmpty()) return null

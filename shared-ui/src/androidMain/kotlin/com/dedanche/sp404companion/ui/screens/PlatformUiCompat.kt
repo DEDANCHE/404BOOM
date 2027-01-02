@@ -52,3 +52,15 @@ actual val isDesktopPlatform: Boolean = false
 actual object PlatformClock {
     actual fun uptimeMillis(): Long = SystemClock.uptimeMillis()
 }
+
+actual fun Modifier.platformOutboundWavDrag(
+    enabled: Boolean,
+    label: String,
+    prepareWavFile: () -> String?
+): Modifier = this
+
+actual fun Modifier.platformOutboundFilesDrag(
+    enabled: Boolean,
+    label: String,
+    prepareFiles: () -> List<String>
+): Modifier = this

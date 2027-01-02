@@ -51,6 +51,18 @@ internal fun KitPad.separateStrike(previous: List<KitPad>): KitPad {
                 decayMs = skankPatch.decayMs * length,
                 toneHz = skankPatch.toneHz * tone,
                 strumMs = skankPatch.strumMs * (2f - tone)).validated())
+            sfxPatch != null -> copy(sfxPatch = sfxPatch.copy(
+                decayMs = sfxPatch.decayMs * length,
+                toneHz = sfxPatch.toneHz * tone,
+                lfoRateHz = sfxPatch.lfoRateHz * tone).validated())
+            arcadePatch != null -> copy(arcadePatch = arcadePatch.copy(
+                decayMs = arcadePatch.decayMs * length,
+                toneHz = arcadePatch.toneHz * tone,
+                arpRateHz = arcadePatch.arpRateHz * tone).validated())
+            glitchPatch != null -> copy(glitchPatch = glitchPatch.copy(
+                decayMs = glitchPatch.decayMs * length,
+                toneHz = glitchPatch.toneHz * tone,
+                rateHz = glitchPatch.rateHz * tone).validated())
             else -> return this
         }
         val overlaps = previous.count { candidate.similarHit(it) }
@@ -151,6 +163,24 @@ internal fun KitPad.similarHit(other: KitPad): Boolean {
             a.inversion == b.inversion && a.upstroke == b.upstroke &&
             near(a.toneHz, b.toneHz, .08f) && near(a.decayMs, b.decayMs, .09f) &&
             abs(a.strumMs - b.strumMs) < 1.5f
+    }
+    sfxPatch?.let { a ->
+        val b = other.sfxPatch ?: return false
+        return a.style == b.style &&
+            near(a.freqHz, b.freqHz, .08f) && near(a.endFreqHz, b.endFreqHz, .10f) &&
+            near(a.decayMs, b.decayMs, .10f) && near(a.lfoRateHz, b.lfoRateHz, .12f)
+    }
+    arcadePatch?.let { a ->
+        val b = other.arcadePatch ?: return false
+        return a.style == b.style &&
+            near(a.freqHz, b.freqHz, .08f) && near(a.decayMs, b.decayMs, .10f) &&
+            near(a.arpRateHz, b.arpRateHz, .12f) && a.bits == b.bits
+    }
+    glitchPatch?.let { a ->
+        val b = other.glitchPatch ?: return false
+        return a.style == b.style &&
+            near(a.freqHz, b.freqHz, .08f) && near(a.decayMs, b.decayMs, .10f) &&
+            near(a.rateHz, b.rateHz, .12f) && a.bits == b.bits
     }
     return false
 }

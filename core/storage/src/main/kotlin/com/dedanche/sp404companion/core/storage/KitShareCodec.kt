@@ -12,7 +12,10 @@ import com.dedanche.sp404companion.core.audio.MalletGenre
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MembraneDrumGenre
 import com.dedanche.sp404companion.core.audio.MusicalScale
+import com.dedanche.sp404companion.core.audio.ArcadeGenre
+import com.dedanche.sp404companion.core.audio.GlitchGenre
 import com.dedanche.sp404companion.core.audio.ReggaeSkankGenre
+import com.dedanche.sp404companion.core.audio.SfxGenre
 import com.dedanche.sp404companion.core.audio.Sub808Synth
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 import com.dedanche.sp404companion.core.audio.TailLimitMode
@@ -47,12 +50,12 @@ object KitShareCodec {
     private val VALID_PREFIXES = setOf(PREFIX, LEGACY_PREFIX, SNAPSHOT_PREFIX)
     private val VALID_ENGINE_TAGS = setOf(
         "VA", "808", "FM", "HYB", "CHP", "ADD", "LAT", "PER",
-        "BD", "SN", "CB", "HH", "HC", "SK", "PRC", "DRM", "AFR", "ASI", "MLT", "OLD"
+        "BD", "SN", "CB", "HH", "HC", "SK", "SFX", "ARC", "GLT", "PRC", "DRM", "AFR", "ASI", "MLT", "OLD"
     )
     private val legacyShareEngines = setOf("FM", "PRC", "OLD")
     private val snapshotEngines = setOf(
         "VA", "808", "HYB", "ADD", "LAT", "AFR", "ASI",
-        "BD", "SN", "CB", "HH", "HC", "SK", "CHP", "MLT"
+        "BD", "SN", "CB", "HH", "HC", "SK", "SFX", "ARC", "GLT", "CHP", "MLT"
     ) + legacyShareEngines
 
     private fun acceptsSnapshotPatch(engineTag: String, pad: KitPad): Boolean = when (engineTag) {
@@ -61,6 +64,9 @@ object KitShareCodec {
         "CHP" -> pad.chipPatch != null
         "MLT" -> pad.malletPatch?.refined == true
         "SK" -> pad.skankPatch != null
+        "SFX" -> pad.sfxPatch != null
+        "ARC" -> pad.arcadePatch != null
+        "GLT" -> pad.glitchPatch != null
         "FM" -> pad.fmPatch != null
         "HYB" -> pad.hybridPatch != null && pad.modalPatch == null
         "ADD" -> pad.additivePatch != null
@@ -164,6 +170,9 @@ object KitShareCodec {
         if ((engineTag == "PRC" || engineTag == "DRM") && MembraneDrumGenre.entries.none { it.name == genreName }) return null
         if (engineTag == "ASI" && AsianPercGenre.entries.none { it.name == genreName }) return null
         if (engineTag == "SK" && ReggaeSkankGenre.entries.none { it.name == genreName }) return null
+        if (engineTag == "SFX" && SfxGenre.entries.none { it.name == genreName }) return null
+        if (engineTag == "ARC" && ArcadeGenre.entries.none { it.name == genreName }) return null
+        if (engineTag == "GLT" && GlitchGenre.entries.none { it.name == genreName }) return null
         if (engineTag == "CHP" && ChipDrumSynth.parseGenreOrNull(genreName) == null) return null
         if (!exact && engineTag == "CHP") return null
         val rootNote = parseKeyName(parts[3]) ?: 36

@@ -305,6 +305,9 @@ fun RandomPadGeneratorViewModel.withUnlockedSourcePadPure(current: GeneratorUiSt
         DrumHitBank.HI_HAT.tab -> current.hiHatPads.unlockPad().let { current.copy(hiHatPads = it) to it }
         DrumHitBank.HANDCLAP.tab -> current.handclapPads.unlockPad().let { current.copy(handclapPads = it) to it }
         ReggaeSkankSynth.TAB -> current.skankPads.unlockPad().let { current.copy(skankPads = it) to it }
+        SfxSynth.TAB -> current.sfxPads.unlockPad().let { current.copy(sfxPads = it) to it }
+        ArcadeSynth.TAB -> current.arcadePads.unlockPad().let { current.copy(arcadePads = it) to it }
+        GlitchSynth.TAB -> current.glitchPads.unlockPad().let { current.copy(glitchPads = it) to it }
         12 -> current.membranePads.unlockPad().let { current.copy(membranePads = it) to it }
         17 -> current.africanPercPads.unlockPad().let { current.copy(africanPercPads = it) to it }
         18 -> current.asianPercPads.unlockPad().let { current.copy(asianPercPads = it) to it }
@@ -840,6 +843,89 @@ fun RandomPadGeneratorViewModel.dismissSampleChopModalImpl() {
             isChoppingSample = false,
             sampleChopError = null
         )
+    }
+}
+
+fun RandomPadGeneratorViewModel.generateChromaticBankToCollectorImpl(padIndex: Int) {
+    val snapshot = _state.value
+    if (snapshot.isExporting || chromaticJob?.isActive == true) return
+    val slot = snapshot.activePads.getOrNull(padIndex) ?: return
+    if (slot.isEmptyCollectorSlot() || slot.kitPad.pcm.isEmpty()) return
+    // Fast pre-flight check before resampling 16 pads.
+    val estMinBytes = LocalKitStorage.collectorPadPcmBytes(slot.kitPad) * 4L
+    if (estMinBytes > collectorPcmAvailable(snapshot)) {
+        _state.update { it.copy(statusMessage = "ERR: [PADS] AUDIO LIMIT (48 MIB). EXPORT OR FREE A BANK.") }
+        return
+    }
+    val sourcePad = slot.kitPad.deepCopyAudio()
+    val rootNote = snapshot.rootNote
+    val scale = snapshot.selectedScale
+    val noteLabel = Sub808Synth.noteName(rootNote)
+    _state.update { it.copy(statusMessage = "RENDERING 16-KEY CHROMATIC ($noteLabel ${scale.shortAsciiLabel()})...") }
+    chromaticJob = viewModelScope.launch {
+        try {
+            val slots = withContext(Dispatchers.Default) {
+                val ctx = coroutineContext
+                ChromaticBankBuilder.buildChromaticBank(sourcePad, rootNote, scale) { ctx.ensureActive() }
+                    .mapIndexed { idx, pad -> PadSlotUi(idx, pad, isLocked = false) }
+            }
+            withContext(Dispatchers.Main.immediate) {
+                if (_state.value.isExporting) return@withContext
+                placeSlotsIntoCollectorBank(
+                    slots,
+                    "CHROMATIC 16 • ${sourcePad.name.uppercase(Locale.ROOT)} ($noteLabel ${scale.shortAsciiLabel()}) -> [PADS]"
+                )
+            }
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            _state.update { it.copy(statusMessage = "ERR CHROMATIC: ${t.message ?: "RENDER FAIL"}") }
+        }
+    }
+}
+
+fun RandomPadGeneratorViewModel.exportChromaticBankZipImpl(padIndex: Int) {
+    val snapshot = _state.value
+    if (snapshot.isExporting || chromaticJob?.isActive == true ||
+        pendingKitUsbExport != null || pendingKitFileExport != null || pendingBatchFileExport != null
+    ) return
+    val slot = snapshot.activePads.getOrNull(padIndex) ?: return
+    if (slot.isEmptyCollectorSlot() || slot.kitPad.pcm.isEmpty()) return
+    val sourcePad = slot.kitPad.deepCopyAudio()
+    val rootNote = snapshot.rootNote
+    val scale = snapshot.selectedScale
+    val noteLabel = Sub808Synth.noteName(rootNote)
+    _state.update { it.copy(statusMessage = "PREPARING 16-KEY CHROMATIC ZIP ($noteLabel ${scale.shortAsciiLabel()})...") }
+    chromaticJob = viewModelScope.launch {
+        try {
+            val slots = withContext(Dispatchers.Default) {
+                val ctx = coroutineContext
+                ChromaticBankBuilder.buildChromaticBank(sourcePad, rootNote, scale) { ctx.ensureActive() }
+                    .mapIndexed { idx, pad -> PadSlotUi(idx, pad, isLocked = false) }
+            }
+            val noteSafe = noteLabel.replace(Regex("[^A-Za-z0-9#]"), "").replace('#', 'S')
+            val scaleSafe = scale.name.replace(Regex("[^A-Za-z0-9_]"), "").take(12)
+            val padSafe = sourcePad.name.uppercase(Locale.ROOT).replace(Regex("[^A-Za-z0-9_-]"), "").take(14).ifBlank { "PAD" }
+            val customBase = "404BOOM_CHROMATIC_${noteSafe}_${scaleSafe}_$padSafe"
+            val kit = PendingKitFileExport(
+                state = snapshot.copy(exportAsZip = true),
+                bank = snapshot.lastExportBank ?: 'A',
+                tab = snapshot.activeTab,
+                collectorIndex = if (snapshot.activeTab == 20) snapshot.activeCollectorBankIndex else -1,
+                pads = slots,
+                customZipBaseName = customBase
+            )
+            withContext(Dispatchers.Main.immediate) {
+                if (_state.value.isExporting || pendingKitUsbExport != null ||
+                    pendingKitFileExport != null || pendingBatchFileExport != null
+                ) return@withContext
+                launchKitFilePicker(kit)
+            }
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            _state.update { it.copy(statusMessage = "ERR CHROMATIC ZIP: ${t.message ?: "RENDER FAIL"}") }
+        }
     }
 }
 

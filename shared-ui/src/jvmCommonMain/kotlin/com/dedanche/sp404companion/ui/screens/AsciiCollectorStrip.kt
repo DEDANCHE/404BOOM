@@ -171,10 +171,52 @@ fun AsciiCollectorDropZone(
                 hovered = isSp404Hovered,
                 dragging = activeDrag != null,
                 fg = fg, bg = bg, dim = dim, accent = accent,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.weight(1.4f).fillMaxHeight(),
                 onBoundsChanged = onSp404BoundsChanged,
                 onOpen = onOpenSp404Tab
             )
+            CollectorDropTile(
+                title = if (isTr6sHovered && predTr6sPad != null) "TR-6S $predTr6sPad" else "TR-6S",
+                slots = tr6sBar,
+                count = "${state.tr6sFilledCount}/${state.tr6sKit.padCount}",
+                hovered = isTr6sHovered,
+                dragging = activeDrag != null,
+                fg = fg, bg = bg, dim = dim, accent = accent,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                onBoundsChanged = onTr6sBoundsChanged,
+                onOpen = onOpenTr6sTab
+            )
+            CollectorDropTile(
+                title = if (isTr8sHovered && predTr8sPad != null) "TR-8S $predTr8sPad" else "TR-8S",
+                slots = tr8sBar,
+                count = "${state.tr8sFilledCount}/${state.tr8sKit.padCount}",
+                hovered = isTr8sHovered,
+                dragging = activeDrag != null,
+                fg = fg, bg = bg, dim = dim, accent = accent,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                onBoundsChanged = onTr8sBoundsChanged,
+                onOpen = onOpenTr8sTab
+            )
+            Box(
+                modifier = Modifier
+                    .width(74.dp)
+                    .fillMaxHeight()
+                    .background(if (state.trDropLinkBoth) accent else bg)
+                    .border(1.dp, if (state.trDropLinkBoth) accent else dim)
+                    .clickable(enabled = activeDrag == null, onClick = onToggleTrLinkBoth)
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (state.trDropLinkBoth) "LINK\nON" else "LINK\nOFF",
+                    color = if (state.trDropLinkBoth) contrastOnFill(accent, bg) else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+            }
         } else {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -503,45 +545,43 @@ fun AsciiPadsCollectorStrip(
                         .padding(horizontal = 3.dp, vertical = actionPadding)
                 )
             }
-            if (!isDesktopPlatform) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "[->6S]",
-                        color = if (canSendSelected) accent else dim,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .background(if (canSendSelected) accent.copy(alpha = 0.14f) else bg)
-                            .border(1.dp, if (canSendSelected) accent else dim)
-                            .clickable(enabled = canSendSelected, onClick = onSendToTr6s)
-                            .padding(horizontal = 3.dp, vertical = 2.dp)
-                    )
-                    Text(
-                        text = "[->8S]",
-                        color = if (canSendSelected) fg else dim,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .background(if (canSendSelected) fg.copy(alpha = 0.14f) else bg)
-                            .border(1.dp, if (canSendSelected) fg else dim)
-                            .clickable(enabled = canSendSelected, onClick = onSendToTr8s)
-                            .padding(horizontal = 3.dp, vertical = 2.dp)
-                    )
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "[->6S]",
+                    color = if (canSendSelected) accent else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(if (canSendSelected) accent.copy(alpha = 0.14f) else bg)
+                        .border(1.dp, if (canSendSelected) accent else dim)
+                        .clickable(enabled = canSendSelected, onClick = onSendToTr6s)
+                        .padding(horizontal = 3.dp, vertical = 2.dp)
+                )
+                Text(
+                    text = "[->8S]",
+                    color = if (canSendSelected) fg else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(if (canSendSelected) fg.copy(alpha = 0.14f) else bg)
+                        .border(1.dp, if (canSendSelected) fg else dim)
+                        .clickable(enabled = canSendSelected, onClick = onSendToTr8s)
+                        .padding(horizontal = 3.dp, vertical = 2.dp)
+                )
             }
         } else {
             Row(
@@ -603,42 +643,40 @@ fun AsciiPadsCollectorStrip(
                         .clickable(enabled = enabled, onClick = onLaunchSmpBankPull)
                         .padding(horizontal = 4.dp, vertical = 3.dp)
                 )
-                if (!isDesktopPlatform) {
-                    Text(
-                        text = "[->6S]",
-                        color = if (canSendSelected) accent else dim,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier
-                            .background(if (canSendSelected) accent.copy(alpha = 0.14f) else bg)
-                            .border(1.dp, if (canSendSelected) accent else dim)
-                            .clickable(enabled = canSendSelected, onClick = onSendToTr6s)
-                            .padding(horizontal = 4.dp, vertical = 3.dp)
-                    )
-                    Text(
-                        text = "[->8S]",
-                        color = if (canSendSelected) fg else dim,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier
-                            .background(if (canSendSelected) fg.copy(alpha = 0.14f) else bg)
-                            .border(1.dp, if (canSendSelected) fg else dim)
-                            .clickable(enabled = canSendSelected, onClick = onSendToTr8s)
-                            .padding(horizontal = 4.dp, vertical = 3.dp)
-                    )
-                }
+                Text(
+                    text = "[->6S]",
+                    color = if (canSendSelected) accent else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .background(if (canSendSelected) accent.copy(alpha = 0.14f) else bg)
+                        .border(1.dp, if (canSendSelected) accent else dim)
+                        .clickable(enabled = canSendSelected, onClick = onSendToTr6s)
+                        .padding(horizontal = 4.dp, vertical = 3.dp)
+                )
+                Text(
+                    text = "[->8S]",
+                    color = if (canSendSelected) fg else dim,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .background(if (canSendSelected) fg.copy(alpha = 0.14f) else bg)
+                        .border(1.dp, if (canSendSelected) fg else dim)
+                        .clickable(enabled = canSendSelected, onClick = onSendToTr8s)
+                        .padding(horizontal = 4.dp, vertical = 3.dp)
+                )
             }
         }
         if (filledPads == 0) {
             Text(
                 text = if (isDesktopPlatform) "EMPTY BANK • DRAG A PAD OR USE +WAV / PULL"
-                    else "EMPTY SP404 BANK • DRAG FROM [ENG1-3] OR TAP [+WAV]/[PULL]",
+                    else "EMPTY SP404 BANK • DRAG FROM [PG1-4] OR TAP [+WAV]/[PULL]",
                 color = dim,
                 fontFamily = FontFamily.Monospace,
                 fontSize = if (isDesktopPlatform) 12.sp else 8.sp,

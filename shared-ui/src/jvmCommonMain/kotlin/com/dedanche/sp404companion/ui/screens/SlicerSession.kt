@@ -52,6 +52,69 @@ class SlicerSession(val frames: Int) {
         }
         return best
     }
+
+    /** Snap every slice boundary to its nearest low-click zero crossing in one undoable edit. Returns how many boundaries moved. */
+    fun snapAllToZeroCross(audio: DecodedAudio): Int {
+        if (draggingMarker || analysing || showExport || marks.size < 2) return 0
+        if (audio.channels !in 1..2 || audio.sampleRate <= 0) return 0
+        val availableFrames = minOf(audio.totalFrames, audio.pcmData.size / audio.channels)
+        if (availableFrames <= 2) return 0
+        val radius = (audio.sampleRate / 200).coerceAtLeast(1) // ~5 ms search window
+        val next = marks.toMutableList()
+        var moved = 0
+        for (i in next.indices) {
+            val cur = next[i]
+            val snapped = when (i) {
+                0 -> if (cur <= 0) cur else snapZeroCross(
+                    audio, cur, maxOf(0, cur - radius), minOf(next[1] - 64, cur + radius), availableFrames
+                )
+                next.lastIndex -> if (cur >= availableFrames) cur else snapZeroCross(
+                    audio, cur, maxOf(next[i - 1] + 64, cur - radius), minOf(availableFrames, cur + radius), availableFrames
+                )
+                else -> if (cur >= availableFrames) cur else snapZeroCross(
+                    audio, cur, maxOf(next[i - 1] + 64, cur - radius), minOf(next[i + 1] - 64, cur + radius), availableFrames
+                )
+            }
+            if (snapped != cur) {
+                next[i] = snapped
+                moved++
+            }
+        }
+        return if (moved > 0 && edit(next)) moved else 0
+    }
+
+    private fun snapZeroCross(audio: DecodedAudio, target: Int, lo: Int, hi: Int, availableFrames: Int): Int {
+        if (lo > hi || target <= 0 || target >= availableFrames) return target
+        val safeLo = lo.coerceIn(1, (availableFrames - 1).coerceAtLeast(1))
+        val safeHi = hi.coerceIn(safeLo, (availableFrames - 1).coerceAtLeast(safeLo))
+        val floatPcm = audio.pcmFloat?.takeIf { it.size == audio.pcmData.size }
+        val ch = audio.channels
+        fun sample(index: Int): Float {
+            val raw = floatPcm?.get(index)
+            return if (raw != null && raw.isFinite()) raw else audio.pcmData[index] / 32768f
+        }
+        var best = target.coerceIn(safeLo, safeHi)
+        var bestScore = Float.POSITIVE_INFINITY
+        for (f in safeLo..safeHi) {
+            var crossings = 0
+            var jump = 0f
+            var peak = 0f
+            for (c in 0 until ch) {
+                val i = f * ch + c
+                val a = sample(i - ch)
+                val b = sample(i)
+                if ((a <= 0f && b >= 0f) || (a >= 0f && b <= 0f)) crossings++
+                jump = maxOf(jump, abs(a - b))
+                peak = maxOf(peak, abs(a), abs(b))
+            }
+            val score = peak + jump * 0.24f + (ch - crossings) * 0.025f + abs(f - target) * 0.0005f
+            if (score < bestScore) {
+                best = f
+                bestScore = score
+            }
+        }
+        return best
+    }
     var saveFailed by mutableStateOf(false)
     var saveConflict by mutableStateOf(false)
     var retryWrite by mutableIntStateOf(0)

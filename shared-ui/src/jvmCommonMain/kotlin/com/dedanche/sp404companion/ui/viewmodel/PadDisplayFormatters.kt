@@ -30,6 +30,9 @@ fun KitPad.telemetrySummary(): String {
     val asianPercPatch = asianPercPatch
     val malletPatch = malletPatch
     val skankPatch = skankPatch
+    val sfxPatch = sfxPatch
+    val arcadePatch = arcadePatch
+    val glitchPatch = glitchPatch
     val vintageDrumPatch = vintageDrumPatch
     return when {
     drumPatch != null -> "%dHZ | %dMS | %.1fK | DRV %d%%".format(
@@ -242,6 +245,36 @@ fun KitPad.telemetrySummary(): String {
             skankPatch.decayMs.roundToInt()
         )
     }
+    sfxPatch != null -> {
+        "%s | %d->%dHZ | LFO %.1fHZ | %dMS".format(
+            Locale.ROOT,
+            sfxPatch.style.shortLabel,
+            sfxPatch.freqHz.roundToInt(),
+            sfxPatch.endFreqHz.roundToInt(),
+            sfxPatch.lfoRateHz,
+            sfxPatch.decayMs.roundToInt()
+        )
+    }
+    arcadePatch != null -> {
+        "%s | %dHZ | %dBIT | ARP %.0fHZ | %dMS".format(
+            Locale.ROOT,
+            arcadePatch.style.shortLabel,
+            arcadePatch.freqHz.roundToInt(),
+            arcadePatch.bits,
+            arcadePatch.arpRateHz,
+            arcadePatch.decayMs.roundToInt()
+        )
+    }
+    glitchPatch != null -> {
+        "%s | %dHZ | %dBIT | CRSH %d%% | %dMS".format(
+            Locale.ROOT,
+            glitchPatch.style.shortLabel,
+            glitchPatch.freqHz.roundToInt(),
+            glitchPatch.bits,
+            (glitchPatch.crush * 100f).roundToInt(),
+            glitchPatch.decayMs.roundToInt()
+        )
+    }
     vintageDrumPatch?.isMachineVoice == true -> {
         val info = VintageDrumSynth.presetInfo(vintageDrumPatch.presetId)
         "${info.machineTag} · 8 CTRL"
@@ -282,6 +315,9 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues {
     val asianPercPatch = asianPercPatch
     val malletPatch = malletPatch
     val skankPatch = skankPatch
+    val sfxPatch = sfxPatch
+    val arcadePatch = arcadePatch
+    val glitchPatch = glitchPatch
     val vintageDrumPatch = vintageDrumPatch
     return when {
     drumPatch != null -> TweakDisplayValues(
@@ -395,6 +431,30 @@ fun KitPad.tweakDisplayValues(): TweakDisplayValues {
         drv = "%d%%".format(Locale.ROOT, (skankPatch.drive * 100f).roundToInt()),
         pnc = "%.1fms".format(Locale.ROOT, skankPatch.strumMs),
         res = "%dct".format(Locale.ROOT, skankPatch.detuneCents.roundToInt())
+    )
+    sfxPatch != null -> TweakDisplayValues(
+        pit = formatCompactHz(sfxPatch.freqHz),
+        dec = formatCompactMs(sfxPatch.decayMs),
+        ton = formatCompactHz(sfxPatch.toneHz),
+        drv = "%d%%".format(Locale.ROOT, (sfxPatch.drive * 100f).roundToInt()),
+        pnc = "%.1fHz".format(Locale.ROOT, sfxPatch.lfoRateHz),
+        res = "%d%%".format(Locale.ROOT, (sfxPatch.resonance * 100f).roundToInt())
+    )
+    arcadePatch != null -> TweakDisplayValues(
+        pit = formatCompactHz(arcadePatch.freqHz),
+        dec = formatCompactMs(arcadePatch.decayMs),
+        ton = formatCompactHz(arcadePatch.toneHz),
+        drv = "%d%%".format(Locale.ROOT, (arcadePatch.drive * 100f).roundToInt()),
+        pnc = "%db".format(Locale.ROOT, arcadePatch.bits),
+        res = "%d%%".format(Locale.ROOT, (arcadePatch.noiseMix * 100f).roundToInt())
+    )
+    glitchPatch != null -> TweakDisplayValues(
+        pit = formatCompactHz(glitchPatch.freqHz),
+        dec = formatCompactMs(glitchPatch.decayMs),
+        ton = formatCompactHz(glitchPatch.toneHz),
+        drv = "%d%%".format(Locale.ROOT, (glitchPatch.drive * 100f).roundToInt()),
+        pnc = "%d%%".format(Locale.ROOT, (glitchPatch.crush * 100f).roundToInt()),
+        res = "%d%%".format(Locale.ROOT, (glitchPatch.noiseMix * 100f).roundToInt())
     )
     vintageDrumPatch != null -> {
         TweakDisplayValues(

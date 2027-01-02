@@ -81,7 +81,9 @@ data class PendingKitFileExport(
     val usbFailure: String? = null,
     val usbTempo: Int? = null,
     val slicePlan: SampleSlicer.Plan? = null,
-    val directSlots: DirectRouting? = null
+    val directSlots: DirectRouting? = null,
+    val sampleChainOnly: Boolean = false,
+    val customZipBaseName: String? = null
 ) {
     val usbNote: String get() = usbFailure?.let { " | USB: $it" }.orEmpty()
 }
@@ -194,6 +196,15 @@ class RandomPadGeneratorViewModel(
     var skankRollJob: Job?
         get() = rollJobs[EngineTab.SK]
         set(value) { if (value == null) rollJobs.remove(EngineTab.SK) else rollJobs[EngineTab.SK] = value }
+    var sfxRollJob: Job?
+        get() = rollJobs[EngineTab.SFX]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.SFX) else rollJobs[EngineTab.SFX] = value }
+    var arcadeRollJob: Job?
+        get() = rollJobs[EngineTab.ARCADE]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.ARCADE) else rollJobs[EngineTab.ARCADE] = value }
+    var glitchRollJob: Job?
+        get() = rollJobs[EngineTab.GLITCH]
+        set(value) { if (value == null) rollJobs.remove(EngineTab.GLITCH) else rollJobs[EngineTab.GLITCH] = value }
     var membraneRollJob: Job?
         get() = rollJobs[EngineTab.PRC]
         set(value) { if (value == null) rollJobs.remove(EngineTab.PRC) else rollJobs[EngineTab.PRC] = value }
@@ -227,6 +238,7 @@ class RandomPadGeneratorViewModel(
     val batchQueueJobs = mutableMapOf<Char, Job>()
     var sampleImportJob: Job? = null
     var sampleChopJob: Job? = null
+    var chromaticJob: Job? = null
     val sampleChopLock = Mutex()
     @Volatile internal var startupRestoreJob: Job? = null
     @Volatile internal var deferredRestoreJob: Job? = null
@@ -301,6 +313,9 @@ class RandomPadGeneratorViewModel(
     val hiHatHistory = EngineHistory<Unit>(MAX_HISTORY)
     val handclapHistory = EngineHistory<Unit>(MAX_HISTORY)
     val skankHistory = EngineHistory<ReggaeSkankGenre>(MAX_HISTORY)
+    val sfxHistory = EngineHistory<SfxGenre>(MAX_HISTORY)
+    val arcadeHistory = EngineHistory<ArcadeGenre>(MAX_HISTORY)
+    val glitchHistory = EngineHistory<GlitchGenre>(MAX_HISTORY)
     val membraneHistory = EngineHistory<MembraneDrumGenre>(MAX_HISTORY)
     val africanPercHistory = EngineHistory<AfricanPercGenre>(MAX_HISTORY)
     val asianPercHistory = EngineHistory<AsianPercGenre>(MAX_HISTORY)
@@ -321,6 +336,9 @@ class RandomPadGeneratorViewModel(
             put(EngineTab.HH, hiHatHistory)
             put(EngineTab.HC, handclapHistory)
             put(EngineTab.SK, skankHistory)
+            put(EngineTab.SFX, sfxHistory)
+            put(EngineTab.ARCADE, arcadeHistory)
+            put(EngineTab.GLITCH, glitchHistory)
             put(EngineTab.PRC, membraneHistory)
             put(EngineTab.AFR, africanPercHistory)
             put(EngineTab.ASI, asianPercHistory)
@@ -392,6 +410,10 @@ class RandomPadGeneratorViewModel(
     val availableAfricanPercGenres: List<AfricanPercGenre> = AfricanPercGenre.entries.toList()
     val availableAsianPercGenres: List<AsianPercGenre> =
         AsianPercGenre.entries.filterNot { it == AsianPercGenre.ANY } + AsianPercGenre.ANY
+    private val emptyMidiDevices = MutableStateFlow<List<String>>(emptyList())
+    val connectedMidiInputDevices: StateFlow<List<String>>
+        get() = externalMidiInput?.connectedDevices ?: emptyMidiDevices
+
     val availableMalletGenres: List<MalletGenre> = MalletGenre.entries.toList()
 
     init {
@@ -403,7 +425,9 @@ class RandomPadGeneratorViewModel(
         viewModelScope.launch {
             state.map { current ->
                 val pads = when (current.activeTab) {
+                    0 -> current.drumPads
                     2 -> current.fmPads
+                    3 -> current.modalPads
                     MalletBarSynth.TAB -> current.malletPads
                     else -> null
                 }
@@ -414,10 +438,17 @@ class RandomPadGeneratorViewModel(
         }
         refreshUsbStatus()
         runCatching { externalMidiInput?.start() }
-        if (!com.dedanche.sp404companion.ui.screens.isDesktopPlatform) {
-            startTrXsAutosaveWritersImpl()
-            loadTrXsAutosavesImpl()
+        externalMidiInput?.let { midiIn ->
+            viewModelScope.launch {
+                midiIn.connectedDevices.collect { devices ->
+                    if (devices.isNotEmpty()) {
+                        performanceMidi.autoSelectForConnectedDevices(devices)
+                    }
+                }
+            }
         }
+        startTrXsAutosaveWritersImpl()
+        loadTrXsAutosavesImpl()
         startupRestoreJob = sessionIoScope.launch {
             sessionPersistence.previousWriter?.join()
             val startupPair = sessionPersistence.loadStartupSnapshot()
@@ -437,6 +468,9 @@ class RandomPadGeneratorViewModel(
                 val resAsianPerc = restored.resolvedAsianPercGenre ?: (if (restored.selectedAsianPercGenre == AsianPercGenre.ANY) AsianPercGenre.TAIKO_MATSURI else restored.selectedAsianPercGenre)
                 val resMallet = restored.resolvedMalletGenre ?: (if (restored.selectedMalletGenre == MalletGenre.ANY) MalletGenre.CONCERT_MARIMBA else restored.selectedMalletGenre)
                 val resSkank = restored.resolvedSkankGenre ?: (if (restored.selectedSkankGenre == ReggaeSkankGenre.ANY) ReggaeSkankGenre.GUITAR else restored.selectedSkankGenre)
+                val resSfx = restored.resolvedSfxGenre ?: (if (restored.selectedSfxGenre == SfxGenre.ANY) SfxGenre.LASER else restored.selectedSfxGenre)
+                val resArcade = restored.resolvedArcadeGenre ?: (if (restored.selectedArcadeGenre == ArcadeGenre.ANY) ArcadeGenre.ACTION else restored.selectedArcadeGenre)
+                val resGlitch = restored.resolvedGlitchGenre ?: (if (restored.selectedGlitchGenre == GlitchGenre.ANY) GlitchGenre.MODEM else restored.selectedGlitchGenre)
                 val resVintage = restored.resolvedVintageDrumGenre ?: (if (restored.selectedVintageDrumGenre == VintageDrumGenre.ANY) VintageDrumGenre.DMX_SYNTH else restored.selectedVintageDrumGenre)
 
                 withContext(Dispatchers.Main.immediate) {
@@ -484,6 +518,15 @@ class RandomPadGeneratorViewModel(
                         skankSeedHex = restored.skankSeedHex,
                         selectedSkankGenre = restored.selectedSkankGenre,
                         resolvedSkankGenre = resSkank,
+                        sfxSeedHex = restored.sfxSeedHex,
+                        selectedSfxGenre = restored.selectedSfxGenre,
+                        resolvedSfxGenre = resSfx,
+                        arcadeSeedHex = restored.arcadeSeedHex,
+                        selectedArcadeGenre = restored.selectedArcadeGenre,
+                        resolvedArcadeGenre = resArcade,
+                        glitchSeedHex = restored.glitchSeedHex,
+                        selectedGlitchGenre = restored.selectedGlitchGenre,
+                        resolvedGlitchGenre = resGlitch,
                         selectedMembraneGenre = restored.selectedMembraneGenre,
                         resolvedMembraneGenre = resMembrane,
                         membraneSeedHex = restored.membraneSeedHex,
@@ -660,25 +703,7 @@ class RandomPadGeneratorViewModel(
             trXsAudioPlayer.stop()
         }
         _state.update { current ->
-            val msg = when (next) {
-                0 -> "VA: ${current.resolvedDrumGenre.shortLabel.uppercase()} #${current.drumSeedHex}"
-                1 -> "808: ${current.resolved808Genre.shortLabel.uppercase()} #${current.sub808SeedHex}"
-                2 -> "FM: ${current.resolvedFmGenre.shortLabel.uppercase()} #${current.fmSeedHex}"
-                3 -> "HYB: ${current.resolvedHybridGenre.shortLabel.uppercase()} #${current.modalSeedHex}"
-                4 -> "CHP: ${current.resolvedChipGenre.shortLabel.uppercase()} #${current.chipSeedHex}"
-                5 -> "ADD: ${current.resolvedAdditiveGenre.shortLabel.uppercase()} #${current.additiveSeedHex}"
-                7 -> "LAT: ${current.resolvedPercGenre.shortLabel.uppercase()} #${current.percSeedHex}"
-                DrumHitBank.BASS_DRUM.tab -> if (current.bassDrumPads.size != 16) "ROLLING BD..." else "BD: #${current.bassDrumSeedHex}"
-                DrumHitBank.SNARE_DRUM.tab -> if (current.snareDrumPads.size != 16) "ROLLING SN..." else "SN: #${current.snareDrumSeedHex}"
-                DrumHitBank.COWBELL.tab -> if (current.cowbellAgogoPads.size != 16) "ROLLING CB..." else "CB: #${current.cowbellAgogoSeedHex}"
-                DrumHitBank.HI_HAT.tab -> if (current.hiHatPads.size != 16) "ROLLING HH..." else "HH: #${current.hiHatSeedHex}"
-                DrumHitBank.HANDCLAP.tab -> if (current.handclapPads.size != 16) "ROLLING HC..." else "HC: #${current.handclapSeedHex}"
-                ReggaeSkankSynth.TAB -> if (current.skankPads.size != 16) "ROLLING SK..." else "SK: ${current.resolvedSkankGenre.shortLabel.uppercase()} #${current.skankSeedHex}"
-                12 -> "PRC: ${current.resolvedMembraneGenre.shortLabel.uppercase()} #${current.membraneSeedHex}"
-                17 -> "AFR: ${current.resolvedAfricanPercGenre.shortLabel.uppercase()} #${current.africanPercSeedHex}"
-                18 -> "ASI: ${current.resolvedAsianPercGenre.shortLabel.uppercase()} #${current.asianPercSeedHex}"
-                MalletBarSynth.TAB -> if (current.malletPads.size != 16) "ROLLING MLT..." else "MLT: ${current.resolvedMalletGenre.shortLabel.uppercase()} #${current.malletSeedHex}"
-                VintageDrumSynth.TAB -> if (current.vintageDrumPads.size != 16) "ROLLING OLD..." else "OLD: ${current.resolvedVintageDrumGenre.shortLabel.uppercase()} #${current.vintageDrumSeedHex}"
+            val msg = EngineTab.fromTabId(next)?.statusTextIn(current) ?: when (next) {
                 20 -> {
                     val b = current.activeCollectorBankIndex + 1
                     val filled = current.currentCollectorBank.count { !it.isEmptyCollectorSlot() }
@@ -763,6 +788,9 @@ class RandomPadGeneratorViewModel(
             EngineTab.HH -> install(hiHatHistory, current.hiHatSeedHex, Unit) { it.copy(hiHatPads = pads) }
             EngineTab.HC -> install(handclapHistory, current.handclapSeedHex, Unit) { it.copy(handclapPads = pads) }
             EngineTab.SK -> install(skankHistory, current.skankSeedHex, current.resolvedSkankGenre) { it.copy(skankPads = pads) }
+            EngineTab.SFX -> install(sfxHistory, current.sfxSeedHex, current.resolvedSfxGenre) { it.copy(sfxPads = pads) }
+            EngineTab.ARCADE -> install(arcadeHistory, current.arcadeSeedHex, current.resolvedArcadeGenre) { it.copy(arcadePads = pads) }
+            EngineTab.GLITCH -> install(glitchHistory, current.glitchSeedHex, current.resolvedGlitchGenre) { it.copy(glitchPads = pads) }
             EngineTab.PRC -> install(membraneHistory, current.membraneSeedHex, current.resolvedMembraneGenre) { it.copy(membranePads = pads) }
             EngineTab.AFR -> install(africanPercHistory, current.africanPercSeedHex, current.resolvedAfricanPercGenre) { it.copy(africanPercPads = pads) }
             EngineTab.ASI -> install(asianPercHistory, current.asianPercSeedHex, current.resolvedAsianPercGenre) { it.copy(asianPercPads = pads) }
@@ -797,6 +825,9 @@ class RandomPadGeneratorViewModel(
             DrumHitBank.HI_HAT.tab -> if (st.hiHatPads.size != 16) rollHiHatKit(initial = true)
             DrumHitBank.HANDCLAP.tab -> if (st.handclapPads.size != 16) rollHandclapKit(initial = true)
             ReggaeSkankSynth.TAB -> if (st.skankPads.size != 16) rollSkankKit(initial = true)
+            SfxSynth.TAB -> if (st.sfxPads.size != 16) rollSfxKit(initial = true)
+            ArcadeSynth.TAB -> if (st.arcadePads.size != 16) rollArcadeKit(initial = true)
+            GlitchSynth.TAB -> if (st.glitchPads.size != 16) rollGlitchKit(initial = true)
             12 -> if (st.membranePads.size != 16) rollMembraneKit(initial = true)
             17 -> if (st.africanPercPads.size != 16) rollAfricanPercKit(initial = true)
             18 -> if (st.asianPercPads.size != 16) rollAsianPercKit(initial = true)
@@ -940,6 +971,39 @@ class RandomPadGeneratorViewModel(
         if (_state.value.autoRollOnGenreChange) rollSkankKit() else persistAsync()
     }
 
+    fun selectSfxGenre(genre: SfxGenre) {
+        cancelRollForTab(SfxSynth.TAB)
+        tweakJob?.cancel()
+        clearPadUndoForTab(SfxSynth.TAB)
+        _state.update { current ->
+            val updatedPads = if (current.keepLocksOnGenreChange) current.sfxPads else current.sfxPads.map { it.copy(isLocked = false) }
+            current.copy(selectedSfxGenre = genre, sfxPads = updatedPads, kitBpmOverride = null, statusMessage = "SFX GENRE: ${genre.shortLabel.uppercase()}")
+        }
+        if (_state.value.autoRollOnGenreChange) rollSfxKit() else persistAsync()
+    }
+
+    fun selectArcadeGenre(genre: ArcadeGenre) {
+        cancelRollForTab(ArcadeSynth.TAB)
+        tweakJob?.cancel()
+        clearPadUndoForTab(ArcadeSynth.TAB)
+        _state.update { current ->
+            val updatedPads = if (current.keepLocksOnGenreChange) current.arcadePads else current.arcadePads.map { it.copy(isLocked = false) }
+            current.copy(selectedArcadeGenre = genre, arcadePads = updatedPads, kitBpmOverride = null, statusMessage = "FX2 GENRE: ${genre.shortLabel.uppercase()}")
+        }
+        if (_state.value.autoRollOnGenreChange) rollArcadeKit() else persistAsync()
+    }
+
+    fun selectGlitchGenre(genre: GlitchGenre) {
+        cancelRollForTab(GlitchSynth.TAB)
+        tweakJob?.cancel()
+        clearPadUndoForTab(GlitchSynth.TAB)
+        _state.update { current ->
+            val updatedPads = if (current.keepLocksOnGenreChange) current.glitchPads else current.glitchPads.map { it.copy(isLocked = false) }
+            current.copy(selectedGlitchGenre = genre, glitchPads = updatedPads, kitBpmOverride = null, statusMessage = "FX3 GENRE: ${genre.shortLabel.uppercase()}")
+        }
+        if (_state.value.autoRollOnGenreChange) rollGlitchKit() else persistAsync()
+    }
+
     fun selectVintageDrumGenre(genre: VintageDrumGenre) {
         cancelRollForTab(VintageDrumSynth.TAB)
         tweakJob?.cancel()
@@ -965,6 +1029,18 @@ class RandomPadGeneratorViewModel(
             current.copy(selectedScale = scale, statusMessage = "SCALE: ${scale.shortAsciiLabel()}")
         }
         if (shouldRoll) rollActiveKit() else persistAsync()
+    }
+
+    fun applyDetectedKey(rootNote: Int, scale: MusicalScale) {
+        val clamped = 36 + ((rootNote % 12) + 12) % 12
+        _state.update { current ->
+            current.copy(
+                rootNote = clamped,
+                selectedScale = scale,
+                statusMessage = "KEY LOCKED: ${Sub808Synth.noteName(clamped)} (${scale.shortAsciiLabel()})"
+            )
+        }
+        persistAsync()
     }
 
     fun cycleRootNote() {
@@ -1053,6 +1129,24 @@ class RandomPadGeneratorViewModel(
                     val lockLabel = if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED"
                     current.copy(skankPads = updated, statusMessage = "SK PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, lockLabel, updated.count { it.isLocked }))
                 }
+                SfxSynth.TAB -> {
+                    val updated = current.sfxPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
+                    sfxHistory.updateCurrentPads(updated)
+                    val lockLabel = if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED"
+                    current.copy(sfxPads = updated, statusMessage = "SFX PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, lockLabel, updated.count { it.isLocked }))
+                }
+                ArcadeSynth.TAB -> {
+                    val updated = current.arcadePads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
+                    arcadeHistory.updateCurrentPads(updated)
+                    val lockLabel = if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED"
+                    current.copy(arcadePads = updated, statusMessage = "FX2 PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, lockLabel, updated.count { it.isLocked }))
+                }
+                GlitchSynth.TAB -> {
+                    val updated = current.glitchPads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
+                    glitchHistory.updateCurrentPads(updated)
+                    val lockLabel = if (updated.getOrNull(padIndex)?.isLocked == true) "LOCKED" else "UNLOCKED"
+                    current.copy(glitchPads = updated, statusMessage = "FX3 PAD %02d %s (%02d/16 LCK)".format(Locale.ROOT, padIndex + 1, lockLabel, updated.count { it.isLocked }))
+                }
                 12 -> {
                     val updated = current.membranePads.map { if (it.index == padIndex) it.copy(isLocked = !it.isLocked) else it }
                     membraneHistory.updateCurrentPads(updated)
@@ -1127,6 +1221,9 @@ class RandomPadGeneratorViewModel(
             val unlockedHiHat = current.hiHatPads.map { it.copy(isLocked = false) }
             val unlockedHandclap = current.handclapPads.map { it.copy(isLocked = false) }
             val unlockedSkank = current.skankPads.map { it.copy(isLocked = false) }
+            val unlockedSfx = current.sfxPads.map { it.copy(isLocked = false) }
+            val unlockedArcade = current.arcadePads.map { it.copy(isLocked = false) }
+            val unlockedGlitch = current.glitchPads.map { it.copy(isLocked = false) }
             val u12 = current.membranePads.map { it.copy(isLocked = false) }
             val u17 = current.africanPercPads.map { it.copy(isLocked = false) }
             val u18 = current.asianPercPads.map { it.copy(isLocked = false) }
@@ -1151,6 +1248,9 @@ class RandomPadGeneratorViewModel(
             hiHatHistory.updateCurrentPads(unlockedHiHat)
             handclapHistory.updateCurrentPads(unlockedHandclap)
             skankHistory.updateCurrentPads(unlockedSkank)
+            sfxHistory.updateCurrentPads(unlockedSfx)
+            arcadeHistory.updateCurrentPads(unlockedArcade)
+            glitchHistory.updateCurrentPads(unlockedGlitch)
             membraneHistory.updateCurrentPads(u12)
             africanPercHistory.updateCurrentPads(u17)
             asianPercHistory.updateCurrentPads(u18)
@@ -1171,6 +1271,9 @@ class RandomPadGeneratorViewModel(
                 hiHatPads = unlockedHiHat,
                 handclapPads = unlockedHandclap,
                 skankPads = unlockedSkank,
+                sfxPads = unlockedSfx,
+                arcadePads = unlockedArcade,
+                glitchPads = unlockedGlitch,
                 membranePads = u12,
                 africanPercPads = u17,
                 asianPercPads = u18,
@@ -1378,6 +1481,9 @@ class RandomPadGeneratorViewModel(
         directSlots: DirectRouting? = null,
         onNeedUsbPermission: (UsbSamplerDevice) -> Unit
     ) = requestKitExportImpl(bank, exportUsb, exportFile, directSlots, onNeedUsbPermission)
+    fun requestSampleChainExport(bank: Char = _state.value.lastExportBank ?: 'A') = requestSampleChainExportImpl(bank)
+    fun generateChromaticBankToCollector(padIndex: Int = _state.value.selectedPadIndex) = generateChromaticBankToCollectorImpl(padIndex)
+    fun exportChromaticBankZip(padIndex: Int = _state.value.selectedPadIndex) = exportChromaticBankZipImpl(padIndex)
     fun finishKitUsbPermission(bank: Char, device: UsbSamplerDevice?) = finishKitUsbPermissionImpl(bank, device)
     fun writeUnzippedKitToFolder(folder: PlatformFolderDestination?) = writeUnzippedKitToFolderImpl(folder)
     fun writeBatchUnzippedToFolder(folder: PlatformFolderDestination?) = writeBatchUnzippedToFolderImpl(folder)
@@ -1592,24 +1698,14 @@ class RandomPadGeneratorViewModel(
         cancelRollForTab(tab)
         tweakJob?.cancel()
         persistAsync()
-        val seedHex = when (tab) {
-            0 -> current.drumSeedHex; 1 -> current.sub808SeedHex; 2 -> current.fmSeedHex
-            3 -> current.modalSeedHex; 4 -> current.chipSeedHex; 5 -> current.additiveSeedHex
-            7 -> current.percSeedHex; 12 -> current.membraneSeedHex; 17 -> current.africanPercSeedHex
-            18 -> current.asianPercSeedHex
-            DrumHitBank.BASS_DRUM.tab -> current.bassDrumSeedHex; DrumHitBank.SNARE_DRUM.tab -> current.snareDrumSeedHex
-            DrumHitBank.COWBELL.tab -> current.cowbellAgogoSeedHex; DrumHitBank.HI_HAT.tab -> current.hiHatSeedHex
-            DrumHitBank.HANDCLAP.tab -> current.handclapSeedHex
-            ReggaeSkankSynth.TAB -> current.skankSeedHex
-            MalletBarSynth.TAB -> current.malletSeedHex
-            VintageDrumSynth.TAB -> current.vintageDrumSeedHex
-            else -> "4040"
-        }
+        val engineTab = EngineTab.fromTabId(tab)
+        val seedHex = engineTab?.seedHexIn(current) ?: "4040"
         val seedInt = seedHex.toLongOrNull(16)?.toInt() ?: 404
         val dyn = current.dynamicsMode
         val tail = current.tailLimitMode
         val color = current.masterColorMode
-        _state.update { it.copy(statusMessage = "RESHAPING ${EngineTab.fromTabId(tab)?.tag ?: "KIT"} (${color.label})...") }
+        val displayTag = engineTab?.statusTag ?: "KIT"
+        _state.update { it.copy(statusMessage = "RESHAPING $displayTag (${color.label})...") }
         reshapeJobs[tab] = launchRender launch@{
             var input = existing
             while (true) {
@@ -1633,28 +1729,8 @@ class RandomPadGeneratorViewModel(
                         val updatedSlots = live.mapIndexed { idx, slot -> slot.copy(kitPad = shaped[idx]) }
                         mergedSlots = updatedSlots
                         applied = true
-                        val next = when (tab) {
-                            0 -> st.copy(drumPads = updatedSlots)
-                            1 -> st.copy(sub808Pads = updatedSlots)
-                            2 -> st.copy(fmPads = updatedSlots)
-                            3 -> st.copy(modalPads = updatedSlots)
-                            4 -> st.copy(chipPads = updatedSlots)
-                            5 -> st.copy(additivePads = updatedSlots)
-                            7 -> st.copy(percPads = updatedSlots)
-                            12 -> st.copy(membranePads = updatedSlots)
-                            17 -> st.copy(africanPercPads = updatedSlots)
-                            18 -> st.copy(asianPercPads = updatedSlots)
-                            DrumHitBank.BASS_DRUM.tab -> st.copy(bassDrumPads = updatedSlots)
-                            DrumHitBank.SNARE_DRUM.tab -> st.copy(snareDrumPads = updatedSlots)
-                            DrumHitBank.COWBELL.tab -> st.copy(cowbellAgogoPads = updatedSlots)
-                            DrumHitBank.HI_HAT.tab -> st.copy(hiHatPads = updatedSlots)
-                            DrumHitBank.HANDCLAP.tab -> st.copy(handclapPads = updatedSlots)
-                            ReggaeSkankSynth.TAB -> st.copy(skankPads = updatedSlots)
-                            MalletBarSynth.TAB -> st.copy(malletPads = updatedSlots)
-                            VintageDrumSynth.TAB -> st.copy(vintageDrumPads = updatedSlots)
-                            else -> st
-                        }
-                        if (st.activeTab != tab) next else next.copy(statusMessage = "RESHAPED ${EngineTab.fromTabId(tab)?.tag ?: "KIT"} #$seedHex [${color.label}]")
+                        val next = engineTab?.withPads(st, updatedSlots) ?: st
+                        if (st.activeTab != tab) next else next.copy(statusMessage = "RESHAPED $displayTag #$seedHex [${color.label}]")
                     }
                     if (applied) {
                         clearPadUndoForTab(tab)
@@ -1703,23 +1779,8 @@ class RandomPadGeneratorViewModel(
         // Both restores run on sessionIoScope. The final save must wait for them to finish.
         tabRestoreWaitJob?.cancel()
         reshapeJobs.values.forEach { it.cancel() }
-        drumRollJob?.cancel()
-        sub808RollJob?.cancel()
-        fmRollJob?.cancel()
-        modalRollJob?.cancel()
-        chipRollJob?.cancel()
-        additiveRollJob?.cancel()
-        percRollJob?.cancel()
-        bassDrumRollJob?.cancel()
-        snareDrumRollJob?.cancel()
-        cowbellAgogoRollJob?.cancel()
-        hiHatRollJob?.cancel()
-        handclapRollJob?.cancel()
-        membraneRollJob?.cancel()
-        africanPercRollJob?.cancel()
-        asianPercRollJob?.cancel()
-        malletRollJob?.cancel()
-        vintageDrumRollJob?.cancel()
+        rollJobs.values.forEach { it.cancel() }
+        rollJobs.clear()
         tweakJob?.cancel()
         vaultLoadJob?.cancel()
         shareImportJob?.cancel()
@@ -1728,6 +1789,7 @@ class RandomPadGeneratorViewModel(
         mixtapeBuildJob?.cancel()
         sampleImportJob?.cancel()
         sampleChopJob?.cancel()
+        chromaticJob?.cancel()
         cancelBlendPreview()
         blendJob?.cancel()
         padFlashJobs.values.forEach { it.cancel() }
@@ -1738,6 +1800,93 @@ class RandomPadGeneratorViewModel(
         trXsAudioPlayer.release()
         midiTrigger.close()
         powerMonitor.cleanup()
+    }
+
+    fun stagePadWavForDrag(padIndex: Int): String? {
+        val snapshot = _state.value
+        val slot = snapshot.activePads.getOrNull(padIndex) ?: return null
+        if (slot.isEmptyCollectorSlot()) return null
+        return runCatching {
+            com.dedanche.sp404companion.core.usb.OutboundWavStager.stagePadWav(
+                cacheDir = paths.cacheDir,
+                pad = slot.kitPad,
+                padIndex = padIndex,
+                exportStereo = snapshot.exportStereo
+            )
+        }.getOrNull()
+    }
+
+    fun stageActiveKitWavFilesForDrag(): List<String> {
+        val snapshot = _state.value
+        val tab = resolveExportTab(snapshot)
+        val exportState = if (tab == snapshot.activeTab) snapshot else snapshot.copy(activeTab = tab)
+        val slots = exportState.activePads
+        if (slots.size != 16 || slots.any { it.collectorRecovery != null || it.collectorMemoryDeferred }) return emptyList()
+        val pads = slots.map { it.kitPad }
+        if (pads.none { it.pcm.isNotEmpty() }) return emptyList()
+        val bankChar = if (tab == 20) 'A' + exportState.activeCollectorBankIndex.coerceIn(0, 9) else exportState.lastExportBank ?: 'A'
+        val folderName = buildKitFolderName(bankChar, tab, exportState, exportState.activeCollectorBankIndex)
+        return runCatching {
+            com.dedanche.sp404companion.core.usb.OutboundWavStager.stageKitWavFiles(
+                cacheDir = paths.cacheDir,
+                folderName = folderName,
+                pads = pads,
+                exportStereo = exportState.exportStereo
+            )
+        }.getOrDefault(emptyList())
+    }
+
+    fun stageActiveKitZipForDrag(): String? {
+        val snapshot = _state.value
+        val tab = resolveExportTab(snapshot)
+        val exportState = if (tab == snapshot.activeTab) snapshot else snapshot.copy(activeTab = tab)
+        val slots = exportState.activePads
+        if (slots.size != 16 || slots.any { it.collectorRecovery != null || it.collectorMemoryDeferred }) return null
+        val pads = slots.map { it.kitPad }
+        if (pads.none { it.pcm.isNotEmpty() }) return null
+        val bankChar = if (tab == 20) 'A' + exportState.activeCollectorBankIndex.coerceIn(0, 9) else exportState.lastExportBank ?: 'A'
+        val baseName = buildKitFolderName(bankChar, tab, exportState, exportState.activeCollectorBankIndex)
+        val formats = exportState.exportWavFormats.ifEmpty { setOf(WavBitFormat.PCM_16BIT) }
+        val extraTag = formats.joinToString(",") { it.shortTag } + if (exportState.exportStereo) "|S" else "|M"
+        return runCatching {
+            val contentHash = com.dedanche.sp404companion.core.usb.OutboundWavStager.hashKitKey(
+                pads = pads,
+                exportStereo = exportState.exportStereo,
+                extraTag = extraTag
+            )
+            com.dedanche.sp404companion.core.usb.OutboundWavStager.stageKitZip(
+                cacheDir = paths.cacheDir,
+                zipFileName = "$baseName.zip",
+                contentHash = contentHash
+            ) { out ->
+                com.dedanche.sp404companion.core.usb.Sp404LocalZipBuilder.exportLocalZip(
+                    outputStream = out,
+                    bankChar = bankChar,
+                    genreTag = baseName,
+                    suggestedBpm = exportState.activeBpm,
+                    pads = pads,
+                    formats = formats,
+                    exportStereo = exportState.exportStereo,
+                    shapingConfig = buildShapingConfig(exportState, tab),
+                    reserveExportSequenceStart = { 1L }
+                )
+            }
+        }.getOrNull()
+    }
+
+    fun stageActiveTrXsKitZipForDrag(): String? {
+        val kit = _state.value.activeTrXsKit.deepCopy()
+        if (kit.userSampleCount == 0 || kit.exceedsKitLimit) return null
+        val safe = kit.name.trim().replace(Regex("[^A-Za-z0-9_\\-]+"), "_").trim('_').ifEmpty { "USER_KIT" }
+        val tag = if (kit.machine == MachineType.TR_6S) "TR6S" else "TR8S"
+        return runCatching {
+            com.dedanche.sp404companion.core.usb.OutboundWavStager.stageKitZip(
+                cacheDir = paths.cacheDir,
+                zipFileName = "${safe}_${tag}_SD.zip"
+            ) { out ->
+                com.dedanche.sp404companion.core.trxs.FormatT8kT6k.exportSdCardZip(kit, out, includeWavs = true)
+            }
+        }.getOrNull()
     }
 
     inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =

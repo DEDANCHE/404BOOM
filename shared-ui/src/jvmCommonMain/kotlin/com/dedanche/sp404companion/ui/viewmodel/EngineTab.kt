@@ -2,7 +2,10 @@ package com.dedanche.sp404companion.ui.viewmodel
 
 import com.dedanche.sp404companion.core.audio.DrumHitBank
 import com.dedanche.sp404companion.core.audio.MalletBarSynth
+import com.dedanche.sp404companion.core.audio.ArcadeSynth
+import com.dedanche.sp404companion.core.audio.GlitchSynth
 import com.dedanche.sp404companion.core.audio.ReggaeSkankSynth
+import com.dedanche.sp404companion.core.audio.SfxSynth
 import com.dedanche.sp404companion.core.audio.VintageDrumSynth
 import com.dedanche.sp404companion.core.audio.suggestedBpm
 
@@ -27,12 +30,74 @@ enum class EngineTab(val tabId: Int, val tag: String, internal val storagePrefix
     HH(DrumHitBank.HI_HAT.tab, "HH", "hiHat"),
     HC(DrumHitBank.HANDCLAP.tab, "HC", "handclap"),
     SK(ReggaeSkankSynth.TAB, "SK", "skank"),
+    SFX(SfxSynth.TAB, "SFX", "sfx"),
+    ARCADE(ArcadeSynth.TAB, "ARC", "arcade"),
+    GLITCH(GlitchSynth.TAB, "GLT", "glitch"),
     MLT(MalletBarSynth.TAB, "MLT", "mallet"),
     OLD(VintageDrumSynth.TAB, "OLD", "vintageDrum");
 
     val storageKey: String = "${storagePrefix}Pads"
 
+    val statusTag: String
+        get() = when (this) {
+            SFX -> "FX1"
+            ARCADE -> "FX2"
+            GLITCH -> "FX3"
+            else -> tag
+        }
+
     val supportsTuningReroll: Boolean get() = this != OLD
+
+    fun seedHexIn(state: GeneratorUiState): String = when (this) {
+        VA -> state.drumSeedHex
+        SUB808 -> state.sub808SeedHex
+        FM -> state.fmSeedHex
+        HYB -> state.modalSeedHex
+        CHP -> state.chipSeedHex
+        ADD -> state.additiveSeedHex
+        LAT -> state.percSeedHex
+        PRC -> state.membraneSeedHex
+        AFR -> state.africanPercSeedHex
+        ASI -> state.asianPercSeedHex
+        BD -> state.bassDrumSeedHex
+        SN -> state.snareDrumSeedHex
+        CB -> state.cowbellAgogoSeedHex
+        HH -> state.hiHatSeedHex
+        HC -> state.handclapSeedHex
+        SK -> state.skankSeedHex
+        SFX -> state.sfxSeedHex
+        ARCADE -> state.arcadeSeedHex
+        GLITCH -> state.glitchSeedHex
+        MLT -> state.malletSeedHex
+        OLD -> state.vintageDrumSeedHex
+    }
+
+    fun resolvedGenreShortIn(state: GeneratorUiState): String? = when (this) {
+        VA -> state.resolvedDrumGenre.shortLabel.uppercase()
+        SUB808 -> state.resolved808Genre.shortLabel.uppercase()
+        FM -> state.resolvedFmGenre.shortLabel.uppercase()
+        HYB -> state.resolvedHybridGenre.shortLabel.uppercase()
+        CHP -> state.resolvedChipGenre.shortLabel.uppercase()
+        ADD -> state.resolvedAdditiveGenre.shortLabel.uppercase()
+        LAT -> state.resolvedPercGenre.shortLabel.uppercase()
+        PRC -> state.resolvedMembraneGenre.shortLabel.uppercase()
+        AFR -> state.resolvedAfricanPercGenre.shortLabel.uppercase()
+        ASI -> state.resolvedAsianPercGenre.shortLabel.uppercase()
+        BD, SN, CB, HH, HC -> null
+        SK -> state.resolvedSkankGenre.shortLabel.uppercase()
+        SFX -> state.resolvedSfxGenre.shortLabel.uppercase()
+        ARCADE -> state.resolvedArcadeGenre.shortLabel.uppercase()
+        GLITCH -> state.resolvedGlitchGenre.shortLabel.uppercase()
+        MLT -> state.resolvedMalletGenre.shortLabel.uppercase()
+        OLD -> state.resolvedVintageDrumGenre.shortLabel.uppercase()
+    }
+
+    fun statusTextIn(state: GeneratorUiState): String {
+        val showRolling = this in setOf(BD, SN, CB, HH, HC, SK, SFX, ARCADE, GLITCH, MLT, OLD)
+        if (showRolling && padsIn(state).size != 16) return "ROLLING $statusTag..."
+        val genre = resolvedGenreShortIn(state)
+        return if (genre != null) "$statusTag: $genre #${seedHexIn(state)}" else "$statusTag: #${seedHexIn(state)}"
+    }
 
     fun padsIn(state: GeneratorUiState): List<PadSlotUi> = when (this) {
         VA -> state.drumPads
@@ -51,6 +116,9 @@ enum class EngineTab(val tabId: Int, val tag: String, internal val storagePrefix
         HH -> state.hiHatPads
         HC -> state.handclapPads
         SK -> state.skankPads
+        SFX -> state.sfxPads
+        ARCADE -> state.arcadePads
+        GLITCH -> state.glitchPads
         MLT -> state.malletPads
         OLD -> state.vintageDrumPads
     }
@@ -74,6 +142,9 @@ enum class EngineTab(val tabId: Int, val tag: String, internal val storagePrefix
             HH -> state.copy(hiHatPads = pads, statusMessage = msg)
             HC -> state.copy(handclapPads = pads, statusMessage = msg)
             SK -> state.copy(skankPads = pads, statusMessage = msg)
+            SFX -> state.copy(sfxPads = pads, statusMessage = msg)
+            ARCADE -> state.copy(arcadePads = pads, statusMessage = msg)
+            GLITCH -> state.copy(glitchPads = pads, statusMessage = msg)
             MLT -> state.copy(malletPads = pads, statusMessage = msg)
             OLD -> state.copy(vintageDrumPads = pads, statusMessage = msg)
         }
@@ -96,6 +167,9 @@ enum class EngineTab(val tabId: Int, val tag: String, internal val storagePrefix
         HH -> state.canPrevHiHatKit
         HC -> state.canPrevHandclapKit
         SK -> state.canPrevSkankKit
+        SFX -> state.canPrevSfxKit
+        ARCADE -> state.canPrevArcadeKit
+        GLITCH -> state.canPrevGlitchKit
         MLT -> state.canPrevMalletKit
         OLD -> state.canPrevVintageDrumKit
     }
@@ -117,6 +191,9 @@ enum class EngineTab(val tabId: Int, val tag: String, internal val storagePrefix
         HH -> state.canNextHiHatKit
         HC -> state.canNextHandclapKit
         SK -> state.canNextSkankKit
+        SFX -> state.canNextSfxKit
+        ARCADE -> state.canNextArcadeKit
+        GLITCH -> state.canNextGlitchKit
         MLT -> state.canNextMalletKit
         OLD -> state.canNextVintageDrumKit
     }
@@ -134,6 +211,9 @@ enum class EngineTab(val tabId: Int, val tag: String, internal val storagePrefix
         ASI -> state.resolvedAsianPercGenre.suggestedBpm()
         BD, SN, CB, HH, HC -> DrumHitBank.BPM
         SK -> state.resolvedSkankGenre.suggestedBpm()
+        SFX -> state.resolvedSfxGenre.suggestedBpm()
+        ARCADE -> state.resolvedArcadeGenre.suggestedBpm()
+        GLITCH -> state.resolvedGlitchGenre.suggestedBpm()
         MLT -> state.resolvedMalletGenre.suggestedBpm()
         OLD -> state.resolvedVintageDrumGenre.suggestedBpm()
     }

@@ -383,8 +383,10 @@ internal fun SlicerStudio(
                 val info = if (left == 0 && right == audio.totalFrames) pulse else detail
                 val selStartMs = s.marks[s.selected] * 1000L / audio.sampleRate
                 val selEndMs = s.marks[s.selected + 1] * 1000L / audio.sampleRate
-                SliceLabel("PAD ${activeSlot.toString().padStart(2, '0')} • ${selEndMs - selStartMs}ms • ${info?.bpm ?: "—"} BPM", fg, 11, true)
-                SliceLabel("IN ${selStartMs}ms • OUT ${selEndMs}ms • ${info?.hz ?: "—"} Hz", fg.copy(.85f), 10)
+                val keyTag = info?.keyLabel?.let { " • $it" }.orEmpty()
+                val f0Tag = info?.note?.let { n -> info.hz?.let { h -> "F0 $n (${h}Hz)" } ?: "F0 $n" } ?: (info?.hz?.let { "${it}Hz" } ?: "—")
+                SliceLabel("PAD ${activeSlot.toString().padStart(2, '0')} • ${selEndMs - selStartMs}ms • ${info?.bpm ?: "—"} BPM$keyTag", fg, 11, true)
+                SliceLabel("IN ${selStartMs}ms • OUT ${selEndMs}ms • $f0Tag", fg.copy(.85f), 10)
             }
         }
 
@@ -723,7 +725,7 @@ internal fun SlicerStudio(
             val caption = when {
                 result == null && audio != null -> "ANALYSING…"
                 tempo == null || result == null -> "BPM —"
-                else -> "USE $tempo BPM · ${result.confidence}%"
+                else -> "$tempo BPM · ${result.confidence}%"
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -733,7 +735,16 @@ internal fun SlicerStudio(
                         s.bpm = tempo
                     }
                 }
-                SliceLabel("F0 ${result?.note ?: "—"}", fg, 11, true)
+                val detectedKey = result?.keyLabel
+                val keyRoot = result?.keyRootMidi
+                val keyScale = result?.keyScale
+                if (detectedKey != null && keyRoot != null && keyScale != null) {
+                    SliceKey("$detectedKey · ${result.keyConfidence}%", fg, bg, ready, modifier = Modifier.weight(1f)) {
+                        vm.applyDetectedKey(keyRoot, keyScale)
+                    }
+                } else {
+                    SliceLabel("F0 ${result?.note ?: "—"}", fg, 11, true)
+                }
             }
             result?.firstBeat?.takeIf { ready && it >= s.marks.first() && it < s.marks.last() }?.let { frame ->
                 SliceKey("FIRST BEAT · ${frame * 1000L / cappedRate} ms", accent, bg, ready,
@@ -935,15 +946,33 @@ internal fun SlicerStudio(
                         }
                     }
                     SliceLabel("AUTO DETECT", accent, 11, true)
+                    SliceKey("AUTO TRANSIENTS · ${s.sensitivity}%", accent, bg, ready, lit = true,
+                        modifier = Modifier.fillMaxWidth()) { detect("ALL") }
+                    Adjust("SENS", s.sensitivity, 0, 100, 5, 50, "%") { s.sensitivity = it }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (focus in listOf("ALL", "KICK", "SNARE", "MULTI")) {
-                            SliceKey(if (focus == "ALL") "AUTO" else focus, accent, bg, ready, modifier = Modifier.weight(1f)) {
+                        listOf("LOW 25%" to 25, "MED 50%" to 50, "HIGH 80%" to 80).forEach { (lbl, valPct) ->
+                            SliceKey(lbl, fg, bg, ready, s.sensitivity == valPct, Modifier.weight(1f)) {
+                                s.sensitivity = valPct
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (focus in listOf("KICK", "SNARE", "MULTI", "BREAK")) {
+                            SliceKey(focus, accent, bg, ready, modifier = Modifier.weight(1f)) {
                                 detect(focus)
                             }
                         }
                     }
-                    SliceKey("BREAK  /  GHOST NOTES", accent, bg, ready, modifier = Modifier.fillMaxWidth()) { detect("BREAK") }
-                    Adjust("SENS", s.sensitivity, 0, 100, 5, 50, "%") { s.sensitivity = it }
+                    SliceKey("AUTO ZERO-CROSS", fg, bg, ready && s.count > 0, modifier = Modifier.fillMaxWidth()) {
+                        if (audio != null) {
+                            stop()
+                            val moved = s.snapAllToZeroCross(audio)
+                            vm.setStatusMessage(
+                                if (moved > 0) "ZERO-CROSS: SNAPPED $moved BOUNDARIES"
+                                else "ZERO-CROSS: ALL CUTS ALREADY CLEAN"
+                            )
+                        }
+                    }
                     SliceLevel()
                     SliceLabel("BEAT GRID", accent, 11, true)
                     BeatControls()
@@ -1217,15 +1246,32 @@ internal fun SlicerStudio(
                         s.zoom = 1
                     }
                 }
+                SliceKey("AUTO TRANSIENTS · ${s.sensitivity}%", accent, bg, ready, lit = true,
+                    modifier = Modifier.fillMaxWidth()) { detect("ALL") }
                 Adjust("SENS", s.sensitivity, 0, 100, 5, 50, "%") { s.sensitivity = it }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (focus in listOf("ALL", "KICK", "SNARE")) {
-                        SliceKey(if (focus == "ALL") "AUTO" else focus, accent, bg, ready, modifier = Modifier.weight(1f)) { detect(focus) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("LOW 25%" to 25, "MED 50%" to 50, "HIGH 80%" to 80).forEach { (lbl, valPct) ->
+                        SliceKey(lbl, fg, bg, ready, s.sensitivity == valPct, Modifier.weight(1f)) {
+                            s.sensitivity = valPct
+                        }
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SliceKey("MULTIBAND", accent, bg, ready, modifier = Modifier.weight(1f)) { detect("MULTI") }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (focus in listOf("KICK", "SNARE")) {
+                        SliceKey(focus, accent, bg, ready, modifier = Modifier.weight(1f)) { detect(focus) }
+                    }
+                    SliceKey("MULTI", accent, bg, ready, modifier = Modifier.weight(1f)) { detect("MULTI") }
                     SliceKey("BREAK", accent, bg, ready, modifier = Modifier.weight(1f)) { detect("BREAK") }
+                }
+                SliceKey("AUTO ZERO-CROSS", fg, bg, ready && s.count > 0, modifier = Modifier.fillMaxWidth()) {
+                    if (audio != null) {
+                        stop()
+                        val moved = s.snapAllToZeroCross(audio)
+                        vm.setStatusMessage(
+                            if (moved > 0) "ZERO-CROSS: SNAPPED $moved BOUNDARIES"
+                            else "ZERO-CROSS: ALL CUTS ALREADY CLEAN"
+                        )
+                    }
                 }
             }
             SlicerInspectorFrame(

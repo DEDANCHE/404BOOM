@@ -501,6 +501,11 @@ class FormatT8kT6kTest {
         assertEquals(0x12345, RolandUsbMidi.dec7(encoded))
         val stepped = RolandUsbMidi.addrOffset(intArrayOf(0x00, 0x00, 0x00, 0x00), intArrayOf(0x00, 0x01, 0x00), 3)
         assertEquals(3 * (1 shl 7), RolandUsbMidi.dec7(stepped))
+        assertEquals(0x10.toByte(), RolandUsbMidi.deviceIdToByte(17))
+        assertEquals(0x11.toByte(), RolandUsbMidi.deviceIdToByte(18))
+        assertEquals(0x1F.toByte(), RolandUsbMidi.deviceIdToByte(32))
+        assertEquals(0x10.toByte(), RolandUsbMidi.deviceIdToByte(0))
+        assertEquals(0x1F.toByte(), RolandUsbMidi.deviceIdToByte(99))
     }
 
     private fun buildTestKitFile(

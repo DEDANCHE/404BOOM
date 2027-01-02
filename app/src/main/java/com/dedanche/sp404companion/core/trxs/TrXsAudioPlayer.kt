@@ -267,7 +267,15 @@ class TrXsAudioPlayer(
                     built.setPlaybackPositionUpdateListener(
                         object : AudioTrack.OnPlaybackPositionUpdateListener {
                             override fun onMarkerReached(track: AudioTrack) {
-                                executor.execute { releaseCompletedStaticTrack(track, generation) }
+                                if (released) {
+                                    releaseCompletedStaticTrack(track, generation)
+                                    return
+                                }
+                                runCatching {
+                                    executor.execute { releaseCompletedStaticTrack(track, generation) }
+                                }.onFailure {
+                                    releaseCompletedStaticTrack(track, generation)
+                                }
                             }
 
                             override fun onPeriodicNotification(track: AudioTrack) = Unit

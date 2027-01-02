@@ -62,7 +62,10 @@ internal fun PerformanceDialog(
     }
     val midi = vm.performanceMidi
     val active by midi.selection.collectAsState()
-    val (slot, profile) = active ?: return
+    val selection = active ?: return
+    val (slot, profile) = selection
+    val slotLabels = selection.slotLabels.takeIf { it.size == 4 } ?: List(4) { midi.slotLabel(it) }
+    PlatformBackHandler(enabled = true) { close() }
     val pending by midi.learn.collectAsState()
     val message by midi.message.collectAsState()
     val bank = state.activeBankSnapshotKey
@@ -142,9 +145,24 @@ internal fun PerformanceDialog(
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!compare) {
+                    val connectedDevices by vm.connectedMidiInputDevices.collectAsState()
+                    label(
+                        if (connectedDevices.isEmpty()) "MIDI IN: NONE DETECTED"
+                        else "MIDI IN: ${connectedDevices.joinToString(", ")}",
+                        if (connectedDevices.isEmpty()) dim else accent
+                    )
                     label("CONTROLLER  /  SAVED LOCALLY")
                     keys {
-                        repeat(4) { i -> keyButton("P${i+1}", i == slot) { midi.select(i) } }
+                        repeat(4) { i -> keyButton(slotLabels[i], i == slot) { midi.select(i) } }
+                    }
+                    label("LOAD PRESET  /  ${profile.name.ifBlank { midi.slotLabel(slot) }}")
+                    keys {
+                        ControllerMidiPreset.entries.forEach { preset ->
+                            keyButton(
+                                preset.shortTag,
+                                profile.controllerKey.equals(preset.id, ignoreCase = true)
+                            ) { midi.applyControllerPreset(slot, preset) }
+                        }
                     }
                     val recipe = pad.renderRecipe
                     if (state.isEngineTab && recipe != null && !KitShaper.usesStoredAudio(pad) &&

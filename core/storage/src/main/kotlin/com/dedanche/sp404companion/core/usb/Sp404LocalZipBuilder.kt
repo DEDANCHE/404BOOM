@@ -200,6 +200,7 @@ object Sp404LocalZipBuilder {
             appendLine("For 16-bit 48 kHz WAVs, export the kit again with that format selected.")
         }
         appendLine("For Bank $bankChar, match the P01–P16 field in each filename to its pad.")
+        appendLine("Multi-sampler presets included: .xpm (Akai MPC Drum Program), .sfz (Koala / SFZ), .adg (Ableton Live Drum Rack), and .RTrackTemplate (REAPER) with pad names and choke groups mapped.")
     }
 
     fun sha256Stream(input: InputStream): String {
@@ -254,6 +255,8 @@ object Sp404LocalZipBuilder {
                 val bankKey = "${entry.bankChar}/${entry.engineTag}_${entry.genreLabel}"
                 masterManifest.appendLine("BANK ${entry.bankChar} : [${entry.engineTag}] ${entry.genreLabel} | #${entry.seedHex} | ${entry.suggestedBpm} BPM -> /$baseFolder/")
 
+                val primaryFormat = if (WavBitFormat.PCM_16BIT in activeFormats) WavBitFormat.PCM_16BIT else activeFormats.first()
+                val mappedPads = mutableListOf<MultiSamplerPresetBuilder.MappedPadWav>()
                 entry.pads.forEachIndexed { idx, pad ->
                     RenderCancellation.checkpoint(0)
                     if (pad.pcm.isEmpty()) return@forEachIndexed
@@ -264,7 +267,27 @@ object Sp404LocalZipBuilder {
                         zip.putNextEntry(ZipEntry("$folder/$fileName"))
                         zip.writeAudio(checkNotNull(wavsByFmt[fmt]))
                         zip.closeEntry()
+                        if (fmt == primaryFormat) {
+                            mappedPads += MultiSamplerPresetBuilder.MappedPadWav(idx, pad.name, fileName, pad.muteGroup)
+                        }
                     }
+                }
+                if (mappedPads.isNotEmpty()) {
+                    val presetDir = if (multiFmt) "$baseFolder/${primaryFormat.folderName}/" else "$baseFolder/"
+                    val presetBase = MultiSamplerPresetBuilder.safePresetBaseName(entry.bankChar, entry.genreLabel)
+                    val kitTitle = "Bank ${entry.bankChar} [${entry.engineTag}] ${entry.genreLabel}"
+                    zip.putNextEntry(ZipEntry("$presetDir$presetBase.sfz"))
+                    zip.write(MultiSamplerPresetBuilder.buildSfz(kitTitle, entry.suggestedBpm, mappedPads).toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                    zip.putNextEntry(ZipEntry("$presetDir$presetBase.xpm"))
+                    zip.write(MultiSamplerPresetBuilder.buildMpcXpm(kitTitle, mappedPads).toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                    zip.putNextEntry(ZipEntry("$presetDir$presetBase.adg"))
+                    zip.write(MultiSamplerPresetBuilder.buildAbletonDrumRackAdg(kitTitle, mappedPads))
+                    zip.closeEntry()
+                    zip.putNextEntry(ZipEntry("$presetDir$presetBase.RTrackTemplate"))
+                    zip.write(MultiSamplerPresetBuilder.buildReaperTrackTemplate(kitTitle, mappedPads).toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
                 }
             }
 
@@ -284,6 +307,7 @@ object Sp404LocalZipBuilder {
         require(bank in 'A'..'J' && firstSequence > 0 && firstSequence <= Long.MAX_VALUE - (plan.count - 1))
         val formats = listOf(WavBitFormat.PCM_16BIT)
         val labels = MutableList(16) { "[EMPTY]" }
+        val mappedPads = mutableListOf<MultiSamplerPresetBuilder.MappedPadWav>()
         ZipOutputStream(output).use { zip ->
             zip.setLevel(Deflater.BEST_SPEED)
             repeat(plan.count) { i ->
@@ -313,8 +337,26 @@ object Sp404LocalZipBuilder {
                 }
                 checkCancelled()
                 if (plan.zipRate != 48000) validateWav(wav, plan.zipRate, 16)
-                zip.putNextEntry(ZipEntry(formatExportWavName("SLICER", pad, i, firstSequence + i)))
+                val fileName = formatExportWavName("SLICER", pad, i, firstSequence + i)
+                zip.putNextEntry(ZipEntry(fileName))
                 zip.writeAudio(wav, checkCancelled)
+                zip.closeEntry()
+                mappedPads += MultiSamplerPresetBuilder.MappedPadWav(i, pad.name, fileName, pad.muteGroup)
+            }
+            if (mappedPads.isNotEmpty()) {
+                val presetBase = MultiSamplerPresetBuilder.safePresetBaseName(bank, "SLICER")
+                val kitTitle = "Bank $bank SLICER"
+                zip.putNextEntry(ZipEntry("$presetBase.sfz"))
+                zip.write(MultiSamplerPresetBuilder.buildSfz(kitTitle, bpm, mappedPads).toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("$presetBase.xpm"))
+                zip.write(MultiSamplerPresetBuilder.buildMpcXpm(kitTitle, mappedPads).toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("$presetBase.adg"))
+                zip.write(MultiSamplerPresetBuilder.buildAbletonDrumRackAdg(kitTitle, mappedPads))
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("$presetBase.RTrackTemplate"))
+                zip.write(MultiSamplerPresetBuilder.buildReaperTrackTemplate(kitTitle, mappedPads).toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
             }
             zip.putNextEntry(ZipEntry("README.txt"))
@@ -353,6 +395,8 @@ object Sp404LocalZipBuilder {
 
         ZipOutputStream(outputStream).use { zip ->
             zip.setLevel(Deflater.BEST_SPEED)
+            val primaryFormat = if (WavBitFormat.PCM_16BIT in activeFormats) WavBitFormat.PCM_16BIT else activeFormats.first()
+            val mappedPads = mutableListOf<MultiSamplerPresetBuilder.MappedPadWav>()
             pads.forEachIndexed { idx, pad ->
                 RenderCancellation.checkpoint(0)
                 if (pad.pcm.isEmpty()) return@forEachIndexed
@@ -363,7 +407,27 @@ object Sp404LocalZipBuilder {
                     zip.putNextEntry(ZipEntry("$prefixDir$fileName"))
                     zip.writeAudio(checkNotNull(wavsByFmt[fmt]))
                     zip.closeEntry()
+                    if (fmt == primaryFormat) {
+                        mappedPads += MultiSamplerPresetBuilder.MappedPadWav(idx, pad.name, fileName, pad.muteGroup)
+                    }
                 }
+            }
+            if (mappedPads.isNotEmpty()) {
+                val prefixDir = if (multiFmt) "${primaryFormat.folderName}/" else ""
+                val presetBase = MultiSamplerPresetBuilder.safePresetBaseName(bankChar, genreTag)
+                val kitTitle = "Bank $bankChar $genreTag"
+                zip.putNextEntry(ZipEntry("$prefixDir$presetBase.sfz"))
+                zip.write(MultiSamplerPresetBuilder.buildSfz(kitTitle, suggestedBpm, mappedPads).toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("$prefixDir$presetBase.xpm"))
+                zip.write(MultiSamplerPresetBuilder.buildMpcXpm(kitTitle, mappedPads).toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("$prefixDir$presetBase.adg"))
+                zip.write(MultiSamplerPresetBuilder.buildAbletonDrumRackAdg(kitTitle, mappedPads))
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("$prefixDir$presetBase.RTrackTemplate"))
+                zip.write(MultiSamplerPresetBuilder.buildReaperTrackTemplate(kitTitle, mappedPads).toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
             }
 
             val readme = buildKitReadme(

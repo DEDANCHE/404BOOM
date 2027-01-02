@@ -170,10 +170,11 @@ fun main() = application {
                 val hasCmd = event.isCtrlPressed || event.isMetaPressed
                 val hasAnyMod = hasCmd || event.isAltPressed
                 val inSlicer = viewModel.state.value.activeTab == EngineTab.SLICER_TAB_ID
+                val inTrXs = viewModel.state.value.isTrXsTab
                 when {
                     event.key == Key.Escape -> DesktopBackDispatcher.dispatchBack()
                     DesktopBackDispatcher.hasOpenHandlers -> false
-                    inSlicer -> false
+                    inSlicer || inTrXs -> false
                     event.key == Key.G && hasCmd -> {
                         viewModel.rollActiveKit()
                         true
@@ -190,8 +191,20 @@ fun main() = application {
                         if (!viewModel.state.value.isExporting) viewModel.redoSelectedPadEdit()
                         true
                     }
+                    event.key == Key.Y && hasCmd -> {
+                        if (!viewModel.state.value.isExporting) viewModel.redoSelectedPadEdit()
+                        true
+                    }
                     event.key == Key.Z && hasCmd -> {
                         if (!viewModel.state.value.isExporting) viewModel.undoSelectedPadEdit()
+                        true
+                    }
+                    event.key == Key.Spacebar && !hasAnyMod -> {
+                        if (event.isShiftPressed) {
+                            viewModel.previewPlayer.releaseAll()
+                        } else {
+                            viewModel.previewActivePad(viewModel.state.value.selectedPadIndex.coerceIn(0, 15))
+                        }
                         true
                     }
                     event.key == Key.R && hasCmd -> {
@@ -264,10 +277,24 @@ private fun DesktopAppRoot(
                     if (transferable.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
                         @Suppress("UNCHECKED_CAST")
                         val files = transferable.getTransferData(DataFlavor.javaFileListFlavor) as? List<File>
-                        val droppedFiles = files.orEmpty().filter { it.isFile }
+                        val cachePrefix = runCatching { viewModel.paths.cacheDir.canonicalPath }.getOrNull()
+                        val droppedFiles = files.orEmpty().filter { file ->
+                            if (!file.isFile) return@filter false
+                            if (cachePrefix != null) {
+                                val canon = runCatching { file.canonicalPath }.getOrNull()
+                                if (canon != null && canon.startsWith(cachePrefix)) return@filter false
+                            }
+                            true
+                        }
                         val audioExts = setOf("wav", "aif", "aiff", "mp3", "flac", "ogg", "m4a")
                         val audioFiles = droppedFiles.filter { it.extension.lowercase(Locale.ROOT) in audioExts }
-                        if (audioFiles.isNotEmpty()) {
+                        val trXsKitFile = droppedFiles.firstOrNull {
+                            val ext = it.extension.lowercase(Locale.ROOT)
+                            ext == "t8k" || ext == "t6k"
+                        }
+                        if (trXsKitFile != null) {
+                            viewModel.openTrXsKit(FileDocumentSource(trXsKitFile), switchToTrXsTab = true)
+                        } else if (audioFiles.isNotEmpty()) {
                             viewModel.importAudioFiles(audioFiles.map(::FileDocumentSource))
                         } else {
                             droppedFiles.firstOrNull { it.extension.lowercase(Locale.ROOT) == "zip" }?.let { zipFile ->
@@ -434,12 +461,38 @@ private fun DesktopAppRoot(
             viewModel.pullSp404SmpBankFromFolder(dir?.let(::FileFolderDestination))
         },
         onRequestHardwareScanUsbPermission = { _, _ -> viewModel.notifyUsbPermissionDenied("USB SCAN • RECONNECT ONE SP-404MKII") },
-        onLaunchTrXsOpenKit = {},
-        onLaunchTrXsSaveKit = {},
-        onLaunchTrXsExportSdZip = {},
-        onLaunchTrXsShareSdZip = {},
-        onLaunchTrXsAudioImport = {},
-        onLaunchTrXsFolderImport = {}
+        onLaunchTrXsOpenKit = {
+            val file = pickOpenFile("Open TR-8S / TR-6S Kit (.t8k / .t6k)")
+            viewModel.openTrXsKit(file?.let(::FileDocumentSource))
+        },
+        onLaunchTrXsSaveKit = {
+            val defaultName = viewModel.prepareTrXsKitSave() ?: return@AsciiGeneratorScreen
+            val file = pickSaveFile("Save TR-8S / TR-6S Kit", defaultName)
+            viewModel.saveTrXsKit(file?.let(::FileDocumentSink))
+        },
+        onLaunchTrXsExportSdZip = {
+            val defaultName = viewModel.prepareTrXsSdZipExport() ?: return@AsciiGeneratorScreen
+            val file = pickSaveFile("Export TR-XS SD Card ZIP", defaultName)
+            viewModel.exportTrXsSdZip(file?.let(::FileDocumentSink))
+        },
+        onLaunchTrXsShareSdZip = {
+            viewModel.buildTrXsShareZip { zipFile, _ ->
+                runCatching {
+                    val parent = zipFile.parentFile ?: zipFile
+                    if (java.awt.Desktop.isDesktopSupported()) {
+                        java.awt.Desktop.getDesktop().open(parent)
+                    }
+                }
+            }
+        },
+        onLaunchTrXsAudioImport = {
+            val file = pickOpenFile("Import Audio Sample into TR-XS Pad")
+            viewModel.loadTrXsSample(file?.let(::FileDocumentSource))
+        },
+        onLaunchTrXsFolderImport = {
+            val dir = pickFolder("Import Sample Folder into TR-XS Kit")
+            viewModel.loadTrXsSampleFolder(dir?.let(::FileFolderSource))
+        }
     )
 }
 

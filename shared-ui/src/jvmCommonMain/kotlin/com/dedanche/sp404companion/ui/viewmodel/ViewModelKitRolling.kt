@@ -110,6 +110,9 @@ fun RandomPadGeneratorViewModel.rollActiveKitImpl(explicitSeed: Int? = null) {
         DrumHitBank.HI_HAT.tab -> rollHiHatKit(initial = false)
         DrumHitBank.HANDCLAP.tab -> rollHandclapKit(initial = false)
         ReggaeSkankSynth.TAB -> rollSkankKit(initial = false, explicitSeed = explicitSeed)
+        SfxSynth.TAB -> rollSfxKit(initial = false, explicitSeed = explicitSeed)
+        ArcadeSynth.TAB -> rollArcadeKit(initial = false, explicitSeed = explicitSeed)
+        GlitchSynth.TAB -> rollGlitchKit(initial = false, explicitSeed = explicitSeed)
         12 -> rollMembraneKitImpl(explicitSeed = explicitSeed)
         17 -> rollAfricanPercKitImpl(explicitSeed = explicitSeed)
         18 -> rollAsianPercKitImpl(explicitSeed = explicitSeed)
@@ -733,6 +736,150 @@ fun RandomPadGeneratorViewModel.rollSkankKit(initial: Boolean = false, explicitS
     }
 }
 
+fun RandomPadGeneratorViewModel.rollSfxKit(initial: Boolean = false, explicitSeed: Int? = null) {
+    sfxRollJob?.cancel()
+    val rollGen = nextRollGeneration(SfxSynth.TAB)
+    sfxRollJob = launchRender launch@{
+        val startedNs = System.nanoTime()
+        val current = _state.value
+        val roll = GenerationCoordinator.prepareLive(
+            current.selectedSfxGenre, SfxSynth::resolveGenre,
+            current.resolvedSfxGenre, initial, explicitSeed, current.sfxSeedHex, sfxHistory.recentRolls
+        )
+        val seed = roll.seedInt
+        val seedHex = roll.seedHex
+        val resolvedGenre = roll.resolvedGenre
+        val unlocked = if (initial || explicitSeed != null || current.sfxPads.isEmpty()) {
+            Sub808KitGenerator.ALL_PADS
+        } else {
+            current.sfxPads.filterNot { it.isLocked }.map { it.index }.toSet()
+        }
+        if (unlocked.isEmpty()) return@launch
+        val raw = SfxSynth.generateKit(resolvedGenre, current.rootNote, current.selectedScale, roll.random, unlocked) { ensureActive() }
+        val shaped = shapeLiveBank(
+            raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked,
+            contextPads = if (initial || explicitSeed != null) emptyList() else current.sfxPads
+        )
+        ensureActive()
+        withContext(Dispatchers.Main.immediate) {
+            if (!isCurrentRollGeneration(SfxSynth.TAB, rollGen)) return@withContext
+            val livePads = _state.value.sfxPads
+            if (bankEditedDuringRoll(current.sfxPads, livePads)) return@withContext
+            val merged = mergeRollAndInvalidateUndo(SfxSynth.TAB, livePads, shaped, unlocked, initial || explicitSeed != null)
+            if (merged.indices.all { merged[it] === livePads.getOrNull(it) }) return@withContext
+            val (prev, next) = sfxHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
+            _state.update {
+                it.copy(
+                    resolvedSfxGenre = resolvedGenre,
+                    sfxSeedHex = seedHex,
+                    kitTuning = it.kitTuning + (SfxSynth.TAB to KitTuning(current.rootNote, current.selectedScale)),
+                    sfxPads = merged,
+                    canPrevSfxKit = prev,
+                    canNextSfxKit = next,
+                    statusMessage = if (it.isSfxTab) "SFX: ${resolvedGenre.shortLabel.uppercase()} #$seedHex [${merged.count { pad -> pad.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
+                )
+            }
+        }
+        persistAsync()
+    }
+}
+
+fun RandomPadGeneratorViewModel.rollArcadeKit(initial: Boolean = false, explicitSeed: Int? = null) {
+    arcadeRollJob?.cancel()
+    val rollGen = nextRollGeneration(ArcadeSynth.TAB)
+    arcadeRollJob = launchRender launch@{
+        val startedNs = System.nanoTime()
+        val current = _state.value
+        val roll = GenerationCoordinator.prepareLive(
+            current.selectedArcadeGenre, ArcadeSynth::resolveGenre,
+            current.resolvedArcadeGenre, initial, explicitSeed, current.arcadeSeedHex, arcadeHistory.recentRolls
+        )
+        val seed = roll.seedInt
+        val seedHex = roll.seedHex
+        val resolvedGenre = roll.resolvedGenre
+        val unlocked = if (initial || explicitSeed != null || current.arcadePads.isEmpty()) {
+            Sub808KitGenerator.ALL_PADS
+        } else {
+            current.arcadePads.filterNot { it.isLocked }.map { it.index }.toSet()
+        }
+        if (unlocked.isEmpty()) return@launch
+        val raw = ArcadeSynth.generateKit(resolvedGenre, current.rootNote, current.selectedScale, roll.random, unlocked) { ensureActive() }
+        val shaped = shapeLiveBank(
+            raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked,
+            contextPads = if (initial || explicitSeed != null) emptyList() else current.arcadePads
+        )
+        ensureActive()
+        withContext(Dispatchers.Main.immediate) {
+            if (!isCurrentRollGeneration(ArcadeSynth.TAB, rollGen)) return@withContext
+            val livePads = _state.value.arcadePads
+            if (bankEditedDuringRoll(current.arcadePads, livePads)) return@withContext
+            val merged = mergeRollAndInvalidateUndo(ArcadeSynth.TAB, livePads, shaped, unlocked, initial || explicitSeed != null)
+            if (merged.indices.all { merged[it] === livePads.getOrNull(it) }) return@withContext
+            val (prev, next) = arcadeHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
+            _state.update {
+                it.copy(
+                    resolvedArcadeGenre = resolvedGenre,
+                    arcadeSeedHex = seedHex,
+                    kitTuning = it.kitTuning + (ArcadeSynth.TAB to KitTuning(current.rootNote, current.selectedScale)),
+                    arcadePads = merged,
+                    canPrevArcadeKit = prev,
+                    canNextArcadeKit = next,
+                    statusMessage = if (it.isArcadeTab) "FX2: ${resolvedGenre.shortLabel.uppercase()} #$seedHex [${merged.count { pad -> pad.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
+                )
+            }
+        }
+        persistAsync()
+    }
+}
+
+fun RandomPadGeneratorViewModel.rollGlitchKit(initial: Boolean = false, explicitSeed: Int? = null) {
+    glitchRollJob?.cancel()
+    val rollGen = nextRollGeneration(GlitchSynth.TAB)
+    glitchRollJob = launchRender launch@{
+        val startedNs = System.nanoTime()
+        val current = _state.value
+        val roll = GenerationCoordinator.prepareLive(
+            current.selectedGlitchGenre, GlitchSynth::resolveGenre,
+            current.resolvedGlitchGenre, initial, explicitSeed, current.glitchSeedHex, glitchHistory.recentRolls
+        )
+        val seed = roll.seedInt
+        val seedHex = roll.seedHex
+        val resolvedGenre = roll.resolvedGenre
+        val unlocked = if (initial || explicitSeed != null || current.glitchPads.isEmpty()) {
+            Sub808KitGenerator.ALL_PADS
+        } else {
+            current.glitchPads.filterNot { it.isLocked }.map { it.index }.toSet()
+        }
+        if (unlocked.isEmpty()) return@launch
+        val raw = GlitchSynth.generateKit(resolvedGenre, current.rootNote, current.selectedScale, roll.random, unlocked) { ensureActive() }
+        val shaped = shapeLiveBank(
+            raw, current.dynamicsMode, current.tailLimitMode, seed, current.masterColorMode, unlocked,
+            contextPads = if (initial || explicitSeed != null) emptyList() else current.glitchPads
+        )
+        ensureActive()
+        withContext(Dispatchers.Main.immediate) {
+            if (!isCurrentRollGeneration(GlitchSynth.TAB, rollGen)) return@withContext
+            val livePads = _state.value.glitchPads
+            if (bankEditedDuringRoll(current.glitchPads, livePads)) return@withContext
+            val merged = mergeRollAndInvalidateUndo(GlitchSynth.TAB, livePads, shaped, unlocked, initial || explicitSeed != null)
+            if (merged.indices.all { merged[it] === livePads.getOrNull(it) }) return@withContext
+            val (prev, next) = glitchHistory.push(seedHex, resolvedGenre, merged, current.rootNote, current.selectedScale)
+            _state.update {
+                it.copy(
+                    resolvedGlitchGenre = resolvedGenre,
+                    glitchSeedHex = seedHex,
+                    kitTuning = it.kitTuning + (GlitchSynth.TAB to KitTuning(current.rootNote, current.selectedScale)),
+                    glitchPads = merged,
+                    canPrevGlitchKit = prev,
+                    canNextGlitchKit = next,
+                    statusMessage = if (it.isGlitchTab) "FX3: ${resolvedGenre.shortLabel.uppercase()} #$seedHex [${merged.count { pad -> pad.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
+                )
+            }
+        }
+        persistAsync()
+    }
+}
+
 fun RandomPadGeneratorViewModel.rollMembraneKitImpl(initial: Boolean = false, explicitSeed: Int? = null) {
     membraneRollJob?.cancel()
     val rollGen = nextRollGeneration(12)
@@ -1039,6 +1186,15 @@ fun RandomPadGeneratorViewModel.stepPrevKitImpl() {
         ReggaeSkankSynth.TAB -> skankHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedSkankGenre = if (it.selectedSkankGenre == ReggaeSkankGenre.ANY) ReggaeSkankGenre.ANY else e.genre, resolvedSkankGenre = e.genre, kitTuning = it.kitTuning + (ReggaeSkankSynth.TAB to KitTuning(e.rootNote, e.scale)), skankSeedHex = e.seedHex, skankPads = e.pads, canPrevSkankKit = prev, canNextSkankKit = next, statusMessage = "PREV SK: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         } }
+        SfxSynth.TAB -> sfxHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedSfxGenre = if (it.selectedSfxGenre == SfxGenre.ANY) SfxGenre.ANY else e.genre, resolvedSfxGenre = e.genre, kitTuning = it.kitTuning + (SfxSynth.TAB to KitTuning(e.rootNote, e.scale)), sfxSeedHex = e.seedHex, sfxPads = e.pads, canPrevSfxKit = prev, canNextSfxKit = next, statusMessage = "PREV SFX: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+        } }
+        ArcadeSynth.TAB -> arcadeHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedArcadeGenre = if (it.selectedArcadeGenre == ArcadeGenre.ANY) ArcadeGenre.ANY else e.genre, resolvedArcadeGenre = e.genre, kitTuning = it.kitTuning + (ArcadeSynth.TAB to KitTuning(e.rootNote, e.scale)), arcadeSeedHex = e.seedHex, arcadePads = e.pads, canPrevArcadeKit = prev, canNextArcadeKit = next, statusMessage = "PREV FX2: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+        } }
+        GlitchSynth.TAB -> glitchHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedGlitchGenre = if (it.selectedGlitchGenre == GlitchGenre.ANY) GlitchGenre.ANY else e.genre, resolvedGlitchGenre = e.genre, kitTuning = it.kitTuning + (GlitchSynth.TAB to KitTuning(e.rootNote, e.scale)), glitchSeedHex = e.seedHex, glitchPads = e.pads, canPrevGlitchKit = prev, canNextGlitchKit = next, statusMessage = "PREV FX3: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+        } }
         12 -> membraneHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedMembraneGenre = if (it.selectedMembraneGenre == MembraneDrumGenre.ANY) MembraneDrumGenre.ANY else e.genre, resolvedMembraneGenre = e.genre, membraneSeedHex = e.seedHex, membranePads = e.pads, canPrevMembraneKit = prev, canNextMembraneKit = next, statusMessage = "PREV PRC: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         } }
@@ -1108,6 +1264,15 @@ fun RandomPadGeneratorViewModel.stepNextKitImpl() {
         } }
         ReggaeSkankSynth.TAB -> skankHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedSkankGenre = if (it.selectedSkankGenre == ReggaeSkankGenre.ANY) ReggaeSkankGenre.ANY else e.genre, resolvedSkankGenre = e.genre, kitTuning = it.kitTuning + (ReggaeSkankSynth.TAB to KitTuning(e.rootNote, e.scale)), skankSeedHex = e.seedHex, skankPads = e.pads, canPrevSkankKit = prev, canNextSkankKit = next, statusMessage = "NEXT SK: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+        } }
+        SfxSynth.TAB -> sfxHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedSfxGenre = if (it.selectedSfxGenre == SfxGenre.ANY) SfxGenre.ANY else e.genre, resolvedSfxGenre = e.genre, kitTuning = it.kitTuning + (SfxSynth.TAB to KitTuning(e.rootNote, e.scale)), sfxSeedHex = e.seedHex, sfxPads = e.pads, canPrevSfxKit = prev, canNextSfxKit = next, statusMessage = "NEXT SFX: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+        } }
+        ArcadeSynth.TAB -> arcadeHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedArcadeGenre = if (it.selectedArcadeGenre == ArcadeGenre.ANY) ArcadeGenre.ANY else e.genre, resolvedArcadeGenre = e.genre, kitTuning = it.kitTuning + (ArcadeSynth.TAB to KitTuning(e.rootNote, e.scale)), arcadeSeedHex = e.seedHex, arcadePads = e.pads, canPrevArcadeKit = prev, canNextArcadeKit = next, statusMessage = "NEXT FX2: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+        } }
+        GlitchSynth.TAB -> glitchHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedGlitchGenre = if (it.selectedGlitchGenre == GlitchGenre.ANY) GlitchGenre.ANY else e.genre, resolvedGlitchGenre = e.genre, kitTuning = it.kitTuning + (GlitchSynth.TAB to KitTuning(e.rootNote, e.scale)), glitchSeedHex = e.seedHex, glitchPads = e.pads, canPrevGlitchKit = prev, canNextGlitchKit = next, statusMessage = "NEXT FX3: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         } }
         12 -> membraneHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
             _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedMembraneGenre = if (it.selectedMembraneGenre == MembraneDrumGenre.ANY) MembraneDrumGenre.ANY else e.genre, resolvedMembraneGenre = e.genre, membraneSeedHex = e.seedHex, membranePads = e.pads, canPrevMembraneKit = prev, canNextMembraneKit = next, statusMessage = "NEXT PRC: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }

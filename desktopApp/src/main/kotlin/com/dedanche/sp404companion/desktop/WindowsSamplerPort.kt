@@ -1,6 +1,8 @@
 package com.dedanche.sp404companion.desktop
 
 import com.dedanche.sp404companion.core.storage.KeyValueStore
+import com.dedanche.sp404companion.core.usb.Sp404ReceiptEditor
+import com.dedanche.sp404companion.core.usb.Sp404ReceiptStore
 import com.dedanche.sp404companion.core.usb.Sp404UsbProtocol
 import com.dedanche.sp404companion.core.usb.UsbSamplerDevice
 import com.fazecast.jSerialComm.SerialPort
@@ -32,15 +34,15 @@ internal object WindowsSamplerPort {
 }
 
 /** Persist flash/SD recovery records in the same atomic store as the export sequence. */
-internal class TransferReceipts(private val store: KeyValueStore) {
-    val all get() = store.all()
-    fun getString(key: String, fallback: String?): String? = all[key] as? String ?: fallback
-    fun edit() = Editor(store)
+internal class TransferReceipts(private val store: KeyValueStore) : Sp404ReceiptStore {
+    override val all: Map<String, Any?> get() = store.all()
+    override fun getString(key: String, fallback: String?): String? = all[key] as? String ?: fallback
+    override fun edit(): Sp404ReceiptEditor = Editor(store)
 
-    class Editor(private val store: KeyValueStore) {
+    class Editor(private val store: KeyValueStore) : Sp404ReceiptEditor {
         private val changes = linkedMapOf<String, Any?>()
-        fun putString(key: String, value: String) = apply { changes[key] = value }
-        fun remove(key: String) = apply { changes[key] = null }
-        fun commit() = store.commit(changes)
+        override fun putString(key: String, value: String): Sp404ReceiptEditor = apply { changes[key] = value }
+        override fun remove(key: String): Sp404ReceiptEditor = apply { changes[key] = null }
+        override fun commit(): Boolean = store.commit(changes)
     }
 }

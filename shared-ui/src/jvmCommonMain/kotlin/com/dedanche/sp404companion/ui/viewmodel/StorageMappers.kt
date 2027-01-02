@@ -40,6 +40,9 @@ fun GeneratorUiState.toKitSaveRequest(): KitSaveRequest = KitSaveRequest(
         "selectedAsianPercGenre" to selectedAsianPercGenre.name,
         "selectedMalletGenre" to selectedMalletGenre.name,
         "selectedSkankGenre" to selectedSkankGenre.name,
+        "selectedSfxGenre" to selectedSfxGenre.name,
+        "selectedArcadeGenre" to selectedArcadeGenre.name,
+        "selectedGlitchGenre" to selectedGlitchGenre.name,
         "selectedVintageDrumGenre" to selectedVintageDrumGenre.name
     ),
     resolvedGenreNames = linkedMapOf(
@@ -56,6 +59,9 @@ fun GeneratorUiState.toKitSaveRequest(): KitSaveRequest = KitSaveRequest(
         "resolvedAsianPercGenre" to resolvedAsianPercGenre.name,
         "resolvedMalletGenre" to resolvedMalletGenre.name,
         "resolvedSkankGenre" to resolvedSkankGenre.name,
+        "resolvedSfxGenre" to resolvedSfxGenre.name,
+        "resolvedArcadeGenre" to resolvedArcadeGenre.name,
+        "resolvedGlitchGenre" to resolvedGlitchGenre.name,
         "resolvedVintageDrumGenre" to resolvedVintageDrumGenre.name
     ),
     selectedScaleName = selectedScale.name,
@@ -75,6 +81,9 @@ fun GeneratorUiState.toKitSaveRequest(): KitSaveRequest = KitSaveRequest(
         "hiHatSeedHex" to hiHatSeedHex,
         "handclapSeedHex" to handclapSeedHex,
         "skankSeedHex" to skankSeedHex,
+        "sfxSeedHex" to sfxSeedHex,
+        "arcadeSeedHex" to arcadeSeedHex,
+        "glitchSeedHex" to glitchSeedHex,
         "membraneSeedHex" to membraneSeedHex,
         "africanPercSeedHex" to africanPercSeedHex,
         "asianPercSeedHex" to asianPercSeedHex,

@@ -42,14 +42,21 @@ internal class ReggaeSkankPreviewCache {
 
         val rendered = render()
         val size = rendered.size.toLong() * Float.SIZE_BYTES
-        if (size == 0L || size > maxBytes) return rendered
+        val budget = availableCacheBudget(maxBytes)
+        if (budget == 0L) {
+            clear()
+            return rendered
+        }
+        if (size == 0L || size > budget) return rendered
         val copy = rendered.copyOf()
         synchronized(this) {
             if (ticket != generation || entries.containsKey(key)) return rendered
-            evictTo(maxBytes - size)
+            val liveBudget = minOf(budget, availableCacheBudget(maxBytes))
+            if (size > liveBudget) return rendered
+            evictTo(liveBudget - size)
             entries[key] = copy
             bytes += size
-            evictTo(maxBytes)
+            evictTo(liveBudget)
         }
         return rendered
     }

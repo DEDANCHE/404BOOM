@@ -77,7 +77,7 @@ class JvmAtomicFile(val baseFile: File) {
             newFile.delete()
         }
         if (legacyBackup.exists() && !baseFile.exists()) {
-            legacyBackup.renameTo(baseFile)
+            runCatching { moveReplacing(legacyBackup, baseFile, replaceExisting = false) }
         }
     }
 
@@ -86,7 +86,7 @@ class JvmAtomicFile(val baseFile: File) {
             if (baseFile.exists()) {
                 legacyBackup.delete()
             } else {
-                legacyBackup.renameTo(baseFile)
+                runCatching { moveReplacing(legacyBackup, baseFile, replaceExisting = false) }
             }
         }
         return FileInputStream(baseFile)
@@ -99,4 +99,20 @@ class JvmAtomicFile(val baseFile: File) {
     }
 
     fun exists(): Boolean = baseFile.exists() || legacyBackup.exists()
+}
+
+internal fun moveReplacing(source: File, target: File, replaceExisting: Boolean = false) {
+    try {
+        if (replaceExisting) {
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } else {
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        }
+    } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+        if (replaceExisting) {
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } else {
+            Files.move(source.toPath(), target.toPath())
+        }
+    }
 }

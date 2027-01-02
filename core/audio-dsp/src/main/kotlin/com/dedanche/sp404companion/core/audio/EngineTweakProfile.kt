@@ -4,7 +4,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 enum class EngineTweakKind {
-    VA, SUB808, FM, MODAL, HYBRID, ADDITIVE, CHIP, LAT, PRC, AFR, ASI, MALLET, SKANK, VINTAGE
+    VA, SUB808, FM, MODAL, HYBRID, ADDITIVE, CHIP, LAT, PRC, AFR, ASI, MALLET, SKANK, SFX, ARCADE, GLITCH, VINTAGE
 }
 
 data class EngineTweakParameter(
@@ -35,6 +35,9 @@ object EngineTweakRegistry {
         pad?.asianPercPatch != null -> EngineTweakKind.ASI
         pad?.malletPatch != null -> EngineTweakKind.MALLET
         pad?.skankPatch != null -> EngineTweakKind.SKANK
+        pad?.sfxPatch != null -> EngineTweakKind.SFX
+        pad?.arcadePatch != null -> EngineTweakKind.ARCADE
+        pad?.glitchPatch != null -> EngineTweakKind.GLITCH
         pad?.vintageDrumPatch != null -> EngineTweakKind.VINTAGE
         else -> EngineTweakKind.VA
     }
@@ -131,6 +134,27 @@ object EngineTweakRegistry {
             Triple("BRIGHT", "%", 5f to 100f), Triple("VOIC", "skvoic", 0f to ReggaeSkankSynth.VOICING_NAMES.lastIndex.toFloat()),
             Triple("LEVEL", "%", 0f to 100f)
         ))
+        EngineTweakKind.SFX -> parameters(listOf(
+            Triple("START", "Hz", 80f to 6400f), Triple("END", "Hz", 40f to 6400f),
+            Triple("DECAY", "ms", 40f to 1800f), Triple("RATE", "Hz", 0.2f to 28f),
+            Triple("DEPTH", "%", 0f to 100f), Triple("TONE", "Hz", 350f to 12000f),
+            Triple("RES", "%", 0f to 90f), Triple("DRV", "%", 0f to 100f),
+            Triple("LEVEL", "%", 8f to 100f)
+        ))
+        EngineTweakKind.ARCADE -> parameters(listOf(
+            Triple("FREQ", "Hz", 65f to 4800f), Triple("DECAY", "ms", 35f to 1600f),
+            Triple("ARP", "Hz", 3f to 60f), Triple("DUTY", "%", 12.5f to 75f),
+            Triple("BITS", "b", 3f to 12f), Triple("TONE", "Hz", 450f to 14000f),
+            Triple("NOISE", "%", 0f to 100f), Triple("DRV", "%", 0f to 100f),
+            Triple("LEVEL", "%", 8f to 100f)
+        ))
+        EngineTweakKind.GLITCH -> parameters(listOf(
+            Triple("FREQ", "Hz", 80f to 8000f), Triple("DECAY", "ms", 40f to 1600f),
+            Triple("RATE", "Hz", 4f to 90f), Triple("CRUSH", "%", 0f to 100f),
+            Triple("BITS", "b", 3f to 12f), Triple("TONE", "Hz", 400f to 14000f),
+            Triple("NOISE", "%", 0f to 100f), Triple("DRV", "%", 0f to 100f),
+            Triple("LEVEL", "%", 8f to 100f)
+        ))
         EngineTweakKind.VINTAGE -> parameters(listOf(
             Triple("PITCH", "st", -12f to 12f), Triple("DECAY", "X", 0.10f to 1f),
             Triple("TONE", "X", 0.25f to 4f), Triple("DRV", "%", 0f to 60f),
@@ -225,6 +249,27 @@ object EngineTweakRegistry {
                     0 -> it.strumMs; 1 -> it.decayMs; 2 -> it.toneHz
                     3 -> it.drive * 100f; 4 -> it.inversion.toFloat(); 5 -> it.detuneCents
                     6 -> it.brightness * 100f; 7 -> it.voicing.toFloat(); else -> it.level * 100f
+                }
+            }
+            EngineTweakKind.SFX -> pad?.sfxPatch?.let {
+                when (index) {
+                    0 -> it.freqHz; 1 -> it.endFreqHz; 2 -> it.decayMs; 3 -> it.lfoRateHz
+                    4 -> it.lfoDepth * 100f; 5 -> it.toneHz; 6 -> it.resonance * 100f
+                    7 -> it.drive * 100f; else -> it.level * 100f
+                }
+            }
+            EngineTweakKind.ARCADE -> pad?.arcadePatch?.let {
+                when (index) {
+                    0 -> it.freqHz; 1 -> it.decayMs; 2 -> it.arpRateHz; 3 -> it.duty * 100f
+                    4 -> it.bits.toFloat(); 5 -> it.toneHz; 6 -> it.noiseMix * 100f
+                    7 -> it.drive * 100f; else -> it.level * 100f
+                }
+            }
+            EngineTweakKind.GLITCH -> pad?.glitchPatch?.let {
+                when (index) {
+                    0 -> it.freqHz; 1 -> it.decayMs; 2 -> it.rateHz; 3 -> it.crush * 100f
+                    4 -> it.bits.toFloat(); 5 -> it.toneHz; 6 -> it.noiseMix * 100f
+                    7 -> it.drive * 100f; else -> it.level * 100f
                 }
             }
             EngineTweakKind.VINTAGE -> pad?.vintageDrumPatch?.let {

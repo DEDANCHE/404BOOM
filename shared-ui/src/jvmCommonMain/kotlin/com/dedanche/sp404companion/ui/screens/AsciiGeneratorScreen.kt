@@ -64,6 +64,9 @@ import com.dedanche.sp404companion.core.audio.DrumHitBank
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
 import com.dedanche.sp404companion.core.audio.MalletBarSynth
 import com.dedanche.sp404companion.core.audio.ReggaeSkankSynth
+import com.dedanche.sp404companion.core.audio.ArcadeSynth
+import com.dedanche.sp404companion.core.audio.GlitchSynth
+import com.dedanche.sp404companion.core.audio.SfxSynth
 import com.dedanche.sp404companion.core.audio.MasterColorMode
 import com.dedanche.sp404companion.core.audio.MusicalScale
 import com.dedanche.sp404companion.core.audio.PadBlendConfig
@@ -409,15 +412,20 @@ fun AsciiGeneratorScreen(
                         Triple(VintageDrumSynth.TAB, "[OLD]", if (isPrism) prismColors.prismAt(4) else accent)
                     )
                     listOf(
-                        Triple(0, "[ENG1]", eng1Tabs),
-                        Triple(1, "[ENG2]", eng2Tabs),
-                        Triple(2, "[ENG3]", listOf(
+                        Triple(0, "[PG1]", eng1Tabs),
+                        Triple(1, "[PG2]", eng2Tabs),
+                        Triple(2, "[PG3]", listOf(
                             Triple(DrumHitBank.BASS_DRUM.tab, "[BD]", if (isPrism) prismColors.prismAt(2) else fg),
                             Triple(DrumHitBank.SNARE_DRUM.tab, "[SN]", if (isPrism) prismColors.prismAt(3) else accent),
                             Triple(DrumHitBank.HI_HAT.tab, "[HH]", if (isPrism) prismColors.prismAt(5) else fg),
                             Triple(DrumHitBank.COWBELL.tab, "[CB]", if (isPrism) prismColors.prismAt(1) else accent),
                             Triple(DrumHitBank.HANDCLAP.tab, "[HC]", if (isPrism) prismColors.prismAt(3) else accent),
                             Triple(ReggaeSkankSynth.TAB, "[SK]", if (isPrism) prismColors.prismAt(4) else fg)
+                        )),
+                        Triple(3, "[PG4]", listOf(
+                            Triple(SfxSynth.TAB, "[FX1]", if (isPrism) prismColors.prismAt(5) else accent),
+                            Triple(ArcadeSynth.TAB, "[FX2]", if (isPrism) prismColors.prismAt(3) else fg),
+                            Triple(GlitchSynth.TAB, "[FX3]", if (isPrism) prismColors.prismAt(2) else accent)
                         ))
                     )
                 }
@@ -425,10 +433,6 @@ fun AsciiGeneratorScreen(
                 var selectedCategory by remember { mutableStateOf(0) }
                 var lastPadsSubTab by remember { mutableIntStateOf(EngineTab.COLLECTOR_TAB_ID) }
                 LaunchedEffect(state.activeTab) {
-                    if (isDesktopPlatform && state.isTrXsTab) {
-                        viewModel.setTab(EngineTab.COLLECTOR_TAB_ID)
-                        return@LaunchedEffect
-                    }
                     if (isDesktopPlatform && state.activeTab == 19) {
                         showOptionsPopup = true
                         viewModel.setTab(viewModel.lastKitTab)
@@ -574,15 +578,13 @@ fun AsciiGeneratorScreen(
                             ) {
                                 viewModel.setTab(EngineTab.COLLECTOR_TAB_ID)
                             }
-                            if (!isDesktopPlatform) {
-                                AsciiTabButton(
-                                    label = "[TR-Xs]",
-                                    selected = state.isTrXsTab,
-                                    fg = accent,
-                                    bg = bg
-                                ) {
-                                    viewModel.setTab(EngineTab.TR_XS_TAB_ID)
-                                }
+                            AsciiTabButton(
+                                label = "[TR-Xs]",
+                                selected = state.isTrXsTab,
+                                fg = accent,
+                                bg = bg
+                            ) {
+                                viewModel.setTab(EngineTab.TR_XS_TAB_ID)
                             }
                             Text(
                                 text = "|",
@@ -603,7 +605,7 @@ fun AsciiGeneratorScreen(
                                         viewModel.selectCollectorBank(bIdx)
                                     }
                                 }
-                            } else if (!isDesktopPlatform && state.isTrXsTab) {
+                            } else if (state.isTrXsTab) {
                                 AsciiTabButton(
                                     label = "[TR-6S ${state.tr6sFilledCount}/6]",
                                     selected = state.trXsActiveMachine == MachineType.TR_6S,
@@ -740,7 +742,7 @@ fun AsciiGeneratorScreen(
                 }
             }
 
-            if (!isDesktopPlatform && state.isTrXsTab) {
+            if (state.isTrXsTab) {
                 val isMonoTheme = theme == AsciiTheme.BW || theme.fgHex == theme.accentHex
                 TrXsManagerScreen(
                     kit = state.activeTrXsKit,
@@ -772,6 +774,7 @@ fun AsciiGeneratorScreen(
                     onExportSdZip = onLaunchTrXsExportSdZip,
                     onShareSdZip = onLaunchTrXsShareSdZip,
                     onClearKit = viewModel::clearActiveTrXsKit,
+                    prepareTrXsDragZip = if (isDesktopPlatform) viewModel::stageActiveTrXsKitZipForDrag else null,
                     modifier = Modifier.weight(1f).padding(top = 6.dp)
                 )
                 return@Column
@@ -914,9 +917,6 @@ fun AsciiGeneratorScreen(
                 Text(
                     text = if (targetLabel != null) {
                         "[+ ${drag.label.take(10)} -> $targetLabel]"
-                    } else if (isDesktopPlatform) {
-                        val bIdx = state.activeCollectorBankIndex.coerceIn(0, 9)
-                        "[DRAG ${drag.label.take(10)} -> SP404 B${bIdx + 1}]"
                     } else {
                         "[DRAG ${drag.label.take(10)} -> 404 / 6S / 8S]"
                     },

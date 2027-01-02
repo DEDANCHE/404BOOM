@@ -134,6 +134,9 @@ fun RandomPadGeneratorViewModel.buildActiveKitShareCodeImpl(current: GeneratorUi
         DrumHitBank.HI_HAT.tab -> Triple("HH", DrumHitBank.GENRE, current.hiHatSeedHex)
         DrumHitBank.HANDCLAP.tab -> Triple("HC", DrumHitBank.GENRE, current.handclapSeedHex)
         ReggaeSkankSynth.TAB -> Triple("SK", current.resolvedSkankGenre.name, current.skankSeedHex)
+        SfxSynth.TAB -> Triple("SFX", current.resolvedSfxGenre.name, current.sfxSeedHex)
+        ArcadeSynth.TAB -> Triple("ARC", current.resolvedArcadeGenre.name, current.arcadeSeedHex)
+        GlitchSynth.TAB -> Triple("GLT", current.resolvedGlitchGenre.name, current.glitchSeedHex)
         12 -> Triple("PRC", current.resolvedMembraneGenre.name, current.membraneSeedHex)
         17 -> Triple("AFR", current.resolvedAfricanPercGenre.name, current.africanPercSeedHex)
         18 -> Triple("ASI", current.resolvedAsianPercGenre.name, current.asianPercSeedHex)
@@ -251,6 +254,9 @@ fun RandomPadGeneratorViewModel.buildVaultKitSaveRequest(
         DrumHitBank.HI_HAT.tab -> Triple("HH", DrumHitBank.GENRE, DrumHitBank.GENRE)
         DrumHitBank.HANDCLAP.tab -> Triple("HC", DrumHitBank.GENRE, DrumHitBank.GENRE)
         ReggaeSkankSynth.TAB -> Triple("SK", current.resolvedSkankGenre.shortLabel, current.resolvedSkankGenre.name)
+        SfxSynth.TAB -> Triple("SFX", current.resolvedSfxGenre.shortLabel, current.resolvedSfxGenre.name)
+        ArcadeSynth.TAB -> Triple("ARC", current.resolvedArcadeGenre.shortLabel, current.resolvedArcadeGenre.name)
+        GlitchSynth.TAB -> Triple("GLT", current.resolvedGlitchGenre.shortLabel, current.resolvedGlitchGenre.name)
         12 -> Triple("PRC", current.resolvedMembraneGenre.shortLabel, current.resolvedMembraneGenre.name)
         17 -> Triple("AFR", current.resolvedAfricanPercGenre.shortLabel, current.resolvedAfricanPercGenre.name)
         18 -> Triple("ASI", current.resolvedAsianPercGenre.shortLabel, current.resolvedAsianPercGenre.name)
@@ -271,6 +277,9 @@ fun RandomPadGeneratorViewModel.buildVaultKitSaveRequest(
         DrumHitBank.HI_HAT.tab -> current.hiHatSeedHex
         DrumHitBank.HANDCLAP.tab -> current.handclapSeedHex
         ReggaeSkankSynth.TAB -> current.skankSeedHex
+        SfxSynth.TAB -> current.sfxSeedHex
+        ArcadeSynth.TAB -> current.arcadeSeedHex
+        GlitchSynth.TAB -> current.glitchSeedHex
         12 -> current.membraneSeedHex
         17 -> current.africanPercSeedHex
         18 -> current.asianPercSeedHex
@@ -349,6 +358,9 @@ fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
             "HH" -> DrumHitBank.HI_HAT.tab
             "HC" -> DrumHitBank.HANDCLAP.tab
             "SK" -> ReggaeSkankSynth.TAB
+            "SFX" -> SfxSynth.TAB
+            "ARC" -> ArcadeSynth.TAB
+            "GLT" -> GlitchSynth.TAB
             "PRC", "DRM" -> 12
             "AFR" -> 17
             "ASI" -> 18
@@ -507,6 +519,54 @@ fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
                         )
                     }
                 }
+                SfxSynth.TAB -> {
+                    sfxRollJob?.cancel()
+                    val sel = runCatching { SfxGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedSfxGenre }
+                    val g = SfxSynth.resolveGenre(sel, Random.Default)
+                    val (prev, next) = sfxHistory.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
+                    _state.update {
+                        it.copy(
+                            kitTuning = it.kitTuning + (SfxSynth.TAB to KitTuning(kit.rootNote, kit.scale)),
+                            activeTab = SfxSynth.TAB, selectedSfxGenre = sel, resolvedSfxGenre = g,
+                            sfxSeedHex = kit.seedHex, sfxPads = loadedPads,
+                            canPrevSfxKit = prev, canNextSfxKit = next, rootNote = kit.rootNote,
+                            selectedScale = kit.scale, kitBpmOverride = kit.suggestedBpm,
+                            statusMessage = "LOADED SFX: ${kit.name.uppercase()}"
+                        )
+                    }
+                }
+                ArcadeSynth.TAB -> {
+                    arcadeRollJob?.cancel()
+                    val sel = runCatching { ArcadeGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedArcadeGenre }
+                    val g = ArcadeSynth.resolveGenre(sel, Random.Default)
+                    val (prev, next) = arcadeHistory.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
+                    _state.update {
+                        it.copy(
+                            kitTuning = it.kitTuning + (ArcadeSynth.TAB to KitTuning(kit.rootNote, kit.scale)),
+                            activeTab = ArcadeSynth.TAB, selectedArcadeGenre = sel, resolvedArcadeGenre = g,
+                            arcadeSeedHex = kit.seedHex, arcadePads = loadedPads,
+                            canPrevArcadeKit = prev, canNextArcadeKit = next, rootNote = kit.rootNote,
+                            selectedScale = kit.scale, kitBpmOverride = kit.suggestedBpm,
+                            statusMessage = "LOADED FX2: ${kit.name.uppercase()}"
+                        )
+                    }
+                }
+                GlitchSynth.TAB -> {
+                    glitchRollJob?.cancel()
+                    val sel = runCatching { GlitchGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedGlitchGenre }
+                    val g = GlitchSynth.resolveGenre(sel, Random.Default)
+                    val (prev, next) = glitchHistory.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
+                    _state.update {
+                        it.copy(
+                            kitTuning = it.kitTuning + (GlitchSynth.TAB to KitTuning(kit.rootNote, kit.scale)),
+                            activeTab = GlitchSynth.TAB, selectedGlitchGenre = sel, resolvedGlitchGenre = g,
+                            glitchSeedHex = kit.seedHex, glitchPads = loadedPads,
+                            canPrevGlitchKit = prev, canNextGlitchKit = next, rootNote = kit.rootNote,
+                            selectedScale = kit.scale, kitBpmOverride = kit.suggestedBpm,
+                            statusMessage = "LOADED FX3: ${kit.name.uppercase()}"
+                        )
+                    }
+                }
                 12 -> {
                     membraneRollJob?.cancel()
                     val sel = runCatching { MembraneDrumGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedMembraneGenre }
@@ -570,6 +630,9 @@ fun RandomPadGeneratorViewModel.deleteKitFromVaultImpl(kitId: String) {
 
 fun RandomPadGeneratorViewModel.acceptsBankPads(tab: Int, slots: List<PadSlotUi>): Boolean = when (tab) {
     MalletBarSynth.TAB -> slots.size == 16 && slots.all { it.kitPad.malletPatch?.refined == true }
+    SfxSynth.TAB -> slots.size == 16 && slots.all { it.kitPad.sfxPatch != null }
+    ArcadeSynth.TAB -> slots.size == 16 && slots.all { it.kitPad.arcadePatch != null }
+    GlitchSynth.TAB -> slots.size == 16 && slots.all { it.kitPad.glitchPatch != null }
     3 -> slots.size == 16 && slots.all { it.kitPad.hybridPatch != null && it.kitPad.modalPatch == null }
     VintageDrumSynth.TAB -> slots.all { it.kitPad.vintageDrumPatch?.isMachineVoice == true }
     else -> DrumHitBank.forTab(tab)?.let { bank -> slots.all { bank.acceptsAt(it.index, it.kitPad) } } ?: true
@@ -615,6 +678,9 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
         "HH" -> DrumHitBank.HI_HAT.tab
         "HC" -> DrumHitBank.HANDCLAP.tab
         "SK" -> ReggaeSkankSynth.TAB
+        "SFX" -> SfxSynth.TAB
+        "ARC" -> ArcadeSynth.TAB
+        "GLT" -> GlitchSynth.TAB
         "PRC", "DRM" -> 12
         "AFR" -> 17
         "ASI" -> 18
@@ -910,6 +976,87 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
                             selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit,
                             masterColorMode = shaping.masterColor, kitBpmOverride = decoded.bpm,
                             statusMessage = "IMPORTED SK: ${resG.shortLabel.uppercase()} #${decoded.seedHex}"
+                        )
+                    }
+                }
+            }
+            SfxSynth.TAB -> {
+                val g = runCatching { SfxGenre.valueOf(decoded.genreName) }.getOrElse { SfxGenre.ANY }
+                val resG = SfxSynth.resolveGenre(g, Random(seedInt xor 0x5F7000))
+                val slots = exactPads ?: run {
+                    val raw = SfxSynth.generateKit(resG, decoded.rootNote, decoded.scale, seededRandom, emptySet(), checkCancelled)
+                    val shaped = shapeLegacyPads(raw)
+                    shaped.mapIndexed { index, pad -> PadSlotUi(index, pad, isLocked = decoded.lockMask and (1 shl index) != 0) }
+                }
+                withContext(Dispatchers.Main.immediate) {
+                    cancelRollForTab(targetTab)
+                    tweakJob?.cancel()
+                    clearPadUndoForTab(targetTab)
+                    lastKitTab = targetTab
+                    val (prev, next) = sfxHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
+                    _state.update {
+                        it.copy(
+                            kitTuning = it.kitTuning + (SfxSynth.TAB to KitTuning(decoded.rootNote, decoded.scale)),
+                            activeTab = SfxSynth.TAB, selectedSfxGenre = g, resolvedSfxGenre = resG,
+                            sfxSeedHex = decoded.seedHex, sfxPads = slots,
+                            canPrevSfxKit = prev, canNextSfxKit = next, rootNote = decoded.rootNote,
+                            selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit,
+                            masterColorMode = shaping.masterColor, kitBpmOverride = decoded.bpm,
+                            statusMessage = "IMPORTED SFX: ${resG.shortLabel.uppercase()} #${decoded.seedHex}"
+                        )
+                    }
+                }
+            }
+            ArcadeSynth.TAB -> {
+                val g = runCatching { ArcadeGenre.valueOf(decoded.genreName) }.getOrElse { ArcadeGenre.ANY }
+                val resG = ArcadeSynth.resolveGenre(g, Random(seedInt xor 0xA8C200))
+                val slots = exactPads ?: run {
+                    val raw = ArcadeSynth.generateKit(resG, decoded.rootNote, decoded.scale, seededRandom, emptySet(), checkCancelled)
+                    val shaped = shapeLegacyPads(raw)
+                    shaped.mapIndexed { index, pad -> PadSlotUi(index, pad, isLocked = decoded.lockMask and (1 shl index) != 0) }
+                }
+                withContext(Dispatchers.Main.immediate) {
+                    cancelRollForTab(targetTab)
+                    tweakJob?.cancel()
+                    clearPadUndoForTab(targetTab)
+                    lastKitTab = targetTab
+                    val (prev, next) = arcadeHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
+                    _state.update {
+                        it.copy(
+                            kitTuning = it.kitTuning + (ArcadeSynth.TAB to KitTuning(decoded.rootNote, decoded.scale)),
+                            activeTab = ArcadeSynth.TAB, selectedArcadeGenre = g, resolvedArcadeGenre = resG,
+                            arcadeSeedHex = decoded.seedHex, arcadePads = slots,
+                            canPrevArcadeKit = prev, canNextArcadeKit = next, rootNote = decoded.rootNote,
+                            selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit,
+                            masterColorMode = shaping.masterColor, kitBpmOverride = decoded.bpm,
+                            statusMessage = "IMPORTED FX2: ${resG.shortLabel.uppercase()} #${decoded.seedHex}"
+                        )
+                    }
+                }
+            }
+            GlitchSynth.TAB -> {
+                val g = runCatching { GlitchGenre.valueOf(decoded.genreName) }.getOrElse { GlitchGenre.ANY }
+                val resG = GlitchSynth.resolveGenre(g, Random(seedInt xor 0xD47A00))
+                val slots = exactPads ?: run {
+                    val raw = GlitchSynth.generateKit(resG, decoded.rootNote, decoded.scale, seededRandom, emptySet(), checkCancelled)
+                    val shaped = shapeLegacyPads(raw)
+                    shaped.mapIndexed { index, pad -> PadSlotUi(index, pad, isLocked = decoded.lockMask and (1 shl index) != 0) }
+                }
+                withContext(Dispatchers.Main.immediate) {
+                    cancelRollForTab(targetTab)
+                    tweakJob?.cancel()
+                    clearPadUndoForTab(targetTab)
+                    lastKitTab = targetTab
+                    val (prev, next) = glitchHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
+                    _state.update {
+                        it.copy(
+                            kitTuning = it.kitTuning + (GlitchSynth.TAB to KitTuning(decoded.rootNote, decoded.scale)),
+                            activeTab = GlitchSynth.TAB, selectedGlitchGenre = g, resolvedGlitchGenre = resG,
+                            glitchSeedHex = decoded.seedHex, glitchPads = slots,
+                            canPrevGlitchKit = prev, canNextGlitchKit = next, rootNote = decoded.rootNote,
+                            selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit,
+                            masterColorMode = shaping.masterColor, kitBpmOverride = decoded.bpm,
+                            statusMessage = "IMPORTED FX3: ${resG.shortLabel.uppercase()} #${decoded.seedHex}"
                         )
                     }
                 }

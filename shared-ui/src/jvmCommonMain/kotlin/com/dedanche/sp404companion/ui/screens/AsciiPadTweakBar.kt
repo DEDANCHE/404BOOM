@@ -114,6 +114,8 @@ fun AsciiPadTweakBar(
     onCycleMalletTubeTuning: () -> Unit = {},
     malletPedalOpen: Boolean = true,
     onToggleMalletPedal: () -> Unit = {},
+    onChromaticToCollector: () -> Unit = {},
+    onChromaticToZip: () -> Unit = {},
 ) {
     val idx = state.selectedPadIndex.coerceIn(0, 15)
     val slot = state.activePads.getOrNull(idx)
@@ -645,6 +647,11 @@ fun AsciiPadTweakBar(
                 val bankLabel = if (state.isBankSnapshotShowingB) "[BNK B/A]" else "[BNK A/B]"
                 PadTimbreControl(bankLabel, accent, accent, !state.isExporting, onToggleBankAB)
             }
+            val canChromatic = hasPad && !state.isExporting
+            PadTimbreControl("[16-KEY -> PADS]", if (canChromatic) accent else disabledColor,
+                if (canChromatic) accent else disabledColor, canChromatic, onChromaticToCollector)
+            PadTimbreControl("[16-KEY -> ZIP]", if (canChromatic) fg else disabledColor,
+                if (canChromatic) dim else disabledColor, canChromatic, onChromaticToZip)
         }
     }
 }
