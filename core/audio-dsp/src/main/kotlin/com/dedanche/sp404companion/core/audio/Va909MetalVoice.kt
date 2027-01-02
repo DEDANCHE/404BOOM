@@ -14,7 +14,8 @@ class Va909MetalVoice(
     ride: Boolean,
     pitch: Double,
     renderRate: Int,
-    calibrated: Boolean
+    calibrated: Boolean,
+    seed: Int = 0
 ) {
     private val hat = voice != DrumVoice.CYMBAL
     private val response = when {
@@ -25,14 +26,15 @@ class Va909MetalVoice(
     }
     private val cluster = response.modes
     private val referencePitch = if (hat) 360.0 else if (ride) 4200.0 else 4400.0
-    private val clock = (NOMINAL_CLOCK * pitch / referencePitch).coerceIn(14_000.0, 46_000.0)
+    private val clock = (NOMINAL_CLOCK * pitch / referencePitch).coerceIn(10_000.0, 54_000.0)
     private val clockStep = clock / renderRate
     private val increments = DoubleArray(cluster.size) { 2.0 * PI * cluster[it] / NOMINAL_CLOCK }
-    private val rng = FastAudioRng(when {
+    private val baseSeed = when {
         hat -> 909L
         ride -> 9091L
         else -> 9092L
-    })
+    }
+    private val rng = FastAudioRng(if (calibrated) baseSeed else baseSeed xor (seed.toLong() * 0x9E3779B9L))
     private val phases = DoubleArray(cluster.size) { rng.nextUnitDouble() * 2.0 * PI }
     private val modeGains = DoubleArray(cluster.size) { index ->
         response.modeGain * when {
@@ -91,6 +93,7 @@ class Va909MetalVoice(
             strikeEnvelope *= strikeStep
             midEnvelope *= midStep
             bloom *= bloomStep
+            if (bloom < 1e-18) bloom = 0.0
             // The crash starts with a low impact before its broadband wash opens.
             val metal = (modes + grain) * (1.0 - bloom) * (1.0 - response.attackDamping * strikeEnvelope)
             val source = (metal + strike + mid).coerceIn(-1.0, 1.0)
@@ -185,6 +188,11 @@ class Va909Noise(seed: Int, renderRate: Int) {
     private var state = if (seed != 0) seed.toUInt() else 1u
     private val step = 56000.0 / renderRate
     private var clock = 1.0
+    private val smoothAlpha = if (renderRate > 96000) {
+        val g = kotlin.math.tan(PI * 20000.0 / renderRate)
+        g / (1.0 + g)
+    } else 1.0
+    private var smoothState = 0.0
 
     fun process(): Double {
         while (clock >= 1.0) {
@@ -193,6 +201,9 @@ class Va909Noise(seed: Int, renderRate: Int) {
             state = (state shr 1) xor feedback
         }
         clock += step
-        return if ((state and 1u) == 0u) -1.0 else 1.0
+        val raw = if ((state and 1u) == 0u) -1.0 else 1.0
+        if (smoothAlpha >= 1.0) return raw
+        smoothState += smoothAlpha * (raw - smoothState)
+        return smoothState
     }
 }

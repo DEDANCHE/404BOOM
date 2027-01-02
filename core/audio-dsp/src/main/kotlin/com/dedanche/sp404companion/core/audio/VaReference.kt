@@ -117,17 +117,13 @@ internal class VaReference(
             KitFlavor.TR909_REGGAETON          to VaReference( 108,   57,   54,   37,  144,  139,  397,   34,   67, null,    9,  237, 1276, 7863),
             KitFlavor.TR909_TECH_HOUSE_GROOVE  to VaReference( 139, null,   63,   41, null, null, null, null, null, null,    4, null, null, 8115),
             KitFlavor.TR909_TECHNO_CLUB        to VaReference( 166,   54,   60,   41,  150,  160,  518, null, null, null,    5,  167,  673, 8047),
-            KitFlavor.TR909_UK_GARAGE          to VaReference( 152, null,   65,   43, null,  197, null, null, null, null,    3, null, null, 8468),
+            KitFlavor.TR909_UK_GARAGE          to VaReference( 118, null,   65,   43, null,  197, null, null, null, null,   12, null, null, 8468),
             KitFlavor.TR909_HARDGROOVE         to VaReference( 120,   54,   60,   40, null,  151,  459, null, null, null,    7,  167,  960, 7680),
             KitFlavor.TR909_TRANCE             to VaReference( 154, null,   64,   45, null,  211, null, null, null, null,    3, null, null, 8184),
             KitFlavor.TR909_BREAKS             to VaReference(  92,   58,   64,   46,  169,   80,  358,   29,   81, null,   10,  221, 1291, 6521)
         )
 
-        operator fun get(flavor: KitFlavor): VaReference? = byFlavor[when (flavor) {
-            KitFlavor.TR808_ELECTRO_FUNK -> KitFlavor.TR808_ELECTRO_808
-            KitFlavor.TR909_MICRO_HOUSE -> KitFlavor.TR909_HOUSE_909
-            KitFlavor.TR909_AFRO_TECH -> KitFlavor.TR909_TECHNO_CLUB
-            else -> flavor
-        }]
+        // Let ClubVoices govern proxy club styles (TR808_ELECTRO_FUNK, TR909_MICRO_HOUSE, TR909_AFRO_TECH) directly.
+        operator fun get(flavor: KitFlavor): VaReference? = byFlavor[flavor]
     }
 }

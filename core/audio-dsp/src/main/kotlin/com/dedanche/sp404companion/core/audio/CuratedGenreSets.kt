@@ -49,6 +49,8 @@ object CuratedGenreSets {
     )
 
     // Seed-only shares draw by index. Keep this original order independent of the live pool.
+    val legacyFm = FmDrumGenre.entries.takeWhile { it != FmDrumGenre.IDM_GLITCH }
+        .filterNot { it == FmDrumGenre.ANY }
     val legacyMembrane = MembraneDrumGenre.entries.takeWhile { it != MembraneDrumGenre.BATA_CUBANO }
         .filterNot { it == MembraneDrumGenre.ANY }
     val legacyAsian = AsianPercGenre.entries.takeWhile { it != AsianPercGenre.ANY }

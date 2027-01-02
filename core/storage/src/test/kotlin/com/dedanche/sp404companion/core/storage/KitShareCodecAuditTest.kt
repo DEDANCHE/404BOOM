@@ -1,9 +1,11 @@
 package com.dedanche.sp404companion.core.storage
 
 import com.dedanche.sp404companion.core.audio.AdditiveDrumGenre
-import com.dedanche.sp404companion.core.audio.MembraneDrumGenre
 import com.dedanche.sp404companion.core.audio.ArcadeGenre
+import com.dedanche.sp404companion.core.audio.FmDrumGenre
 import com.dedanche.sp404companion.core.audio.GlitchGenre
+import com.dedanche.sp404companion.core.audio.KitFlavor
+import com.dedanche.sp404companion.core.audio.MembraneDrumGenre
 import com.dedanche.sp404companion.core.audio.ReggaeSkankGenre
 import com.dedanche.sp404companion.core.audio.SfxGenre
 import org.junit.Assert.assertNotNull
@@ -63,5 +65,29 @@ class KitShareCodecAuditTest {
         }
         val invalidGlt = "SP404K1|GLT|BOGUS_GLT|C2|NATURAL_MINOR|120|D47A|0000"
         assertNull(KitShareCodec.decode(invalidGlt))
+    }
+
+    @Test
+    fun shareCodecValidatesVaGenresAndRetiredAliases() {
+        for (flavor in KitFlavor.entries) {
+            val validVa = "SP404K1|VA|${flavor.name}|C2|NATURAL_MINOR|120|0404|0000"
+            assertNotNull("Expected valid VA share code for $flavor", KitShareCodec.decode(validVa))
+        }
+        for (alias in listOf("TR808_BELE", "TR808_GWO_KA", "TR909_SHATTA")) {
+            val validAlias = "SP404K1|VA|$alias|C2|NATURAL_MINOR|120|0404|0000"
+            assertNotNull("Expected valid retired VA alias $alias", KitShareCodec.decode(validAlias))
+        }
+        val invalidVa = "SP404K1|VA|BOGUS_VA_GENRE|C2|NATURAL_MINOR|120|0404|0000"
+        assertNull(KitShareCodec.decode(invalidVa))
+    }
+
+    @Test
+    fun shareCodecValidatesFmGenres() {
+        for (genre in FmDrumGenre.entries) {
+            val validFm = "SP404K2|FM|${genre.name}|C2|NATURAL_MINOR|120|0404|0000|HARD_127|FULL|CLEAN"
+            assertNotNull("Expected valid FM share code for $genre", KitShareCodec.decode(validFm))
+        }
+        val invalidFm = "SP404K2|FM|BOGUS_FM_GENRE|C2|NATURAL_MINOR|120|0404|0000|HARD_127|FULL|CLEAN"
+        assertNull(KitShareCodec.decode(invalidFm))
     }
 }

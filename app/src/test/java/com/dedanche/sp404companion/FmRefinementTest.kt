@@ -197,4 +197,44 @@ class FmRefinementTest {
         val legacy = FmDrumSynth.generateLegacyFmKit(FmDrumGenre.DIGITONE_CLUB, 36, MusicalScale.DORIAN, Random(seed)) {}
         assertTrue(legacy.all { it.pcm.isEmpty() && it.fmPatch?.renderVersion == 0 })
     }
+
+    @Test
+    fun feedbackHistoryUsesConstantPhysicalTapsAcrossOversampleRates() {
+        for (stride in listOf(2, 4, 8)) {
+            val h = FmFeedbackHistory(1, stride)
+            for (n in 0 until 3 * stride) {
+                h.push(0, n.toDouble())
+            }
+            val expected = 0.5 * ((2 * stride).toDouble() + stride.toDouble())
+            assertEquals("stride=$stride", expected, h.average(0), 1e-9)
+        }
+        val cross = tone.copy(
+            algorithm = FmAlgorithm.CROSS_FB_METAL,
+            carrierHz = 620f,
+            mod1Ratio = 3.7f,
+            mod1Index = 5.0f,
+            mod2Ratio = 5.9f,
+            mod2Index = 4.0f,
+            feedback = 0.92f
+        )
+        for (rate in listOf(48000, 96000)) {
+            val out = render(cross, rate)
+            assertTrue(out.all { it.isFinite() })
+            assertTrue(out.maxOf { abs(it) } < 1.0f)
+        }
+    }
+
+    @Test
+    fun fmCeilingRespectsLevelVelocityAndStereoExportParity() {
+        val raw = FmDrumSynth.generateRandomFmKit(FmDrumGenre.DIGITONE_CLUB, random = Random(404), activePadIndices = emptySet())
+        val snare = raw[2]
+        val full = KitShaper.resolvePadFloatForExport(snare, KitDynamicsMode.HARD_127, TailLimitMode.FULL, 404, MasterColorMode.CLEAN, exportStereo = true)
+        val quietPad = snare.copy(fmPatch = snare.fmPatch!!.copy(level = 0.35f))
+        val quiet = KitShaper.resolvePadFloatForExport(quietPad, KitDynamicsMode.HARD_127, TailLimitMode.FULL, 404, MasterColorMode.CLEAN, exportStereo = true)
+        val cap = snare.fmPatch!!.previewHeadroom.peak
+        val fullPeak = full.maxOf { abs(it) }
+        val quietPeak = quiet.maxOf { abs(it) }
+        assertTrue("Stereo FM export exceeded headroom cap: $fullPeak > $cap", fullPeak <= cap + 0.002f)
+        assertTrue("Lowering FM pad level should lower output peak: quiet=$quietPeak vs full=$fullPeak", quietPeak < fullPeak * 0.65f)
+    }
 }

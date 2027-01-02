@@ -31,9 +31,11 @@ object KitHeadroom {
                 activeCount++
             }
         }
-        if (activeCount == 0) return pcm
+        fun finishUnscaled(): ShortArray =
+            if (safePostGain < 0.99999) ShortArray(pcm.size) { (pcm[it] * safePostGain).roundToInt().toShort() } else pcm
+        if (activeCount == 0) return finishUnscaled()
         val currentRms = kotlin.math.sqrt(sumSq / activeCount)
-        if (currentRms <= 1.0) return pcm
+        if (currentRms <= 1.0) return finishUnscaled()
 
         val currentDbfs = 20.0 * kotlin.math.log10(currentRms / 32767.0)
         val gainDb = (targetRmsDbfs - currentDbfs).coerceIn(-18.0, 12.0)

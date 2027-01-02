@@ -1035,8 +1035,10 @@ class RandomPadGeneratorViewModel(
     }
 
     fun selectScale(scale: MusicalScale) {
-        val effectiveTab = _state.value.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
-        val shouldRoll = _state.value.autoRollOnGenreChange && effectiveTab != 20 && effectiveTab != VintageDrumSynth.TAB
+        val st = _state.value
+        val effectiveTab = st.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
+        val vaFixedTuning = effectiveTab == 0 && st.selectedDrumGenre.rhythmModel != VaRhythmModel.VA
+        val shouldRoll = st.autoRollOnGenreChange && effectiveTab != 20 && effectiveTab != VintageDrumSynth.TAB && !vaFixedTuning
         if (shouldRoll && isTuningRerollTab(effectiveTab)) cancelRollForTab(effectiveTab)
         _state.update { current ->
             current.copy(selectedScale = scale, statusMessage = "SCALE: ${scale.shortAsciiLabel()}")
@@ -1057,10 +1059,12 @@ class RandomPadGeneratorViewModel(
     }
 
     fun cycleRootNote() {
-        val effectiveTab = _state.value.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
-        val shouldRoll = _state.value.autoRollOnGenreChange && effectiveTab != 20 && effectiveTab != VintageDrumSynth.TAB
+        val st = _state.value
+        val effectiveTab = st.activeTab.takeIf { isPadGridTab(it) } ?: lastKitTab
+        val vaFixedTuning = effectiveTab == 0 && st.selectedDrumGenre.rhythmModel != VaRhythmModel.VA
+        val shouldRoll = st.autoRollOnGenreChange && effectiveTab != 20 && effectiveTab != VintageDrumSynth.TAB && !vaFixedTuning
         if (shouldRoll && isTuningRerollTab(effectiveTab)) cancelRollForTab(effectiveTab)
-        val nextNote = if (_state.value.rootNote >= 47) 36 else _state.value.rootNote + 1
+        val nextNote = if (st.rootNote >= 47) 36 else st.rootNote + 1
         _state.update { current ->
             current.copy(
                 rootNote = nextNote,

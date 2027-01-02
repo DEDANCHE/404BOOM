@@ -167,7 +167,9 @@ object VaRhythmKits {
         kick909("Bass Drum", 49f, 89f, .42f),
         snare909("Snare Drum", 35f, 50f, .67f, .84f),
         pad("Closed Hat", CLOSED_HAT, 360f, 38f, 16200f, choke = ChokeGroups.HATS),
-        pad("Tight Closed Hat", CLOSED_HAT, 360f, 11f, 15200f, choke = ChokeGroups.HATS),
+        pad("Tight Closed Hat", CLOSED_HAT, 360f, 11f, 15200f, choke = ChokeGroups.HATS).let {
+            it.copy(patch = it.patch.copy(articulation = VoiceArticulation.PEDAL))
+        },
         pad("Open Hat", OPEN_HAT, 360f, 123f, 16800f, choke = ChokeGroups.HATS).let {
             it.copy(patch = it.patch.copy(attackMs = 7f))
         },
@@ -219,7 +221,9 @@ object VaRhythmKits {
         sdsPad("Hex Bass Drum", KICK, 93f, 62f, 2750f, sweep = 0.47f, noise = 0.35f, noiseDecayMs = 18f, res = 2.6f, fEnv = 32f, filterDecayMs = 28f, pitchDecayMs = 19f, click = 0.84f, choke = ChokeGroups.BASS),
         sdsPad("Hex Snare", SNARE, 184f, 80f, 3390f, sweep = 0.72f, noise = 0.66f, noiseDecayMs = 85f, res = 1.55f, fEnv = 15f, filterDecayMs = 32f, pitchDecayMs = 27f, click = 0.66f, snappy = 0.76f),
         sdsPad("Hex Closed Hat", CLOSED_HAT, 390f, 20f, 10700f, sweep = 0.06f, noise = 0.66f, noiseDecayMs = 22f, res = 1.9f, fEnv = 14f, filterDecayMs = 26f, click = 0.18f, choke = ChokeGroups.HATS),
-        sdsPad("Hex Tight Hat", CLOSED_HAT, 430f, 8f, 11000f, sweep = 0.04f, noise = 0.60f, noiseDecayMs = 8f, res = 2.1f, fEnv = 16f, filterDecayMs = 18f, click = 0.22f, choke = ChokeGroups.HATS),
+        sdsPad("Hex Tight Hat", CLOSED_HAT, 430f, 8f, 11000f, sweep = 0.04f, noise = 0.60f, noiseDecayMs = 8f, res = 2.1f, fEnv = 16f, filterDecayMs = 18f, click = 0.22f, choke = ChokeGroups.HATS).let {
+            it.copy(patch = it.patch.copy(articulation = VoiceArticulation.PEDAL))
+        },
         sdsPad("Hex Open Hat", OPEN_HAT, 580f, 332f, 11500f, sweep = 0.06f, noise = 0.72f, noiseDecayMs = 350f, res = 1.7f, fEnv = 12f, filterDecayMs = 65f, click = 0.16f, choke = ChokeGroups.HATS),
         sdsPad("Hex Rim Clack", RIMSHOT, 2480f, 9f, 4700f, sweep = 0.14f, noise = 0.18f, noiseDecayMs = 9f, res = 1.6f, fEnv = 8f, filterDecayMs = 24f, pitchDecayMs = 14f, click = 0.78f),
         sdsPad("Hex Clap", CLAP, 340f, 96f, 6800f, sweep = 0.08f, noise = 0.94f, noiseDecayMs = 112f, res = 2.3f, fEnv = 18f, filterDecayMs = 52f, click = 0.32f),
@@ -399,11 +403,16 @@ object VaRhythmKits {
         val decayJitter = 1f + (random.nextFloat() * 2f - 1f) * 0.02f
         val snappyJitter = (random.nextFloat() * 2f - 1f) * 0.02f
         val isLow = base.voice == KICK || base.voice == TOM
-        val (accent, snappy, decayScale, toneHz, pitchScale) = when (flavor) {
-            KitFlavor.TR606_ACID -> listOf(0.58f, 0.44f, if (isLow) 1.28f else 1.04f, 11500f, 1.0f)
-            KitFlavor.TR606_ELECTRO -> listOf(0.38f, 0.68f, 0.82f, 15500f, 1.02f)
-            KitFlavor.TR606_INDUSTRIAL -> listOf(0.88f, 0.78f, 1.08f, 9800f, 0.97f)
-            else -> listOf(0.20f, 0.25f, 1.0f, 14500f, 1.0f)
+        val accent: Float
+        val snappy: Float
+        val decayScale: Float
+        val toneHz: Float
+        val pitchScale: Float
+        when (flavor) {
+            KitFlavor.TR606_ACID -> { accent = 0.58f; snappy = 0.44f; decayScale = if (isLow) 1.28f else 1.04f; toneHz = 11500f; pitchScale = 1.0f }
+            KitFlavor.TR606_ELECTRO -> { accent = 0.38f; snappy = 0.68f; decayScale = 0.82f; toneHz = 15500f; pitchScale = 1.02f }
+            KitFlavor.TR606_INDUSTRIAL -> { accent = 0.88f; snappy = 0.78f; decayScale = 1.08f; toneHz = 9800f; pitchScale = 0.97f }
+            else -> { accent = 0.20f; snappy = 0.25f; decayScale = 1.0f; toneHz = 14500f; pitchScale = 1.0f }
         }
         return base.copy(
             pitchHz = (base.pitchHz * pitchJitter * pitchScale).coerceIn(30f, 16000f),
@@ -422,7 +431,9 @@ object VaRhythmKits {
         checkCancelled: () -> Unit
     ): List<KitPad> {
         val sharedTomScale = sharedPitchScale(DrumVoice.TOM, flavor, random)
-        val sharedCongaScale = sharedPitchScale(DrumVoice.PERC, flavor, random)
+        val sharedCongaScale = if (flavor.rhythmModel == VaRhythmModel.TR808) {
+            sharedPitchScale(DrumVoice.PERC, flavor, random)
+        } else 1f
         val sdsTomScale = if (flavor.rhythmModel == VaRhythmModel.SDSV) random.nextDouble(0.96, 1.04).toFloat() else 1f
         val prepared = ArrayList<KitPad>(16)
         pads(flavor).forEachIndexed { index, pad ->
@@ -441,7 +452,7 @@ object VaRhythmKits {
                 }
             }
             val candidate = KitPad(index, pad.name, ShortArray(0), pad.choke, drumPatch = patch)
-            prepared += if (!flavor.isFixedPreset && flavor != KitFlavor.TR606_CLASSIC && SynthesisRenderProfile.current.expressive)
+            prepared += if (!flavor.isFixedPreset && SynthesisRenderProfile.current.expressive)
                 candidate.separateStrike(prepared) else candidate
         }
         val renderPad: (Int, KitPad) -> KitPad = { _, pad ->
@@ -458,7 +469,7 @@ object VaRhythmKits {
         val patch = if (matching.isNotEmpty()) {
             matching[random.nextInt(matching.size)].patch
         } else {
-            val fallbackStyle = if (flavor.rhythmModel == VaRhythmModel.TR909) {
+            val fallbackStyle = flavor.baseStyle ?: if (flavor.rhythmModel == VaRhythmModel.TR909) {
                 KitFlavor.HOUSE_909
             } else {
                 KitFlavor.ELECTRO_808
@@ -468,7 +479,7 @@ object VaRhythmKits {
             if (flavor.rhythmModel == VaRhythmModel.TR606) {
                 return VaPatchGenerator.randomPatch(voice, fallbackStyle, random)
             }
-            VaPatchGenerator.randomPatch(voice, fallbackStyle, random)
+            return VaPatchGenerator.randomPatch(voice, fallbackStyle, random)
                 .copy(
                     rhythmModel = flavor.rhythmModel,
                     bridgeMix = if (flavor.rhythmModel == VaRhythmModel.SDSV) 0f else 0.25f
@@ -483,10 +494,22 @@ object VaRhythmKits {
         }
     }
 
+    private fun percMidpointHz(mode: PercMode): Float = when (mode) {
+        PercMode.CONGA -> 265f
+        PercMode.WOODBLOCK -> 605f
+        PercMode.AGOGO -> 740f
+    }
+
+    private fun percMidpointDecayMs(mode: PercMode): Float = when (mode) {
+        PercMode.CONGA -> 250f
+        PercMode.WOODBLOCK -> 103f
+        PercMode.AGOGO -> 192f
+    }
+
     private fun sharedPitchScale(voice: DrumVoice, flavor: KitFlavor, random: Random): Float {
         val style = flavor.baseStyle?.let { VaPatchGenerator.randomPatch(voice, it, random) } ?: return 1f
-        val standard = DrumPatch.default(voice)
-        return (1f + (style.pitchHz / standard.pitchHz - 1f) * .34f).coerceIn(.82f, 1.20f)
+        val nominalHz = if (voice == DrumVoice.PERC) percMidpointHz(style.percMode) else DrumPatch.default(voice).pitchHz
+        return (1f + (style.pitchHz / nominalHz - 1f) * .34f).coerceIn(.82f, 1.20f)
     }
 
     private fun voicePatch(
@@ -504,20 +527,22 @@ object VaRhythmKits {
             center.percMode == PercMode.CONGA ||
             (tr909 && center.voice in tunable909)
         val hasSnappy = center.voice == DrumVoice.SNARE
-        val hasNoise = center.voice in setOf(
-            DrumVoice.SNARE, DrumVoice.CLAP, DrumVoice.CLOSED_HAT,
-            DrumVoice.OPEN_HAT, DrumVoice.SHAKER, DrumVoice.CYMBAL
-        )
+        val hasNoise = center.voice == DrumVoice.SNARE || center.voice == DrumVoice.CLAP ||
+            center.voice == DrumVoice.CLOSED_HAT || center.voice == DrumVoice.OPEN_HAT ||
+            center.voice == DrumVoice.SHAKER || center.voice == DrumVoice.CYMBAL
         val decayScale = style?.let {
-            val ratio = it.decayMs / standard.decayMs
+            val nominalDecay = if (center.voice == DrumVoice.PERC) percMidpointDecayMs(it.percMode) else standard.decayMs
+            val ratio = it.decayMs / nominalDecay
             (1f + (ratio - 1f) * 0.68f).coerceIn(.53f, 1.92f)
         } ?: 1f
         val pitchScale = sharedScaleOverride ?: if (style != null && (tunable ||
-                center.voice in setOf(DrumVoice.KICK, DrumVoice.SNARE, DrumVoice.RIMSHOT,
-                    DrumVoice.COWBELL, DrumVoice.PERC))) {
+                center.voice == DrumVoice.KICK || center.voice == DrumVoice.SNARE ||
+                center.voice == DrumVoice.RIMSHOT || center.voice == DrumVoice.COWBELL ||
+                center.voice == DrumVoice.PERC)) {
+            val nominalHz = if (center.voice == DrumVoice.PERC) percMidpointHz(style.percMode) else standard.pitchHz
             val strength = if (center.voice == DrumVoice.COWBELL) .28f
                 else if (tunable) .34f else .18f
-            (1f + (style.pitchHz / standard.pitchHz - 1f) * strength).coerceIn(.82f, 1.20f)
+            (1f + (style.pitchHz / nominalHz - 1f) * strength).coerceIn(.82f, 1.20f)
         } else 1f
         val toneScale = if (style != null) {
             val strength = if (center.voice == DrumVoice.SNARE) .72f else .42f
@@ -566,10 +591,10 @@ object VaRhythmKits {
             (center.filterEnvSemi + (style.filterEnvSemi - center.filterEnvSemi) * .46f).coerceIn(-36f, 48f)
         } else center.filterEnvSemi
         val filterDecayMs = if (style != null) {
-            (center.filterDecayMs + (style.filterDecayMs - center.filterDecayMs) * .46f).coerceIn(5f, 800f)
+            (center.filterDecayMs + (style.filterDecayMs - center.filterDecayMs) * .46f).coerceIn(4f, 600f)
         } else center.filterDecayMs
         val clapSpreadMs = if (center.voice == DrumVoice.CLAP && style != null) {
-            (center.clapSpreadMs + (style.clapSpreadMs - center.clapSpreadMs) * .60f).coerceIn(4f, 32f)
+            (center.clapSpreadMs + (style.clapSpreadMs - center.clapSpreadMs) * .60f).coerceIn(4f, 28f)
         } else center.clapSpreadMs
         val noiseColorQ = if (style != null) {
             (center.noiseColorQ + (style.noiseColorQ - center.noiseColorQ) * .40f).coerceIn(0f, 6f)
@@ -577,19 +602,18 @@ object VaRhythmKits {
         val sweep = if (style != null) {
             (center.sweep + (style.sweep - center.sweep) * .42f).coerceIn(0f, 1f)
         } else center.sweep
-        val aggressive909 = flavor in setOf(
-            KitFlavor.TR909_TECHNO_CLUB,
-            KitFlavor.TR909_ACID_RAVE,
-            KitFlavor.TR909_INDUSTRIAL_EBM
-        )
-        val driveBoost = if (aggressive909 && center.voice in setOf(KICK, SNARE, TOM)) {
+        val isBodyVoice = center.voice == KICK || center.voice == SNARE || center.voice == TOM
+        val driveBoost = if (isBodyVoice) {
             when (flavor) {
+                KitFlavor.TR909_HARDCORE_909 -> 0.34f
                 KitFlavor.TR909_INDUSTRIAL_EBM -> 0.24f
                 KitFlavor.TR909_ACID_RAVE -> 0.16f
-                else -> 0.12f
+                KitFlavor.TR909_HARDGROOVE -> 0.14f
+                KitFlavor.TR909_TECHNO_CLUB -> 0.12f
+                else -> 0f
             }
         } else 0f
-        val sweepBoost = if (aggressive909 && center.voice in setOf(KICK, SNARE, TOM)) 0.06f else 0f
+        val sweepBoost = if (isBodyVoice && driveBoost > 0f) 0.06f else 0f
         val pitchTolerance = random.between(.993, 1.007)
         val tuning = reference?.pitchScale(center, pitchScale) ?: pitchScale
         val pitch = if (center.voice == CLOSED_HAT || center.voice == OPEN_HAT) center.pitchHz
@@ -630,7 +654,7 @@ object VaRhythmKits {
             driveCharacter = style?.driveCharacter ?: center.driveCharacter,
             snareSnappy = snappy,
             clickLevel = click,
-            seed = random.nextInt()
+            seed = random.nextInt(1, Int.MAX_VALUE)
         ).validated()
         if (!SynthesisRenderProfile.current.expressive) return patch
         val voiced = patch.varyVaStrike(slot, factory = style == null)

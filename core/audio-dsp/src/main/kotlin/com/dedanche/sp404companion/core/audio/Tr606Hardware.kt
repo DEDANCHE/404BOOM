@@ -6,13 +6,13 @@ import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.sqrt
-import kotlin.math.tanh
+import kotlin.math.tan
 
 /**
  * Roland TR-606 Drumatix (1981) pure analog circuit-modeled synthesis:
- * - Bridged-T resonant drum bodies (BD, SD twin shell, High/Mid/Low Toms)
- * - HD14584B 6-oscillator Schmitt-trigger metallic bank (245, 306, 365, 415, 437, 619 Hz)
- * - Dual bridged-T metallic bandpass filters (3440 Hz body + 7100 Hz shimmer)
+ * - Analog sine-core & resonant drum bodies (BD, SD twin shell, High/Mid/Low Toms)
+ * - HD14584B 6-oscillator band-limited Schmitt-trigger metallic bank (245, 306, 365, 415, 437, 619 Hz)
+ * - Dual metallic bandpass filters (3440 Hz body + 7100 Hz shimmer)
  * - Native `characterA` (ACCENT rail) and `characterB` (SNAPPY noise/shimmer) controls
  */
 object Tr606Hardware {
@@ -48,24 +48,24 @@ object Tr606Hardware {
     // Standard 16-pad SP-404 layout matching VintageDrumSynth:
     // 0=BD, 1=BD ACC, 2=SD, 3=SD ACC, 4=CHH, 5=CHH ACC, 6=OHH, 7=SD TIGHT,
     // 8=TOM HI, 9=TOM MID, 10=TOM LO, 11=METAL, 12=BD DEEP, 13=OHH SHT, 14=CYM, 15=CYM ACC.
-    // Mute groups: 0=independent, 1=HH choke, 2=Cymbal, 3=Toms.
+    // Mute groups: 0=independent, 1=HH choke, 3=Toms, 4=Cymbals.
     private val voices = listOf(
         Voice(0, "TR-606 BASS DRUM", "606 BD", 0, 0, DrumVoice.KICK, 60f, 128f),
         Voice(1, "TR-606 BASS DRUM ACC", "606 BD ACC", 0, 0, DrumVoice.KICK, 62f, 165f),
         Voice(2, "TR-606 SNARE DRUM", "606 SD", 1, 0, DrumVoice.SNARE, 185f, 128f),
         Voice(3, "TR-606 SNARE ACC", "606 SD ACC", 1, 0, DrumVoice.SNARE, 192f, 158f),
-        Voice(4, "TR-606 CLOSED HH", "606 CHH", 3, 1, DrumVoice.CLOSED_HAT, 7100f, 38f),
-        Voice(5, "TR-606 CLOSED HH ACC", "606 CHH ACC", 3, 1, DrumVoice.CLOSED_HAT, 7100f, 54f),
-        Voice(6, "TR-606 OPEN HH", "606 OHH", 3, 1, DrumVoice.OPEN_HAT, 7100f, 380f),
+        Voice(4, "TR-606 CLOSED HH", "606 CHH", 3, ChokeGroups.HATS, DrumVoice.CLOSED_HAT, 7100f, 38f),
+        Voice(5, "TR-606 CLOSED HH ACC", "606 CHH ACC", 3, ChokeGroups.HATS, DrumVoice.CLOSED_HAT, 7100f, 54f),
+        Voice(6, "TR-606 OPEN HH", "606 OHH", 3, ChokeGroups.HATS, DrumVoice.OPEN_HAT, 7100f, 380f),
         Voice(7, "TR-606 SNARE TIGHT", "606 SD SHT", 1, 0, DrumVoice.RIMSHOT, 212f, 68f),
-        Voice(8, "TR-606 HIGH TOM", "606 TOM HI", 2, 3, DrumVoice.TOM, 168f, 175f),
-        Voice(9, "TR-606 MID TOM", "606 TOM MID", 2, 3, DrumVoice.TOM, 136f, 195f),
-        Voice(10, "TR-606 LOW TOM", "606 TOM LO", 2, 3, DrumVoice.TOM, 110f, 220f),
+        Voice(8, "TR-606 HIGH TOM", "606 TOM HI", 2, ChokeGroups.TOMS, DrumVoice.TOM, 168f, 175f),
+        Voice(9, "TR-606 MID TOM", "606 TOM MID", 2, ChokeGroups.TOMS, DrumVoice.TOM, 136f, 195f),
+        Voice(10, "TR-606 LOW TOM", "606 TOM LO", 2, ChokeGroups.TOMS, DrumVoice.TOM, 110f, 220f),
         Voice(11, "TR-606 METALLIC BELL", "606 METAL", 5, 0, DrumVoice.COWBELL, 3440f, 118f),
         Voice(12, "TR-606 BASS DRUM DEEP", "606 BD DEEP", 0, 0, DrumVoice.KICK, 50f, 260f),
-        Voice(13, "TR-606 OPEN HH SHORT", "606 OHH SHT", 3, 1, DrumVoice.OPEN_HAT, 7100f, 170f),
-        Voice(14, "TR-606 CYMBAL", "606 CYM", 3, 2, DrumVoice.CYMBAL, 3440f, 680f),
-        Voice(15, "TR-606 CYMBAL ACC", "606 CYM ACC", 3, 2, DrumVoice.CYMBAL, 3440f, 880f)
+        Voice(13, "TR-606 OPEN HH SHORT", "606 OHH SHT", 3, ChokeGroups.HATS, DrumVoice.OPEN_HAT, 7100f, 170f),
+        Voice(14, "TR-606 CYMBAL", "606 CYM", 3, ChokeGroups.CYMBALS, DrumVoice.CYMBAL, 3440f, 680f),
+        Voice(15, "TR-606 CYMBAL ACC", "606 CYM ACC", 3, ChokeGroups.CYMBALS, DrumVoice.CYMBAL, 3440f, 880f)
     )
 
     fun contains(id: Int): Boolean = id in FIRST_ID until FIRST_ID + VOICE_COUNT
@@ -89,6 +89,14 @@ object Tr606Hardware {
 
     fun family(id: Int): Int = voice(id)?.family ?: -1
 
+    private fun capLength(naturalLength: Int, frameLimit: Int?): Int =
+        if (frameLimit != null && frameLimit > 0) minOf(naturalLength, frameLimit) else naturalLength
+
+    private fun ultrasonicAlpha(sr: Int): Double = if (sr > 48_000) {
+        val g = tan(PI * 19_000.0 / sr)
+        g / (1.0 + g)
+    } else 1.0
+
     fun render(
         voiceId: Int,
         patch: VintageDrumPatch,
@@ -96,7 +104,8 @@ object Tr606Hardware {
         checkCancelled: () -> Unit,
         attackMs: Float = .25f,
         punch: Float = 0f,
-        damping: Float = 0f
+        damping: Float = 0f,
+        frameLimit: Int? = null
     ): FloatArray {
         val sr = sampleRate.coerceAtLeast(8_000)
         val dt = 1.0 / sr
@@ -126,23 +135,23 @@ object Tr606Hardware {
 
         val noiseRateScale = sqrt(sr / 48_000.0)
         val raw = when (voiceId) {
-            0 -> renderKick(sr, dt, 154.0, 60.0, 0.015, 0.128 * decayScale, 0.0, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled)
-            1 -> renderKick(sr, dt, 178.0, 62.0, 0.017, 0.165 * decayScale, 0.28, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled)
-            12 -> renderKick(sr, dt, 138.0, 50.0, 0.020, 0.260 * decayScale, 0.14, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled)
-            2 -> renderSnare(sr, dt, 185.0, 340.0, 0.062 * decayScale, 0.128 * decayScale, 0.0, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled)
-            3 -> renderSnare(sr, dt, 192.0, 352.0, 0.072 * decayScale, 0.158 * decayScale, 0.25, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled)
-            7 -> renderSnare(sr, dt, 212.0, 376.0, 0.038 * decayScale, 0.068 * decayScale, 0.12, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled)
-            8 -> renderTom(sr, dt, 168.0, 0.017, 0.175 * decayScale, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled)
-            9 -> renderTom(sr, dt, 136.0, 0.019, 0.195 * decayScale, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled)
-            10 -> renderTom(sr, dt, 110.0, 0.021, 0.220 * decayScale, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled)
-            4 -> renderMetallicHat(sr, dt, 0.038 * decayScale, 0.0, false, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled)
-            5 -> renderMetallicHat(sr, dt, 0.054 * decayScale, 0.25, false, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled)
-            6 -> renderMetallicHat(sr, dt, 0.380 * decayScale, 0.10, true, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled)
-            13 -> renderMetallicHat(sr, dt, 0.170 * decayScale, 0.08, true, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled)
-            11 -> renderMetallicBell(sr, dt, 0.118 * decayScale, accentMod, snappyMod, pitchRatio, rng, checkCancelled)
-            14 -> renderCymbal(sr, dt, 0.680 * decayScale, 0.540 * decayScale, 0.0, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled)
-            15 -> renderCymbal(sr, dt, 0.880 * decayScale, 0.740 * decayScale, 0.28, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled)
-            else -> renderKick(sr, dt, 154.0, 60.0, 0.015, 0.128 * decayScale, 0.0, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled)
+            0 -> renderKick(sr, dt, 154.0, 60.0, 0.015, 0.128 * decayScale, 0.0, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled, frameLimit)
+            1 -> renderKick(sr, dt, 178.0, 62.0, 0.017, 0.165 * decayScale, 0.28, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled, frameLimit)
+            12 -> renderKick(sr, dt, 138.0, 50.0, 0.020, 0.260 * decayScale, 0.14, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled, frameLimit)
+            2 -> renderSnare(sr, dt, 185.0, 340.0, 0.062 * decayScale, 0.128 * decayScale, 0.0, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled, frameLimit)
+            3 -> renderSnare(sr, dt, 192.0, 352.0, 0.072 * decayScale, 0.158 * decayScale, 0.25, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled, frameLimit)
+            7 -> renderSnare(sr, dt, 212.0, 376.0, 0.038 * decayScale, 0.068 * decayScale, 0.12, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled, frameLimit)
+            8 -> renderTom(sr, dt, 168.0, 0.017, 0.175 * decayScale, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled, frameLimit)
+            9 -> renderTom(sr, dt, 136.0, 0.019, 0.195 * decayScale, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled, frameLimit)
+            10 -> renderTom(sr, dt, 110.0, 0.021, 0.220 * decayScale, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled, frameLimit)
+            4 -> renderMetallicHat(sr, dt, 0.038 * decayScale, 0.0, false, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled, frameLimit)
+            5 -> renderMetallicHat(sr, dt, 0.054 * decayScale, 0.25, false, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled, frameLimit)
+            6 -> renderMetallicHat(sr, dt, 0.380 * decayScale, 0.10, true, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled, frameLimit)
+            13 -> renderMetallicHat(sr, dt, 0.170 * decayScale, 0.08, true, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled, frameLimit)
+            11 -> renderMetallicBell(sr, dt, 0.118 * decayScale, accentMod, snappyMod, pitchRatio, rng, checkCancelled, frameLimit)
+            14 -> renderCymbal(sr, dt, 0.680 * decayScale, 0.540 * decayScale, 0.0, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled, frameLimit)
+            15 -> renderCymbal(sr, dt, 0.880 * decayScale, 0.740 * decayScale, 0.28, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled, frameLimit)
+            else -> renderKick(sr, dt, 154.0, 60.0, 0.015, 0.128 * decayScale, 0.0, accentMod, snappyMod, pitchRatio, noiseRateScale, rng, checkCancelled, frameLimit)
         }
 
         VintageDacDsp.dcBlockInPlace(raw, sr, cutoffHz = 22f)
@@ -187,13 +196,16 @@ object Tr606Hardware {
         pitchRatio: Double,
         noiseRateScale: Double,
         rng: FastAudioRng,
-        checkCancelled: () -> Unit
+        checkCancelled: () -> Unit,
+        frameLimit: Int? = null
     ): FloatArray {
         val accent = (baseAccent + accentMod * 0.75).coerceIn(0.0, 1.0)
-        val length = (sr * (ampTau * 4.5).coerceIn(0.09, 1.2)).toInt().coerceAtLeast(128)
+        val length = capLength((sr * (ampTau * 4.5).coerceIn(0.09, 1.2)).toInt().coerceAtLeast(128), frameLimit)
         val out = OfflineFloatAdmission.floats(length)
         val hpf = BiquadFilter(34.0, sr, highPass = true)
         val clickHp = BiquadFilter(1900.0, sr, highPass = true, q = 0.9)
+        val nAlpha = ultrasonicAlpha(sr)
+        var nLp = 0.0
         var phase = 0.0
         val f0 = (startHz * pitchRatio * (1.0 + 0.16 * accent)).coerceIn(40.0, sr * 0.4)
         val f1 = (bodyHz * pitchRatio).coerceIn(28.0, sr * 0.35)
@@ -215,14 +227,16 @@ object Tr606Hardware {
             val sine = SynthAudioCommon.fastSinRad(phase)
             val asym = 0.08 * SynthAudioCommon.fastSinRad(2.0 * phase) * (0.4 + 0.6 * pEnv)
             val triggerPulse = (0.10 + 0.14 * accent) * bEnv
-            val noiseClick = clickHp.process(rng.nextSignedDouble() * noiseRateScale) * (0.14 + 0.22 * accent + 0.26 * snappyMod) * cEnv
+            val rawW = rng.nextSignedDouble() * noiseRateScale
+            val w = if (nAlpha < 1.0) { nLp += nAlpha * (rawW - nLp); nLp } else rawW
+            val noiseClick = clickHp.process(w) * (0.14 + 0.22 * accent + 0.26 * snappyMod) * cEnv
             val body = (sine + asym) * aEnv
             val clipped = FastDspMath.fastTanh((body + triggerPulse + noiseClick) * opGain) * norm
             out[i] = (hpf.process(clipped) * 0.88).toFloat()
             pEnv *= pStep
             aEnv *= aStep
-            cEnv *= cStep
-            bEnv *= bStep
+            cEnv = (cEnv * cStep).let { if (it < 1e-18) 0.0 else it }
+            bEnv = (bEnv * bStep).let { if (it < 1e-18) 0.0 else it }
         }
         return out
     }
@@ -240,13 +254,16 @@ object Tr606Hardware {
         pitchRatio: Double,
         noiseRateScale: Double,
         rng: FastAudioRng,
-        checkCancelled: () -> Unit
+        checkCancelled: () -> Unit,
+        frameLimit: Int? = null
     ): FloatArray {
         val accent = (baseAccent + accentMod * 0.7).coerceIn(0.0, 1.0)
-        val length = (sr * (maxOf(shellTau, noiseTau) * 4.8).coerceIn(0.08, 0.9)).toInt().coerceAtLeast(128)
+        val length = capLength((sr * (maxOf(shellTau, noiseTau) * 4.8).coerceIn(0.08, 0.9)).toInt().coerceAtLeast(128), frameLimit)
         val out = OfflineFloatAdmission.floats(length)
         val noiseHp = BiquadFilter(1800.0, sr, highPass = true, q = 0.85)
         val noiseBp = ResonantSvf(4100.0, 1.3, sr)
+        val nAlpha = ultrasonicAlpha(sr)
+        var nLp = 0.0
         var ph1 = rng.nextSignedDouble() * 0.08
         var ph2 = rng.nextSignedDouble() * 0.08
         val f1 = (shell1Hz * pitchRatio).coerceIn(60.0, sr * 0.35)
@@ -272,7 +289,8 @@ object Tr606Hardware {
             if (ph1 >= TWO_PI) ph1 -= TWO_PI
             if (ph2 >= TWO_PI) ph2 -= TWO_PI
             val shell = (SynthAudioCommon.fastSinRad(ph1) * 0.62 * sEnv + SynthAudioCommon.fastSinRad(ph2) * 0.38 * s2Env) * (0.64 + 0.16 * accent)
-            val w = rng.nextSignedDouble() * noiseRateScale
+            val rawW = rng.nextSignedDouble() * noiseRateScale
+            val w = if (nAlpha < 1.0) { nLp += nAlpha * (rawW - nLp); nLp } else rawW
             val hp = noiseHp.process(w)
             val bp = noiseBp.processBandPass(hp)
             val noise = (hp * 0.58 + bp * 0.82) * nEnv * snappyGain
@@ -296,9 +314,10 @@ object Tr606Hardware {
         pitchRatio: Double,
         noiseRateScale: Double,
         rng: FastAudioRng,
-        checkCancelled: () -> Unit
+        checkCancelled: () -> Unit,
+        frameLimit: Int? = null
     ): FloatArray {
-        val length = (sr * (ampTau * 4.2).coerceIn(0.12, 1.0)).toInt().coerceAtLeast(128)
+        val length = capLength((sr * (ampTau * 4.2).coerceIn(0.12, 1.0)).toInt().coerceAtLeast(128), frameLimit)
         val out = OfflineFloatAdmission.floats(length)
         val tapBp = ResonantSvf(1420.0 * pitchRatio.coerceIn(0.6, 2.0), 1.6, sr)
         var ph = 0.0
@@ -335,16 +354,20 @@ object Tr606Hardware {
 
     private fun sampleMetallicBank(phases: DoubleArray, incs: DoubleArray): Double {
         var sum = 0.0
-        var xorChain = 1.0
+        var diodeMix = 0.0
         for (k in 0 until 6) {
-            var p = phases[k] + incs[k]
+            val inc = incs[k]
+            var p = phases[k] + inc
             if (p >= 1.0) p -= floor(p)
             phases[k] = p
-            val sq = if (p < METAL_DUTY[k]) 1.0 else -1.0
+            val sq = vaPulse(p, inc, METAL_DUTY[k])
             sum += sq
-            if (k == 1 || k == 3 || k == 5) xorChain *= sq
+            if (k == 1 || k == 3 || k == 5) diodeMix += sq
         }
-        return sum * (1.0 / 6.0) * 0.78 + xorChain * 0.22
+        // Band-limited PolyBLEP Schmitt pulse sum + soft resistor/diode nonlinearity (avoids raw 3-way XOR aliasing)
+        val lin = sum * (1.0 / 6.0)
+        val nonlinear = FastDspMath.fastTanh(diodeMix * 0.55) * 0.88
+        return lin * 0.78 + nonlinear * 0.22
     }
 
     private fun renderMetallicHat(
@@ -358,10 +381,11 @@ object Tr606Hardware {
         pitchRatio: Double,
         noiseRateScale: Double,
         rng: FastAudioRng,
-        checkCancelled: () -> Unit
+        checkCancelled: () -> Unit,
+        frameLimit: Int? = null
     ): FloatArray {
         val accent = (baseAccent + accentMod * 0.7).coerceIn(0.0, 1.0)
-        val length = (sr * (decayTau * 4.5).coerceIn(0.06, 1.8)).toInt().coerceAtLeast(128)
+        val length = capLength((sr * (decayTau * 4.5).coerceIn(0.06, 1.8)).toInt().coerceAtLeast(128), frameLimit)
         val out = OfflineFloatAdmission.floats(length)
         val phases = DoubleArray(6) { rng.nextSignedDouble() * 0.5 + 0.5 }
         val incs = metalSteps(sr, pitchRatio, rng)
@@ -399,9 +423,10 @@ object Tr606Hardware {
         snappyMod: Double,
         pitchRatio: Double,
         rng: FastAudioRng,
-        checkCancelled: () -> Unit
+        checkCancelled: () -> Unit,
+        frameLimit: Int? = null
     ): FloatArray {
-        val length = (sr * (decayTau * 4.2).coerceIn(0.08, 1.0)).toInt().coerceAtLeast(128)
+        val length = capLength((sr * (decayTau * 4.2).coerceIn(0.08, 1.0)).toInt().coerceAtLeast(128), frameLimit)
         val out = OfflineFloatAdmission.floats(length)
         val phases = DoubleArray(6) { rng.nextSignedDouble() * 0.5 + 0.5 }
         val incs = metalSteps(sr, pitchRatio, rng)
@@ -432,10 +457,11 @@ object Tr606Hardware {
         pitchRatio: Double,
         noiseRateScale: Double,
         rng: FastAudioRng,
-        checkCancelled: () -> Unit
+        checkCancelled: () -> Unit,
+        frameLimit: Int? = null
     ): FloatArray {
         val accent = (baseAccent + accentMod * 0.7).coerceIn(0.0, 1.0)
-        val length = (sr * (maxOf(lowTau, highTau) * 3.8).coerceIn(0.25, 2.4)).toInt().coerceAtLeast(256)
+        val length = capLength((sr * (maxOf(lowTau, highTau) * 3.8).coerceIn(0.25, 2.4)).toInt().coerceAtLeast(256), frameLimit)
         val out = OfflineFloatAdmission.floats(length)
         val phases = DoubleArray(6) { rng.nextSignedDouble() * 0.5 + 0.5 }
         val incs = metalSteps(sr, pitchRatio, rng)

@@ -107,7 +107,7 @@ object SynthKnobBank {
             DrumVoice.CLAP, DrumVoice.TOM -> 1200f
             else -> 600f
         }
-        val minTone = if (p.voice in setOf(DrumVoice.KICK, DrumVoice.TOM, DrumVoice.PERC)) 180f else 800f
+        val minTone = if (p.voice == DrumVoice.KICK || p.voice == DrumVoice.TOM || p.voice == DrumVoice.PERC) 180f else 800f
         val pRange = p.pitchRange
         val head = listOf(
             spec("pitch", "PITCH", pRange.start, pRange.endInclusive, "Hz", logScale = true),
@@ -126,7 +126,8 @@ object SynthKnobBank {
                 spec("va.sweep", "SWEEP", 0f, 100f, "%"),
                 spec("va.pdec", "P.DEC", 1f, 300f, "ms", logScale = true),
                 spec("va.drive", "DRIVE", 0f, 100f, "%"),
-                spec("va.bridge", "BRIDGE", 0f, 100f, "%"),
+                if (p.rhythmModel == VaRhythmModel.TR909) spec("va.punch", "PUNCH", -100f, 100f, "%", bipolar = true)
+                else spec("va.bridge", "BRIDGE", 0f, 100f, "%"),
                 spec("va.res", "RES", 0.5f, 8f, "Q")
             )
             DrumVoice.SNARE -> listOf(
@@ -145,16 +146,16 @@ object SynthKnobBank {
             )
             DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT -> listOf(
                 spec("va.noise", "NOISE", 0f, 100f, "%"),
-                spec("va.bell", "BELL", 1f, 3f),
-                spec("va.damp", "DAMP", 0f, 100f, "%"),
+                spec("va.attack", "ATTACK", 0.1f, 30f, "ms", logScale = true),
+                spec("va.punch", "PUNCH", -100f, 100f, "%", bipolar = true),
                 spec("va.res", "RES", 0.5f, 8f, "Q"),
                 spec("va.drive", "DRIVE", 0f, 100f, "%")
             )
             DrumVoice.CYMBAL -> listOf(
                 spec("va.noise", "NOISE", 0f, 100f, "%"),
-                spec("va.bell", "BELL", 1f, 3f),
-                spec("va.damp", "DAMP", 0f, 100f, "%"),
-                spec("va.color", "COLOR", 0f, 6f, "Q"),
+                spec("va.ndec", "N.DEC", 5f, maxDecay, "ms", logScale = true),
+                spec("va.attack", "ATTACK", 0.1f, 30f, "ms", logScale = true),
+                spec("va.punch", "PUNCH", -100f, 100f, "%", bipolar = true),
                 spec("va.drive", "DRIVE", 0f, 100f, "%")
             )
             DrumVoice.COWBELL -> listOf(
@@ -165,8 +166,9 @@ object SynthKnobBank {
                 spec("va.noise", "NOISE", 0f, 100f, "%")
             )
             DrumVoice.RIMSHOT -> listOf(
-                spec("va.bridge", "BRIDGE", 0f, 100f, "%"),
-                spec("va.bell", "BELL", 1f, 3f),
+                if (p.rhythmModel == VaRhythmModel.TR909) spec("va.punch", "PUNCH", -100f, 100f, "%", bipolar = true)
+                else spec("va.bridge", "BRIDGE", 0f, 100f, "%"),
+                spec("va.attack", "ATTACK", 0.1f, 30f, "ms", logScale = true),
                 spec("va.noise", "NOISE", 0f, 100f, "%"),
                 spec("va.res", "RES", 0.5f, 8f, "Q"),
                 spec("va.drive", "DRIVE", 0f, 100f, "%")
@@ -180,7 +182,8 @@ object SynthKnobBank {
             )
             DrumVoice.PERC -> listOf(
                 spec("va.sweep", "SWEEP", 0f, 100f, "%"),
-                spec("va.bridge", "BRIDGE", 0f, 100f, "%"),
+                if (p.percMode == PercMode.AGOGO) spec("va.pdec", "P.DEC", 1f, 300f, "ms", logScale = true)
+                else spec("va.bridge", "BRIDGE", 0f, 100f, "%"),
                 spec("va.res", "RES", 0.5f, 8f, "Q"),
                 spec("va.drive", "DRIVE", 0f, 100f, "%"),
                 spec("va.noise", "NOISE", 0f, 100f, "%")
@@ -195,7 +198,7 @@ object SynthKnobBank {
             DrumVoice.CLAP, DrumVoice.TOM -> 1200f
             else -> 600f
         }
-        val minTone = if (p.voice in setOf(DrumVoice.KICK, DrumVoice.TOM, DrumVoice.PERC)) 180f else 800f
+        val minTone = if (p.voice == DrumVoice.KICK || p.voice == DrumVoice.TOM || p.voice == DrumVoice.PERC) 180f else 800f
         val pRange = p.pitchRange
         val head = listOf(
             spec("pitch", "PITCH", pRange.start, pRange.endInclusive, "Hz", logScale = true),
@@ -233,7 +236,7 @@ object SynthKnobBank {
             )
             DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL -> listOf(
                 spec("va.noise", "NOISE", 0f, 100f, "%"),
-                spec("va.ndec", "N.DEC", 5f, 600f, "ms", logScale = true),
+                spec("va.ndec", "N.DEC", 5f, maxDecay, "ms", logScale = true),
                 spec("va.res", "RES", 0.5f, 8f, "Q"),
                 spec("va.fenv", "F.ENV", -36f, 48f, "st", bipolar = true),
                 spec("va.drive", "DRIVE", 0f, 100f, "%")
@@ -277,9 +280,15 @@ object SynthKnobBank {
     )
 
     private fun fmKnobs(p: FmDrumPatch): List<SynthKnobSpec> {
+        val (minPitch, maxPitch) = when (p.voice) {
+            DrumVoice.KICK -> 28f to 600f
+            DrumVoice.CLOSED_HAT, DrumVoice.OPEN_HAT, DrumVoice.CYMBAL, DrumVoice.SHAKER -> 260f to 12000f
+            else -> 36f to 3600f
+        }
+        val minDecay = if (p.voice == DrumVoice.CLOSED_HAT || p.voice == DrumVoice.RIMSHOT) 12f else 20f
         val head = listOf(
-            spec("pitch", "PITCH", 28f, 12000f, "Hz", logScale = true),
-            spec("decay", "DECAY", 20f, 1400f, "ms", logScale = true),
+            spec("pitch", "PITCH", minPitch, maxPitch, "Hz", logScale = true),
+            spec("decay", "DECAY", minDecay, 1400f, "ms", logScale = true),
             spec("tone", "TONE", 400f, 18000f, "Hz", logScale = true)
         )
         val tail = when (p.voice) {
@@ -1111,6 +1120,8 @@ object SynthKnobBank {
         return 0f
     }
 
+    private fun isFmIndexSpec(id: String): Boolean = id == "fm.mod1" || id == "fm.mod2" || id == "fm.op4"
+
     private fun toNormalized(value: Float, spec: SynthKnobSpec): Float {
         if (!value.isFinite()) return 0f
         val clamped = value.coerceIn(spec.min, spec.max)
@@ -1119,12 +1130,17 @@ object SynthKnobBank {
         }
         val span = spec.max - spec.min
         if (spec.id == "808.glide") return kotlin.math.sqrt(clamped / spec.max)
+        if (isFmIndexSpec(spec.id) && span > 0f) {
+            return Math.pow(((clamped - spec.min) / span).toDouble().coerceIn(0.0, 1.0), 1.0 / 1.6).toFloat().coerceIn(0f, 1f)
+        }
         return if (span > 0f) ((clamped - spec.min) / span).coerceIn(0f, 1f) else 0f
     }
 
     private fun fromNormalized(normalized: Float, spec: SynthKnobSpec): Float {
         val n = if (normalized.isFinite()) normalized.coerceIn(0f, 1f) else 0f
-        val raw = if (spec.id == "808.glide") n * n * spec.max else if (spec.logScale && spec.min > 0f && spec.max > spec.min) {
+        val raw = if (spec.id == "808.glide") n * n * spec.max
+        else if (isFmIndexSpec(spec.id)) spec.min + Math.pow(n.toDouble(), 1.6).toFloat() * (spec.max - spec.min)
+        else if (spec.logScale && spec.min > 0f && spec.max > spec.min) {
             spec.min * exp(n * ln(spec.max / spec.min))
         } else {
             spec.min + n * (spec.max - spec.min)
@@ -1205,7 +1221,7 @@ object SynthKnobBank {
     fun defaultNormalized(spec: SynthKnobSpec): Float = if (spec.bipolar) toNormalized(0f, spec) else 0.5f
 
     /** Applies a normalized [0f..1f] value for [specId] directly onto the matching patch field. */
-    fun applyNormalized(pad: KitPad, specId: String, normalized: Float): KitPad {
+    fun applyNormalized(pad: KitPad, specId: String, normalized: Float, coupleDependent: Boolean = true): KitPad {
         if (!normalized.isFinite()) return pad
         val spec = knobsForPad(pad).firstOrNull { it.id == specId } ?: return pad
         val value = fromNormalized(normalized, spec)
@@ -1214,7 +1230,7 @@ object SynthKnobBank {
                 "pitch" -> p.copy(pitchHz = value)
                 "decay" -> p.copy(
                     decayMs = value,
-                    noiseDecayMs = if (p.noiseDecayMs > 0f && p.decayMs > 0f) p.noiseDecayMs * (value / p.decayMs) else p.noiseDecayMs
+                    noiseDecayMs = if (coupleDependent && p.noiseDecayMs > 0f && p.decayMs > 0f) p.noiseDecayMs * (value / p.decayMs) else p.noiseDecayMs
                 )
                 "tone" -> p.copy(toneHz = value)
                 "va.sweep" -> p.copy(sweep = value / 100f)
@@ -1238,7 +1254,7 @@ object SynthKnobBank {
                 "va.ndec" -> p.copy(noiseDecayMs = value)
                 else -> p
             }.validated()
-            return pad.copy(drumPatch = q, pcm = ShortArray(0), preserveRenderedAudio = false)
+            return pad.copy(drumPatch = q, pcm = ShortArray(0), stereoPcm = null, preserveRenderedAudio = false)
         }
         pad.sub808Patch?.let { p ->
             val q = when (specId) {
@@ -1280,9 +1296,24 @@ object SynthKnobBank {
             return pad.copy(name = updatedName, sub808Patch = q, pcm = ShortArray(0), preserveRenderedAudio = false)
         }
         pad.fmPatch?.let { p ->
+            fun promoteForSnareGain(base: FmDrumPatch): FmDrumPatch =
+                if (base.refined) base else base.copy(
+                    renderVersion = FmDrumSynth.REFINED_VERSION,
+                    filterStages = if (base.filterStages > 0) base.filterStages
+                    else if (base.resonance > 1.65f || kotlin.math.abs(base.filterEnvSemi) > 8f) 2 else 1
+                )
             val q = when (specId) {
-                "pitch" -> p.copy(carrierHz = value)
-                "decay" -> p.copy(decayMs = value)
+                "pitch" -> p.copy(
+                    carrierHz = value,
+                    metalBaseHz = if (coupleDependent && p.metalBaseHz > 0f && p.carrierHz > 0f &&
+                        (p.voice == DrumVoice.CLOSED_HAT || p.voice == DrumVoice.OPEN_HAT)
+                    ) (p.metalBaseHz * (value / p.carrierHz)).coerceIn(800f, 3500f) else p.metalBaseHz
+                )
+                "decay" -> p.copy(
+                    decayMs = value,
+                    noiseDecayMs = if (coupleDependent && p.noiseDecayMs > 0f && p.decayMs > 0f)
+                        (p.noiseDecayMs * (value / p.decayMs)).coerceIn(5f, 1400f) else p.noiseDecayMs
+                )
                 "tone" -> p.copy(toneHz = value)
                 "fm.mod1" -> p.copy(mod1Index = value)
                 "fm.mod2" -> p.copy(mod2Index = value)
@@ -1293,11 +1324,22 @@ object SynthKnobBank {
                 "fm.drive" -> p.copy(drive = value / 100f)
                 "fm.punch" -> p.copy(transientPunch = value / 100f)
                 "fm.fenv" -> p.copy(filterEnvSemi = value)
-                "fm.shell" -> p.copy(snareShellGain = value / 100f)
-                "fm.wire" -> p.copy(snareWireGain = value / 100f)
+                "fm.shell" -> promoteForSnareGain(p).copy(snareShellGain = value / 100f)
+                "fm.wire" -> promoteForSnareGain(p).copy(snareWireGain = value / 100f)
                 else -> p
             }.validated()
-            return pad.copy(fmPatch = q, pcm = ShortArray(0), preserveRenderedAudio = false)
+            val updatedName = if (specId == "pitch") {
+                val midi = (69.0 + 12.0 * kotlin.math.log2(q.carrierHz.toDouble().coerceAtLeast(1.0) / 440.0)).roundToInt().coerceIn(0, 127)
+                val note = Sub808Synth.noteName(midi)
+                when {
+                    pad.name.startsWith("FM Kick ") -> "FM Kick $note"
+                    pad.name.startsWith("FMKick ") -> "FMKick $note"
+                    pad.name.startsWith("FM Log ") -> "FM Log $note"
+                    pad.name.startsWith("FMLog ") -> "FMLog $note"
+                    else -> pad.name
+                }
+            } else pad.name
+            return pad.copy(name = updatedName, fmPatch = q, pcm = ShortArray(0), stereoPcm = null, preserveRenderedAudio = false)
         }
         pad.hybridPatch?.let { p ->
             val q = when (specId) {

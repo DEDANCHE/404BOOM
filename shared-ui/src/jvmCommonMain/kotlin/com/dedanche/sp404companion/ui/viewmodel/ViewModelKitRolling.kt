@@ -160,9 +160,13 @@ fun RandomPadGeneratorViewModel.rollDrumKitImpl(initial: Boolean = false, explic
                     resolvedDrumGenre = resolvedGenre,
                     drumSeedHex = seedHex,
                     drumPads = mergedPads,
+                    kitBpmOverride = if (st.activeTab == 0) null else st.kitBpmOverride,
                     canPrevDrumKit = canPrev,
                     canNextDrumKit = canNext,
-                    statusMessage = if (st.activeTab == 0) "VA: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${mergedPads.count { pad -> pad.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else st.statusMessage
+                    statusMessage = if (st.activeTab == 0) {
+                        val keySuffix = if (resolvedGenre.rhythmModel == VaRhythmModel.VA) " (${Sub808Synth.noteName(current.rootNote)})" else ""
+                        "VA: ${resolvedGenre.shortLabel.uppercase()} #$seedHex$keySuffix [${mergedPads.count { pad -> pad.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms"
+                    } else st.statusMessage
                 )
             }
         }
@@ -260,6 +264,7 @@ fun RandomPadGeneratorViewModel.rollFmKitImpl(initial: Boolean = false, explicit
                     fmPads = merged,
                     canPrevFmKit = canPrev,
                     canNextFmKit = canNext,
+                    kitTuning = it.kitTuning + (2 to KitTuning(current.rootNote, current.selectedScale)),
                     statusMessage = if (it.activeTab == 2) "FM: ${resolvedGenre.shortLabel.uppercase()} #$seedHex (${Sub808Synth.noteName(current.rootNote)}) [${merged.count { p -> p.isLocked }} LCK] • ${(System.nanoTime() - startedNs) / 1_000_000} ms" else it.statusMessage
                 )
             }
@@ -1211,7 +1216,7 @@ fun RandomPadGeneratorViewModel.stepPrevKitImpl() {
             _state.update { it.copy(selectedVintageDrumGenre = if (it.selectedVintageDrumGenre == VintageDrumGenre.ANY) VintageDrumGenre.ANY else e.genre, resolvedVintageDrumGenre = e.genre, vintageDrumSeedHex = e.seedHex, vintageDrumPads = e.pads, canPrevVintageDrumKit = prev, canNextVintageDrumKit = next, statusMessage = "PREV OLD: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         } }
         else -> drumHistory.stepPrev()?.let { (e, prev, next) -> onStep(e) {
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedDrumGenre = if (it.selectedDrumGenre == KitFlavor.RANDOM) KitFlavor.RANDOM else e.genre, resolvedDrumGenre = e.genre, drumSeedHex = e.seedHex, drumPads = e.pads, canPrevDrumKit = prev, canNextDrumKit = next, statusMessage = "PREV VA: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, kitBpmOverride = null, selectedDrumGenre = if (it.selectedDrumGenre == KitFlavor.RANDOM) KitFlavor.RANDOM else e.genre, resolvedDrumGenre = e.genre, drumSeedHex = e.seedHex, drumPads = e.pads, canPrevDrumKit = prev, canNextDrumKit = next, statusMessage = "PREV VA: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         } }
     }
     if (stepped) persistAsync()
@@ -1290,7 +1295,7 @@ fun RandomPadGeneratorViewModel.stepNextKitImpl() {
             _state.update { it.copy(selectedVintageDrumGenre = if (it.selectedVintageDrumGenre == VintageDrumGenre.ANY) VintageDrumGenre.ANY else e.genre, resolvedVintageDrumGenre = e.genre, vintageDrumSeedHex = e.seedHex, vintageDrumPads = e.pads, canPrevVintageDrumKit = prev, canNextVintageDrumKit = next, statusMessage = "NEXT OLD: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         } }
         else -> drumHistory.stepNext()?.let { (e, prev, next) -> onStep(e) {
-            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, selectedDrumGenre = if (it.selectedDrumGenre == KitFlavor.RANDOM) KitFlavor.RANDOM else e.genre, resolvedDrumGenre = e.genre, drumSeedHex = e.seedHex, drumPads = e.pads, canPrevDrumKit = prev, canNextDrumKit = next, statusMessage = "NEXT VA: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
+            _state.update { it.copy(rootNote = e.rootNote, selectedScale = e.scale, kitBpmOverride = null, selectedDrumGenre = if (it.selectedDrumGenre == KitFlavor.RANDOM) KitFlavor.RANDOM else e.genre, resolvedDrumGenre = e.genre, drumSeedHex = e.seedHex, drumPads = e.pads, canPrevDrumKit = prev, canNextDrumKit = next, statusMessage = "NEXT VA: ${e.genre.shortLabel.uppercase()} #${e.seedHex}") }
         } }
     }
     if (stepped) persistAsync()

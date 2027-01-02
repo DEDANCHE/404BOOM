@@ -2,6 +2,7 @@ package com.dedanche.sp404companion.core.storage
 
 import com.dedanche.sp404companion.core.audio.*
 import com.google.gson.GsonBuilder
+import com.google.gson.JsonArray
 import com.google.gson.JsonParser
 import org.json.JSONObject
 
@@ -63,7 +64,7 @@ object PadPatchStorage {
             pad.copy(
                 drumPatch = decode(data, "drumPatch", DrumPatch::class.java)?.validated(),
                 sub808Patch = decode(data, "sub808Patch", Sub808Patch::class.java)?.validated(),
-                fmPatch = decode(data, "fmPatch", FmDrumPatch::class.java)?.validated(),
+                fmPatch = runCatching { decode(data, "fmPatch", FmDrumPatch::class.java)?.validated() }.getOrNull(),
                 modalPatch = decode(data, "modalPatch", ModalDrumPatch::class.java)?.validated(),
                 hybridPatch = decode(data, "hybridPatch", HybridDrumPatch::class.java)?.validated(),
                 chipPatch = decode(data, "chipPatch", ChipDrumPatch::class.java)?.validated(),
@@ -242,6 +243,74 @@ object PadPatchStorage {
             if (!glt.has("seed")) glt.addProperty("seed", 1)
             if (!glt.has("bpm")) glt.addProperty("bpm", GlitchSynth.BPM)
         }
+        if (type == DrumPatch::class.java) {
+            val dp = tree.asJsonObject
+            fun defaultStr(key: String, value: String) {
+                if (!dp.has(key) || dp.get(key).isJsonNull) dp.addProperty(key, value)
+            }
+            fun defaultFloat(key: String, value: Float) {
+                if (!dp.has(key) || dp.get(key).isJsonNull) dp.addProperty(key, value.toString().toDouble())
+            }
+            defaultStr("filter", AntiAliasFilter.BUTTERWORTH_IIR.name)
+            defaultStr("driveCharacter", DriveCharacter.TAPE_WARMTH.name)
+            defaultStr("vintageMode", VintageMode.CLEAN_16BIT.name)
+            defaultStr("clickType", Sub808Click.NONE.name)
+            defaultStr("percMode", PercMode.WOODBLOCK.name)
+            defaultStr("articulation", VoiceArticulation.STANDARD.name)
+            defaultFloat("bridgeMix", 0.25f)
+            defaultFloat("snareSnappy", 0.5f)
+            defaultFloat("resonance", 1.0f)
+            defaultFloat("bellRatio", 1.48f)
+            defaultFloat("clapSpreadMs", 12f)
+            defaultFloat("filterDecayMs", 45f)
+            defaultFloat("pitchDecayMs", 25f)
+            defaultFloat("attackMs", 0.8f)
+            defaultFloat("level", 0.85f)
+        }
+        if (type == FmDrumPatch::class.java && tree.isJsonObject) {
+            val fp = tree.asJsonObject
+            fun defaultStr(key: String, value: String) {
+                if (!fp.has(key) || fp.get(key).isJsonNull) fp.addProperty(key, value)
+            }
+            fun defaultFloat(key: String, value: Float) {
+                if (!fp.has(key) || fp.get(key).isJsonNull) fp.addProperty(key, value.toString().toDouble())
+            }
+            fun defaultInt(key: String, value: Int) {
+                if (!fp.has(key) || fp.get(key).isJsonNull) fp.addProperty(key, value)
+            }
+            defaultStr("voice", DrumVoice.KICK.name)
+            defaultStr("algorithm", FmAlgorithm.SERIAL_3_2_1.name)
+            defaultStr("driveCharacter", DriveCharacter.TAPE_WARMTH.name)
+            defaultStr("vintageMode", VintageMode.CLEAN_16BIT.name)
+            defaultStr("filter", AntiAliasFilter.BUTTERWORTH_IIR.name)
+            defaultStr("operatorWaveform", FmOperatorWaveform.SINE.name)
+            defaultStr("articulation", VoiceArticulation.STANDARD.name)
+            if (!fp.has("chordSemitones") || fp.get("chordSemitones").isJsonNull) {
+                fp.add("chordSemitones", JsonArray())
+            }
+            defaultFloat("carrierHz", 120f)
+            defaultFloat("decayMs", 180f)
+            defaultFloat("mod1Ratio", 1.414f)
+            defaultFloat("mod1Index", 2.2f)
+            defaultFloat("mod1DecayMs", 45f)
+            defaultFloat("mod2Ratio", 3.50f)
+            defaultFloat("mod2Index", 1.1f)
+            defaultFloat("mod2DecayMs", 22f)
+            defaultFloat("feedback", 0.15f)
+            defaultFloat("pitchDecayMs", 20f)
+            defaultFloat("noiseHpHz", 2200f)
+            defaultFloat("toneHz", 9500f)
+            defaultFloat("resonance", 1.0f)
+            defaultFloat("drive", 0.15f)
+            defaultFloat("attackMs", 0.6f)
+            defaultFloat("transientPunch", 0.15f)
+            defaultFloat("level", 0.85f)
+            defaultFloat("filterDecayMs", 60f)
+            defaultFloat("fbDecayMs", 38f)
+            defaultInt("seed", 404)
+            defaultFloat("op4Ratio", 5.14f)
+            defaultFloat("op4DecayMs", 18f)
+        }
         val restored = gson.fromJson(tree, type) ?: return null
         if (!hasValidNonNullProperties(restored)) return null
         val reEncoded = JsonParser.parseString(gson.toJson(restored))
@@ -284,6 +353,8 @@ object PadPatchStorage {
             } else if (value is Double && !value.isFinite()) {
                 return false
             } else if (value is Collection<*> && value.any { it == null }) {
+                return false
+            } else if (value is FmOperatorShape && !hasValidNonNullProperties(value)) {
                 return false
             }
         }

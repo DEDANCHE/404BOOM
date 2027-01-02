@@ -87,15 +87,22 @@ val DrumPatch.pitchRange: ClosedFloatingPointRange<Float>
             150f..voice.pitchRange.endInclusive
         rhythmModel == VaRhythmModel.SDSV && voice == DrumVoice.RIMSHOT ->
             200f..4000f
+        rhythmModel == VaRhythmModel.TR606 && voice == DrumVoice.KICK ->
+            25f..180f
+        rhythmModel == VaRhythmModel.TR606 && voice == DrumVoice.RIMSHOT ->
+            100f..500f
         rhythmModel == VaRhythmModel.TR606 && (voice == DrumVoice.CLOSED_HAT || voice == DrumVoice.OPEN_HAT) ->
             2000f..14000f
         rhythmModel == VaRhythmModel.TR606 && (voice == DrumVoice.COWBELL || voice == DrumVoice.CYMBAL) ->
             1000f..8000f
+        rhythmModel == VaRhythmModel.TR909 && voice == DrumVoice.RIMSHOT ->
+            175f..900f
         else -> voice.pitchRange
     }
 
 val DrumPatch.minimumDecayMs: Float
     get() = when {
+        rhythmModel == VaRhythmModel.SDSV && voice == DrumVoice.CLOSED_HAT -> 5f
         voice == DrumVoice.CLOSED_HAT -> 8f
         rhythmModel == VaRhythmModel.SDSV && voice == DrumVoice.RIMSHOT -> 6f
         rhythmModel == VaRhythmModel.TR808 && calibratedTr808 && when (voice) {

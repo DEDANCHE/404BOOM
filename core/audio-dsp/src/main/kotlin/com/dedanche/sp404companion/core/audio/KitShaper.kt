@@ -430,7 +430,11 @@ object KitShaper {
         val recipe = pad.renderRecipe
         if (recipe != null && !usesStoredAudio(pad) && pad.vintageDrumPatch == null) {
             checkCancelled()
-            val updatedRecipe = recipe.copy(interactive = previewStandardRate)
+            val updatedRecipe = recipe.copy(
+                tailLimit = tailLimit,
+                masterColor = masterColor,
+                interactive = previewStandardRate
+            )
             return shapePreviewPad(pad, updatedRecipe, checkCancelled, previewStandardRate = previewStandardRate)
         }
         return shapeKit(listOf(pad), dynamics, tailLimit, seed, masterColor,
@@ -443,11 +447,11 @@ object KitShaper {
         checkCancelled: () -> Unit,
         previewStandardRate: Boolean = false
     ): KitPad {
-        if (usesStoredAudio(pad) || pad.vintageDrumPatch != null || !hasPatch(pad)) {
+        if (previewStandardRate || usesStoredAudio(pad) || pad.vintageDrumPatch != null || !hasPatch(pad)) {
             return shapePad(pad, recipe, checkCancelled, previewStandardRate = previewStandardRate)
         }
         val key = pad.previewRenderKey(recipe)
-        previewCache.get(key, previewStandardRate)?.let { cached ->
+        previewCache.get(key, false)?.let { cached ->
             return OfflineFloatAdmission.run {
                 checkCancelled()
                 pad.copy(
@@ -457,9 +461,10 @@ object KitShaper {
                 )
             }
         }
-        val shaped = shapePad(pad, recipe, checkCancelled, previewStandardRate)
+        val shaped = shapePad(pad, recipe, checkCancelled, false)
         checkCancelled()
-        previewCache.put(key, shaped, previewStandardRate)
+        // Keep committed 96 kHz kit previews from being evicted by continuous knob-drag frames.
+        previewCache.put(key, shaped, false)
         return shaped
     }
 
@@ -520,15 +525,23 @@ object KitShaper {
             } else {
                 // Percussion and refined FM need their peak measured after decimation, before quantization.
                 val samples = if (directRate) raw else ExportRateConverter.halfRate(raw, channels, checkCancelled)
-                val preview = when {
-                    worldPercussion -> reservePercussionHeadroomFloat(samples)
-                    refinedFm != null -> clampFmCeilingFloat(samples, refinedFm, checkCancelled)
-                    else -> samples
-                }
+                val preview = if (worldPercussion) reservePercussionHeadroomFloat(samples) else samples
+                val fmScale = if (!directRate && refinedFm != null) {
+                    val ceiling = refinedFm.previewHeadroom.peak * fmCeilingScale(refinedFm, vel)
+                    if (ceiling <= 0f) 0f else {
+                        var peak = ceiling
+                        for (i in preview.indices) {
+                            RenderCancellation.checkpoint(i)
+                            val a = kotlin.math.abs(preview[i])
+                            if (a.isFinite() && a > peak) peak = a
+                        }
+                        if (peak > ceiling) ceiling / peak else 1f
+                    }
+                } else 1f
                 val output = OfflineFloatAdmission.shorts(preview.size)
                 for (i in preview.indices) {
                     RenderCancellation.checkpoint(i)
-                    output[i] = (preview[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+                    output[i] = ((preview[i] * fmScale).coerceIn(-1f, 1f) * 32767f).toInt().toShort()
                 }
                 output
             }
@@ -569,9 +582,13 @@ object KitShaper {
             val velocity = vel.coerceIn(1, 127) / 127.0
             val offset = (20 * kotlin.math.log10(0.28 + 0.72 * Math.pow(velocity, 1.3))).toFloat()
             val rawShaped = KitHeadroom.matchHeadroom(colored, voiceHeadroomDbfs(pad) + offset, postGain = padGain.toDouble().coerceIn(0.0, 1.0), checkCancelled = checkCancelled)
-            val shaped = if (pad.isWorldPercussion()) reservePercussionHeadroom(rawShaped) else rawShaped
+            val shaped = when {
+                pad.isWorldPercussion() -> reservePercussionHeadroom(rawShaped)
+                pad.fmPatch?.refined == true -> clampFmCeilingShort(rawShaped, pad.fmPatch, vel, checkCancelled)
+                else -> rawShaped
+            }
             val mono = OfflineFloatAdmission.shorts(shaped.size / 2) { ((shaped[it * 2].toInt() + shaped[it * 2 + 1]) / 2).toShort() }
-            return pad.copy(pcm = mono, stereoPcm = shaped, renderRecipe = recipe.takeIf { procedural })
+            return pad.copy(pcm = mono, stereoPcm = shaped, renderRecipe = null)
         }
         val useCachedPcm = vel == 127 && pad.pcm.isNotEmpty() &&
             (masterColor == MasterColorMode.CLEAN || padGain >= 0.999f || !procedural)
@@ -614,9 +631,13 @@ object KitShaper {
         val colored = MasterColorProcessor.process(polished, masterColor, DrumSynth.SAMPLE_RATE, checkCancelled)
         val scaled = KitHeadroom.matchHeadroom(colored, targetRmsDbfs = targetDbfs, postGain = padGain.toDouble().coerceIn(0.0, 1.0), checkCancelled = checkCancelled)
         return pad.copy(
-            pcm = if (pad.isWorldPercussion()) reservePercussionHeadroom(scaled) else scaled,
+            pcm = when {
+                pad.isWorldPercussion() -> reservePercussionHeadroom(scaled)
+                pad.fmPatch?.refined == true -> clampFmCeilingShort(scaled, pad.fmPatch, vel, checkCancelled)
+                else -> scaled
+            },
             stereoPcm = null,
-            renderRecipe = recipe.takeIf { procedural }
+            renderRecipe = null
         )
     }
 
@@ -990,7 +1011,8 @@ object KitShaper {
             // A single peak measurement for VA plates avoids rate-dependent limiting on short spikes.
             val va = pad.drumPatch
             val plate = va != null && (va.voice == DrumVoice.CYMBAL || va.voice == DrumVoice.OPEN_HAT ||
-                va.voice == DrumVoice.CLOSED_HAT)
+                va.voice == DrumVoice.CLOSED_HAT ||
+                (va.rhythmModel == VaRhythmModel.TR606 && va.voice == DrumVoice.COWBELL))
             if (profile.expressive && sampleRate == OfflineRenderRate.STANDARD && plate && !usesStoredAudio(pad)) {
                 val (source, channels) = renderPadFloat(pad, padsInKit, config, exportStereo, checkCancelled, OfflineRenderRate.HIGH)
                 ExportRateConverter.halfRate(source, channels, checkCancelled) to channels
@@ -1098,6 +1120,7 @@ object KitShaper {
         }
 
         checkCancelled()
+        val maxTailSeconds = (recipe?.tailLimit ?: cfg.tailLimit).maxSeconds
         val rawFloat = if (OfflineRenderRate.isInteractivePreview) {
             renderPatchFloat(pad, vel, checkCancelled)
         } else {
@@ -1107,20 +1130,51 @@ object KitShaper {
                 sampleRate = sampleRate,
                 profile = SynthesisRenderProfile.current
             )
-            rawSynthCache.get(rawKey)?.let { cached ->
-                cached.copyInto(OfflineFloatAdmission.floats(cached.size))
-            } ?: renderPatchFloat(pad, vel, checkCancelled).also { rendered ->
-                if (rendered.isNotEmpty()) rawSynthCache.put(rawKey, rendered)
+            val directHit = rawSynthCache.get(rawKey)
+            if (directHit != null) {
+                val keep = tailFrames(directHit.size, maxTailSeconds, sampleRate)
+                OfflineFloatAdmission.copy(directHit, keep).also { copy ->
+                    if (keep < directHit.size) fadeEnd(keep, sampleRate) { i, gain -> copy[i] = (copy[i] * gain).toFloat() }
+                }
+            } else {
+                val hdHit = if (pad.fmPatch?.refined == true && sampleRate == OfflineRenderRate.STANDARD) {
+                    rawSynthCache.get(rawKey.copy(sampleRate = OfflineRenderRate.HIGH))
+                } else null
+                if (hdHit != null) {
+                    applyTailLimitFloat(ExportRateConverter.halfRate(hdHit, 1, checkCancelled), maxTailSeconds, sampleRate)
+                } else {
+                    renderPatchFloat(pad, vel, checkCancelled).also { rendered ->
+                        if (rendered.isNotEmpty()) rawSynthCache.put(rawKey, rendered)
+                    }
+                }
             }
         }
         check(rawFloat.isNotEmpty()) { "Procedural render produced no samples" }
 
-        val trimmed = applyTailLimitFloat(rawFloat, (recipe?.tailLimit ?: cfg.tailLimit).maxSeconds, sampleRate)
+        val trimmed = if (OfflineRenderRate.isInteractivePreview) {
+            applyTailLimitFloat(rawFloat, maxTailSeconds, sampleRate)
+        } else rawFloat.let {
+            val keep = tailFrames(it.size, maxTailSeconds, sampleRate)
+            if (keep == it.size) it else {
+                OfflineFloatAdmission.copy(it, keep).also { copy ->
+                    fadeEnd(keep, sampleRate) { i, gain -> copy[i] = (copy[i] * gain).toFloat() }
+                }
+            }
+        }
         val polished = applyVoiceSpectralPolishFloat(trimmed, pad, sampleRate, checkCancelled, inPlace = true)
-        if (recipe != null) contour(polished, pad, recipe, sampleRate, checkCancelled)
+        val ensemble = recipe?.ensembleBalance ?: (pad.pcm.isEmpty() && SynthesisRenderProfile.current.expressive)
+        val effectiveRecipe = recipe ?: if (ensemble) PadRenderRecipe(
+            tailLimit = cfg.tailLimit,
+            masterColor = cfg.masterColor,
+            velocity = vel,
+            profile = SynthesisRenderProfile.current,
+            ensembleBalance = true
+        ) else null
+        if (effectiveRecipe != null) contour(polished, pad, effectiveRecipe, sampleRate, checkCancelled)
         val voiceBaseDbfs = voiceHeadroomDbfs(pad)
         val dynamic = vel.coerceIn(1, 127) / 127.0
-        val velOffsetDb = (20.0 * kotlin.math.log10(0.28 + 0.72 * Math.pow(dynamic, 1.3))).toFloat()
+        val velScale = 0.28 + 0.72 * Math.pow(dynamic, 1.3)
+        val velOffsetDb = (20.0 * kotlin.math.log10(velScale)).toFloat()
         val targetDbfs = voiceBaseDbfs + velOffsetDb
         val colored = MasterColorProcessor.processFloat(
             polished, recipe?.masterColor ?: cfg.masterColor, sampleRate, checkCancelled, inPlace = true
@@ -1130,25 +1184,41 @@ object KitShaper {
         val trim = if (balanced) referenceGain(pad) else 1.0
         val scaled = KitHeadroom.matchHeadroomFloat(colored, targetRmsDbfs = targetDbfs,
             postGain = padGain.toDouble().coerceIn(0.0, 1.0) * trim, checkCancelled = checkCancelled, inPlace = true,
-            crestDb = if (recipe?.ensembleBalance == true) crestReference(pad) else 0.0, sampleRate = sampleRate)
-        pad.fmPatch?.takeIf { it.refined }?.let { fm ->
-            clampFmCeilingFloat(scaled, fm, checkCancelled)
+            crestDb = if (ensemble) crestReference(pad) else 0.0, sampleRate = sampleRate)
+        val refinedFm = pad.fmPatch?.takeIf { it.refined }
+        val fmScale = refinedFm?.let { fmCeilingScale(it, vel) } ?: 1f
+        if (refinedFm != null) {
+            clampFmCeilingFloat(scaled, refinedFm, checkCancelled, fmScale)
         }
         val monoFloat = if (pad.isWorldPercussion()) reservePercussionHeadroomFloat(scaled, inPlace = true) else scaled
         val result = if (!exportStereo || monoFloat.isEmpty()) monoFloat to 1 else {
             val stereoFloat = SynthAudioCommon.renderStereoFromMonoFloat(pad, monoFloat, sampleRate, checkCancelled)
-            if (stereoFloat.size >= 2) stereoFloat to 2 else monoFloat to 1
+            if (stereoFloat.size >= 2) {
+                if (refinedFm != null) clampFmCeilingFloat(stereoFloat, refinedFm, checkCancelled, fmScale)
+                stereoFloat to 2
+            } else monoFloat to 1
         }
         checkCancelled()
         return@at result
     }
 
+    private fun fmCeilingScale(fm: FmDrumPatch, velocity: Int): Float {
+        val dynamic = velocity.coerceIn(1, 127) / 127.0
+        val velScale = 0.28 + 0.72 * Math.pow(dynamic, 1.3)
+        return (fm.level.coerceIn(0f, 1f) * velScale).toFloat().coerceIn(0f, 1f)
+    }
+
     private fun clampFmCeilingFloat(
         samples: FloatArray,
         fm: FmDrumPatch,
-        checkCancelled: () -> Unit
+        checkCancelled: () -> Unit,
+        scale: Float = 1f
     ): FloatArray {
-        val ceiling = fm.previewHeadroom.peak
+        val ceiling = fm.previewHeadroom.peak * scale.coerceIn(0f, 1f)
+        if (ceiling <= 0f) {
+            samples.fill(0f)
+            return samples
+        }
         var peak = ceiling
         for (i in samples.indices) {
             if ((i and 1023) == 0) checkCancelled()
@@ -1160,6 +1230,33 @@ object KitShaper {
             for (i in samples.indices) {
                 if ((i and 1023) == 0) checkCancelled()
                 samples[i] *= gain
+            }
+        }
+        return samples
+    }
+
+    private fun clampFmCeilingShort(
+        samples: ShortArray,
+        fm: FmDrumPatch,
+        velocity: Int,
+        checkCancelled: () -> Unit
+    ): ShortArray {
+        val ceiling = (fm.previewHeadroom.peak * fmCeilingScale(fm, velocity) * 32767f).toInt().coerceIn(0, 32767)
+        if (ceiling <= 0) {
+            samples.fill(0)
+            return samples
+        }
+        var peak = ceiling
+        for (i in samples.indices) {
+            if ((i and 1023) == 0) checkCancelled()
+            val a = kotlin.math.abs(samples[i].toInt())
+            if (a > peak) peak = a
+        }
+        if (peak > ceiling) {
+            val gain = ceiling.toDouble() / peak.toDouble()
+            for (i in samples.indices) {
+                if ((i and 1023) == 0) checkCancelled()
+                samples[i] = (samples[i] * gain).toInt().coerceIn(-32767, 32767).toShort()
             }
         }
         return samples

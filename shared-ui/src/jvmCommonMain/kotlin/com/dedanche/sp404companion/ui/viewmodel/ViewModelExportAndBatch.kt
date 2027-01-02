@@ -154,12 +154,12 @@ private data class MixSlot(
 
 private fun MixtapeTemplate.slots(): List<MixSlot> = when (this) {
     MixtapeTemplate.TRAP_DRILL -> listOf(
-        MixSlot('A', "VA", "Trap/Drill", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.TRAP_DRILL, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('A', "VA", "Trap/Drill", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.TR808_TRAP_DRILL, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
         MixSlot('B', "808", "Trap 808", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.TRAP_DRILL, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
         MixSlot('C', "FM", "Industrial FM", false) { r, rn, sc, cc -> FmDrumSynth.generateRandomFmKit(FmDrumGenre.INDUSTRIAL_CLANG, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
     )
     MixtapeTemplate.BOOMBAP_LOFI -> listOf(
-        MixSlot('A', "VA", "Boom-Bap", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.BOOM_BAP, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('A', "VA", "Boom-Bap", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.TR808_BOOM_BAP, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
         MixSlot('B', "808", "Boom-Bap 808", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.BOOM_BAP, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
         MixSlot('C', "HYB", "Boom-Bap Hyb", false) { r, rn, sc, cc -> HybridDrumSynth.generateAtTempo(HybridDrumGenre.BOOM_BAP_NY, rn, sc, r, activePadIndices = emptySet(), tempo = defaultBpm, checkCancelled = cc) },
     )
@@ -170,12 +170,12 @@ private fun MixtapeTemplate.slots(): List<MixSlot> = when (this) {
         MixSlot('D', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.SALSA_CUBANA, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) }
     )
     MixtapeTemplate.CLUB_RAVE -> listOf(
-        MixSlot('A', "VA", "House 909", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.HOUSE_909, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('A', "VA", "House 909", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.TR909_HOUSE_909, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
         MixSlot('B', "FM", "Club FM", false) { r, rn, sc, cc -> FmDrumSynth.generateRandomFmKit(FmDrumGenre.DIGITONE_CLUB, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
         MixSlot('C', "ADD", "Comb ADD", false) { r, rn, sc, cc -> AdditiveDrumSynth.generateRandomAdditiveKit(AdditiveDrumGenre.COMB_TECHNO, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
     )
     MixtapeTemplate.DUB_SOUNDSYSTEM -> listOf(
-        MixSlot('A', "VA", "Dub Reggae", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.DUB_REGGAE, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
+        MixSlot('A', "VA", "Dub Reggae", false) { r, rn, sc, cc -> KitGenerator.generateRandomKit(KitFlavor.TR808_DUB_REGGAE, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
         MixSlot('B', "808", "Dub Sub", true) { r, rn, sc, cc -> Sub808KitGenerator.generateRandom808Kit(Sub808Genre.DUB_REGGAE, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
         MixSlot('C', "LAT", "Latin Hand", false) { r, rn, sc, cc -> HandPercSynth.generateRandomPercKit(HandPercGenre.AFRO_PERUVIAN, rn, sc, r, activePadIndices = emptySet(), checkCancelled = cc) },
     )

@@ -346,12 +346,15 @@ object VintageDacDsp {
         val v = velocity / 127f
         val gain = 0.14f + 0.86f * v * v
         val fc = (3200f + 14_000f * v).coerceIn(500f, sampleRate * 0.44f).toDouble()
-        val a = exp(-2.0 * PI * fc / sampleRate)
-        val b = 1.0 - a
-        var lp = 0.0
+        // TPT/bilinear 1-pole LPF for exact cutoff parity across 48 kHz and 96 kHz
+        val g = kotlin.math.tan(PI * fc / sampleRate)
+        val a = g / (1.0 + g)
+        var state = 0.0
         for (i in pcm.indices) {
             RenderCancellation.checkpoint(i)
-            lp = b * finiteSample(pcm[i]) + a * lp
+            val vIn = (finiteSample(pcm[i]) - state) * a
+            val lp = vIn + state
+            state = lp + vIn
             pcm[i] = (lp * gain).toFloat()
         }
     }

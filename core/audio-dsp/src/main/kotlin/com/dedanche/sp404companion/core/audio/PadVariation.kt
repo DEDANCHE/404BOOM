@@ -37,7 +37,7 @@ internal class PadVariation private constructor(
             PadVariation(.02f, .28f, .82f, -.53f) // glancing tip
         )
 
-        fun from(seed: Int, slot: Int, factory: Boolean = false, voice: DrumVoice? = null): PadVariation {
+        fun from(seed: Int, slot: Int, factory: Boolean = false, voice: DrumVoice? = null, rhythmModel: VaRhythmModel? = null): PadVariation {
             val rng = Random(seed xor (slot * 0x45d9f3b) xor 0x504144)
             // A second candidate gives each generated voice a more suitable
             // contact while keeping factory rolls on their original stream.
@@ -66,7 +66,13 @@ internal class PadVariation private constructor(
             if (factory) return PadVariation(force, length, brightness, texture)
             // Bias paired voices in opposite directions without drawing more random numbers.
             return when (voice) {
-                DrumVoice.KICK -> PadVariation(force, .84f * length + (if (slot == 0) .16f else -.16f), brightness, texture)
+                DrumVoice.KICK -> PadVariation(
+                    force,
+                    if (rhythmModel == VaRhythmModel.TR808 && slot == 2) .84f * length + .16f
+                    else .84f * length + (if (slot == 0) .16f else -.16f),
+                    brightness,
+                    texture
+                )
                 // MPC reference E10: hats 47%, claps 19%, toms 19%, cymbals 12%.
                 // Retain a common metallic color range while separating attack and sustain.
                 DrumVoice.CLOSED_HAT -> PadVariation(.84f * force + .16f, .74f * length - .26f,
@@ -92,7 +98,7 @@ internal class PadVariation private constructor(
 
 // Vary the strike, never the common oscillator tuning, pitch scale or choke assignment.
 internal fun DrumPatch.varyVaStrike(slot: Int, factory: Boolean = false): DrumPatch {
-    val v = PadVariation.from(seed, slot, factory, voice)
+    val v = PadVariation.from(seed, slot, factory, voice, rhythmModel)
     val metal = voice == DrumVoice.CYMBAL || voice == DrumVoice.OPEN_HAT || voice == DrumVoice.CLOSED_HAT
     val time = 1f + v.length * when (voice) {
         DrumVoice.KICK, DrumVoice.TOM -> .095f
@@ -111,8 +117,10 @@ internal fun DrumPatch.varyVaStrike(slot: Int, factory: Boolean = false): DrumPa
         attackMs = attackMs * (1f - .24f * v.force),
         transientPunch = transientPunch + v.force * if (metal) .065f else .115f,
         // Shorter noisy contact on hard tom strokes, independent of the tuned tail.
-        noiseDecayMs = noiseDecayMs * time * (1f + .085f * v.texture) *
-            (if (!factory && voice == DrumVoice.TOM) .94f - .055f * v.force else 1f),
+        noiseDecayMs = (noiseDecayMs * time * (1f + .085f * v.texture) *
+            (if (!factory && voice == DrumVoice.TOM) .94f - .055f * v.force else 1f)).let {
+            if (it <= 0f) 0f else maxOf(5f, it)
+        },
         noise = if (noisy) noise * (1f + .095f * v.texture) else noise,
         snareSnappy = snappy,
         clapSpreadMs = if (voice == DrumVoice.CLAP) clapSpreadMs * (1f + .18f * v.texture - (if (factory) 0f else .06f * v.force)) else clapSpreadMs,
@@ -121,7 +129,7 @@ internal fun DrumPatch.varyVaStrike(slot: Int, factory: Boolean = false): DrumPa
                 (1f - .15f * v.force + if (factory) 0f else .045f * v.length)
             else -> pitchDecayMs
         },
-        bellDamping = if (voice == DrumVoice.COWBELL || voice == DrumVoice.CYMBAL)
+        bellDamping = if (voice == DrumVoice.COWBELL)
             bellDamping - .08f * v.length else bellDamping,
         clickLevel = if (voice == DrumVoice.KICK) clickLevel *
             (1f + .16f * v.brightness + (if (factory) 0f else .045f * v.force)) else clickLevel

@@ -53,11 +53,20 @@ class KitPreviewCache {
             generation
         }
         // Callers can edit their own PCM arrays. A retained entry always owns its copies.
-        val preview = PreviewPcm(pad.pcm.copyOf(), pad.stereoPcm?.copyOf())
+        val preview = PreviewPcm(
+            pad.pcm.copyInto(OfflineFloatAdmission.shorts(pad.pcm.size)),
+            pad.stereoPcm?.let { it.copyInto(OfflineFloatAdmission.shorts(it.size)) }
+        )
         synchronized(this) {
             if (ticket != generation || entries[cacheKey] != null) return
             // The heap may have crossed a pressure threshold while copying outside the lock.
             val liveBudget = minOf(budget, availableCacheBudget(maxBytes))
+            if (liveBudget == 0L) {
+                generation++
+                entries.clear()
+                bytes = 0L
+                return
+            }
             if (size > liveBudget) return
             entries[cacheKey] = preview
             bytes += preview.bytes
@@ -117,10 +126,16 @@ class RawSynthCache {
             if (size == 0L || size > budget || entries[key] != null) return
             generation
         }
-        val copy = samples.copyOf()
+        val copy = OfflineFloatAdmission.copy(samples, samples.size)
         synchronized(this) {
             if (ticket != generation || entries[key] != null) return
             val liveBudget = minOf(budget, availableCacheBudget(maxBytes))
+            if (liveBudget == 0L) {
+                generation++
+                entries.clear()
+                bytes = 0L
+                return
+            }
             if (size > liveBudget) return
             entries[key] = copy
             bytes += size

@@ -27,7 +27,7 @@ enum class DrumHitBank(val tab: Int, val tag: String, val label: String) {
                 pad.name.startsWith("LAT ") && pad.percPatch != null ||
                 pad.name.startsWith("AFR ") && pad.africanPercPatch != null ||
                 pad.name.startsWith("ASI ") && pad.asianPercPatch != null
-            SNARE_DRUM -> voice == DrumVoice.SNARE ||
+            SNARE_DRUM -> (voice == DrumVoice.SNARE && pad.fmPatch?.ghost != true) ||
                 membrane != null && membrane.role == MembranePadRole.SNARE_MEMBRANE && membrane.wireBuzz >= MIN_SNARE_WIRE ||
                 pad.percPatch?.body == HandPercBody.CAJON && pad.name.endsWith(" Snare", ignoreCase = true)
             COWBELL -> pad.isCowbellOrBell()
@@ -93,7 +93,12 @@ enum class DrumHitBank(val tab: Int, val tag: String, val label: String) {
             }.iterator())
         }
 
-        addSource("VA", CuratedGenreSets.va, KitGenerator::generateRandomKit)
+        val vaPool = when (this) {
+            COWBELL -> CuratedGenreSets.va808
+            HI_HAT -> if (group == Group.PEDAL_HAT) CuratedGenreSets.va909 else CuratedGenreSets.va
+            else -> CuratedGenreSets.va
+        }
+        addSource("VA", vaPool, KitGenerator::generateRandomKit)
         addSource("FM", CuratedGenreSets.fm, FmDrumSynth::generateRandomFmKit)
         addSource("HYB", CuratedGenreSets.hybrid, HybridDrumSynth::generateRandomHybridKit)
         addSource("ADD", CuratedGenreSets.additive, AdditiveDrumSynth::generateRandomAdditiveKit)
@@ -103,16 +108,15 @@ enum class DrumHitBank(val tab: Int, val tag: String, val label: String) {
             addSource("PRC", MembraneDrumGenre.entries, MembraneDrumSynth::generateRandomMembraneKit)
         }
         if (group == Group.DEFAULT && this != HANDCLAP) {
-            addSource("LAT", HandPercGenre.entries, HandPercSynth::generateRandomPercKit)
-        }
-        if (this == COWBELL || this == HANDCLAP) {
-            addSource("VA", CuratedGenreSets.va808, KitGenerator::generateRandomKit)
+            val latPool = if (this == SNARE_DRUM) {
+                HandPercGenre.entries.filter {
+                    it == HandPercGenre.AFRO_PERUVIAN || it == HandPercGenre.FLAMENCO || it == HandPercGenre.BAILE_PERC
+                }.ifEmpty { HandPercGenre.entries }
+            } else HandPercGenre.entries
+            addSource("LAT", latPool, HandPercSynth::generateRandomPercKit)
         }
         if (this == COWBELL) {
             addSource("AFR", AfricanPercGenre.entries, AfricanPercSynth::generateRandomAfricanPercKit)
-        }
-        if (this == HANDCLAP) {
-            addSource("VA", CuratedGenreSets.va909, KitGenerator::generateRandomKit)
         }
         if (this == BASS_DRUM) {
             addSource("AFR", AfricanPercGenre.entries, AfricanPercSynth::generateRandomAfricanPercKit)
@@ -144,11 +148,12 @@ enum class DrumHitBank(val tab: Int, val tag: String, val label: String) {
         while (source.kits.hasNext()) {
             checkCancelled()
             val kit = source.kits.next()
+            val prefix = "${source.tag} "
             val candidates = when {
                 source.tag == "808" -> listOfNotNull(kit.getOrNull(1)?.as808Kick())
                 this == BASS_DRUM && source.tag in BASS_FOUNDATION_ENGINES -> kit.take(1)
                 else -> kit
-            }.map { it.copy(name = "${source.tag} ${it.name}") }.filter { pad ->
+            }.filter { pad ->
                 if (group == Group.DEFAULT) accepts(pad) else pad.hatGroup() == group
             }.let { filtered ->
                 val seenOld = HashSet<Int>()
@@ -156,6 +161,8 @@ enum class DrumHitBank(val tab: Int, val tag: String, val label: String) {
                     val oldId = pad.vintageDrumPatch?.presetId ?: return@filter true
                     seenOld.add(oldId)
                 }
+            }.map {
+                if (it.name.startsWith(prefix, ignoreCase = true)) it else it.copy(name = "$prefix${it.name}")
             }
             if (candidates.isNotEmpty()) return candidates.random(random)
         }
@@ -200,6 +207,7 @@ enum class DrumHitBank(val tab: Int, val tag: String, val label: String) {
         DrumVoice.OPEN_HAT -> Group.OPEN_HAT
         DrumVoice.CLOSED_HAT -> {
             val isPedal = hatArticulation() == VoiceArticulation.PEDAL ||
+                hybridPatch?.stroke == 2 ||
                 ((vintageDrumPatch != null || hybridPatch != null) &&
                     (name.contains("PHH", ignoreCase = true) || name.contains("PEDAL", ignoreCase = true)))
             if (isPedal) Group.PEDAL_HAT else Group.CLOSED_HAT

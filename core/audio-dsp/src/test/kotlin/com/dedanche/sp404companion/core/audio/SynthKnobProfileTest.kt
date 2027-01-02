@@ -3,12 +3,13 @@ package com.dedanche.sp404companion.core.audio
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * Pure-JVM verification suite for [SynthKnobBank]: ensures every synth engine, voice, and
- * register-chip variant exposes unique, validly bounded knobs with no dead IDs, excludes `[OLD]`,
+ * register-chip variant exposes unique, validly bounded knobs with no dead IDs (including `[OLD]`),
  * and produces measurable audio changes across the knob sweep.
  */
 class SynthKnobProfileTest {
@@ -206,7 +207,7 @@ class SynthKnobProfileTest {
     }
 
     @Test
-    fun allSevenVintageMachinesExposeEightValidUniqueKnobs() {
+    fun allTwelveVintageMachinesExposeEightValidUniqueKnobs() {
         val machines = listOf(
             "OLD.DMX" to DmxSynthBank.FIRST_ID,
             "OLD.LM2" to Lm2SynthBank.FIRST_ID,
@@ -232,6 +233,8 @@ class SynthKnobProfileTest {
     fun allStandardEnginesAndVoicesExposeValidUniqueKnobs() {
         for (v in DrumVoice.entries) {
             assertValidBank("VA.$v", padWith(drumPatch = DrumPatch.default(v)))
+            assertValidBank("TR808.$v", padWith(drumPatch = DrumPatch.default(v).copy(rhythmModel = VaRhythmModel.TR808)))
+            assertValidBank("TR909.$v", padWith(drumPatch = DrumPatch.default(v).copy(rhythmModel = VaRhythmModel.TR909)))
             val sdsPad = padWith(drumPatch = DrumPatch.default(v).copy(rhythmModel = VaRhythmModel.SDSV, bridgeMix = 0f))
             assertValidBank("SDSV.$v", sdsPad)
             assertFalse("SDSV.$v has no dead bridge knob", SynthKnobBank.knobsForPad(sdsPad).any { it.id == "va.bridge" })
@@ -343,5 +346,90 @@ class SynthKnobProfileTest {
             val highPcm = DrumSynth.render(highPatch, 127)
             assertNotEquals("VA kick $id should alter rendered audio", lowPcm.toList(), highPcm.toList())
         }
+        // Verify TR-808 clap PITCH and cymbal N.DEC/ATTACK knobs are live (no longer no-op)
+        val clap808 = padWith(name = "CLAP", drumPatch = DrumPatch.default(DrumVoice.CLAP).copy(rhythmModel = VaRhythmModel.TR808))
+        val clapLo = DrumSynth.render(SynthKnobBank.applyNormalized(clap808, "pitch", 0.05f).drumPatch!!, 127)
+        val clapHi = DrumSynth.render(SynthKnobBank.applyNormalized(clap808, "pitch", 0.95f).drumPatch!!, 127)
+        assertNotEquals("TR-808 clap pitch knob should alter audio", clapLo.toList(), clapHi.toList())
+
+        val cym909 = padWith(name = "CYM", drumPatch = DrumPatch.default(DrumVoice.CYMBAL).copy(rhythmModel = VaRhythmModel.TR909))
+        val cymSpecs = SynthKnobBank.knobsForPad(cym909).map { it.id }
+        assertFalse("TR-909 cymbal must not expose dead va.bell", "va.bell" in cymSpecs)
+        assertFalse("TR-909 cymbal must not expose dead va.damp", "va.damp" in cymSpecs)
+    }
+
+    @Test
+    fun fmKnobsPromoteLegacySnaresFixMod1CoupleDecayPitchAndClearStereoPcm() {
+        // Legacy snare fm.shell / fm.wire promote renderVersion and alter audio
+        val legacySnare = padWith(
+            name = "SNARE",
+            fmPatch = FmDrumPatch(voice = DrumVoice.SNARE, carrierHz = 200f, decayMs = 150f, renderVersion = 0)
+        ).copy(stereoPcm = ShortArray(64) { 10 })
+        val shellLo = SynthKnobBank.applyNormalized(legacySnare, "fm.shell", 0.05f)
+        val shellHi = SynthKnobBank.applyNormalized(legacySnare, "fm.shell", 0.95f)
+        assertNull("FM knob edit should clear stale stereoPcm", shellLo.stereoPcm)
+        assertEquals(FmDrumSynth.REFINED_VERSION, shellLo.fmPatch!!.renderVersion)
+        assertNotEquals(
+            "FM shell knob on legacy snare should alter audio",
+            FmDrumSynth.render(shellLo.fmPatch!!, 127).toList(),
+            FmDrumSynth.render(shellHi.fmPatch!!, 127).toList()
+        )
+
+        // PARALLEL_4_CARRIER fm.mod1 alters audio (no longer hardcoded * 0.42)
+        val par4 = padWith(
+            name = "BELL",
+            fmPatch = FmDrumPatch(
+                voice = DrumVoice.PERC,
+                carrierHz = 330f,
+                decayMs = 220f,
+                algorithm = FmAlgorithm.PARALLEL_4_CARRIER,
+                mod1Index = 1f,
+                mod2Index = 1f,
+                op4Index = 0.5f,
+                renderVersion = FmDrumSynth.REFINED_VERSION,
+                filterStages = 1
+            )
+        )
+        val mLo = FmDrumSynth.render(SynthKnobBank.applyNormalized(par4, "fm.mod1", 0.0f).fmPatch!!, 127)
+        val mHi = FmDrumSynth.render(SynthKnobBank.applyNormalized(par4, "fm.mod1", 0.9f).fmPatch!!, 127)
+        assertNotEquals("PARALLEL_4_CARRIER fm.mod1 should alter audio", mLo.toList(), mHi.toList())
+
+        // SHAKER + STANDARD decay knob couples noiseDecayMs and alters audio
+        val shaker = padWith(
+            name = "SHK",
+            fmPatch = FmDrumPatch(
+                voice = DrumVoice.SHAKER,
+                carrierHz = 1100f,
+                decayMs = 120f,
+                noiseMix = 0.7f,
+                noiseDecayMs = 120f,
+                articulation = VoiceArticulation.STANDARD,
+                renderVersion = FmDrumSynth.REFINED_VERSION,
+                filterStages = 1
+            )
+        )
+        val shLo = SynthKnobBank.applyNormalized(shaker, "decay", 0.1f)
+        val shHi = SynthKnobBank.applyNormalized(shaker, "decay", 0.9f)
+        assertTrue("Shaker noiseDecayMs should scale with decay", shHi.fmPatch!!.noiseDecayMs > shLo.fmPatch!!.noiseDecayMs)
+        assertNotEquals(
+            "SHAKER STANDARD decay knob should alter audio",
+            FmDrumSynth.render(shLo.fmPatch!!, 127).toList(),
+            FmDrumSynth.render(shHi.fmPatch!!, 127).toList()
+        )
+
+        // Refined hat pitch knob scales metalBaseHz proportionally
+        val hat = padWith(
+            name = "HAT",
+            fmPatch = FmDrumPatch(
+                voice = DrumVoice.CLOSED_HAT,
+                carrierHz = 800f,
+                decayMs = 35f,
+                metalBaseHz = 2400f,
+                renderVersion = FmDrumSynth.REFINED_VERSION,
+                filterStages = 1
+            )
+        )
+        val hatHi = SynthKnobBank.applyNormalized(hat, "pitch", 0.85f).fmPatch!!
+        assertTrue("Hat metalBaseHz should scale up with pitch", hatHi.metalBaseHz > 2400f)
     }
 }

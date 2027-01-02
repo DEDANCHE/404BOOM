@@ -71,7 +71,11 @@ internal enum class FmArrangement(val genre: FmDrumGenre, val source: FmDrumGenr
                     DrumVoice.SNARE -> (if (ghost) pad.name else "FM Swing SN") to copy(
                         mod1Ratio = 1.77f, feedback = .32f, noiseMix = if (ghost) .29f else .51f, noiseDecayMs = if (ghost) 42f else 91f)
                     DrumVoice.CLAP -> "FM Wide Clap" to copy(noiseDecayMs = 115f, opDetuneCents = 19f, toneHz = 6400f)
-                    else -> pad.name to copy(decayMs = decayMs * .81f, mod2Ratio = 3.01f, transientIndexBoost = .44f)
+                    else -> pad.name to copy(
+                        decayMs = decayMs * .81f,
+                        mod2Ratio = if (voice == DrumVoice.TOM || voice == DrumVoice.COWBELL || voice == DrumVoice.PERC) 3.01f else mod2Ratio,
+                        transientIndexBoost = .44f
+                    )
                 }
                 GARAGE -> when (voice) {
                     DrumVoice.KICK -> (if (primary) "FM 2-Step BD" else "FM Skip BD") to copy(
@@ -80,7 +84,7 @@ internal enum class FmArrangement(val genre: FmDrumGenre, val source: FmDrumGenr
                     DrumVoice.RIMSHOT -> "FM Glass Rim" to copy(mod1FixedHz = 0f, mod1Ratio = 4.73f, mod1Index = 4.4f, decayMs = 69f)
                     DrumVoice.SNARE -> (if (ghost) pad.name else "FM Snap SN") to copy(
                         noiseDecayMs = if (ghost) 26f else 55f, mod2Index = 2.8f, decayMs = decayMs * .75f)
-                    else -> pad.name to copy(decayMs = decayMs * .72f, toneHz = toneHz * 1.11f, modAttackMs = .28f)
+                    else -> pad.name to copy(decayMs = decayMs * .72f, toneHz = toneHz * 1.11f)
                 }
                 DUB -> when (voice) {
                     DrumVoice.KICK -> (if (primary) "FM Deep BD" else "FM Echo BD") to copy(
@@ -93,7 +97,8 @@ internal enum class FmArrangement(val genre: FmDrumGenre, val source: FmDrumGenr
                 }
                 PIANO -> when (voice) {
                     DrumVoice.TOM -> (if (pad.padIndex == 8) "FM Log Low" else "FM Log High") to copy(
-                        algorithm = FmAlgorithm.DUAL_CARRIER_1_2, mod1FixedHz = 0f, mod1Ratio = 1.99f, mod1Index = 2.25f,
+                        algorithm = FmAlgorithm.DUAL_STACK_43_21, mod1FixedHz = 0f, mod1Ratio = 1.99f, mod1Index = 2.25f,
+                        op4Ratio = 3.01f, op4Index = .85f, op4DecayMs = 26f,
                         pitchSweepSemi = 11f, pitchDecayMs = 21f, mod1DecayMs = 49f, decayMs = decayMs * 1.44f,
                         toneHz = 2100f, noiseMix = .025f)
                     DrumVoice.KICK -> (if (primary) "FM Soft BD" else "FM Tap BD") to copy(

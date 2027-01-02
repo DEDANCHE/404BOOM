@@ -3,7 +3,9 @@ package com.dedanche.sp404companion.core.storage
 import com.dedanche.sp404companion.core.audio.AdditiveDrumGenre
 import com.dedanche.sp404companion.core.audio.AsianPercGenre
 import com.dedanche.sp404companion.core.audio.ChipDrumSynth
+import com.dedanche.sp404companion.core.audio.FmDrumGenre
 import com.dedanche.sp404companion.core.audio.KitDynamicsMode
+import com.dedanche.sp404companion.core.audio.KitFlavor
 import com.dedanche.sp404companion.core.audio.TempoLimits
 import com.dedanche.sp404companion.core.audio.HybridDrumGenre
 import com.dedanche.sp404companion.core.audio.KitPad
@@ -163,6 +165,8 @@ object KitShareCodec {
         if (engineTag !in VALID_ENGINE_TAGS) return null
         if (exact && engineTag !in snapshotEngines) return null
         val genreName = parts[2]
+        if (engineTag == "VA" && KitFlavor.fromSaved(genreName) == null) return null
+        if (engineTag == "FM" && FmDrumGenre.entries.none { it.name == genreName }) return null
         if (engineTag == "MLT" && (!exact || MalletGenre.entries.none { it.name == genreName })) return null
         if (engineTag == "HYB" && HybridDrumGenre.entries.none { it.name == genreName }) return null
         if (engineTag == "OLD" && VintageDrumSynth.parseGenreOrNull(genreName) == null) return null

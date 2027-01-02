@@ -467,6 +467,7 @@ fun RandomPadGeneratorViewModel.setSelectedPadKnob(
     midiCcUndoKey: String? = null
 ) {
     val snap = _state.value
+    if (snap.isExporting) return
     if (!isPadGridTab(snap.activeTab)) return
     val tab = snap.activeTab
     val collectorBankIdx = if (tab == 20) snap.activeCollectorBankIndex else -1
@@ -474,6 +475,7 @@ fun RandomPadGeneratorViewModel.setSelectedPadKnob(
     val slot = snap.activePads.getOrNull(padIdx) ?: return
     if (slot.isEmptyCollectorSlot() || !SynthKnobBank.supportsPad(slot.kitPad)) return
 
+    if (persist) reshapeJobs.remove(tab)?.cancel()
     tweakJob?.cancel()
     tweakJob = launchRender launch@{
         val checkCancel: () -> Unit = { ensureActive() }
@@ -485,7 +487,7 @@ fun RandomPadGeneratorViewModel.setSelectedPadKnob(
             tailLimit = snap.tailLimitMode,
             seed = (padIdx + 1) * 7919,
             masterColor = snap.masterColorMode,
-            previewStandardRate = true,
+            previewStandardRate = !persist,
             checkCancelled = checkCancel
         )
         ensureActive()
@@ -592,16 +594,19 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadFm(parameter: FmPadParameter, op
         FmPadParameter.ATTACK -> p.withOperatorShape(operator, shape.copy(attackMs = nextTimbreValue(shape.attackMs, 0f, .7f, 3f, 8f, 18f, 36f)))
         FmPadParameter.END -> p.withOperatorShape(operator, shape.copy(endLevel = nextTimbreValue(shape.endLevel, 0f, .08f, .18f, .35f, .60f)))
         FmPadParameter.RATIO -> when (operator) {
+            1 -> return@transformSelectedPadPatch null
             2 -> p.copy(mod1FixedHz = 0f, mod1Ratio = nextFmRatio(p.mod1Ratio))
             3 -> p.copy(mod2FixedHz = 0f, mod2Ratio = nextFmRatio(p.mod2Ratio))
             else -> p.copy(op4FixedHz = 0f, op4Ratio = nextFmRatio(p.op4Ratio))
         }
         FmPadParameter.FIXED -> when (operator) {
+            1 -> return@transformSelectedPadPatch null
             2 -> p.copy(mod1FixedHz = nextFmFixedHz(p.mod1FixedHz))
             3 -> p.copy(mod2FixedHz = nextFmFixedHz(p.mod2FixedHz))
             else -> p.copy(op4FixedHz = nextFmFixedHz(p.op4FixedHz))
         }
         FmPadParameter.INDEX -> when (operator) {
+            1 -> return@transformSelectedPadPatch null
             2 -> p.copy(mod1Index = nextFmIndex(p.mod1Index))
             3 -> p.copy(mod2Index = nextFmIndex(p.mod2Index))
             else -> p.copy(op4Index = nextFmIndex(p.op4Index))
@@ -610,9 +615,37 @@ fun RandomPadGeneratorViewModel.cycleSelectedPadFm(parameter: FmPadParameter, op
         FmPadParameter.WIRES -> p.copy(snareWireGain = nextTimbreValue(p.snareWireGain ?: 1f, 0f, .35f, .65f, .9f, 1.12f, 1.4f))
         FmPadParameter.FORMANT -> p.copy(formantMix = nextTimbreValue(p.formantMix, 0f, .35f, .60f))
         FmPadParameter.LPG -> p.copy(vactrolLpg = nextTimbreValue(p.vactrolLpg, 0f, .45f, .75f))
-        FmPadParameter.MOD_GLIDE -> p.copy(modPitchSweepSemi = nextTimbreValue(p.modPitchSweepSemi, 0f, 12f, -12f, 24f))
+        FmPadParameter.MOD_GLIDE -> {
+            val steps = floatArrayOf(0f, 12f, -12f, 24f)
+            val idx = steps.indexOfFirst { kotlin.math.abs(it - p.modPitchSweepSemi) < 0.5f }
+            p.copy(modPitchSweepSemi = steps[(idx + 1) % steps.size])
+        }
     }.validated()
-    kp.copy(fmPatch = next, pcm = ShortArray(0)) to "FM ${parameter.name}"
+    val summary = when (parameter) {
+        FmPadParameter.ALGORITHM -> "FM ALG -> ${next.algorithm.name}"
+        FmPadParameter.FILTER -> "FM LP -> ${if (next.filterStages == 2) 24 else 12}dB"
+        FmPadParameter.WAVE -> "FM OP$operator WAVE -> ${next.operatorShape(operator).waveform.name}"
+        FmPadParameter.ATTACK -> "FM OP$operator ATK -> ${next.operatorShape(operator).attackMs}ms"
+        FmPadParameter.END -> "FM OP$operator END -> ${(next.operatorShape(operator).endLevel * 100f).toInt()}%"
+        FmPadParameter.RATIO -> {
+            val r = when (operator) { 2 -> next.mod1Ratio; 3 -> next.mod2Ratio; else -> next.op4Ratio }
+            "FM OP$operator RATIO -> x$r"
+        }
+        FmPadParameter.FIXED -> {
+            val f = when (operator) { 2 -> next.mod1FixedHz; 3 -> next.mod2FixedHz; else -> next.op4FixedHz }
+            "FM OP$operator FIX -> ${if (f > 0f) "${f.toInt()}Hz" else "OFF"}"
+        }
+        FmPadParameter.INDEX -> {
+            val ix = when (operator) { 2 -> next.mod1Index; 3 -> next.mod2Index; else -> next.op4Index }
+            "FM OP$operator IDX -> $ix"
+        }
+        FmPadParameter.SHELL -> "FM SHELL -> ${((next.snareShellGain ?: .66f) * 100f).toInt()}%"
+        FmPadParameter.WIRES -> "FM WIRES -> ${((next.snareWireGain ?: 1f) * 100f).toInt()}%"
+        FmPadParameter.FORMANT -> "FM FORMANT -> ${(next.formantMix * 100f).toInt()}%"
+        FmPadParameter.LPG -> "FM LPG -> ${(next.vactrolLpg * 100f).toInt()}%"
+        FmPadParameter.MOD_GLIDE -> "FM GLIDE -> ${if (next.modPitchSweepSemi == 0f) "OFF" else "${next.modPitchSweepSemi.toInt()}st"}"
+    }
+    kp.copy(fmPatch = next, pcm = ShortArray(0), stereoPcm = null) to summary
 }
 
 private fun RandomPadGeneratorViewModel.nextFmRatio(value: Float) = nextTimbreValue(value, .5f, 1f, 1.414f, 2f, 2.76f, 3.5f, 5.14f, 7.1f, 10f)
@@ -1159,6 +1192,10 @@ fun RandomPadGeneratorViewModel.rerollSelectedPad() {
             }
             else -> {
                 val flavor = if (snap.selectedDrumGenre != KitFlavor.RANDOM) snap.selectedDrumGenre else snap.resolvedDrumGenre
+                if (flavor.isFixedPreset) {
+                    _state.update { it.copy(statusMessage = "FIXED PRESET • USE KNOBS OR SWITCH GENRE TO REROLL") }
+                    return@launch
+                }
                 KitGenerator.generateRandomKit(flavor, snap.rootNote, snap.selectedScale, rng, activeSet, checkCancel)
             }
         }.getOrNull(padIdx) ?: return@launch
@@ -1169,6 +1206,7 @@ fun RandomPadGeneratorViewModel.rerollSelectedPad() {
             tailLimit = snap.tailLimitMode,
             seed = rng.nextInt(),
             masterColor = snap.masterColorMode,
+            previewStandardRate = true,
             checkCancelled = checkCancel
         ).first()
         ensureActive()
@@ -1269,14 +1307,15 @@ fun RandomPadGeneratorViewModel.mutateSelectedPad() {
         val normalizedMutated = if (mutatedPad.pcm.isEmpty() && KitShaper.hasPatch(mutatedPad)) {
             mutatedPad.copy(preserveRenderedAudio = false)
         } else mutatedPad
-        val shaped = KitShaper.shapeKit(
-            pads = listOf(normalizedMutated),
+        val shaped = KitShaper.shapeEditedPad(
+            pad = normalizedMutated,
             dynamics = snap.dynamicsMode,
             tailLimit = snap.tailLimitMode,
             seed = newSeed,
             masterColor = snap.masterColorMode,
+            previewStandardRate = true,
             checkCancelled = checkCancel
-        ).first()
+        )
         ensureActive()
         val msg = "MUTATE %02d: %s".format(Locale.ROOT, padIdx + 1, shaped.name.uppercase(Locale.ROOT))
         val applied = withContext(Dispatchers.Main.immediate) {

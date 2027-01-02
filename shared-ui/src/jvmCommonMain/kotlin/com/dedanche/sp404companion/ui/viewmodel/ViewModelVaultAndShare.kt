@@ -408,7 +408,7 @@ fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
                     val sel = runCatching { FmDrumGenre.valueOf(decodedGenreName) }.getOrElse { snap.resolvedFmGenre }
                     val g = FmDrumSynth.resolveGenre(sel)
                     val (canPrev, canNext) = fmHistory.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
-                    _state.update { it.copy(activeTab = 2, selectedFmGenre = sel, resolvedFmGenre = g, fmSeedHex = kit.seedHex, fmPads = loadedPads, canPrevFmKit = canPrev, canNextFmKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, kitBpmOverride = kit.suggestedBpm, statusMessage = "LOADED FM: ${kit.name.uppercase()}") }
+                    _state.update { it.copy(activeTab = 2, selectedFmGenre = sel, resolvedFmGenre = g, fmSeedHex = kit.seedHex, fmPads = loadedPads, canPrevFmKit = canPrev, canNextFmKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, kitTuning = it.kitTuning + (2 to KitTuning(kit.rootNote, kit.scale)), kitBpmOverride = kit.suggestedBpm, statusMessage = "LOADED FM: ${kit.name.uppercase()}") }
                 }
                 3 -> {
                     modalRollJob?.cancel()
@@ -605,7 +605,7 @@ fun RandomPadGeneratorViewModel.loadKitFromVaultImpl(kit: SavedUserKit) {
                 else -> {
                     drumRollJob?.cancel()
                     val sel = KitFlavor.fromSaved(decodedGenreName) ?: snap.resolvedDrumGenre
-                    val g = DrumSynth.resolveFlavor(sel)
+                    val g = DrumSynth.resolveFlavor(sel, Random(kit.seedHex.toIntOrNull(16) ?: 404))
                     val (canPrev, canNext) = drumHistory.push(kit.seedHex, g, loadedPads, kit.rootNote, kit.scale)
                     _state.update { it.copy(activeTab = 0, selectedDrumGenre = sel, resolvedDrumGenre = g, drumSeedHex = kit.seedHex, drumPads = loadedPads, canPrevDrumKit = canPrev, canNextDrumKit = canNext, rootNote = kit.rootNote, selectedScale = kit.scale, kitBpmOverride = kit.suggestedBpm, statusMessage = "LOADED VA: ${kit.name.uppercase()}") }
                 }
@@ -629,6 +629,8 @@ fun RandomPadGeneratorViewModel.deleteKitFromVaultImpl(kitId: String) {
 }
 
 fun RandomPadGeneratorViewModel.acceptsBankPads(tab: Int, slots: List<PadSlotUi>): Boolean = when (tab) {
+    0 -> slots.size == 16 && slots.all { it.kitPad.drumPatch != null || it.kitPad.sub808Patch != null }
+    2 -> slots.size == 16 && slots.all { it.kitPad.fmPatch != null }
     MalletBarSynth.TAB -> slots.size == 16 && slots.all { it.kitPad.malletPatch?.refined == true }
     SfxSynth.TAB -> slots.size == 16 && slots.all { it.kitPad.sfxPatch != null }
     ArcadeSynth.TAB -> slots.size == 16 && slots.all { it.kitPad.arcadePatch != null }
@@ -754,7 +756,11 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
             }
             2 -> {
                 val g = runCatching { FmDrumGenre.valueOf(decoded.genreName) }.getOrElse { FmDrumGenre.ANY }
-                val resG = FmDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
+                val resG = if (exactPads == null && g == FmDrumGenre.ANY) {
+                    CuratedGenreSets.legacyFm[Random(seedInt xor 0x404B00).nextInt(CuratedGenreSets.legacyFm.size)]
+                } else {
+                    FmDrumSynth.resolveGenre(g, Random(seedInt xor 0x404B00))
+                }
                 val slots = exactPads ?: run {
                     val rawPads = FmDrumSynth.generateLegacyFmKit(resG, decoded.rootNote, decoded.scale, seededRandom, checkCancelled)
                     val shaped = shapeLegacyPads(rawPads)
@@ -763,7 +769,7 @@ fun RandomPadGeneratorViewModel.importKitShareCodeImpl(rawCode: String): Boolean
                 withContext(Dispatchers.Main.immediate) {
                     cancelRollForTab(targetTab); tweakJob?.cancel(); clearPadUndoForTab(targetTab); lastKitTab = targetTab
                     val (canPrev, canNext) = fmHistory.push(decoded.seedHex, resG, slots, decoded.rootNote, decoded.scale)
-                    _state.update { it.copy(activeTab = 2, selectedFmGenre = g, resolvedFmGenre = resG, fmSeedHex = decoded.seedHex, fmPads = slots, canPrevFmKit = canPrev, canNextFmKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, kitBpmOverride = decoded.bpm, statusMessage = "IMPORTED FM: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
+                    _state.update { it.copy(activeTab = 2, selectedFmGenre = g, resolvedFmGenre = resG, fmSeedHex = decoded.seedHex, fmPads = slots, canPrevFmKit = canPrev, canNextFmKit = canNext, rootNote = decoded.rootNote, selectedScale = decoded.scale, kitTuning = it.kitTuning + (2 to KitTuning(decoded.rootNote, decoded.scale)), dynamicsMode = shaping.dynamics, tailLimitMode = shaping.tailLimit, masterColorMode = shaping.masterColor, kitBpmOverride = decoded.bpm, statusMessage = "IMPORTED FM: ${resG.shortLabel.uppercase()} #${decoded.seedHex}") }
                 }
             }
             3 -> {

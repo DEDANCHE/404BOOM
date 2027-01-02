@@ -1,14 +1,17 @@
 package com.dedanche.sp404companion.core.audio
 
+import kotlin.math.ln
+
 /** Runs once on new refined patches. A saved patch already contains the full voicing. */
 internal fun FmDrumPatch.calibrateFm(genre: FmDrumGenre, slot: Int): FmDrumPatch {
+    if (referenceBalanced) return this
     val common = DrumReferences.machineMedian(voice)
     val style = DrumReferences.fm(genre, voice)
     val ref = style ?: common
-    val weight = if (style == null) 0f else style.count / (style.count + 3f)
+    val weight = if (style == null || style.count < 3) 0f else style.count / (style.count + 8f)
     val t95 = common.t95Ms + weight * (ref.t95Ms - common.t95Ms)
     val front = (weight * (ref.first10Percent - common.first10Percent) / 30f).coerceIn(-1f, 1f)
-    val color = (weight * (ref.centroidHz.toFloat() / common.centroidHz - 1f)).coerceIn(-.8f, .8f)
+    val color = (weight * ln((ref.centroidHz.toFloat() / common.centroidHz).coerceAtLeast(0.1f))).coerceIn(-.8f, .8f)
     val energy = (weight * (ref.weightedDbAtUnitPeak - common.weightedDbAtUnitPeak)).coerceIn(-4f, 4f)
     val v = PadVariation.from(seed, slot, voice = voice)
     val strike = if (ghost) .54f * v.force + .28f * front - .18f else .72f * v.force + .28f * front
@@ -16,13 +19,15 @@ internal fun FmDrumPatch.calibrateFm(genre: FmDrumGenre, slot: Int): FmDrumPatch
         else .65f * v.brightness + .35f * color
     val hat = voice == DrumVoice.CLOSED_HAT || voice == DrumVoice.OPEN_HAT
     val metal = hat || voice == DrumVoice.CYMBAL || voice == DrumVoice.SHAKER
-    val ring = when (voice) {
-        DrumVoice.TOM -> genre == FmDrumGenre.AMAPIANO_LOG || genre == FmDrumGenre.DUB_TECHNO
-        DrumVoice.CYMBAL -> articulation == VoiceArticulation.RIDE
-        DrumVoice.COWBELL, DrumVoice.PERC -> decayMs > 190f || genre == FmDrumGenre.AMBIENT_BELL
-        DrumVoice.KICK -> genre == FmDrumGenre.GABBER_DIST_FM || genre == FmDrumGenre.DUB_TECHNO
-        else -> false
+    val ringAmount = when (voice) {
+        DrumVoice.TOM -> if (genre == FmDrumGenre.AMAPIANO_LOG || genre == FmDrumGenre.DUB_TECHNO) 1f else 0f
+        DrumVoice.CYMBAL -> if (articulation == VoiceArticulation.RIDE) 1f else 0f
+        DrumVoice.COWBELL, DrumVoice.PERC ->
+            if (genre == FmDrumGenre.AMBIENT_BELL) 1f else ((decayMs - 160f) / 60f).coerceIn(0f, 1f)
+        DrumVoice.KICK -> if (genre == FmDrumGenre.GABBER_DIST_FM || genre == FmDrumGenre.DUB_TECHNO) 1f else 0f
+        else -> 0f
     }
+    val ring = ringAmount >= 0.5f
 
     // For an exponential amplitude envelope, 95% of the energy lies within 1.498 tau.
     // Blend in that direction without replacing the original multi-operator envelope.
@@ -34,12 +39,12 @@ internal fun FmDrumPatch.calibrateFm(genre: FmDrumGenre, slot: Int): FmDrumPatch
         else -> 1f
     }
     val tau = (t95 * relative / 1.498f).coerceIn(20f, 1100f)
-    val pull = when {
-        ring -> .14f
-        voice == DrumVoice.KICK || voice == DrumVoice.SNARE -> .41f
-        voice == DrumVoice.CLAP || voice == DrumVoice.TOM -> .34f
+    val basePull = when (voice) {
+        DrumVoice.KICK, DrumVoice.SNARE -> .41f
+        DrumVoice.CLAP, DrumVoice.TOM -> .34f
         else -> .29f
     }
+    val pull = basePull + ringAmount * (.14f - basePull)
     val anchor = (tau / decayMs).coerceIn(.24f, 1.65f)
     val spread = when {
         ghost -> .08f
@@ -59,13 +64,14 @@ internal fun FmDrumPatch.calibrateFm(genre: FmDrumGenre, slot: Int): FmDrumPatch
         (genre == FmDrumGenre.NEW_JACK_SWING && voice == DrumVoice.CLOSED_HAT) ||
         (genre == FmDrumGenre.UK_GARAGE && voice == DrumVoice.TOM) ||
         (genre == FmDrumGenre.VOLCA_METALLIC && voice == DrumVoice.KICK)
-    val correction = if (preserveLength) 1f else when {
-        ring || ghost || style == null || ref.count < 4 -> 1f
+    val rawCorrection = when {
+        ghost || style == null || ref.count < 4 -> 1f
         voice == DrumVoice.SNARE || voice == DrumVoice.CLOSED_HAT -> 1.065f
         voice == DrumVoice.RIMSHOT || voice == DrumVoice.COWBELL -> .86f
         voice == DrumVoice.SHAKER -> 1f
         else -> .91f
     }
+    val correction = if (preserveLength) 1f else rawCorrection + ringAmount * (1f - rawCorrection)
     val length = (1f + pull * (anchor - 1f)) * (1f + spread * v.length) * correction
     val body = decayMs * length
     val noise = when {

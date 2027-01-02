@@ -49,7 +49,7 @@ class VaPreviewSample private constructor(
                 val colored = SynthesisRenderProfile.at(recipe.profile) {
                     if (recipe.profile == SynthesisRenderProfile.ORIGINAL) {
                         OfflineRenderRate.at(DrumSynth.SAMPLE_RATE) {
-                            val raw = VaVoiceRenderer.renderPreviewAttack(strike, velocity, frames, checkCancelled)
+                            val raw = VaVoiceRenderer.renderPreviewAttack(strike, velocity, frames + PREVIEW_ATTACK_LOOKAHEAD, checkCancelled)
                             val polished = KitShaper.applyVoiceSpectralPolishFloat(raw, pad, DrumSynth.SAMPLE_RATE, checkCancelled, inPlace = true)
                             KitShaper.contour(polished, pad, recipe, DrumSynth.SAMPLE_RATE, checkCancelled)
                             MasterColorProcessor.processFloat(polished, recipe.masterColor, DrumSynth.SAMPLE_RATE, checkCancelled, inPlace = true)
@@ -69,6 +69,7 @@ class VaPreviewSample private constructor(
                 var peak = 0f
                 for (i in 0 until count) {
                     val x = colored[i]
+                    if (!x.isFinite()) continue
                     energy += x.toDouble() * x
                     peak = maxOf(peak, kotlin.math.abs(x))
                 }
@@ -78,7 +79,9 @@ class VaPreviewSample private constructor(
                 )
                 val offset = variant * frames
                 for (i in 0 until count) {
-                    attacks[offset + i] = (colored[i] * gain * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    val x = colored[i]
+                    val scaled = if (x.isFinite()) x * gain * 32767.0 else 0.0
+                    attacks[offset + i] = scaled.roundToInt().coerceIn(-32767, 32767).toShort()
                 }
             }
             return VaPreviewSample(attacks, frames)

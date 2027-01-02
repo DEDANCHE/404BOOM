@@ -45,7 +45,7 @@ class FmPreviewSample private constructor(
                 val direction = if (alternate == 0) -1f else 1f
                 val strike = patch.copy(
                     level = 1f,
-                    seed = if (alternate == 0) patch.seed else patch.seed xor 0x6A09E667,
+                    seed = if (alternate == 0) patch.seed else patch.seed xor 0x6A09E660,
                     mod1Index = patch.mod1Index * (1f + direction * .045f),
                     mod2Index = patch.mod2Index * (1f - direction * .035f),
                     phaseStartDeg = if (patch.voice == DrumVoice.KICK) patch.phaseStartDeg
@@ -64,6 +64,7 @@ class FmPreviewSample private constructor(
                 var peak = 0f
                 for (i in 0 until count) {
                     val x = colored[i]
+                    if (!x.isFinite()) continue
                     energy += x.toDouble() * x
                     peak = maxOf(peak, kotlin.math.abs(x))
                 }
@@ -74,7 +75,8 @@ class FmPreviewSample private constructor(
                 // Each worker writes exclusively to its disjoint slice of attacks.
                 val offset = variant * frames
                 for (i in 0 until count) {
-                    attacks[offset + i] = (colored[i] * gain * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
+                    val x = colored[i]
+                    attacks[offset + i] = if (x.isFinite()) (x * gain * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort() else 0
                 }
             }
             return FmPreviewSample(attacks, frames)

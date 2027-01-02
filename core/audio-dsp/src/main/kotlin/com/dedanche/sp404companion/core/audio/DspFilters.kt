@@ -242,6 +242,7 @@ class ResonantSvf(
     private var lastCutoffHz = -1.0
 
     init {
+        require(sampleRate > 0) { "Sample rate must be positive" }
         setCutoff(cutoffHz)
     }
 
@@ -268,7 +269,8 @@ class ResonantSvf(
     }
 
     private fun clampState(v: Double): Double =
-        if (v >= -16.0 && v <= 16.0) v else if (v > 16.0) 16.0 else if (v < -16.0) -16.0 else 0.0
+        if (v >= -16.0 && v <= 16.0) (if (v < 1e-18 && v > -1e-18) 0.0 else v)
+        else if (v > 16.0) 16.0 else if (v < -16.0) -16.0 else 0.0
 
     private fun clampOut(v: Double): Double =
         if (v >= -4.0 && v <= 4.0) v else if (v > 4.0) 4.0 else if (v < -4.0) -4.0 else 0.0
@@ -332,9 +334,3 @@ class ResonantSvf(
         return clampOut(input - k * v1 - v2) // Highpass output with safety bound
     }
 }
-
-
-/**
- * 1st-Order Antiderivative Anti-Aliased (ADAA) Sinusoidal Wavefolder.
- * Eliminates high-order harmonic foldback aliasing on aggressive Drill 808s and FM clangs.
- */

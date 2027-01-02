@@ -521,46 +521,50 @@ internal fun FmPadTimbreControls(
 ) {
     var operator by remember(padIndex) { mutableStateOf(1) }
     val shape = patch.operatorShape(operator)
+    val disabledColor = dim.copy(alpha = 0.45f)
+    val ctrlFg = if (editable) fg else disabledColor
+    val ctrlBorder = if (editable) dim else disabledColor
+    val ctrlAccent = if (editable) accent else disabledColor
     val algo = when (patch.algorithm) {
         FmAlgorithm.SERIAL_3_2_1 -> "SER"
         FmAlgorithm.PARALLEL_23_1 -> "PAR"
         FmAlgorithm.DUAL_CARRIER_1_2 -> "DUAL"
-        FmAlgorithm.Y_BRANCH_3_TO_12 -> "Y"
-        FmAlgorithm.RING_MOD_12_3 -> "RING"
+        FmAlgorithm.Y_BRANCH_3_TO_12 -> "YBR"
+        FmAlgorithm.RING_MOD_12_3 -> "RNG"
         FmAlgorithm.DUAL_STACK_43_21 -> "STK"
         FmAlgorithm.PARALLEL_4_CARRIER -> "ADD"
         FmAlgorithm.CROSS_FB_METAL -> "XFB"
     }
     val stages = if (patch.refined) patch.filterStages == 2 else patch.resonance > 1.65f || abs(patch.filterEnvSemi) > 8f
     fun value(v: Float): String = "%.2f".format(Locale.ROOT, v).trimEnd('0').trimEnd('.')
-    PadTimbreControl("[ALG $algo]", fg, dim, editable, { onCycle(FmPadParameter.ALGORITHM, operator) })
-    PadTimbreControl("[LP ${if (stages) 24 else 12} dB]", fg, dim, editable, { onCycle(FmPadParameter.FILTER, operator) })
-    PadTimbreControl("[OP $operator]", accent, accent, true, { operator = operator % 4 + 1 })
+    PadTimbreControl("[ALG $algo]", ctrlFg, ctrlBorder, editable, { onCycle(FmPadParameter.ALGORITHM, operator) })
+    PadTimbreControl("[LP ${if (stages) 24 else 12} dB]", ctrlFg, ctrlBorder, editable, { onCycle(FmPadParameter.FILTER, operator) })
+    PadTimbreControl("[OP $operator]", ctrlAccent, ctrlAccent, editable, { operator = operator % 4 + 1 })
     val waveform = shape.waveform.label.substringBefore(" (").uppercase(Locale.ROOT)
-    PadTimbreControl("[$waveform]", fg, dim, editable, { onCycle(FmPadParameter.WAVE, operator) })
-    PadTimbreControl("[ATK ${value(shape.attackMs)}ms]", fg, dim, editable, { onCycle(FmPadParameter.ATTACK, operator) })
-    PadTimbreControl("[END ${(shape.endLevel * 100f).roundToInt()}%]", fg, dim, editable, { onCycle(FmPadParameter.END, operator) })
+    PadTimbreControl("[$waveform]", ctrlFg, ctrlBorder, editable, { onCycle(FmPadParameter.WAVE, operator) })
+    PadTimbreControl("[ATK ${value(shape.attackMs)}ms]", ctrlFg, ctrlBorder, editable, { onCycle(FmPadParameter.ATTACK, operator) })
+    PadTimbreControl("[END ${(shape.endLevel * 100f).roundToInt()}%]", ctrlFg, ctrlBorder, editable, { onCycle(FmPadParameter.END, operator) })
     if (operator > 1) {
         val ratio = when (operator) { 2 -> patch.mod1Ratio; 3 -> patch.mod2Ratio; else -> patch.op4Ratio }
         val fixed = when (operator) { 2 -> patch.mod1FixedHz; 3 -> patch.mod2FixedHz; else -> patch.op4FixedHz }
         val index = when (operator) { 2 -> patch.mod1Index; 3 -> patch.mod2Index; else -> patch.op4Index }
-        PadTimbreControl("[RATIO ×${value(ratio)}]", fg, dim, editable, { onCycle(FmPadParameter.RATIO, operator) })
-        PadTimbreControl("[FIX ${if (fixed > 0f) "${fixed.roundToInt()}Hz" else "OFF"}]", fg, dim, editable, { onCycle(FmPadParameter.FIXED, operator) })
-        PadTimbreControl("[IDX ${value(index)}]", fg, dim, editable, { onCycle(FmPadParameter.INDEX, operator) })
+        PadTimbreControl("[RATIO ×${value(ratio)}]", ctrlFg, ctrlBorder, editable, { onCycle(FmPadParameter.RATIO, operator) })
+        PadTimbreControl("[FIX ${if (fixed > 0f) "${fixed.roundToInt()}Hz" else "OFF"}]", ctrlFg, ctrlBorder, editable, { onCycle(FmPadParameter.FIXED, operator) })
+        PadTimbreControl("[IDX ${value(index)}]", ctrlFg, ctrlBorder, editable, { onCycle(FmPadParameter.INDEX, operator) })
     }
     if (patch.voice == DrumVoice.SNARE) {
-        PadTimbreControl("[SHELL ${((patch.snareShellGain ?: .66f) * 100).roundToInt()}%]", fg, dim, editable, { onCycle(FmPadParameter.SHELL, operator) })
-        PadTimbreControl("[WIRES ${((patch.snareWireGain ?: 1f) * 100).roundToInt()}%]", fg, dim, editable, { onCycle(FmPadParameter.WIRES, operator) })
+        PadTimbreControl("[SHELL ${((patch.snareShellGain ?: .66f) * 100).roundToInt()}%]", ctrlFg, ctrlBorder, editable, { onCycle(FmPadParameter.SHELL, operator) })
+        PadTimbreControl("[WIRES ${((patch.snareWireGain ?: 1f) * 100).roundToInt()}%]", ctrlFg, ctrlBorder, editable, { onCycle(FmPadParameter.WIRES, operator) })
     }
     PadTimbreControl("[FRM ${(patch.formantMix * 100f).roundToInt()}%]",
-        if (patch.formantMix > 0.01f) accent else fg, if (patch.formantMix > 0.01f) accent else dim,
+        if (patch.formantMix > 0.01f) ctrlAccent else ctrlFg, if (patch.formantMix > 0.01f) ctrlAccent else ctrlBorder,
         editable, { onCycle(FmPadParameter.FORMANT, operator) })
     PadTimbreControl("[LPG ${(patch.vactrolLpg * 100f).roundToInt()}%]",
-        if (patch.vactrolLpg > 0.01f) accent else fg, if (patch.vactrolLpg > 0.01f) accent else dim,
+        if (patch.vactrolLpg > 0.01f) ctrlAccent else ctrlFg, if (patch.vactrolLpg > 0.01f) ctrlAccent else ctrlBorder,
         editable, { onCycle(FmPadParameter.LPG, operator) })
     val gld = if (patch.modPitchSweepSemi == 0f) "OFF" else "%+.0fst".format(Locale.ROOT, patch.modPitchSweepSemi)
     PadTimbreControl("[GLD $gld]",
-        if (patch.modPitchSweepSemi != 0f) accent else fg, if (patch.modPitchSweepSemi != 0f) accent else dim,
+        if (patch.modPitchSweepSemi != 0f) ctrlAccent else ctrlFg, if (patch.modPitchSweepSemi != 0f) ctrlAccent else ctrlBorder,
         editable, { onCycle(FmPadParameter.MOD_GLIDE, operator) })
 }
 

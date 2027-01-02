@@ -12,7 +12,9 @@ fun fmCancellation(callback: () -> Unit): () -> Unit = {
 }
 
 /** A single offset is a valid stack; repeated exact notes do not create useful unison voices. */
-fun normalizedFmChordSteps(steps: List<Int>): List<Int> = steps.take(4).map { it.coerceIn(-24, 24) }.distinct()
+fun normalizedFmChordSteps(steps: List<Int>): List<Int> =
+    if (steps.isEmpty()) emptyList()
+    else steps.asSequence().map { it.coerceIn(-24, 24) }.distinct().take(4).toList()
 
 /** Covers signed pitch/filter envelopes (including kick beater whip) and chord offsets without render-loop exponentials. */
 object FmPitchRatio {
@@ -46,10 +48,6 @@ fun fmModEnvelope(dual: Boolean, fast: Double, slow: Double): Double =
 class FmCrashAttack private constructor(rate: Int) {
     private val plateStep = exp(-(1.0 / rate) / 0.010)
     private val washStep = exp(-(1.0 / rate) / 0.008)
-    private val invPlateTau = 1.0 / (rate * 0.010)
-    private val invWashTau = 1.0 / (rate * 0.008)
-    private val plateLimit = rate * 38 / 100
-    private val washLimit = rate * 30 / 100
     private var plateRem = 1.0
     private var washRem = 1.0
     var plate: Double = 0.45
@@ -72,12 +70,6 @@ class FmCrashAttack private constructor(rate: Int) {
         }
     }
 
-    fun plateAt(tick: Int): Double =
-        if (tick < plateLimit) 0.45 + 0.55 * (1.0 - exp(-tick * invPlateTau)) else 1.0
-
-    fun washAt(tick: Int): Double =
-        if (tick < washLimit) 0.52 + 0.48 * (1.0 - exp(-tick * invWashTau)) else 1.0
-
     companion object {
         fun at(rate: Int): FmCrashAttack = when (rate) {
             96_000, 192_000, 384_000 -> FmCrashAttack(rate)
@@ -95,9 +87,9 @@ class FmFeedbackHistory(voices: Int, delaySamples: Int) {
     fun average(voice: Int): Double {
         val base = voice * size
         val c = cursor[voice]
-        val latest = if (c == 0) size - 1 else c - 1
-        val delayed = if (latest >= stride) latest - stride else latest + size - stride
-        return 0.5 * (samples[base + latest] + samples[base + delayed])
+        val tap2 = c
+        val tap1 = if (c >= stride) c - stride else c + stride
+        return 0.5 * (samples[base + tap1] + samples[base + tap2])
     }
     fun push(voice: Int, value: Double) {
         val c = cursor[voice]
@@ -108,6 +100,7 @@ class FmFeedbackHistory(voices: Int, delaySamples: Int) {
 
 class FmOperatorEnvelope(shape: FmOperatorShape?, dt: Double) {
     private val endLevel = shape?.endLevel?.toDouble() ?: 0.0
+    val hasEndLevel: Boolean = endLevel > 0.0
     private val attackSec = (shape?.attackMs ?: 0f) * .001
     private val attackStep = if (attackSec > 0.0) exp(-dt * 3.0 / attackSec) else 0.0
     private var attack = if (attackSec > 0.0) 1.0 else 0.0
@@ -123,8 +116,10 @@ class FmOperatorEnvelope(shape: FmOperatorShape?, dt: Double) {
         else (1.0 - attack) * (endLevel + (1.0 - endLevel) * decay)
 
     // A carrier always goes silent. Its end level sets the energy in the slower decay.
-    fun carrier(decay: Double): Double = if (endLevel == 0.0 && attack == 0.0) decay
-        else (1.0 - attack) * ((1.0 - endLevel) * decay + endLevel * sqrt(decay))
+    fun carrier(decay: Double): Double {
+        if (endLevel == 0.0) return if (attack == 0.0) decay else (1.0 - attack) * decay
+        return (1.0 - attack) * ((1.0 - endLevel) * decay + endLevel * sqrt(decay))
+    }
 }
 
 /** Keep the fast branch faster than the patch-controlled decay. */

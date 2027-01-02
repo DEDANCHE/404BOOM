@@ -46,18 +46,18 @@ class WavefoldAdaa {
 class FixedDriveSaturator(private val drive: Double, private val character: DriveCharacter) {
     private val autoGain = if (drive > 0 && drive.isFinite()) 1.0 / sqrt(1.0 + .6 * drive) else 1.0
     private val gain = 1.0 + drive * if (character == DriveCharacter.CLEAN) 2.0 else if (character == DriveCharacter.WAVEFOLD) 6.0 else 5.0
-    private val norm = if (character == DriveCharacter.TAPE_WARMTH || character == DriveCharacter.TUBE_ASYMMETRIC) tanh(gain) else 1.0
+    private val norm = if (character == DriveCharacter.TAPE_WARMTH || character == DriveCharacter.TUBE_ASYMMETRIC) FastDspMath.fastTanh(gain) else 1.0
     fun process(sample: Double): Double {
         if (!sample.isFinite()) return 0.0
         if (drive <= 0 || !drive.isFinite()) return sample
         val value = when (character) {
             DriveCharacter.CLEAN -> SynthAudioCommon.softLimit(sample * gain)
-            DriveCharacter.TAPE_WARMTH -> sample + drive * (tanh(sample * gain) / norm - sample)
+            DriveCharacter.TAPE_WARMTH -> sample + drive * (FastDspMath.fastTanh(sample * gain) / norm - sample)
             DriveCharacter.TUBE_ASYMMETRIC -> {
                 val x = sample * gain
                 val bias = 0.14 * drive
                 val asymGain = if (x >= 0.0) 1.0 + bias else 1.0 - bias
-                val wet = tanh(x * asymGain)
+                val wet = FastDspMath.fastTanh(x * asymGain)
                 sample + drive * (wet / (if (gain > 1) norm else 1.0) - sample)
             }
             DriveCharacter.WAVEFOLD -> sample * (1.0 - drive * .7) + sin(sample * gain * (PI * .5)) * (drive * .7)

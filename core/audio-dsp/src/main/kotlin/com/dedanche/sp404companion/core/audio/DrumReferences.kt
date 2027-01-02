@@ -161,7 +161,6 @@ internal object DrumReferences {
         DrumVoice.OPEN_HAT to hit(15, 217, 10, 5742, -10.8f),
         DrumVoice.TOM to hit(6, 178, 15, 338, -12.8f),
         DrumVoice.CYMBAL to hit(7, 724, 6, 2790, -11.9f),
-        DrumVoice.RIMSHOT to hit(3, 98, 0, 1879, -15.2f),
         DrumVoice.COWBELL to hit(2, 70, 35, 1350, -13.5f),
         DrumVoice.SHAKER to hit(8, 67, 3, 7529, -15.6f),
         DrumVoice.PERC to hit(21, 31, 35, 2022, -19.3f)
@@ -172,7 +171,6 @@ internal object DrumReferences {
         DrumVoice.SNARE to hit(22, 146, 22, 4701, -12.5f),
         DrumVoice.CLAP to hit(2, 144, 11, 3004, -12.4f),
         DrumVoice.CLOSED_HAT to hit(5, 61, 24, 8979, -14.5f),
-        DrumVoice.OPEN_HAT to hit(1, 328, 5, 7882, -3.0f),
         DrumVoice.TOM to hit(10, 250, 16, 604, -11.3f),
         DrumVoice.CYMBAL to hit(9, 286, 8, 6916, -12.1f),
         DrumVoice.RIMSHOT to hit(2, 78, 52, 5077, -13.8f),
@@ -230,7 +228,6 @@ internal object DrumReferences {
         DrumVoice.TOM to hit(11, 187, 13, 875, -13.6f),
         DrumVoice.CYMBAL to hit(3, 465, 4, 5050, -7.7f),
         DrumVoice.RIMSHOT to hit(12, 33, 67, 1470, -16.5f),
-        DrumVoice.SHAKER to hit(3, 302, 0, 4097, -9.8f),
         DrumVoice.PERC to hit(25, 104, 33, 1023, -14.9f)
     )
 

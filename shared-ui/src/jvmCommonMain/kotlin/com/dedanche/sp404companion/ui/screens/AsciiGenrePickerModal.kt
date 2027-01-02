@@ -151,7 +151,11 @@ fun AsciiGenrePickerModal(
         state.selectedAfricanPercGenre, state.selectedAsianPercGenre, state.selectedMalletGenre
     ) {
         when (state.activeTab) {
-            0 -> viewModel.availableDrumGenres.map { g ->
+            0 -> listOf(
+                GenreSearchEntry(KitFlavor.RANDOM.name, KitFlavor.RANDOM.label, state.selectedDrumGenre == KitFlavor.RANDOM) {
+                    viewModel.selectDrumGenre(KitFlavor.RANDOM); onDismiss()
+                }
+            ) + viewModel.availableDrumGenres.map { g ->
                 GenreSearchEntry(g.name, "${g.rhythmModel.label} · ${g.label}", g == state.selectedDrumGenre) {
                     viewModel.selectDrumGenre(g); onDismiss()
                 }
@@ -162,7 +166,8 @@ fun AsciiGenrePickerModal(
                 }
             }
             2 -> viewModel.availableFmGenres.map { g ->
-                GenreSearchEntry(g.name, g.label, g == state.selectedFmGenre) {
+                val searchLabel = if (g.tagline.isNotEmpty()) "${g.label} · ${g.tagline}" else g.label
+                GenreSearchEntry(g.name, searchLabel, g == state.selectedFmGenre) {
                     viewModel.selectFmGenre(g); onDismiss()
                 }
             }
@@ -443,14 +448,17 @@ fun AsciiGenrePickerModal(
                     }
                     2 -> items(viewModel.availableFmGenres, key = { it.name }) { genre ->
                         val selected = genre == state.selectedFmGenre
-                        Text(
-                            text = "${if (selected) "(*)" else "( )"} ${genre.label.uppercase()}",
-                            color = if (selected) bg else fg,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            modifier = Modifier.fillMaxWidth().background(if (selected) fg else bg).border(1.dp, dim)
-                                .clickable { viewModel.selectFmGenre(genre); onDismiss() }.padding(8.dp)
-                        )
+                        GenrePickerRow(
+                            label = genre.label,
+                            selected = selected,
+                            opensSubmenu = false,
+                            fg = fg,
+                            bg = bg,
+                            dim = dim
+                        ) {
+                            viewModel.selectFmGenre(genre)
+                            onDismiss()
+                        }
                     }
                     3 -> items(viewModel.availableHybridGenres, key = { it.name }) { genre ->
                         val selected = genre == state.selectedHybridGenre

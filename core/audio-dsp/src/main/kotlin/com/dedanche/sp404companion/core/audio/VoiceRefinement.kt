@@ -35,7 +35,7 @@ class VoiceRefinement(
         ExcitationNoise.forRender(seed.toLong() xor 0x47455354L, sampleRate) else null
     private val ride = if (SynthesisRenderProfile.current.dynamicExcitation && articulation == VoiceArticulation.RIDE)
         RideBell(seed, sampleRate, nominalPitch, decay, spreadRide) else null
-    private val needsNoise = voice == DrumVoice.SHAKER || articulation == VoiceArticulation.PEDAL ||
+    private val needsNoise = articulation == VoiceArticulation.PEDAL ||
         articulation == VoiceArticulation.SLAP || articulation == VoiceArticulation.FORWARD ||
         articulation == VoiceArticulation.BACKWARD
     private val pedalDelay = if (SynthesisRenderProfile.current.expressive)

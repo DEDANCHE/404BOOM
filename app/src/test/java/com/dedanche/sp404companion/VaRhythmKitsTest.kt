@@ -307,4 +307,48 @@ class VaRhythmKitsTest {
         assertTrue("808 Cowbell should sustain past 120 ms", energyTimeMs(cowbell) > 120.0)
         assertTrue("808 Cowbell should keep audible body < 1.2 kHz", highBandEnergyShare(cowbell, 1200.0) < 0.92)
     }
+
+    @Test fun sdsvAllFourGenresRenderAndRoundTripStorageAndShareCode() {
+        val flavors = listOf(
+            KitFlavor.SDSV_CLASSIC, KitFlavor.SDSV_ELECTRO,
+            KitFlavor.SDSV_SYNTHWAVE, KitFlavor.SDSV_INDUSTRIAL
+        )
+        val kicks = mutableListOf<ShortArray>()
+        for (flavor in flavors) {
+            val kit = KitGenerator.generateRandomKit(flavor, random = Random(5050))
+            assertEquals(16, kit.size)
+            assertTrue(kit.all { it.drumPatch?.rhythmModel == VaRhythmModel.SDSV })
+            for (pad in kit) {
+                assertTrue("${flavor.name} ${pad.name} empty", pad.pcm.isNotEmpty())
+                assertTrue("${flavor.name} ${pad.name} silent", pad.pcm.maxOf { abs(it.toInt()) } > 200)
+                val restored = PadPatchStorage.restore(KitPad(pad.padIndex, pad.name, pad.pcm), PadPatchStorage.encode(pad).orEmpty())
+                assertEquals(pad.drumPatch, restored.drumPatch)
+            }
+            kicks += kit[2].pcm
+        }
+        assertFalse(kicks[0].contentEquals(kicks[1]))
+        assertFalse(kicks[1].contentEquals(kicks[2]))
+        assertFalse(kicks[2].contentEquals(kicks[3]))
+    }
+
+    @Test fun shapePadPreservesStoredAudioFlagAndLegacyDrumPatchBackfillsDefaults() {
+        val base = DrumPatch.default(DrumVoice.KICK).copy(rhythmModel = VaRhythmModel.TR808)
+        val preserved = KitPad(
+            padIndex = 0, name = "Preserved", pcm = ShortArray(2048) { (sin(it * 0.08) * 16000).toInt().toShort() },
+            drumPatch = base, preserveRenderedAudio = true, renderRecipe = null
+        )
+        val shaped = KitShaper.shapeKit(listOf(preserved), KitDynamicsMode.HARD_127, TailLimitMode.FULL, 123).first()
+        assertTrue("Preserved procedural pad must stay stored audio", KitShaper.usesStoredAudio(shaped))
+        assertNull("Stored audio branch must keep renderRecipe null", shaped.renderRecipe)
+
+        val encoded = JSONObject(requireNotNull(PadPatchStorage.encode(KitPad(0, "Legacy", ShortArray(0), drumPatch = base))))
+        val dp = encoded.getJSONObject("data").getJSONObject("drumPatch")
+        for (removed in listOf("articulation", "percMode", "clickType", "vintageMode", "driveCharacter", "filter", "level", "bridgeMix")) {
+            dp.remove(removed)
+        }
+        val restored = PadPatchStorage.restore(KitPad(0, "Legacy", ShortArray(0)), encoded.toString()).drumPatch
+        assertNotNull("Legacy DrumPatch missing enums/defaults must restore cleanly", restored)
+        assertEquals(0.85f, restored!!.level, 0.001f)
+        assertEquals(0.25f, restored.bridgeMix, 0.001f)
+    }
 }

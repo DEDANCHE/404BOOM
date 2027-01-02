@@ -24,7 +24,7 @@ object PadTweakEngine {
                     1 -> p.copy(noise = (p.noise + amount * 0.12f).coerceIn(0f, 1f))
                     2 -> p.copy(attackMs = (p.attackMs + amount * 8f).coerceIn(0.1f, 30f))
                     3 -> p.copy(snareSnappy = (p.snareSnappy + amount * 0.18f).coerceIn(0f, 1f))
-                    4 -> p.copy(bridgeMix = (p.bridgeMix + amount * 0.15f).coerceIn(0f, 1f))
+                    4 -> if (p.rhythmModel == VaRhythmModel.SDSV) p else p.copy(bridgeMix = (p.bridgeMix + amount * 0.15f).coerceIn(0f, 1f))
                     5 -> p.copy(filterEnvSemi = (p.filterEnvSemi + amount * 8f).coerceIn(-36f, 48f))
                     6 -> p.copy(noiseColorQ = (p.noiseColorQ + amount).coerceIn(0f, 6f))
                     7 -> p.copy(resonance = (p.resonance + amount * 0.25f).coerceIn(0.5f, 8f))
@@ -343,7 +343,7 @@ object PadTweakEngine {
                         toneHz = drumPatch.toneHz * toneMult,
                         filterEnvSemi = drumPatch.filterEnvSemi + toneTilt * 10f,
                         drive = drumPatch.drive + driveDelta,
-                        bridgeMix = drumPatch.bridgeMix + driveDelta * 0.25f,
+                        bridgeMix = if (drumPatch.rhythmModel == VaRhythmModel.SDSV) 0f else drumPatch.bridgeMix + driveDelta * 0.25f,
                         transientPunch = drumPatch.transientPunch + punchDelta,
                         snareSnappy = drumPatch.snareSnappy + punchDelta * 0.6f,
                         sweep = drumPatch.sweep + punchDelta * 0.35f,
@@ -393,7 +393,9 @@ object PadTweakEngine {
                 }
                 fmPatch != null -> {
                     val nominalMidi = (69.0 + 12.0 * kotlin.math.log2(fmPatch.carrierHz / 440.0)).roundToInt()
-                    val namedNote = kp.name == "FMKick " + Sub808Synth.noteName(nominalMidi)
+                    val notePrefix = listOf("FM Kick ", "FMKick ", "FM Log ", "FMLog ").firstOrNull {
+                        kp.name == it + Sub808Synth.noteName(nominalMidi)
+                    }
                     val p = fmPatch.copy(
                         articulation = articulation ?: fmPatch.articulation,
                         carrierHz = fmPatch.carrierHz * pitchRatio,
@@ -420,9 +422,9 @@ object PadTweakEngine {
                         },
                         resonance = fmPatch.resonance + resDelta
                     ).validated()
-                    val updatedName = if (namedNote && pitchRatio != 1f) {
+                    val updatedName = if (notePrefix != null && pitchRatio != 1f) {
                         val updatedMidi = (69.0 + 12.0 * kotlin.math.log2(p.carrierHz / 440.0)).roundToInt()
-                        "FMKick " + Sub808Synth.noteName(updatedMidi)
+                        notePrefix + Sub808Synth.noteName(updatedMidi)
                     } else kp.name
                     kp.copy(name = updatedName, fmPatch = p, pcm = ShortArray(0), stereoPcm = null)
                 }
@@ -751,33 +753,53 @@ object PadTweakEngine {
             val mutatedPad: KitPad = when {
                 drumPatch != null -> {
                     val orig = drumPatch
+                    val is606 = orig.rhythmModel == VaRhythmModel.TR606
+                    val is808 = orig.rhythmModel == VaRhythmModel.TR808
+                    val is909 = orig.rhythmModel == VaRhythmModel.TR909
+                    val isSds = orig.rhythmModel == VaRhythmModel.SDSV
                     val validArts = orig.voice.articulations()
-                    val nextArt = if (canChangeArticulation && validArts.size > 1 && rng.nextInt(8) == 0) validArts[rng.nextInt(validArts.size)] else orig.articulation
-                    val nextDriveChar = orig.driveCharacter
-                    val nextClick = orig.clickType
-                    val p = orig.copy(
-                        pitchHz = if (orig.voice == DrumVoice.TOM && orig.rhythmModel != null)
-                            orig.pitchHz else orig.pitchHz * drift(0.92, 1.08),
-                        decayMs = orig.decayMs * drift(0.84, 1.18),
-                        noiseDecayMs = if (orig.noiseDecayMs > 0f) orig.noiseDecayMs * drift(0.84, 1.18) else 0f,
-                        sweep = orig.sweep + delta(0.11),
-                        toneHz = orig.toneHz * drift(0.84, 1.18),
-                        resonance = orig.resonance * drift(0.86, 1.16),
-                        filterEnvSemi = orig.filterEnvSemi + rng.nextDouble(-5.0, 5.0).toFloat(),
-                        bridgeMix = if (orig.rhythmModel == VaRhythmModel.SDSV) 0f else orig.bridgeMix + delta(0.12),
-                        noiseColorQ = (orig.noiseColorQ + delta(0.45)).coerceIn(0f, 6f),
-                        drive = orig.drive + delta(0.10),
-                        driveCharacter = nextDriveChar,
-                        clickType = nextClick,
-                        clickLevel = if (nextClick != Sub808Click.NONE) (orig.clickLevel + delta(0.16)).coerceIn(0f, 1f) else orig.clickLevel,
-                        transientPunch = orig.transientPunch + delta(0.12),
-                        snareSnappy = orig.snareSnappy + delta(0.12),
-                        clapSpreadMs = orig.clapSpreadMs * drift(0.88, 1.14),
-                        bellRatio = orig.bellRatio * drift(0.95, 1.06),
-                        articulation = nextArt,
-                        seed = if (orig.rhythmModel == VaRhythmModel.TR606) orig.seed else newSeed
-                    ).validated()
-                    kp.copy(drumPatch = p, pcm = ShortArray(0), stereoPcm = null)
+                    val nextArt = if (!is606 && canChangeArticulation && validArts.size > 1 && rng.nextInt(8) == 0) validArts[rng.nextInt(validArts.size)] else orig.articulation
+                    val lockPitch = (orig.voice == DrumVoice.TOM && orig.rhythmModel != null) ||
+                        (is808 && orig.voice == DrumVoice.PERC && orig.percMode == PercMode.CONGA)
+                    val p = if (is606) {
+                        orig.copy(
+                            pitchHz = if (lockPitch) orig.pitchHz else orig.pitchHz * drift(0.92, 1.08),
+                            decayMs = orig.decayMs * drift(0.84, 1.18),
+                            toneHz = orig.toneHz * drift(0.84, 1.18),
+                            drive = orig.drive + delta(0.10),
+                            noise = (orig.noise + delta(0.12)).coerceIn(0f, 1f),
+                            attackMs = (orig.attackMs * drift(0.86, 1.16)).coerceIn(0.1f, 30f),
+                            transientPunch = orig.transientPunch + delta(0.12),
+                            bellDamping = (orig.bellDamping + delta(0.12)).coerceIn(0f, 1f)
+                        ).validated()
+                    } else {
+                        val nextSnappy = if (orig.voice == DrumVoice.SNARE) {
+                            val raw = orig.snareSnappy + delta(0.12)
+                            if (is909 && orig.snareSnappy <= 0.43f) raw.coerceIn(0.15f, 0.43f) else raw
+                        } else orig.snareSnappy
+                        val nextFEnv = if ((is808 || is909) && orig.filterEnvSemi == 0f) 0f
+                            else orig.filterEnvSemi + rng.nextDouble(-5.0, 5.0).toFloat() * strength
+                        orig.copy(
+                            pitchHz = if (lockPitch) orig.pitchHz else orig.pitchHz * drift(0.92, 1.08),
+                            decayMs = orig.decayMs * drift(0.84, 1.18),
+                            noiseDecayMs = if (orig.noiseDecayMs > 0f) orig.noiseDecayMs * drift(0.84, 1.18) else 0f,
+                            sweep = orig.sweep + delta(0.11),
+                            toneHz = orig.toneHz * drift(0.84, 1.18),
+                            resonance = orig.resonance * drift(0.86, 1.16),
+                            filterEnvSemi = nextFEnv,
+                            bridgeMix = if (isSds || is909) orig.bridgeMix.let { if (isSds) 0f else it } else orig.bridgeMix + delta(0.12),
+                            noiseColorQ = (orig.noiseColorQ + delta(0.45)).coerceIn(0f, 6f),
+                            drive = orig.drive + delta(0.10),
+                            clickLevel = if (orig.clickType != Sub808Click.NONE) (orig.clickLevel + delta(0.16)).coerceIn(0f, 1f) else orig.clickLevel,
+                            transientPunch = orig.transientPunch + delta(0.12),
+                            snareSnappy = nextSnappy,
+                            clapSpreadMs = orig.clapSpreadMs * drift(0.88, 1.14),
+                            bellRatio = if (orig.voice == DrumVoice.COWBELL) orig.bellRatio * drift(0.95, 1.06) else orig.bellRatio,
+                            articulation = nextArt,
+                            seed = newSeed
+                        ).validated()
+                    }
+                    kp.copy(drumPatch = p, pcm = ShortArray(0), stereoPcm = kp.stereoPcm?.let { ShortArray(0) })
                 }
                 sub808Patch != null -> {
                     val p = sub808Patch.copy(
@@ -803,10 +825,9 @@ object PadTweakEngine {
                 fmPatch != null -> {
                     val orig = fmPatch
                     val nominalMidi = (69.0 + 12.0 * kotlin.math.log2(orig.carrierHz / 440.0)).roundToInt()
-                    val namedNote = listOf("FMKick ", "FMLog ").any { kp.name == it + Sub808Synth.noteName(nominalMidi) }
+                    val namedNote = listOf("FM Kick ", "FMKick ", "FM Log ", "FMLog ").any { kp.name == it + Sub808Synth.noteName(nominalMidi) }
                     val validArts = orig.voice.articulations()
                     val nextArt = if (canChangeArticulation && validArts.size > 1 && rng.nextInt(8) == 0) validArts[rng.nextInt(validArts.size)] else orig.articulation
-                    val nextWf = orig.operatorShape(2).waveform
                     val nextAlg = orig.algorithm
                     val nextMod1Ratio = if (orig.voice != DrumVoice.KICK && rng.nextInt(4) == 0) {
                         orig.mod1Ratio * drift(0.82, 1.24)
@@ -818,8 +839,8 @@ object PadTweakEngine {
                         carrierHz = if (namedNote) orig.carrierHz else orig.carrierHz * drift(0.94, 1.06),
                         decayMs = orig.decayMs * drift(0.84, 1.18),
                         algorithm = nextAlg,
-                        operatorWaveform = if (orig.refined) orig.operatorWaveform else nextWf,
-                        operator2 = if (orig.refined) orig.operatorShape(2).copy(waveform = nextWf) else orig.operator2,
+                        operatorWaveform = if (orig.refined) orig.operatorWaveform else orig.operatorShape(2).waveform,
+                        operator2 = orig.operator2,
                         mod1Ratio = nextMod1Ratio,
                         mod1Index = orig.mod1Index * drift(0.80, 1.24),
                         mod1DecayMs = orig.mod1DecayMs * drift(0.84, 1.18),
@@ -831,20 +852,20 @@ object PadTweakEngine {
                         pitchSweepSemi = if (orig.pitchSweepSemi != 0f ||
                             orig.voice in setOf(DrumVoice.KICK, DrumVoice.TOM, DrumVoice.SNARE, DrumVoice.PERC)
                         ) {
-                            val drifted = orig.pitchSweepSemi + rng.nextDouble(-4.0, 4.0).toFloat()
+                            val drifted = orig.pitchSweepSemi + rng.nextDouble(-4.0, 4.0).toFloat() * strength
                             if (orig.pitchSweepSemi >= 0f) drifted.coerceAtLeast(0f) else drifted
                         } else {
                             0f
                         },
                         toneHz = orig.toneHz * drift(0.84, 1.18),
                         resonance = orig.resonance * drift(0.90, 1.16),
-                        filterEnvSemi = orig.filterEnvSemi + rng.nextDouble(-4.5, 4.5).toFloat(),
+                        filterEnvSemi = orig.filterEnvSemi + rng.nextDouble(-4.5, 4.5).toFloat() * strength,
                         drive = orig.drive + delta(0.10),
                         driveCharacter = orig.driveCharacter,
-                        opDetuneCents = (orig.opDetuneCents + rng.nextDouble(-3.0, 5.0).toFloat()).coerceIn(0f, 35f),
+                        opDetuneCents = (orig.opDetuneCents + rng.nextDouble(-3.0, 5.0).toFloat() * strength).coerceIn(0f, 35f),
                         transientIndexBoost = (orig.transientIndexBoost + delta(0.18)).coerceIn(0f, 1f),
                         modPitchSweepSemi = if (orig.modPitchSweepSemi != 0f) {
-                            (orig.modPitchSweepSemi + rng.nextDouble(-4.0, 4.0).toFloat()).coerceIn(-36f, 48f)
+                            (orig.modPitchSweepSemi + rng.nextDouble(-4.0, 4.0).toFloat() * strength).coerceIn(-36f, 48f)
                         } else 0f,
                         formantMix = if (orig.formantMix > 0f) (orig.formantMix + delta(0.12)).coerceIn(0f, 1f) else 0f,
                         vactrolLpg = if (orig.vactrolLpg > 0f) (orig.vactrolLpg + delta(0.14)).coerceIn(0f, 1f) else 0f,

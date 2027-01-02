@@ -19,11 +19,15 @@ fun DrumPatch.validated(): DrumPatch {
         DrumVoice.CLAP, DrumVoice.TOM -> 1200f
         else -> 600f
     }
-    val minTone = if (voice in setOf(DrumVoice.KICK, DrumVoice.TOM, DrumVoice.PERC)) 180f else 800f
-    return copy(pitchHz = pitchHz.coerceIn(pitchRange), decayMs = decayMs.coerceIn(minimumDecayMs, maxDecay),
+    val tr606Info = if (rhythmModel == VaRhythmModel.TR606) Tr606Hardware.info(Tr606Hardware.voiceIndex(seed)) else null
+    val effectiveMinDecay = if (tr606Info != null) maxOf(minimumDecayMs, tr606Info.nominalDecayMs * 0.1f) else minimumDecayMs
+    val effectiveMaxDecay = if (tr606Info != null) tr606Info.nominalDecayMs * 1.8f else maxDecay
+    val minTone = if (voice == DrumVoice.KICK || voice == DrumVoice.TOM || voice == DrumVoice.PERC) 180f else 800f
+    val normalizedNoiseDecay = if (noiseDecayMs <= 0f) 0f else noiseDecayMs.coerceIn(5f, maxDecay)
+    return copy(pitchHz = pitchHz.coerceIn(pitchRange), decayMs = decayMs.coerceIn(effectiveMinDecay, effectiveMaxDecay),
         sweep = sweep.coerceIn(0f, 1f), noise = noise.coerceIn(0f, 1f), toneHz = toneHz.coerceIn(minTone, 18000f),
         drive = drive.coerceIn(0f, 1f), attackMs = attackMs.coerceIn(.1f, 30f), level = level.coerceIn(0f, 1f),
-        pitchDecayMs = pitchDecayMs.coerceIn(1f, 300f), noiseDecayMs = noiseDecayMs.coerceIn(0f, maxDecay),
+        pitchDecayMs = pitchDecayMs.coerceIn(1f, 300f), noiseDecayMs = normalizedNoiseDecay,
         velocityTone = velocityTone.coerceIn(0f, 1f), velocityAttack = velocityAttack.coerceIn(0f, 1f),
         bellRatio = bellRatio.coerceIn(1f, 3f), bellDamping = bellDamping.coerceIn(0f, 1f),
         resonance = resonance.coerceIn(.5f, 8f), transientPunch = transientPunch.coerceIn(-1f, 1f),
@@ -82,9 +86,10 @@ fun FmDrumPatch.validated(): FmDrumPatch {
         op4Ratio, op4Index, op4DecayMs, mod1FixedHz, mod2FixedHz,
         opDetuneCents, transientIndexBoost, modPitchSweepSemi, formantMix, vactrolLpg
     )
+    val minDecay = if (voice == DrumVoice.CLOSED_HAT || voice == DrumVoice.RIMSHOT) 12f else 20f
     return copy(
         carrierHz = carrierHz.coerceIn(28f, 12000f),
-        decayMs = decayMs.coerceIn(20f, 1400f),
+        decayMs = decayMs.coerceIn(minDecay, 1400f),
         mod1Ratio = mod1Ratio.coerceIn(0.25f, 16f),
         mod1Index = mod1Index.coerceIn(0f, 14f),
         mod1DecayMs = mod1DecayMs.coerceIn(2f, 800f),
@@ -95,7 +100,7 @@ fun FmDrumPatch.validated(): FmDrumPatch {
         pitchSweepSemi = pitchSweepSemi.coerceIn(-24f, 42f),
         pitchDecayMs = pitchDecayMs.coerceIn(1f, 300f),
         noiseMix = noiseMix.coerceIn(0f, 1f),
-        noiseDecayMs = noiseDecayMs.coerceIn(0f, 1400f),
+        noiseDecayMs = if (noiseDecayMs <= 0f) 0f else noiseDecayMs.coerceIn(5f, 1400f),
         noiseHpHz = noiseHpHz.coerceIn(300f, 14000f),
         toneHz = toneHz.coerceIn(400f, 18000f),
         resonance = resonance.coerceIn(0.5f, 8f),
@@ -124,7 +129,7 @@ fun FmDrumPatch.validated(): FmDrumPatch {
         operator3 = operatorShape(operator3),
         operator4 = operatorShape(operator4),
         op4FixedHz = op4FixedHz.coerceIn(0f, 16000f),
-        metalBaseHz = metalBaseHz.coerceIn(0f, 3500f),
+        metalBaseHz = if (metalBaseHz <= 0f) 0f else metalBaseHz.coerceIn(800f, 3500f),
         snareShellGain = snareGain(snareShellGain),
         snareWireGain = snareGain(snareWireGain)
     )

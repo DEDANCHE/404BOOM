@@ -1,11 +1,39 @@
 package com.dedanche.sp404companion.core.audio
 
+import java.util.EnumSet
 import kotlin.random.Random
 
 /**
  * 16-pad FM drum & percussion kit generator for `[FM]` ([FmDrumSynth]).
  */
 object FmKitGenerator {
+    private val GRITTY_GENRES = EnumSet.of(
+        FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.VOLCA_METALLIC, FmDrumGenre.GABBER_DIST_FM
+    )
+    private val ZAP_PERC_GENRES = EnumSet.of(
+        FmDrumGenre.DX_80S_ELECTRO, FmDrumGenre.DANCEHALL_90S, FmDrumGenre.WEST_COAST_FM, FmDrumGenre.HYPERPOP
+    )
+    private val RIDE_GENRES = EnumSet.of(
+        FmDrumGenre.LIQUID_DNB, FmDrumGenre.AMBIENT_BELL, FmDrumGenre.LOFI_TX81Z,
+        FmDrumGenre.FS1R_FORMANT, FmDrumGenre.EFM_MINIMAL, FmDrumGenre.IDM_GLITCH
+    )
+    private val RIDE_LABEL_GENRES = EnumSet.of(
+        FmDrumGenre.UK_GARAGE, FmDrumGenre.LIQUID_DNB, FmDrumGenre.AMBIENT_BELL,
+        FmDrumGenre.LOFI_TX81Z, FmDrumGenre.FS1R_FORMANT, FmDrumGenre.EFM_MINIMAL, FmDrumGenre.IDM_GLITCH
+    )
+    private val CLANG_GENRES = EnumSet.of(
+        FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.VOLCA_METALLIC, FmDrumGenre.GABBER_DIST_FM, FmDrumGenre.WEST_COAST_FM
+    )
+    private val ELECTRO_COWBELL_GENRES = EnumSet.of(FmDrumGenre.DX_80S_ELECTRO, FmDrumGenre.LOFI_TX81Z)
+    private val DUB_BELL_GENRES = EnumSet.of(FmDrumGenre.AMBIENT_BELL, FmDrumGenre.FS1R_FORMANT)
+    private val MUTED_GHOST_GENRES = EnumSet.of(
+        FmDrumGenre.AMBIENT_BELL, FmDrumGenre.LIQUID_DNB, FmDrumGenre.LOFI_TX81Z,
+        FmDrumGenre.FS1R_FORMANT, FmDrumGenre.EFM_MINIMAL, FmDrumGenre.IDM_GLITCH
+    )
+
+    private fun pickFloat(random: Random, vararg items: Float): Float = items[random.nextInt(items.size)]
+    private fun pickInt(random: Random, vararg items: Int): Int = items[random.nextInt(items.size)]
+
     fun randomPatch(
         voice: DrumVoice,
         genre: FmDrumGenre = FmDrumGenre.ANY,
@@ -21,19 +49,15 @@ object FmKitGenerator {
             random = random,
             activePadIndices = emptySet()
         )
-        val matching = kit.mapNotNull { it.fmPatch }.filter { it.voice == voice }
-        if (matching.isNotEmpty()) {
-            return matching[random.nextInt(matching.size)]
-        }
-        val fallbackKit = generateRandomFmKit(
-            genre = FmDrumGenre.DANCEHALL_90S,
-            rootNote = rootNote,
-            scale = scale,
-            random = random,
-            activePadIndices = emptySet()
-        )
-        val fallback = fallbackKit.mapNotNull { it.fmPatch }.firstOrNull { it.voice == voice }
-        return requireNotNull(fallback) { "No FM fallback for $voice in ${targetGenre.name}" }.validated()
+        val allMatching = kit.mapNotNull { it.fmPatch }.filter { it.voice == voice }
+        val preferred = when (voice) {
+            DrumVoice.SNARE -> allMatching.filterNot { it.ghost }
+            DrumVoice.CLOSED_HAT -> allMatching.filter { it.articulation == VoiceArticulation.STANDARD }
+            else -> allMatching
+        }.ifEmpty { allMatching }
+        return requireNotNull(preferred.takeIf { it.isNotEmpty() }?.let { it[random.nextInt(it.size)] }) {
+            "No FM patch for $voice in ${targetGenre.name}"
+        }.validated()
     }
 
 
@@ -418,43 +442,39 @@ object FmKitGenerator {
                 vintageMode = vintage,
                 seed = nextSeed()
             )
-            else -> FmDrumPatch(
+            FmDrumGenre.DIGITONE_CLUB -> FmDrumPatch(
                 voice = DrumVoice.KICK,
                 carrierHz = subKickBaseHz,
                 decayMs = random.nextDouble(155.0, 305.0).toFloat(),
-                algorithm = when {
-                    targetGenre == FmDrumGenre.DIGITONE_CLUB -> FmAlgorithm.Y_BRANCH_3_TO_12
-                    kickArche == 0 -> FmAlgorithm.Y_BRANCH_3_TO_12
-                    kickArche == 1 -> FmAlgorithm.DUAL_CARRIER_1_2
-                    else -> FmAlgorithm.SERIAL_3_2_1
-                },
-                mod1Ratio = if (targetGenre == FmDrumGenre.DIGITONE_CLUB) 1.0f else pick(1.0f, 1.5f, 2.0f),
-                mod1Index = if (targetGenre == FmDrumGenre.DIGITONE_CLUB) random.nextDouble(2.1, 3.2).toFloat() else random.nextDouble(0.95, 2.3).toFloat(),
+                algorithm = FmAlgorithm.Y_BRANCH_3_TO_12,
+                mod1Ratio = 1.0f,
+                mod1Index = random.nextDouble(2.1, 3.2).toFloat(),
                 mod1DecayMs = random.nextDouble(9.0, 22.0).toFloat(),
-                mod2Ratio = pick(2.0f, 3.0f, 4.0f),
+                mod2Ratio = pickFloat(random, 2.0f, 3.0f, 4.0f),
                 mod2Index = random.nextDouble(0.25, 0.85).toFloat(),
                 mod2DecayMs = random.nextDouble(4.0, 11.0).toFloat(),
-                op4Ratio = if (targetGenre == FmDrumGenre.DIGITONE_CLUB) 3.0f else pick(3.5f, 4.0f, 5.0f),
-                op4Index = if (targetGenre == FmDrumGenre.DIGITONE_CLUB) 0.65f else random.nextDouble(0.12, 0.48).toFloat(),
+                op4Ratio = 3.0f,
+                op4Index = 0.65f,
                 op4DecayMs = random.nextDouble(4.0, 9.0).toFloat(),
-                operatorWaveform = if (targetGenre == FmDrumGenre.DX_80S_ELECTRO && kickArche == 2) FmOperatorWaveform.HALF_SINE else FmOperatorWaveform.SINE,
+                operatorWaveform = FmOperatorWaveform.SINE,
                 feedback = random.nextDouble(0.01, 0.12).toFloat(),
                 fbDecayMs = random.nextDouble(12.0, 24.0).toFloat(),
                 pitchSweepSemi = random.nextDouble(16.0, 27.0).toFloat(),
                 pitchDecayMs = random.nextDouble(14.0, 28.0).toFloat(),
-                filterEnvSemi = if (targetGenre == FmDrumGenre.DIGITONE_CLUB) 14f else 0f,
-                resonance = if (targetGenre == FmDrumGenre.DIGITONE_CLUB) 1.45f else 1.0f,
+                filterEnvSemi = 14f,
+                resonance = 1.45f,
                 toneHz = random.nextDouble(1400.0, 3000.0).toFloat(),
                 drive = random.nextDouble(0.10, 0.26).toFloat(),
                 driveCharacter = kickDriveChar,
                 transientPunch = random.nextDouble(0.18, 0.42).toFloat(),
-                transientIndexBoost = if (targetGenre == FmDrumGenre.DIGITONE_CLUB) 0.52f else 0.28f,
-                phaseStartDeg = pick(45f, 65f, 90f),
+                transientIndexBoost = 0.52f,
+                phaseStartDeg = pickFloat(random, 45f, 65f, 90f),
                 vintageMode = kickVintage,
                 seed = nextSeed()
             )
+            else -> error("Unhandled FM kick genre: $targetGenre")
         }.validated()
-        pads.add(KitPad(0, "FMKick ${Sub808Synth.noteName(subKickMidi)}", ShortArray(0), muteGroup = 0, fmPatch = kick1))
+        pads.add(KitPad(0, "FM Kick ${Sub808Synth.noteName(subKickMidi)}", ShortArray(0), muteGroup = 0, fmPatch = kick1))
 
         // Pad 02: FM Zap / Laser / Punch Kick (scale-locked to 5th/root sub register)
         val warmSubKick2 = targetGenre in setOf(FmDrumGenre.AMBIENT_BELL, FmDrumGenre.LOFI_TX81Z)
@@ -562,6 +582,7 @@ object FmKitGenerator {
                 toneHz = random.nextDouble(5600.0, 9400.0).toFloat(),
                 drive = random.nextDouble(0.24, 0.42).toFloat(),
                 driveCharacter = DriveCharacter.WAVEFOLD,
+                vactrolLpg = 0.56f,
                 transientPunch = 0.32f,
                 transientIndexBoost = 0.36f,
                 vintageMode = vintage,
@@ -602,7 +623,7 @@ object FmKitGenerator {
                 voice = DrumVoice.SNARE,
                 carrierHz = random.nextDouble(180.0, 260.0).toFloat(),
                 decayMs = random.nextDouble(115.0, 195.0).toFloat(),
-                algorithm = if (targetGenre == FmDrumGenre.VOLCA_METALLIC) FmAlgorithm.PARALLEL_23_1 else pick(FmAlgorithm.SERIAL_3_2_1, FmAlgorithm.Y_BRANCH_3_TO_12),
+                algorithm = if (targetGenre == FmDrumGenre.VOLCA_METALLIC) FmAlgorithm.PARALLEL_23_1 else pick(FmAlgorithm.CROSS_FB_METAL, FmAlgorithm.SERIAL_3_2_1, FmAlgorithm.Y_BRANCH_3_TO_12),
                 modAttackMs = 0f,
                 mod1Ratio = pick(1.414f, 1.732f, 2.21f),
                 mod1FixedHz = if (targetGenre == FmDrumGenre.VOLCA_METALLIC) random.nextDouble(520.0, 920.0).toFloat() else 0f,
@@ -660,6 +681,95 @@ object FmKitGenerator {
                 driveCharacter = driveChar,
                 opDetuneCents = 4f,
                 transientIndexBoost = 0.28f,
+                vintageMode = vintage,
+                seed = nextSeed()
+            )
+            FmDrumGenre.IDM_GLITCH -> FmDrumPatch(
+                voice = DrumVoice.SNARE,
+                carrierHz = random.nextDouble(220.0, 340.0).toFloat(),
+                decayMs = random.nextDouble(38.0, 78.0).toFloat(),
+                algorithm = pick(FmAlgorithm.CROSS_FB_METAL, FmAlgorithm.RING_MOD_12_3),
+                mod1Ratio = pickFloat(random, 1.414f, 2.718f, 3.1416f),
+                mod1Index = random.nextDouble(3.0, 5.2).toFloat(),
+                mod1DecayMs = random.nextDouble(8.0, 20.0).toFloat(),
+                mod2Ratio = pickFloat(random, 4.73f, 6.13f, 7.42f),
+                mod2Index = random.nextDouble(2.4, 4.2).toFloat(),
+                mod2DecayMs = random.nextDouble(10.0, 24.0).toFloat(),
+                op4Ratio = 9.17f,
+                op4Index = 1.4f,
+                op4DecayMs = 8f,
+                operatorWaveform = FmOperatorWaveform.QUARTER_SINE,
+                feedback = random.nextDouble(0.45, 0.78).toFloat(),
+                pitchSweepSemi = random.nextDouble(12.0, 22.0).toFloat(),
+                pitchDecayMs = 7f,
+                noiseMix = random.nextDouble(0.24, 0.44).toFloat(),
+                noiseDecayMs = random.nextDouble(32.0, 68.0).toFloat(),
+                noiseHpHz = 3200f,
+                toneHz = random.nextDouble(8500.0, 14000.0).toFloat(),
+                drive = random.nextDouble(0.22, 0.40).toFloat(),
+                driveCharacter = DriveCharacter.WAVEFOLD,
+                transientPunch = 0.46f,
+                transientIndexBoost = 0.52f,
+                vintageMode = vintage,
+                seed = nextSeed()
+            )
+            FmDrumGenre.HYPERPOP -> FmDrumPatch(
+                voice = DrumVoice.SNARE,
+                carrierHz = random.nextDouble(235.0, 325.0).toFloat(),
+                decayMs = random.nextDouble(95.0, 165.0).toFloat(),
+                algorithm = FmAlgorithm.RING_MOD_12_3,
+                mod1Ratio = pickFloat(random, 2.0f, 2.5f, 3.0f),
+                mod1Index = random.nextDouble(3.8, 6.2).toFloat(),
+                mod1DecayMs = random.nextDouble(24.0, 48.0).toFloat(),
+                mod2Ratio = pickFloat(random, 5.41f, 6.83f),
+                mod2Index = random.nextDouble(2.8, 4.8).toFloat(),
+                mod2DecayMs = random.nextDouble(32.0, 68.0).toFloat(),
+                op4Ratio = 8.17f,
+                op4Index = 1.9f,
+                op4DecayMs = 16f,
+                operatorWaveform = FmOperatorWaveform.FOLDED_SINE,
+                feedback = random.nextDouble(0.42, 0.72).toFloat(),
+                pitchSweepSemi = random.nextDouble(12.0, 20.0).toFloat(),
+                pitchDecayMs = 11f,
+                noiseMix = random.nextDouble(0.36, 0.58).toFloat(),
+                noiseDecayMs = random.nextDouble(80.0, 138.0).toFloat(),
+                noiseHpHz = 2800f,
+                toneHz = random.nextDouble(12200.0, 16200.0).toFloat(),
+                resonance = 1.75f,
+                filterEnvSemi = 18f,
+                drive = random.nextDouble(0.30, 0.52).toFloat(),
+                driveCharacter = driveChar,
+                transientPunch = 0.42f,
+                transientIndexBoost = 0.48f,
+                vintageMode = vintage,
+                seed = nextSeed()
+            )
+            FmDrumGenre.FOOTWORK_JUKE -> FmDrumPatch(
+                voice = DrumVoice.SNARE,
+                carrierHz = random.nextDouble(190.0, 255.0).toFloat(),
+                decayMs = random.nextDouble(62.0, 112.0).toFloat(),
+                algorithm = FmAlgorithm.SERIAL_3_2_1,
+                mod1Ratio = pickFloat(random, 1.5f, 2.0f),
+                mod1Index = random.nextDouble(2.4, 4.0).toFloat(),
+                mod1DecayMs = random.nextDouble(14.0, 30.0).toFloat(),
+                mod2Ratio = pickFloat(random, 3.5f, 4.5f),
+                mod2Index = random.nextDouble(1.8, 3.2).toFloat(),
+                mod2DecayMs = random.nextDouble(18.0, 42.0).toFloat(),
+                op4Ratio = 6.41f,
+                op4Index = 0.9f,
+                op4DecayMs = 10f,
+                operatorWaveform = FmOperatorWaveform.HALF_SINE,
+                feedback = random.nextDouble(0.28, 0.52).toFloat(),
+                pitchSweepSemi = random.nextDouble(9.0, 16.0).toFloat(),
+                pitchDecayMs = 9f,
+                noiseMix = random.nextDouble(0.38, 0.62).toFloat(),
+                noiseDecayMs = random.nextDouble(50.0, 92.0).toFloat(),
+                noiseHpHz = 2200f,
+                toneHz = random.nextDouble(7600.0, 11600.0).toFloat(),
+                drive = random.nextDouble(0.22, 0.38).toFloat(),
+                driveCharacter = DriveCharacter.TUBE_ASYMMETRIC,
+                transientPunch = 0.44f,
+                transientIndexBoost = 0.42f,
                 vintageMode = vintage,
                 seed = nextSeed()
             )
@@ -765,21 +875,23 @@ object FmKitGenerator {
 
         // Pad 05: Genre-Calibrated FM Closed Hat (Mute Group 1)
         val hatArche = random.nextInt(3)
-        val isGrittyHat = targetGenre in setOf(
-            FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.VOLCA_METALLIC,
-            FmDrumGenre.GABBER_DIST_FM
-        )
+        val isGrittyHat = targetGenre in GRITTY_GENRES
         val hatClosed = FmDrumPatch(
             voice = DrumVoice.CLOSED_HAT,
-            carrierHz = if (targetGenre == FmDrumGenre.LOFI_TX81Z) random.nextDouble(640.0, 880.0).toFloat() else random.nextDouble(740.0, 1080.0).toFloat(),
+            carrierHz = if (targetGenre == FmDrumGenre.LOFI_TX81Z) random.nextDouble(640.0, 880.0).toFloat()
+                else if (targetGenre == FmDrumGenre.HYPERPOP) random.nextDouble(920.0, 1280.0).toFloat()
+                else random.nextDouble(740.0, 1080.0).toFloat(),
             decayMs = when (targetGenre) {
                 FmDrumGenre.EFM_MINIMAL -> random.nextDouble(16.0, 30.0).toFloat()
+                FmDrumGenre.IDM_GLITCH -> random.nextDouble(14.0, 28.0).toFloat()
+                FmDrumGenre.FOOTWORK_JUKE -> random.nextDouble(15.0, 29.0).toFloat()
                 FmDrumGenre.LIQUID_DNB, FmDrumGenre.DANCEHALL_90S -> random.nextDouble(18.0, 36.0).toFloat()
                 FmDrumGenre.WEST_COAST_FM -> random.nextDouble(20.0, 42.0).toFloat()
                 else -> random.nextDouble(22.0, 48.0).toFloat()
             },
             algorithm = when {
-                targetGenre in setOf(FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.VOLCA_METALLIC, FmDrumGenre.GABBER_DIST_FM) -> FmAlgorithm.RING_MOD_12_3
+                targetGenre in GRITTY_GENRES || targetGenre == FmDrumGenre.HYPERPOP -> FmAlgorithm.RING_MOD_12_3
+                targetGenre == FmDrumGenre.IDM_GLITCH -> FmAlgorithm.CROSS_FB_METAL
                 hatArche == 2 -> FmAlgorithm.PARALLEL_23_1
                 else -> FmAlgorithm.SERIAL_3_2_1
             },
@@ -905,10 +1017,14 @@ object FmKitGenerator {
             feedback = random.nextDouble(0.15, 0.48).toFloat(),
             pitchSweepSemi = if (isTimbaleRim) random.nextDouble(8.0, 16.0).toFloat() else random.nextDouble(4.0, 12.0).toFloat(),
             pitchDecayMs = if (isTimbaleRim) 14f else 8f,
+            op4Ratio = 6.13f,
+            op4Index = if (targetGenre in GRITTY_GENRES || targetGenre == FmDrumGenre.HYPERPOP || targetGenre == FmDrumGenre.IDM_GLITCH) 0.9f else 0f,
+            op4DecayMs = 10f,
             resonance = if (targetGenre == FmDrumGenre.FS1R_FORMANT) 2.0f else 1.0f,
+            formantMix = if (targetGenre == FmDrumGenre.FS1R_FORMANT) 0.38f else 0f,
             toneHz = random.nextDouble(6200.0, 13400.0).toFloat(),
             drive = if (targetGenre == FmDrumGenre.GABBER_DIST_FM) 0.34f else 0.18f,
-            opDetuneCents = if (targetGenre in setOf(FmDrumGenre.VOLCA_METALLIC, FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.GABBER_DIST_FM)) 9f else 4f,
+            opDetuneCents = if (targetGenre in GRITTY_GENRES) 9f else 4f,
             transientPunch = if (targetGenre == FmDrumGenre.WEST_COAST_FM) 0.44f else 0f,
             transientIndexBoost = if (targetGenre == FmDrumGenre.WEST_COAST_FM) 0.56f else 0.45f,
             articulation = if (targetGenre == FmDrumGenre.WEST_COAST_FM || random.nextInt(4) == 0) VoiceArticulation.SIDESTICK else VoiceArticulation.STANDARD,
@@ -933,25 +1049,30 @@ object FmKitGenerator {
             carrierHz = tomLowHz,
             decayMs = when (targetGenre) {
                 FmDrumGenre.EFM_MINIMAL -> random.nextDouble(95.0, 175.0).toFloat()
+                FmDrumGenre.IDM_GLITCH -> random.nextDouble(58.0, 118.0).toFloat()
+                FmDrumGenre.FOOTWORK_JUKE -> random.nextDouble(102.0, 168.0).toFloat()
                 FmDrumGenre.LIQUID_DNB -> random.nextDouble(125.0, 210.0).toFloat()
                 FmDrumGenre.WEST_COAST_FM -> random.nextDouble(150.0, 260.0).toFloat()
                 else -> random.nextDouble(175.0, 320.0).toFloat()
             },
             algorithm = when {
                 targetGenre == FmDrumGenre.DX_80S_ELECTRO -> FmAlgorithm.DUAL_CARRIER_1_2
-                targetGenre == FmDrumGenre.GABBER_DIST_FM -> FmAlgorithm.RING_MOD_12_3
+                targetGenre == FmDrumGenre.GABBER_DIST_FM || targetGenre == FmDrumGenre.HYPERPOP -> FmAlgorithm.RING_MOD_12_3
                 else -> pick(FmAlgorithm.SERIAL_3_2_1, FmAlgorithm.Y_BRANCH_3_TO_12)
             },
             mod1Ratio = when (targetGenre) {
-                FmDrumGenre.VOLCA_METALLIC, FmDrumGenre.GABBER_DIST_FM -> pick(1.414f, 1.732f)
+                FmDrumGenre.VOLCA_METALLIC, FmDrumGenre.GABBER_DIST_FM, FmDrumGenre.IDM_GLITCH -> pickFloat(random, 1.414f, 1.732f)
                 FmDrumGenre.WEST_COAST_FM -> 1.5f
-                else -> pick(1.0f, 1.5f)
+                else -> pickFloat(random, 1.0f, 1.5f)
             },
             mod1Index = random.nextDouble(1.6, 3.8).toFloat(),
             mod1DecayMs = random.nextDouble(32.0, 78.0).toFloat(),
-            mod2Ratio = pick(2.5f, 3.0f, 3.5f),
+            mod2Ratio = pickFloat(random, 2.5f, 3.0f, 3.5f),
             mod2Index = random.nextDouble(0.45, 1.6).toFloat(),
             mod2DecayMs = random.nextDouble(14.0, 34.0).toFloat(),
+            op4Ratio = 4.17f,
+            op4Index = if (targetGenre == FmDrumGenre.FOOTWORK_JUKE || targetGenre == FmDrumGenre.HYPERPOP || targetGenre == FmDrumGenre.IDM_GLITCH) 0.55f else 0f,
+            op4DecayMs = 12f,
             operatorWaveform = if (targetGenre in setOf(FmDrumGenre.DX_80S_ELECTRO, FmDrumGenre.LOFI_TX81Z, FmDrumGenre.WEST_COAST_FM)) FmOperatorWaveform.HALF_SINE else FmOperatorWaveform.SINE,
             pitchSweepSemi = when (targetGenre) {
                 FmDrumGenre.DX_80S_ELECTRO, FmDrumGenre.EFM_MINIMAL -> random.nextDouble(16.0, 26.0).toFloat()
@@ -991,50 +1112,56 @@ object FmKitGenerator {
         pads.add(KitPad(9, "FM High Tom", ShortArray(0), muteGroup = 0, fmPatch = tomHigh))
 
         // Pad 11: Hollow FM Mallet / Marimba / Woodblock / Organ Stab (scale-tuned)
-        val malletMidi = scale.octaveNote(subKickMidi, 2).let { scale.quantizeSemitoneOffset(it, listOf(0, 3, 5, 7).random(random)) }
+        val third = if (scale == MusicalScale.MAJOR) 4 else 3
+        val malletOffset = pickInt(random, 0, third, 5, 7)
+        val malletMidi = scale.octaveNote(subKickMidi, 2).let { scale.quantizeSemitoneOffset(it, malletOffset) }
         val mallet = FmDrumPatch(
             voice = DrumVoice.PERC,
             carrierHz = Sub808Synth.noteToHz(malletMidi).toFloat().let { if (it < 260f) it * 2f else it },
             decayMs = when (targetGenre) {
                 FmDrumGenre.AMBIENT_BELL, FmDrumGenre.LOFI_TX81Z -> random.nextDouble(140.0, 250.0).toFloat()
                 FmDrumGenre.EFM_MINIMAL -> random.nextDouble(65.0, 125.0).toFloat()
+                FmDrumGenre.IDM_GLITCH -> random.nextDouble(34.0, 78.0).toFloat()
                 else -> random.nextDouble(90.0, 200.0).toFloat()
             },
             algorithm = when (targetGenre) {
                 FmDrumGenre.VOLCA_METALLIC, FmDrumGenre.GABBER_DIST_FM -> FmAlgorithm.RING_MOD_12_3
-                FmDrumGenre.INDUSTRIAL_CLANG -> FmAlgorithm.CROSS_FB_METAL
+                FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.IDM_GLITCH -> FmAlgorithm.CROSS_FB_METAL
                 FmDrumGenre.WEST_COAST_FM -> FmAlgorithm.Y_BRANCH_3_TO_12
                 FmDrumGenre.AMBIENT_BELL -> FmAlgorithm.PARALLEL_4_CARRIER
                 FmDrumGenre.DIGITONE_CLUB -> FmAlgorithm.DUAL_STACK_43_21
+                FmDrumGenre.HYPERPOP -> FmAlgorithm.PARALLEL_4_CARRIER
                 else -> pick(FmAlgorithm.PARALLEL_23_1, FmAlgorithm.SERIAL_3_2_1)
             },
             mod1Ratio = when (targetGenre) {
                 FmDrumGenre.AMBIENT_BELL -> 2.756f
                 FmDrumGenre.WEST_COAST_FM -> 1.5f
                 FmDrumGenre.EFM_MINIMAL -> 2.0f
-                else -> pick(1.5f, 2.0f, 2.414f)
+                FmDrumGenre.IDM_GLITCH -> 3.1416f
+                else -> pickFloat(random, 1.5f, 2.0f, 2.414f)
             },
             mod1Index = random.nextDouble(1.8, 3.8).toFloat(),
             mod1DecayMs = random.nextDouble(18.0, 44.0).toFloat(),
-            mod2Ratio = if (targetGenre in setOf(FmDrumGenre.VOLCA_METALLIC, FmDrumGenre.GABBER_DIST_FM)) 5.13f else pick(3.0f, 3.98f, 4.41f),
+            mod2Ratio = if (targetGenre in GRITTY_GENRES) 5.13f else pickFloat(random, 3.0f, 3.98f, 4.41f),
             mod2Index = random.nextDouble(1.1, 2.8).toFloat(),
             mod2DecayMs = random.nextDouble(8.0, 20.0).toFloat(),
             op4Ratio = 5.404f,
             op4Index = when (targetGenre) {
                 FmDrumGenre.AMBIENT_BELL -> 0.72f
                 FmDrumGenre.FS1R_FORMANT -> 0.65f
+                FmDrumGenre.HYPERPOP -> 1.15f
                 else -> 0f
             },
             op4DecayMs = 14f,
             operatorWaveform = when (targetGenre) {
                 FmDrumGenre.LOFI_TX81Z -> FmOperatorWaveform.HALF_SINE
-                FmDrumGenre.WEST_COAST_FM -> FmOperatorWaveform.FOLDED_SINE
+                FmDrumGenre.WEST_COAST_FM, FmDrumGenre.HYPERPOP -> FmOperatorWaveform.FOLDED_SINE
                 FmDrumGenre.AMBIENT_BELL, FmDrumGenre.FS1R_FORMANT -> FmOperatorWaveform.DOUBLE_SINE
-                FmDrumGenre.DANCEHALL_90S, FmDrumGenre.EFM_MINIMAL -> FmOperatorWaveform.QUARTER_SINE
+                FmDrumGenre.DANCEHALL_90S, FmDrumGenre.EFM_MINIMAL, FmDrumGenre.IDM_GLITCH -> FmOperatorWaveform.QUARTER_SINE
                 else -> FmOperatorWaveform.SINE
             },
             pitchSweepSemi = if (targetGenre == FmDrumGenre.WEST_COAST_FM) random.nextDouble(10.0, 18.0).toFloat() else 0f,
-            modPitchSweepSemi = if (targetGenre in setOf(FmDrumGenre.DANCEHALL_90S, FmDrumGenre.FS1R_FORMANT)) 10f else 0f,
+            modPitchSweepSemi = if (targetGenre == FmDrumGenre.DANCEHALL_90S || targetGenre == FmDrumGenre.FS1R_FORMANT) 10f else 0f,
             formantMix = if (targetGenre == FmDrumGenre.FS1R_FORMANT) 0.52f else 0f,
             vactrolLpg = if (targetGenre == FmDrumGenre.WEST_COAST_FM) 0.72f else 0f,
             toneHz = random.nextDouble(4200.0, 9600.0).toFloat(),
@@ -1043,8 +1170,19 @@ object FmKitGenerator {
             filterDecayMs = 95f,
             drive = if (targetGenre == FmDrumGenre.GABBER_DIST_FM) 0.34f else 0.14f,
             driveCharacter = if (targetGenre == FmDrumGenre.WEST_COAST_FM) DriveCharacter.WAVEFOLD else driveChar,
-            opDetuneCents = if (targetGenre in setOf(FmDrumGenre.AMBIENT_BELL, FmDrumGenre.LOFI_TX81Z)) 8f else 4f,
-            chordSemitones = if (targetGenre == FmDrumGenre.FS1R_FORMANT) listOf(0, 7) else emptyList(),
+            opDetuneCents = if (targetGenre == FmDrumGenre.AMBIENT_BELL || targetGenre == FmDrumGenre.LOFI_TX81Z) 8f else 4f,
+            chordSemitones = when {
+                targetGenre == FmDrumGenre.FS1R_FORMANT || targetGenre == FmDrumGenre.AMBIENT_BELL || targetGenre == FmDrumGenre.HYPERPOP -> {
+                    val upper = scale.quantizeSemitoneOffset(subKickMidi, (malletMidi - subKickMidi) + 7)
+                    listOf(0, (upper - malletMidi).coerceIn(1, 24))
+                }
+                requested == FmDrumGenre.DUB_TECHNO -> {
+                    val thirdUp = scale.quantizeSemitoneOffset(subKickMidi, (malletMidi - subKickMidi) + third)
+                    val fifthUp = scale.quantizeSemitoneOffset(subKickMidi, (malletMidi - subKickMidi) + 7)
+                    listOf(0, (thirdUp - malletMidi).coerceIn(1, 24), (fifthUp - malletMidi).coerceIn(1, 24))
+                }
+                else -> emptyList()
+            },
             transientIndexBoost = 0.38f,
             vintageMode = vintage,
             seed = nextSeed()
@@ -1062,9 +1200,9 @@ object FmKitGenerator {
         pads.add(KitPad(10, percName, ShortArray(0), muteGroup = 0, fmPatch = mallet))
 
         // Pad 12: Genre-tailored Inharmonic FM Cowbell / Anvil Clang (carrier quantized in-key)
-        val isClang = targetGenre in setOf(FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.VOLCA_METALLIC, FmDrumGenre.GABBER_DIST_FM, FmDrumGenre.WEST_COAST_FM)
-        val isElectroCowbell = targetGenre in setOf(FmDrumGenre.DX_80S_ELECTRO, FmDrumGenre.LOFI_TX81Z)
-        val isDubBell = targetGenre in setOf(FmDrumGenre.AMBIENT_BELL, FmDrumGenre.FS1R_FORMANT)
+        val isClang = targetGenre in CLANG_GENRES
+        val isElectroCowbell = targetGenre in ELECTRO_COWBELL_GENRES
+        val isDubBell = targetGenre in DUB_BELL_GENRES
         val cowbellTargetMidi = scale.fifthNote(scale.octaveNote(subKickMidi, 3))
         val rawCowbellHz = when {
             isClang -> random.nextDouble(380.0, 620.0).toFloat()
@@ -1140,6 +1278,8 @@ object FmKitGenerator {
             },
             drive = if (isClang) 0.28f else if (isDubBell) 0.14f else 0.18f,
             driveCharacter = if (!isClang && driveChar == DriveCharacter.WAVEFOLD) DriveCharacter.TUBE_ASYMMETRIC else driveChar,
+            formantMix = if (targetGenre == FmDrumGenre.FS1R_FORMANT) 0.45f else 0f,
+            vactrolLpg = if (targetGenre == FmDrumGenre.WEST_COAST_FM) 0.68f else 0f,
             opDetuneCents = if (isClang) 12f else if (isDubBell) 8f else 6f,
             transientIndexBoost = if (isClang) 0.38f else 0.24f,
             vintageMode = vintage,
@@ -1165,11 +1305,7 @@ object FmKitGenerator {
             feedback = (snare.feedback * 0.72f).coerceIn(0.05f, 0.75f),
             drive = (snare.drive * 0.68f).coerceIn(0f, 0.8f),
             transientIndexBoost = (snare.transientIndexBoost * 0.5f).coerceIn(0f, 1f),
-            articulation = if (targetGenre in setOf(
-                    FmDrumGenre.AMBIENT_BELL, FmDrumGenre.LIQUID_DNB, FmDrumGenre.LOFI_TX81Z,
-                    FmDrumGenre.FS1R_FORMANT, FmDrumGenre.EFM_MINIMAL
-                )
-            ) VoiceArticulation.MUTED else VoiceArticulation.SLAP,
+            articulation = if (targetGenre in MUTED_GHOST_GENRES) VoiceArticulation.MUTED else VoiceArticulation.SLAP,
             seed = nextSeed()
         ).validated()
         val ghostSnareName = when (requested) {
@@ -1250,15 +1386,15 @@ object FmKitGenerator {
             FmDrumGenre.ANY -> error("A wildcard must resolve before generating pads")
         }
 
-        val isZapPerc = targetGenre in setOf(
-            FmDrumGenre.DX_80S_ELECTRO, FmDrumGenre.DANCEHALL_90S, FmDrumGenre.WEST_COAST_FM
-        )
-        val isMetallicPerc = targetGenre in setOf(FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.VOLCA_METALLIC, FmDrumGenre.GABBER_DIST_FM)
+        val isZapPerc = targetGenre in ZAP_PERC_GENRES
+        val isMetallicPerc = targetGenre in GRITTY_GENRES
         val fmPercTargetMidi = scale.quantizeSemitoneOffset(subKickMidi, if (isZapPerc) 24 else 31)
         val percVoice = FmDrumPatch(
             voice = DrumVoice.PERC,
-            carrierHz = percussionScaleHz(fmPercTargetMidi, subKickMidi, scale, if (isZapPerc) 170f else 260f, if (isZapPerc) 330f else 510f),
+            carrierHz = if (targetGenre == FmDrumGenre.IDM_GLITCH) random.nextDouble(920.0, 2200.0).toFloat()
+                else percussionScaleHz(fmPercTargetMidi, subKickMidi, scale, if (isZapPerc) 170f else 260f, if (isZapPerc) 330f else 510f),
             decayMs = when {
+                targetGenre == FmDrumGenre.IDM_GLITCH -> random.nextDouble(22.0, 48.0).toFloat()
                 targetGenre == FmDrumGenre.FS1R_FORMANT -> random.nextDouble(52.0, 96.0).toFloat()
                 targetGenre == FmDrumGenre.EFM_MINIMAL -> random.nextDouble(55.0, 108.0).toFloat()
                 isMetallicPerc -> random.nextDouble(135.0, 265.0).toFloat()
@@ -1307,8 +1443,9 @@ object FmKitGenerator {
                 else -> random.nextDouble(9.0, 18.0).toFloat()
             },
             modPitchSweepSemi = when {
-                targetGenre == FmDrumGenre.DANCEHALL_90S -> 14f
                 requested == FmDrumGenre.AMAPIANO_LOG -> -9f
+                targetGenre == FmDrumGenre.DANCEHALL_90S -> 14f
+                targetGenre == FmDrumGenre.HYPERPOP -> 22f
                 targetGenre == FmDrumGenre.FS1R_FORMANT -> 12f
                 else -> 0f
             },
@@ -1348,13 +1485,8 @@ object FmKitGenerator {
             FmDrumGenre.ANY -> error("A wildcard must resolve before generating pads")
         }
 
-        val isRideGenre = targetGenre in setOf(
-            FmDrumGenre.LIQUID_DNB, FmDrumGenre.AMBIENT_BELL, FmDrumGenre.LOFI_TX81Z,
-            FmDrumGenre.FS1R_FORMANT, FmDrumGenre.EFM_MINIMAL
-        )
-        val isTrashCym = targetGenre in setOf(
-            FmDrumGenre.INDUSTRIAL_CLANG, FmDrumGenre.VOLCA_METALLIC, FmDrumGenre.GABBER_DIST_FM
-        )
+        val isRideGenre = targetGenre in RIDE_GENRES
+        val isTrashCym = targetGenre in GRITTY_GENRES
         val cymArche = random.nextInt(3)
         val cymbal = FmDrumPatch(
             voice = DrumVoice.CYMBAL,
@@ -1406,7 +1538,7 @@ object FmKitGenerator {
             driveCharacter = kickDriveChar,
             opDetuneCents = if (isRideGenre) 10f else 14f,
             vintageMode = kickVintage,
-            articulation = if (isRideGenre && random.nextBoolean()) VoiceArticulation.RIDE else VoiceArticulation.STANDARD,
+            articulation = if (requested in RIDE_LABEL_GENRES) VoiceArticulation.RIDE else VoiceArticulation.STANDARD,
             seed = nextSeed()
         ).validated()
         val cymbalName = when (requested) {

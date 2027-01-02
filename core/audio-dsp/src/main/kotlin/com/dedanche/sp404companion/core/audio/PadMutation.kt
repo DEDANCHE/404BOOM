@@ -42,12 +42,13 @@ object PadMutation {
             ).validated()
             return pad.copy(name = nextPatch.formattedName(), skankPatch = nextPatch)
         }
+        if (pad.drumPatch?.rhythmModel == VaRhythmModel.TR606) return null
         val choices = pad.voice?.articulations()?.filterNot { it == pad.articulation }.orEmpty()
         if (choices.isEmpty()) return null
         val art = choices.random(rng)
         return pad.copy(
             drumPatch = pad.drumPatch?.copy(articulation = art),
-            fmPatch = pad.fmPatch?.copy(articulation = art),
+            fmPatch = pad.fmPatch?.copy(articulation = art)?.validated(),
             chipPatch = pad.chipPatch?.copy(articulation = art),
             modalPatch = pad.modalPatch?.copy(articulation = art),
             additivePatch = pad.additivePatch?.copy(articulation = art)
@@ -66,6 +67,7 @@ object PadMutation {
                 MutationTarget.ART -> when {
                     pad.hybridPatch != null -> strokeCount(pad.hybridPatch) > 1
                     pad.skankPatch != null -> true
+                    pad.drumPatch?.rhythmModel == VaRhythmModel.TR606 -> false
                     else -> (pad.voice?.articulations()?.size ?: 0) > 1
                 }
                 MutationTarget.MORPH, MutationTarget.RESTORE -> history
@@ -77,9 +79,13 @@ object PadMutation {
     fun edit(pad: KitPad, target: MutationTarget, intensity: Int, rng: Random, original: KitPad?, locked: Set<String> = emptySet(), percent: Int? = null): KitPad? {
         if (pad.vintageDrumPatch != null || (target == MutationTarget.ALL && locked.isEmpty())) return null
         if (target == MutationTarget.RESTORE) return original?.deepCopyAudio()
-        if (target == MutationTarget.ART) return changeArt(pad, rng)?.copy(
-            pcm = ShortArray(0), stereoPcm = null, preserveRenderedAudio = false
-        )
+        if (target == MutationTarget.ART) return changeArt(pad, rng)?.let { changed ->
+            changed.copy(
+                pcm = ShortArray(0),
+                stereoPcm = changed.stereoPcm?.let { ShortArray(0) },
+                preserveRenderedAudio = false
+            )
+        }
         val morph = target == MutationTarget.MORPH
         val specs = SynthKnobBank.knobsForPad(pad)
         val anchor = original?.takeIf { it.voice == pad.voice &&
@@ -110,6 +116,7 @@ object PadMutation {
                 val id = spec.id.substringAfterLast('.')
                 val sensitivity = when (id) {
                     "drive", "fb", "q", "resq", "grit", "res" -> .65f
+                    "mod1", "mod2", "op4", "fenv" -> if (pad.fmPatch != null) .60f else 1f
                     "decay", "ndec", "damp" -> when (pad.voice) {
                         DrumVoice.KICK, DrumVoice.SNARE, DrumVoice.CLOSED_HAT -> .58f
                         DrumVoice.TOM, DrumVoice.RIMSHOT -> .70f
@@ -137,11 +144,17 @@ object PadMutation {
                 if (proposed in low..high) proposed else (current - step).coerceIn(low, high)
             }
             if (kotlin.math.abs(current - next) > .00001f)
-                result = SynthKnobBank.applyNormalized(result, spec.id, next.coerceIn(0f, 1f))
+                result = SynthKnobBank.applyNormalized(result, spec.id, next.coerceIn(0f, 1f), coupleDependent = ("va.ndec" !in locked))
         }
         // Some controls are coupled. Reject a change that moved a protected value.
         if (specs.any { it.id in locked && kotlin.math.abs(SynthKnobBank.readNormalized(result, it) - SynthKnobBank.readNormalized(pad, it)) > 1e-6f }) return null
         if (specs.none { SynthKnobBank.readNormalized(result, it) != SynthKnobBank.readNormalized(pad, it) }) return null
-        return result.copy(pcm = ShortArray(0), stereoPcm = null, preserveRenderedAudio = false)
+        // If only fmPatch was mutated, SynthKnobBank already cleared stereoPcm to null.
+        val clearedStereo = if (pad.fmPatch != null) null else pad.stereoPcm?.let { ShortArray(0) }
+        return result.copy(
+            pcm = ShortArray(0),
+            stereoPcm = clearedStereo,
+            preserveRenderedAudio = false
+        )
     }
 }
