@@ -34,6 +34,31 @@ enum class AsciiTheme(
     val signalHex: Long = fgHex,
     val screenHex: Long = bgHex
 ) {
+    STUDIO_EMBER(
+        label = "STUDIO EMBER",
+        fgHex = 0xFFF1F3F2,
+        bgHex = 0xFF0A0B0D,
+        dimHex = 0xFFB0B8B6,
+        accentHex = 0xFFFF704A,
+        padPaletteHex = listOf(
+            0xFFFF7A55,
+            0xFFFFBD5B,
+            0xFF62D8A3,
+            0xFF67C7F5
+        ),
+        panelHex = 0xFF171A1E,
+        panelHighHex = 0xFF1E2227,
+        panelLowHex = 0xFF101215,
+        headerHex = 0xFF101215,
+        controlHex = 0xFF24292F,
+        controlHoverHex = 0xFF30363D,
+        controlPressHex = 0xFF131619,
+        borderHex = 0xFF30363D,
+        accentHoverHex = 0xFFFF8C6F,
+        accentDarkHex = 0xFFC74D33,
+        signalHex = 0xFF73D9A5,
+        screenHex = 0xFF131619
+    ),
     TR8S_MACHINE(
         label = "TR-8S MACHINE",
         fgHex = 0xFFF4F1E8,
@@ -219,7 +244,11 @@ enum class AsciiTheme(
         accentDarkHex = 0xFF245EB0,
         signalHex = 0xFF59D2FF,
         screenHex = 0xFF040917
-    )
+    );
+
+    companion object {
+        const val CURRENT_DESKTOP_THEME_REVISION = 1
+    }
 }
 
 data class PadUndoKey(val tab: Int, val collectorBankIndex: Int, val padIndex: Int)

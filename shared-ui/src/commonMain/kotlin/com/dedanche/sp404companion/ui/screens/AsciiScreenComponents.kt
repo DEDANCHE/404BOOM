@@ -145,6 +145,7 @@ fun OptionRow(
             .background(tr.panel)
             .border(1.dp, tr.border, rowShape)
             .clickable(onClick = onClick)
+            .heightIn(min = 44.dp)
             .padding(horizontal = 12.dp, vertical = 10.dp)
     } else {
         Modifier
@@ -247,6 +248,7 @@ fun AsciiTabButton(
                     }
                 }
                 .then(input)
+                .heightIn(min = 44.dp)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {

@@ -31,7 +31,13 @@ import java.util.Locale
 
 val desktopThemes = AsciiTheme.entries.filterNot { it == AsciiTheme.PRISM }
 
-fun AsciiTheme.desktopTheme() = if (this == AsciiTheme.PRISM) AsciiTheme.TR8S_MACHINE else this
+fun AsciiTheme.desktopTheme() = if (this == AsciiTheme.PRISM) AsciiTheme.STUDIO_EMBER else this
+
+fun AsciiTheme.restoredDesktopTheme(revision: Int): AsciiTheme = when {
+    revision < AsciiTheme.CURRENT_DESKTOP_THEME_REVISION &&
+        (this == AsciiTheme.PRISM || this == AsciiTheme.TR8S_MACHINE) -> AsciiTheme.STUDIO_EMBER
+    else -> desktopTheme()
+}
 
 fun AsciiTheme.cycleDesktopTheme(reverse: Boolean): AsciiTheme {
     val index = desktopThemes.indexOf(desktopTheme())
@@ -39,22 +45,22 @@ fun AsciiTheme.cycleDesktopTheme(reverse: Boolean): AsciiTheme {
 }
 
 private val DefaultTrSurface = TrManagerSurface(
-    window = Color(AsciiTheme.TR8S_MACHINE.bgHex),
-    panel = Color(AsciiTheme.TR8S_MACHINE.panelHex),
-    panelHigh = Color(AsciiTheme.TR8S_MACHINE.panelHighHex),
-    panelLow = Color(AsciiTheme.TR8S_MACHINE.panelLowHex),
-    header = Color(AsciiTheme.TR8S_MACHINE.headerHex),
-    control = Color(AsciiTheme.TR8S_MACHINE.controlHex),
-    controlHover = Color(AsciiTheme.TR8S_MACHINE.controlHoverHex),
-    controlPress = Color(AsciiTheme.TR8S_MACHINE.controlPressHex),
-    border = Color(AsciiTheme.TR8S_MACHINE.borderHex),
-    text = Color(AsciiTheme.TR8S_MACHINE.fgHex),
-    muted = Color(AsciiTheme.TR8S_MACHINE.dimHex),
-    accent = Color(AsciiTheme.TR8S_MACHINE.accentHex),
-    accentHover = Color(AsciiTheme.TR8S_MACHINE.accentHoverHex),
-    accentDark = Color(AsciiTheme.TR8S_MACHINE.accentDarkHex),
-    signal = Color(AsciiTheme.TR8S_MACHINE.signalHex),
-    screen = Color(AsciiTheme.TR8S_MACHINE.screenHex)
+    window = Color(AsciiTheme.STUDIO_EMBER.bgHex),
+    panel = Color(AsciiTheme.STUDIO_EMBER.panelHex),
+    panelHigh = Color(AsciiTheme.STUDIO_EMBER.panelHighHex),
+    panelLow = Color(AsciiTheme.STUDIO_EMBER.panelLowHex),
+    header = Color(AsciiTheme.STUDIO_EMBER.headerHex),
+    control = Color(AsciiTheme.STUDIO_EMBER.controlHex),
+    controlHover = Color(AsciiTheme.STUDIO_EMBER.controlHoverHex),
+    controlPress = Color(AsciiTheme.STUDIO_EMBER.controlPressHex),
+    border = Color(AsciiTheme.STUDIO_EMBER.borderHex),
+    text = Color(AsciiTheme.STUDIO_EMBER.fgHex),
+    muted = Color(AsciiTheme.STUDIO_EMBER.dimHex),
+    accent = Color(AsciiTheme.STUDIO_EMBER.accentHex),
+    accentHover = Color(AsciiTheme.STUDIO_EMBER.accentHoverHex),
+    accentDark = Color(AsciiTheme.STUDIO_EMBER.accentDarkHex),
+    signal = Color(AsciiTheme.STUDIO_EMBER.signalHex),
+    screen = Color(AsciiTheme.STUDIO_EMBER.screenHex)
 )
 
 @Composable
@@ -79,7 +85,7 @@ internal fun DialogChoice(
             .border(style.borderWidth, style.border, shape)
             .semantics { selected = active }
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .heightIn(min = 38.dp).padding(horizontal = 6.dp, vertical = 7.dp),
+            .heightIn(min = 44.dp).padding(horizontal = 8.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = style.content, fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = TextAlign.Center)

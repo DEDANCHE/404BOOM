@@ -128,5 +128,6 @@ data class RestoredAppSnapshot(
     val resolvedArcadeGenre: ArcadeGenre? = null,
     val resolvedGlitchGenre: GlitchGenre? = null,
     val resolvedVintageDrumGenre: VintageDrumGenre? = null,
-    val kitBpmOverride: Int? = null
+    val kitBpmOverride: Int? = null,
+    val desktopThemeRevision: Int = 0
 )

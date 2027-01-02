@@ -106,6 +106,7 @@ fun GeneratorUiState.toKitSaveRequest(): KitSaveRequest = KitSaveRequest(
     keepLocksOnGenreChange = keepLocksOnGenreChange,
     autoRollOnGenreChange = autoRollOnGenreChange,
     asciiThemeName = asciiTheme.name,
+    desktopThemeRevision = AsciiTheme.CURRENT_DESKTOP_THEME_REVISION,
     hapticsEnabled = hapticsEnabled,
     kitBpmOverride = kitBpmOverride,
     engineBanks = EngineTab.entries.map { tab ->

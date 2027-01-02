@@ -268,7 +268,7 @@ fun AsciiPadTweakBar(
                         fg = fg,
                         dim = dim,
                         accent = accent,
-                        modifier = Modifier.fillMaxWidth().height(if (isDesktopPlatform) 32.dp else 34.dp),
+                        modifier = Modifier.fillMaxWidth().height(if (isDesktopPlatform) 44.dp else 34.dp),
                         enabled = canTweak
                     )
                 }
@@ -434,7 +434,7 @@ fun AsciiPadTweakBar(
                     fg = fg,
                     dim = dim,
                     accent = accent,
-                    modifier = Modifier.fillMaxWidth().height(if (isDesktopPlatform) 32.dp else 34.dp),
+                    modifier = Modifier.fillMaxWidth().height(if (isDesktopPlatform) 44.dp else 34.dp),
                     enabled = rowEnabled
                 )
             }

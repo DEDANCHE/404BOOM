@@ -236,6 +236,7 @@ class LocalKitStorage(private val filesDir: File) {
                     put("keepLocksOnGenreChange", state.keepLocksOnGenreChange)
                     put("autoRollOnGenreChange", state.autoRollOnGenreChange)
                     put("asciiTheme", state.asciiThemeName)
+                    put("desktopThemeRevision", state.desktopThemeRevision)
                     put("hapticsEnabled", state.hapticsEnabled)
                     state.resolvedGenreNames.forEach { (key, value) -> put(key, value) }
                     state.kitBpmOverride?.let { put("kitBpmOverride", it) }
@@ -488,6 +489,7 @@ class LocalKitStorage(private val filesDir: File) {
             val keepLocks = json.optBoolean("keepLocksOnGenreChange", true)
             val autoRoll = json.optBoolean("autoRollOnGenreChange", true)
             val asciiThemeName = json.optString("asciiTheme", "PRISM")
+            val desktopThemeRevision = json.optInt("desktopThemeRevision", 0)
             val haptics = json.optBoolean("hapticsEnabled", true)
 
             unreadableBanks = emptySet()
@@ -575,6 +577,7 @@ class LocalKitStorage(private val filesDir: File) {
                 keepLocksOnGenreChange = keepLocks,
                 autoRollOnGenreChange = autoRoll,
                 asciiThemeName = asciiThemeName,
+                desktopThemeRevision = desktopThemeRevision,
                 hapticsEnabled = haptics,
                 drumPads = drumPads,
                 sub808Pads = emptyList(),

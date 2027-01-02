@@ -238,7 +238,13 @@ internal fun TweakSliderRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.width(if (isDesktopPlatform) 60.dp else 50.dp)
         )
-        TweakStepButton("[-]", "${parameter.label} −", controlColor, enabled, Modifier.widthIn(min = 30.dp).fillMaxHeight()) { stepAction(-1) }
+        TweakStepButton(
+            "[-]",
+            "${parameter.label} −",
+            controlColor,
+            enabled,
+            Modifier.widthIn(min = if (isDesktopPlatform) 44.dp else 30.dp).fillMaxHeight()
+        ) { stepAction(-1) }
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -431,7 +437,13 @@ internal fun TweakSliderRow(
                 }
             }
         }
-        TweakStepButton("[+]", "${parameter.label} +", controlColor, enabled, Modifier.widthIn(min = 30.dp).fillMaxHeight()) { stepAction(1) }
+        TweakStepButton(
+            "[+]",
+            "${parameter.label} +",
+            controlColor,
+            enabled,
+            Modifier.widthIn(min = if (isDesktopPlatform) 44.dp else 30.dp).fillMaxHeight()
+        ) { stepAction(1) }
         Text(
             text = displayValue,
             color = valueColor,
@@ -492,7 +504,7 @@ internal fun TweakStepButton(
             })
         } else Modifier
     Box(
-        modifier = modifier.then(gestures).heightIn(min = 30.dp),
+        modifier = modifier.then(gestures).heightIn(min = if (isDesktopPlatform) 44.dp else 30.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = color, fontFamily = FontFamily.Monospace,
@@ -559,7 +571,7 @@ internal fun PadTimbreControl(
 ) {
     Box(
         modifier = Modifier
-            .heightIn(min = if (isDesktopPlatform) 34.dp else 38.dp)
+            .heightIn(min = if (isDesktopPlatform) 44.dp else 38.dp)
             .border(1.dp, border)
             .background(fill)
             .clickable(enabled = enabled, onClick = onClick)
