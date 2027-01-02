@@ -134,11 +134,7 @@ fun AsciiGeneratorScreen(
     }
     RememberSliceEdits(studio, state.importedSampleAudio)
     val haptics = LocalHapticFeedback.current
-    val theme = if (isDesktopPlatform && state.asciiTheme == AsciiTheme.PRISM) {
-        AsciiTheme.TR8S_MACHINE
-    } else {
-        state.asciiTheme
-    }
+    val theme = if (isDesktopPlatform) state.asciiTheme.desktopTheme() else state.asciiTheme
     val trSurface = remember(theme) {
         if (isDesktopPlatform) {
             TrManagerSurface(

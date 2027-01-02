@@ -9,26 +9,69 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
+import com.dedanche.sp404companion.core.storage.LocalKitStorage
 import com.dedanche.sp404companion.ui.screens.AsciiPadFace
 import com.dedanche.sp404companion.ui.screens.AsciiPadGrid
 import com.dedanche.sp404companion.ui.screens.TrManagerSurface
 import com.dedanche.sp404companion.ui.screens.cycleDesktopTheme
+import com.dedanche.sp404companion.ui.screens.desktopTheme
 import com.dedanche.sp404companion.ui.screens.desktopThemes
 import com.dedanche.sp404companion.ui.screens.resolveTrButtonStyle
+import com.dedanche.sp404companion.ui.screens.restoredDesktopTheme
 import com.dedanche.sp404companion.ui.viewmodel.AsciiTheme
+import com.dedanche.sp404companion.ui.viewmodel.GeneratorUiState
+import com.dedanche.sp404companion.ui.viewmodel.toKitSaveRequest
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.nio.file.Files
 import kotlin.math.roundToInt
 
 class DesktopGuiTest {
     @Test fun themeShortcutWrapsAndReverses() {
         assertEquals(desktopThemes.first(), desktopThemes.last().cycleDesktopTheme(false))
         assertEquals(desktopThemes.last(), desktopThemes.first().cycleDesktopTheme(true))
-        assertEquals(AsciiTheme.TR6S_MACHINE, AsciiTheme.PRISM.cycleDesktopTheme(false))
+        assertEquals(AsciiTheme.STUDIO_EMBER, AsciiTheme.PRISM.desktopTheme())
+        assertEquals(AsciiTheme.TR8S_MACHINE, AsciiTheme.PRISM.cycleDesktopTheme(false))
         for (theme in desktopThemes) assertEquals(theme, theme.cycleDesktopTheme(false).cycleDesktopTheme(true))
+    }
+
+    @Test fun legacyDesktopThemeMigratesOnceToStudioEmber() {
+        assertEquals(
+            AsciiTheme.STUDIO_EMBER,
+            AsciiTheme.TR8S_MACHINE.restoredDesktopTheme(AsciiTheme.CURRENT_DESKTOP_THEME_REVISION - 1)
+        )
+        assertEquals(
+            AsciiTheme.TR8S_MACHINE,
+            AsciiTheme.TR8S_MACHINE.restoredDesktopTheme(AsciiTheme.CURRENT_DESKTOP_THEME_REVISION)
+        )
+        assertEquals(AsciiTheme.STUDIO_EMBER, desktopThemes.first())
+    }
+
+    @Test fun studioEmberMatchesValidatedTouchPreviewPalette() {
+        val theme = AsciiTheme.STUDIO_EMBER
+        assertEquals(0xFF0A0B0DL, theme.bgHex)
+        assertEquals(0xFF171A1EL, theme.panelHex)
+        assertEquals(0xFF1E2227L, theme.panelHighHex)
+        assertEquals(0xFFFF704AL, theme.accentHex)
+        assertEquals(0xFF73D9A5L, theme.signalHex)
+        assertEquals(listOf(0xFFFF7A55L, 0xFFFFBD5BL, 0xFF62D8A3L, 0xFF67C7F5L), theme.padPaletteHex)
+    }
+
+    @Test fun desktopThemeRevisionRoundTripsWithSession() {
+        val dir = Files.createTempDirectory("404boom-theme").toFile()
+        try {
+            val storage = LocalKitStorage(dir)
+            assertTrue(storage.save(GeneratorUiState(asciiTheme = AsciiTheme.STUDIO_EMBER).toKitSaveRequest()))
+            assertEquals(
+                AsciiTheme.CURRENT_DESKTOP_THEME_REVISION,
+                storage.load()?.desktopThemeRevision
+            )
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test fun trButtonStyleUsesTintedActiveFillOnDarkSurface() {
@@ -37,7 +80,7 @@ class DesktopGuiTest {
             val l2 = minOf(a.luminance(), b.luminance()).toDouble()
             return (l1 + 0.05) / (l2 + 0.05)
         }
-        for (t in listOf(AsciiTheme.TR8S_MACHINE, AsciiTheme.TR6S_MACHINE)) {
+        for (t in listOf(AsciiTheme.STUDIO_EMBER, AsciiTheme.TR8S_MACHINE, AsciiTheme.TR6S_MACHINE)) {
             val tr = TrManagerSurface(
                 window = Color(t.bgHex), panel = Color(t.panelHex), panelHigh = Color(t.panelHighHex),
                 panelLow = Color(t.panelLowHex), header = Color(t.headerHex), control = Color(t.controlHex),

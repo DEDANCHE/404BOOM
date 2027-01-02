@@ -90,6 +90,11 @@ La popup **Export** (Android & Windows) propose un sélecteur unifié par bouton
 | Options / Changer de thème | `Ctrl + ,` / `Ctrl + Tab` (`+ Shift`) |
 | Glisser-déposer | Pastille **`WAV`** d'un pad, **`DRAG 16 WAV`**, **`DRAG ZIP`** (kits & TR-Xs) |
 
+Le thème Desktop professionnel par défaut est **Studio Ember**. Il s'applique à l'interface réelle
+au démarrage, aux pads, au panneau de paramètres, aux popups, à **PADS** et à **Slicer Studio**.
+Il est modifiable dans **Options → Appearance** (`Ctrl+,`), aux côtés des thèmes matériels TR-8S /
+TR-6S et des autres palettes existantes.
+
 ---
 
 ## Architecture du projet

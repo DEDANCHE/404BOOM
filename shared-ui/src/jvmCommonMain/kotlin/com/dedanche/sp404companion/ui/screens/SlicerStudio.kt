@@ -548,7 +548,7 @@ internal fun SlicerStudio(
                     normalized = norm(current), bipolar = low < 0, zeroNormalized = norm(0),
                     resetNormalized = norm(initial), onSetNormalized = { set(quantize(it)) },
                     formatPreview = { display(quantize(it)) }, stateKey = "slicer-$title"),
-                    fg, tr?.muted ?: fg, accent, Modifier.fillMaxWidth().height(40.dp), ready)
+                    fg, tr?.muted ?: fg, accent, Modifier.fillMaxWidth().height(44.dp), ready)
             } else {
                 var dragVal by remember(title) { mutableStateOf(current.toFloat()) }
                 var dragging by remember(title) { mutableStateOf(false) }

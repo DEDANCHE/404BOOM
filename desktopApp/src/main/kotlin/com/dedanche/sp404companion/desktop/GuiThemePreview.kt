@@ -78,6 +78,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.dedanche.sp404companion.ui.viewmodel.AsciiTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -88,31 +89,31 @@ import javax.imageio.ImageIO
 import kotlin.math.sin
 
 private enum class PreviewAccent(val label: String, val color: Color) {
-    EMBER("EMBER", Color(0xFFFF704A)),
+    EMBER("EMBER", Color(AsciiTheme.STUDIO_EMBER.accentHex)),
     CYAN("CYAN", Color(0xFF54D5E8)),
     LIME("LIME", Color(0xFFB6E56D))
 }
 
 private data class PreviewPalette(
-    val canvas: Color = Color(0xFF0A0B0D),
-    val shell: Color = Color(0xFF101215),
-    val surface: Color = Color(0xFF171A1E),
-    val surfaceRaised: Color = Color(0xFF1E2227),
-    val control: Color = Color(0xFF24292F),
-    val controlPressed: Color = Color(0xFF131619),
-    val border: Color = Color(0xFF30363D),
+    val canvas: Color = Color(AsciiTheme.STUDIO_EMBER.bgHex),
+    val shell: Color = Color(AsciiTheme.STUDIO_EMBER.panelLowHex),
+    val surface: Color = Color(AsciiTheme.STUDIO_EMBER.panelHex),
+    val surfaceRaised: Color = Color(AsciiTheme.STUDIO_EMBER.panelHighHex),
+    val control: Color = Color(AsciiTheme.STUDIO_EMBER.controlHex),
+    val controlPressed: Color = Color(AsciiTheme.STUDIO_EMBER.controlPressHex),
+    val border: Color = Color(AsciiTheme.STUDIO_EMBER.borderHex),
     val borderStrong: Color = Color(0xFF49515A),
-    val text: Color = Color(0xFFF1F3F2),
-    val textSecondary: Color = Color(0xFFB0B8B6),
+    val text: Color = Color(AsciiTheme.STUDIO_EMBER.fgHex),
+    val textSecondary: Color = Color(AsciiTheme.STUDIO_EMBER.dimHex),
     val textMuted: Color = Color(0xFF737C7A),
-    val accent: Color = PreviewAccent.EMBER.color,
-    val success: Color = Color(0xFF73D9A5),
+    val accent: Color = Color(AsciiTheme.STUDIO_EMBER.accentHex),
+    val success: Color = Color(AsciiTheme.STUDIO_EMBER.signalHex),
     val warning: Color = Color(0xFFFFC65C),
     val danger: Color = Color(0xFFFF6577),
-    val padA: Color = Color(0xFFFF7A55),
-    val padB: Color = Color(0xFFFFBD5B),
-    val padC: Color = Color(0xFF62D8A3),
-    val padD: Color = Color(0xFF67C7F5)
+    val padA: Color = Color(AsciiTheme.STUDIO_EMBER.padPaletteHex[0]),
+    val padB: Color = Color(AsciiTheme.STUDIO_EMBER.padPaletteHex[1]),
+    val padC: Color = Color(AsciiTheme.STUDIO_EMBER.padPaletteHex[2]),
+    val padD: Color = Color(AsciiTheme.STUDIO_EMBER.padPaletteHex[3])
 )
 
 private data class PreviewPad(

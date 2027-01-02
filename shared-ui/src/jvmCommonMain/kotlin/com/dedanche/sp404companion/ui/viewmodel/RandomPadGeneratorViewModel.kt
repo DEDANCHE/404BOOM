@@ -1,7 +1,8 @@
 package com.dedanche.sp404companion.ui.viewmodel
 
 import com.dedanche.sp404companion.core.audio.*
-import com.dedanche.sp404companion.ui.screens.desktopTheme
+import com.dedanche.sp404companion.ui.screens.isDesktopPlatform
+import com.dedanche.sp404companion.ui.screens.restoredDesktopTheme
 import com.dedanche.sp404companion.core.storage.AudioDecoderBackend
 import com.dedanche.sp404companion.core.storage.LocalKitStorage
 import com.dedanche.sp404companion.core.storage.PlatformDocumentSink
@@ -380,8 +381,11 @@ class RandomPadGeneratorViewModel(
     fun isPadGridTab(tab: Int): Boolean = tab in VALID_ENGINE_TABS || tab == 20
 
     val _state = MutableStateFlow(
-        if (localFileExportOnly) GeneratorUiState(exportTarget = UsbExportTarget.LOCAL_SD_ZIP, exportUsb404Banks = false)
-        else GeneratorUiState()
+        GeneratorUiState(
+            exportTarget = if (localFileExportOnly) UsbExportTarget.LOCAL_SD_ZIP else UsbExportTarget.DIRECT_BANK,
+            exportUsb404Banks = !localFileExportOnly,
+            asciiTheme = if (isDesktopPlatform) AsciiTheme.STUDIO_EMBER else AsciiTheme.PRISM
+        )
     )
     val state: StateFlow<GeneratorUiState> = _state.asStateFlow()
     val sessionPersistence = SessionPersistenceCoordinator(
@@ -568,8 +572,11 @@ class RandomPadGeneratorViewModel(
                         autoRollOnGenreChange = restored.autoRollOnGenreChange,
                         asciiTheme = runCatching { AsciiTheme.valueOf(restored.asciiThemeName) }
                             .getOrDefault(AsciiTheme.PRISM).let { restoredTheme ->
-                                if (com.dedanche.sp404companion.ui.screens.isDesktopPlatform)
-                                    restoredTheme.desktopTheme() else restoredTheme
+                                if (isDesktopPlatform) {
+                                    restoredTheme.restoredDesktopTheme(restored.desktopThemeRevision)
+                                } else {
+                                    restoredTheme
+                                }
                             },
                         hapticsEnabled = restored.hapticsEnabled,
                         statusMessage = if (restored.drumPads.size == 16) {

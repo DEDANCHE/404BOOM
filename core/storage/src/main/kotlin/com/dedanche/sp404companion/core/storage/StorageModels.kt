@@ -90,5 +90,6 @@ data class KitSaveRequest(
     val collectorBanks: List<List<StoredPadSlot>>,
     val batchQueue: Map<Char, BatchBankEntry>,
     val batchExportId: String?,
-    val unlockDeferredBankKeys: Set<String> = emptySet()
+    val unlockDeferredBankKeys: Set<String> = emptySet(),
+    val desktopThemeRevision: Int = 0
 )
