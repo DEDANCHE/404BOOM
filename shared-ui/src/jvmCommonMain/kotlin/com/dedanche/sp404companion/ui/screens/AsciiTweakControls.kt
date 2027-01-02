@@ -482,6 +482,7 @@ internal data class TweakParameter(
 internal fun TweakStepButton(
     label: String, actionLabel: String, color: Color, enabled: Boolean, modifier: Modifier, onStep: () -> Unit
 ) {
+    val tr = LocalTrManagerSurface.current
     val latestStep by rememberUpdatedState(onStep)
     val scope = rememberCoroutineScope()
     val gestures = if (enabled) Modifier
@@ -504,10 +505,18 @@ internal fun TweakStepButton(
             })
         } else Modifier
     Box(
-        modifier = modifier.then(gestures).heightIn(min = if (isDesktopPlatform) 44.dp else 30.dp),
+        modifier = modifier.then(gestures)
+            .heightIn(min = if (isDesktopPlatform) 44.dp else 30.dp)
+            .then(
+                if (tr != null) Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(if (enabled) tr.control else tr.panelLow)
+                else Modifier
+            ),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = color, fontFamily = FontFamily.Monospace,
+        Text(if (tr != null) label.removeSurrounding("[", "]") else label, color = color,
+            fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
             fontSize = if (isDesktopPlatform) 14.sp else 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
@@ -573,11 +582,32 @@ internal fun PadTimbreControl(
     label: String, color: Color, border: Color, enabled: Boolean, onClick: () -> Unit,
     fill: Color = Color.Transparent
 ) {
+    val tr = LocalTrManagerSurface.current
+    val shape = if (tr != null) RoundedCornerShape(5.dp) else RoundedCornerShape(0.dp)
+    val active = fill.alpha > 0.01f
     Box(
         modifier = Modifier
             .heightIn(min = if (isDesktopPlatform) 44.dp else 38.dp)
-            .border(1.dp, border)
-            .background(fill)
+            .clip(shape)
+            .background(
+                when {
+                    !enabled -> tr?.panelLow ?: fill
+                    active -> fill
+                    tr != null -> tr.control
+                    else -> fill
+                },
+                shape
+            )
+            .border(
+                1.dp,
+                when {
+                    !enabled -> (tr?.border ?: border).copy(alpha = 0.35f)
+                    active -> border
+                    tr != null -> tr.border
+                    else -> border
+                },
+                shape
+            )
             .clickable(enabled = enabled, onClick = onClick)
             .padding(
                 horizontal = if (isDesktopPlatform) 11.dp else 10.dp,
@@ -586,9 +616,9 @@ internal fun PadTimbreControl(
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = label,
-            color = color,
-            fontFamily = FontFamily.Monospace,
+            text = if (tr != null) label.removeSurrounding("[", "]") else label,
+            color = if (tr != null && !enabled) tr.muted.copy(alpha = .55f) else color,
+            fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
             fontSize = if (isDesktopPlatform) 13.sp else 12.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1

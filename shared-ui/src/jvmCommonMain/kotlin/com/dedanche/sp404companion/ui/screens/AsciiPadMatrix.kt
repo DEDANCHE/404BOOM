@@ -73,6 +73,52 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+private fun KitPad.studioEngineLabel(): String = when {
+    drumPatch != null -> "VA"
+    sub808Patch != null -> "808"
+    fmPatch != null -> "FM"
+    hybridPatch != null -> "HYB"
+    chipPatch != null -> "CHP"
+    additivePatch != null -> "ADD"
+    percPatch != null -> "LAT"
+    membranePatch != null -> "PRC"
+    africanPercPatch != null -> "AFR"
+    asianPercPatch != null -> "ASI"
+    malletPatch != null -> "MLT"
+    skankPatch != null -> "SK"
+    sfxPatch != null -> "FX1"
+    arcadePatch != null -> "FX2"
+    glitchPatch != null -> "FX3"
+    vintageDrumPatch != null -> "OLD"
+    else -> "AUDIO"
+}
+
+private fun KitPad.studioRoleLabel(): String =
+    voice?.label?.uppercase(Locale.ROOT)
+        ?: when {
+            sub808Patch != null -> "BASS"
+            malletPatch != null -> malletPatch.instrument.label.uppercase(Locale.ROOT)
+            sfxPatch != null -> "SFX"
+            arcadePatch != null -> "ARCADE"
+            glitchPatch != null -> "GLITCH"
+            skankPatch != null -> "SKANK"
+            else -> "SAMPLE"
+        }
+
+private fun ShortArray.studioWaveform(points: Int = 24): List<Float> {
+    if (isEmpty()) return emptyList()
+    val sourceFrames = minOf(size, 4800)
+    val bucket = (sourceFrames / points).coerceAtLeast(1)
+    val values = FloatArray(points) { point ->
+        val start = point * bucket
+        val end = minOf(sourceFrames, start + bucket)
+        var peak = 0
+        for (index in start until end) peak = maxOf(peak, abs(this[index].toInt()))
+        peak / 32768f
+    }
+    val peak = values.maxOrNull()?.coerceAtLeast(0.01f) ?: 1f
+    return values.map { (it / peak).coerceIn(0f, 1f) }
+}
 
 fun PointerInputChange.padStrikeVelocity(): Int =
     if (type == PointerType.Stylus && pressure.isFinite() && pressure > 0f) {
@@ -322,7 +368,11 @@ private fun AsciiPadCell(
     val isLocked = !isEmptySlot && slot?.isLocked == true
     val liveActive by viewModel.livePadActivity(idx).collectAsState()
     val isTriggered = !isEmptySlot && liveActive
-    val padLabel = remember(slot?.kitPad?.name) { slot?.kitPad?.name?.uppercase(Locale.ROOT) ?: "---" }
+    val pad = slot?.kitPad
+    val padLabel = remember(pad?.name) { pad?.name?.uppercase(Locale.ROOT) ?: "---" }
+    val engineLabel = remember(pad) { pad?.studioEngineLabel().orEmpty() }
+    val roleLabel = remember(pad) { pad?.studioRoleLabel().orEmpty() }
+    val waveform = remember(pad?.pcm) { pad?.pcm?.studioWaveform().orEmpty() }
 
     val currentHaptics by rememberUpdatedState(hapticsEnabled)
     val dragEnabledState by rememberUpdatedState(enableDragDrop && !isEmptySlot)
@@ -384,6 +434,9 @@ private fun AsciiPadCell(
         editing = editing,
         lit = isTriggered,
         velocity = strikeVelocity,
+        engineLabel = engineLabel,
+        roleLabel = roleLabel,
+        waveform = waveform,
         onMutatePad = if (isDesktopPlatform && canEditPadActions && !isEmptySlot && !isLocked) {
             { viewModel.mutatePad(idx) }
         } else null,
@@ -487,6 +540,9 @@ fun AsciiPadFace(
     editing: Boolean,
     lit: Boolean,
     velocity: Int = 0,
+    engineLabel: String = "",
+    roleLabel: String = "",
+    waveform: List<Float> = emptyList(),
     onMutatePad: (() -> Unit)? = null,
     onRerollPad: (() -> Unit)? = null,
     onOpenPadTweak: (() -> Unit)? = null,
@@ -649,13 +705,57 @@ fun AsciiPadFace(
                     }
                 }
             }
+            if (tr != null && !compact && !empty && waveform.isNotEmpty()) {
+                Canvas(Modifier.fillMaxWidth().height(18.dp)) {
+                    val center = size.height / 2f
+                    val step = size.width / waveform.size.coerceAtLeast(1)
+                    waveform.forEachIndexed { index, amplitude ->
+                        val height = size.height * .42f * amplitude.coerceAtLeast(.05f)
+                        drawLine(
+                            color = if (lit || selected) padPrimary else tr.muted.copy(alpha = .78f),
+                            start = Offset(index * step, center - height),
+                            end = Offset(index * step, center + height),
+                            strokeWidth = 1.25.dp.toPx()
+                        )
+                    }
+                }
+            }
             val baseSize = if (isDesktopPlatform) (if (compact) 13 else 17) else (if (compact) 9 else 11)
             val labelSize = if (label.length > 18) maxOf(9, baseSize - 2) else baseSize
-            Text(label, color = nameColor, fontFamily = FontFamily.Monospace,
-                fontSize = labelSize.sp,
-                lineHeight = (labelSize + 2).sp,
-                fontWeight = if (isDesktopPlatform) FontWeight.Bold else FontWeight.Normal,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (tr != null && !empty) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            roleLabel,
+                            color = if (lit) litText else padPrimary,
+                            fontFamily = FontFamily.SansSerif,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.35.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            engineLabel,
+                            color = if (lit) litText.copy(alpha = .78f) else tr.muted,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Text(label, color = nameColor,
+                    fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
+                    fontSize = labelSize.sp,
+                    lineHeight = (labelSize + 2).sp,
+                    fontWeight = if (isDesktopPlatform) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
             if (isDesktopPlatform && !compact && !empty && (onMutatePad != null || onRerollPad != null)) {
                 val chipShape = RoundedCornerShape(4.dp)
                 val chipBorder = tr?.border?.copy(alpha = 0.8f) ?: border.copy(alpha = 0.75f)

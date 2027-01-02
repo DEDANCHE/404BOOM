@@ -14,7 +14,7 @@
 - Added unit tests: `SfxSynthTest`, `ArcadeSynthTest`, `GlitchSynthTest`, `ChromaticBankBuilderTest`, `SampleKeyBpmAnalyzerTest`, `MultiSamplerPresetBuilderTest`, `SampleChainBuilderTest`, `Sp404CdcTransferTest`, `NativeAudioContractTest`, and `PadTweakEngineZeroDeltaTest`.
 
 - Added on-demand pitch estimation, BREAK onset ranking, local correlation for loop matching and visible-only marker grabbing.
-- Windows now performs a one-time migration of every legacy desktop session to Studio Ember, instead of restoring an old machine theme over the new default.
+- Windows now performs a one-time migration of every legacy desktop session to Studio Ember and applies the production Studio shell, real pad waveforms, metadata and rounded controls instead of restoring the old ASCII surfaces.
 - Audited HYB partial-roll family seeding, locked ghost-snare tuning, live kick round-robin attacks and peak limiting, and skipped muted-noise DSP work.
 - Refined HYB wire tails using residual-energy windows. Locked kick and floor tom frequencies guide compatible tom choices. Adjusted 808 pitch recovery, expressive VA sweeps, FM tom modulation, ADD hat partials and acoustic strike response.
 - Shared the tail fade across PCM and floating-point rendering. Bounded stereo allocation to the retained length and added cancellation points during matched audition.
