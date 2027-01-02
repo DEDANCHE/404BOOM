@@ -231,8 +231,8 @@ object Sp404LocalZipBuilder {
         entries: List<BatchBankEntry>,
         formats: Set<WavBitFormat> = setOf(WavBitFormat.PCM_16BIT),
         exportStereo: Boolean = false,
-        reserveExportSequenceStart: (Int) -> Long,
-        samplerFormats: Set<MultiSamplerFormat> = MultiSamplerFormat.ALL
+        samplerFormats: Set<MultiSamplerFormat> = MultiSamplerFormat.ALL,
+        reserveExportSequenceStart: (Int) -> Long
     ) {
         val activeFormats = WavBitFormat.normalizeExports(formats).ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
         val multiFmt = activeFormats.size > 1
@@ -373,8 +373,8 @@ object Sp404LocalZipBuilder {
         engineTag: String = genreTag.substringBefore('_').ifBlank { "KIT" },
         exportStereo: Boolean = false,
         shapingConfig: KitShapingConfig? = null,
-        reserveExportSequenceStart: (Int) -> Long,
-        samplerFormats: Set<MultiSamplerFormat> = MultiSamplerFormat.ALL
+        samplerFormats: Set<MultiSamplerFormat> = MultiSamplerFormat.ALL,
+        reserveExportSequenceStart: (Int) -> Long
     ) {
         val activeFormats = WavBitFormat.normalizeExports(formats).ifEmpty { setOf(WavBitFormat.PCM_16BIT) }.toList()
         val multiFmt = activeFormats.size > 1

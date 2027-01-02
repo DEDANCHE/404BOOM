@@ -297,7 +297,7 @@ internal class Sp404LocalZipExporter(
         exportStereo: Boolean = false,
         samplerFormats: Set<MultiSamplerFormat> = MultiSamplerFormat.ALL
     ) = Sp404LocalZipBuilder.exportBatchLocalZip(
-        outputStream, projectNum1Based, entries, formats, exportStereo, reserveExportSequenceStart, samplerFormats
+        outputStream, projectNum1Based, entries, formats, exportStereo, samplerFormats, reserveExportSequenceStart
     )
 
     fun exportLocalZip(
@@ -312,6 +312,6 @@ internal class Sp404LocalZipExporter(
         shapingConfig: KitShapingConfig? = null,
         samplerFormats: Set<MultiSamplerFormat> = MultiSamplerFormat.ALL
     ) = Sp404LocalZipBuilder.exportLocalZip(
-        outputStream, bankChar, genreTag, suggestedBpm, pads, formats, engineTag, exportStereo, shapingConfig, reserveExportSequenceStart, samplerFormats
+        outputStream, bankChar, genreTag, suggestedBpm, pads, formats, engineTag, exportStereo, shapingConfig, samplerFormats, reserveExportSequenceStart
     )
 }

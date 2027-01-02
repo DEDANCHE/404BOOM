@@ -138,14 +138,14 @@ class JvmSp404UsbBackend(
         outputStream: OutputStream, projectNum1Based: Int, entries: List<BatchBankEntry>,
         formats: Set<WavBitFormat>, exportStereo: Boolean,
         samplerFormats: Set<MultiSamplerFormat>
-    ) = Sp404LocalZipBuilder.exportBatchLocalZip(outputStream, projectNum1Based, entries, formats, exportStereo, ::reserveSeq, samplerFormats)
+    ) = Sp404LocalZipBuilder.exportBatchLocalZip(outputStream, projectNum1Based, entries, formats, exportStereo, samplerFormats, ::reserveSeq)
 
     override fun exportLocalZip(
         outputStream: OutputStream, bankChar: Char, genreTag: String, suggestedBpm: Int,
         pads: List<KitPad>, formats: Set<WavBitFormat>, engineTag: String,
         exportStereo: Boolean, shapingConfig: KitShapingConfig?,
         samplerFormats: Set<MultiSamplerFormat>
-    ) = Sp404LocalZipBuilder.exportLocalZip(outputStream, bankChar, genreTag, suggestedBpm, pads, formats, engineTag, exportStereo, shapingConfig, ::reserveSeq, samplerFormats)
+    ) = Sp404LocalZipBuilder.exportLocalZip(outputStream, bankChar, genreTag, suggestedBpm, pads, formats, engineTag, exportStereo, shapingConfig, samplerFormats, ::reserveSeq)
 
     private val windowsReservedFolderRegex = Regex("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\\..*)?$", RegexOption.IGNORE_CASE)
 
