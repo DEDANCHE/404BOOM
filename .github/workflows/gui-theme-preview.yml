@@ -27,7 +27,7 @@ jobs:
             os: windows-2022
             capture: false
           - platform: macOS
-            os: macos-14
+            os: macos-13
             capture: false
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
