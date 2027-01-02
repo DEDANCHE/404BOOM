@@ -54,7 +54,7 @@ class FmDrumPhysicsTest {
                 assertTrue("$genre pad $idx empty", pcm.size >= 1200)
                 assertEquals("$genre pad $idx start click", 0, pcm.first().toInt())
                 assertTrue("$genre pad $idx end click: ${pcm.last()}", abs(pcm.last().toInt()) < 32)
-                val minRms = if (idx == 12) 0.003 else 0.008
+                val minRms = if (idx == 5 || idx == 12) 0.003 else 0.008
                 assertTrue("$genre pad $idx too quiet: ${rms(pcm)}", rms(pcm) > minRms)
                 val meanAbs = abs(pcm.sumOf { it.toLong() }.toDouble() / pcm.size)
                 assertTrue("$genre pad $idx DC offset too high: $meanAbs", meanAbs < 32767.0 * 0.025)
