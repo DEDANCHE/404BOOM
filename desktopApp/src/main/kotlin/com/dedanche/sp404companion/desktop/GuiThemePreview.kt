@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -150,6 +149,34 @@ private val previewPads = listOf(
     PreviewPad(16, "NOISE SWEEP", "FX", 0.36f)
 )
 
+private val previewCollectorPads = listOf(
+    PreviewPad(1, "SP KICK 01", "LOW", 0.84f),
+    PreviewPad(2, "SP SNARE 02", "MID", 0.72f),
+    PreviewPad(3, "EMPTY SLOT", "EMPTY", 0f),
+    PreviewPad(4, "OPEN HAT 04", "HIGH", 0.54f),
+    PreviewPad(5, "ANALOG CLAP", "MID", 0.69f),
+    PreviewPad(6, "EMPTY SLOT", "EMPTY", 0f),
+    PreviewPad(7, "SUB TOM 07", "LOW", 0.76f),
+    PreviewPad(8, "METAL HIT 08", "FX", 0.48f),
+    PreviewPad(9, "EMPTY SLOT", "EMPTY", 0f),
+    PreviewPad(10, "VINYL KICK 10", "LOW", 0.79f),
+    PreviewPad(11, "TAPE SNAP 11", "MID", 0.58f),
+    PreviewPad(12, "EMPTY SLOT", "EMPTY", 0f),
+    PreviewPad(13, "EMPTY SLOT", "EMPTY", 0f),
+    PreviewPad(14, "SHAKER 14", "HIGH", 0.43f),
+    PreviewPad(15, "COWBELL 15", "FX", 0.61f),
+    PreviewPad(16, "EMPTY SLOT", "EMPTY", 0f)
+)
+
+private val previewSlicePads = List(16) { index ->
+    PreviewPad(
+        number = index + 1,
+        name = "SLICE %02d".format(Locale.ROOT, index + 1),
+        group = listOf("LOW", "MID", "HIGH", "FX")[index % 4],
+        level = 0.32f + (index % 5) * 0.11f
+    )
+}
+
 private val previewParameters = listOf(
     PreviewParameter("pitch", "PITCH", "SEMITONES", 0.51f, "+0.5 st"),
     PreviewParameter("decay", "DECAY", "ENVELOPE", 0.62f, "420 ms"),
@@ -172,18 +199,23 @@ fun main() = application {
         state = windowState,
         title = "404BOOM — GUI Theme Preview"
     ) {
-        GuiThemePreviewSurface(window, onCaptureComplete = ::exitApplication)
+        GuiThemePreviewSurface(
+            window = window,
+            initialPage = previewPageFromEnvironment(),
+            onCaptureComplete = ::exitApplication
+        )
     }
 }
 
 @Composable
 internal fun GuiThemePreviewSurface(
     window: ComposeWindow? = null,
+    initialPage: Int = 0,
     onCaptureComplete: () -> Unit = {}
 ) {
     var accent by remember { mutableStateOf(PreviewAccent.EMBER) }
     var selectedPad by remember { mutableIntStateOf(0) }
-    var selectedPage by remember { mutableIntStateOf(0) }
+    var selectedPage by remember(initialPage) { mutableIntStateOf(initialPage.coerceIn(0, 5)) }
     var selectedEngine by remember { mutableIntStateOf(0) }
     val parameterValues = remember {
         mutableStateMapOf<String, Float>().apply {
@@ -237,27 +269,67 @@ internal fun GuiThemePreviewSurface(
                     palette = palette,
                     compact = compact
                 ) {
-                    PreviewPadWorkspace(
-                        palette = palette,
-                        selectedPad = selectedPad,
-                        onSelectPad = { selectedPad = it },
-                        compact = compact
-                    )
+                    when (selectedPage) {
+                        4 -> PreviewPadsWorkspace(
+                            palette = palette,
+                            selectedPad = selectedPad,
+                            onSelectPad = { selectedPad = it },
+                            compact = compact
+                        )
+                        5 -> PreviewSlicerWorkspace(
+                            palette = palette,
+                            selectedSlice = selectedPad,
+                            onSelectSlice = { selectedPad = it },
+                            compact = compact
+                        )
+                        else -> PreviewPadWorkspace(
+                            palette = palette,
+                            selectedPad = selectedPad,
+                            onSelectPad = { selectedPad = it },
+                            compact = compact
+                        )
+                    }
                 }
                 PreviewPanel(
                     modifier = Modifier.weight(0.46f).fillMaxHeight(),
                     palette = palette,
                     compact = compact
                 ) {
-                    PreviewInspector(
-                        palette = palette,
-                        selectedPad = previewPads[selectedPad],
-                        parameterValues = parameterValues,
-                        compact = compact
-                    )
+                    when (selectedPage) {
+                        4 -> PreviewPadsInspector(
+                            palette = palette,
+                            selectedPad = previewCollectorPads[selectedPad],
+                            parameterValues = parameterValues,
+                            compact = compact
+                        )
+                        5 -> PreviewSlicerInspector(
+                            palette = palette,
+                            selectedSlice = previewSlicePads[selectedPad],
+                            compact = compact
+                        )
+                        else -> PreviewInspector(
+                            palette = palette,
+                            selectedPad = previewPads[selectedPad],
+                            parameterValues = parameterValues,
+                            compact = compact
+                        )
+                    }
                 }
             }
-            PreviewStatusBar(palette = palette, selectedPad = previewPads[selectedPad], compact = compact)
+            PreviewStatusBar(
+                palette = palette,
+                selectedPad = when (selectedPage) {
+                    4 -> previewCollectorPads[selectedPad]
+                    5 -> previewSlicePads[selectedPad]
+                    else -> previewPads[selectedPad]
+                },
+                section = when (selectedPage) {
+                    4 -> "PADS / SP404MK2"
+                    5 -> "SLICER STUDIO"
+                    else -> "GENERATOR / KIT"
+                },
+                compact = compact
+            )
         }
     }
 }
@@ -416,7 +488,9 @@ private fun PreviewNavigation(
         listOf("VA", "FM", "HYB", "ADD", "808", "CHP"),
         listOf("PRC", "LAT", "AFR", "ASI", "MLT", "OLD"),
         listOf("BD", "SN", "HH", "CB", "HC", "SK"),
-        listOf("FX1", "FX2", "FX3")
+        listOf("FX1", "FX2", "FX3"),
+        listOf("SP404MK2", "TR-6S", "TR-8S"),
+        listOf("DECK", "MARKERS", "EXPORT")
     )
     Column(
         modifier = Modifier
@@ -459,7 +533,7 @@ private fun PreviewNavigation(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            engines.getOrElse(selectedPage.coerceIn(0, 3)) { engines.first() }.forEachIndexed { index, engine ->
+            engines.getOrElse(selectedPage) { engines.first() }.forEachIndexed { index, engine ->
                 PreviewTab(
                     label = engine,
                     selected = selectedEngine == index,
@@ -517,7 +591,7 @@ private fun PreviewTab(
             .focusable(interactionSource = interaction)
             .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
             .semantics { this.selected = selected }
-            .heightIn(min = 44.dp)
+            .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
             .padding(
                 horizontal = if (secondary) 11.dp else if (compact) 10.dp else 13.dp,
             ),
@@ -580,26 +654,234 @@ private fun PreviewPadWorkspace(
                 letterSpacing = 0.35.sp
             )
         }
-        BoxWithConstraints(
+        PreviewSquarePadGrid(
+            pads = previewPads,
+            palette = palette,
+            selectedPad = selectedPad,
+            compact = compact,
             modifier = Modifier.fillMaxWidth().weight(1f),
-            contentAlignment = Alignment.Center
+            onSelectPad = onSelectPad
+        )
+    }
+}
+
+@Composable
+private fun PreviewPadsWorkspace(
+    palette: PreviewPalette,
+    selectedPad: Int,
+    onSelectPad: (Int) -> Unit,
+    compact: Boolean
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 9.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            val gap = if (compact) 5.dp else 7.dp
-            val edge = previewSquarePadEdge(maxWidth, maxHeight, gap)
-            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                repeat(4) { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                        repeat(4) { column ->
-                            val index = row * 4 + column
-                            PreviewPadCard(
-                                pad = previewPads[index],
-                                selected = selectedPad == index,
-                                palette = palette,
-                                compact = compact,
-                                modifier = Modifier.size(edge),
-                                onClick = { onSelectPad(index) }
-                            )
-                        }
+            PreviewSectionLabel("PADS COLLECTOR", "01", palette)
+            Text(
+                "BANK A · 10/16 FILLED · SP-404MKII",
+                color = palette.textMuted,
+                fontSize = if (compact) 8.sp else 9.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.35.sp
+            )
+        }
+        PreviewSquarePadGrid(
+            pads = previewCollectorPads,
+            palette = palette,
+            selectedPad = selectedPad,
+            compact = compact,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            onSelectPad = onSelectPad
+        )
+    }
+}
+
+@Composable
+private fun PreviewSlicerWorkspace(
+    palette: PreviewPalette,
+    selectedSlice: Int,
+    onSelectSlice: (Int) -> Unit,
+    compact: Boolean
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PreviewSectionLabel("SLICER STUDIO", "01", palette)
+            Text(
+                "BREAK_92BPM.WAV · 01:42 · 48 kHz",
+                color = palette.textMuted,
+                fontSize = if (compact) 8.sp else 9.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        PreviewSlicerWaveform(
+            palette = palette,
+            selectedSlice = selectedSlice,
+            compact = compact,
+            modifier = Modifier.fillMaxWidth().height(if (compact) 64.dp else 148.dp)
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            listOf("A SOURCE", "B SLICE", "PLAY", "STOP", "ZERO-CROSS").forEachIndexed { index, label ->
+                PreviewControlButton(
+                    label = label,
+                    palette = palette,
+                    active = index == 1,
+                    compact = compact,
+                    modifier = Modifier.weight(if (index == 4) 1.25f else 1f),
+                    onClick = {}
+                )
+            }
+        }
+        PreviewSquarePadGrid(
+            pads = previewSlicePads,
+            palette = palette,
+            selectedPad = selectedSlice,
+            compact = true,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            onSelectPad = onSelectSlice
+        )
+    }
+}
+
+@Composable
+private fun PreviewSlicerWaveform(
+    palette: PreviewPalette,
+    selectedSlice: Int,
+    compact: Boolean,
+    modifier: Modifier
+) {
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        modifier
+            .clip(shape)
+            .background(palette.controlPressed)
+            .border(1.dp, palette.borderStrong, shape)
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val center = size.height * 0.54f
+            for (gridIndex in 0..12) {
+                val x = size.width * gridIndex / 12f
+                drawLine(
+                    color = palette.border.copy(alpha = 0.58f),
+                    start = Offset(x, 0f),
+                    end = Offset(x, size.height),
+                    strokeWidth = 1.dp.toPx()
+                )
+            }
+            for (level in 1..4) {
+                val y = size.height * level / 5f
+                drawLine(
+                    color = palette.border.copy(alpha = 0.38f),
+                    start = Offset(0f, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = 1.dp.toPx()
+                )
+            }
+            val bars = 112
+            for (index in 0 until bars) {
+                val progress = index.toFloat() / bars
+                val x = size.width * progress
+                val envelope = 0.18f + 0.82f * kotlin.math.abs(sin(index * 0.093f + 1.4f))
+                val transient = if (index % 11 in 0..2) 1.15f else 0.68f
+                val amplitude = size.height * 0.34f * envelope * transient
+                val color = if ((selectedSlice % 4) == index % 4) palette.accent else palette.textMuted
+                drawLine(
+                    color = color.copy(alpha = 0.72f),
+                    start = Offset(x, center - amplitude),
+                    end = Offset(x, center + amplitude),
+                    strokeWidth = (if (compact) 1.4f else 1.8f).dp.toPx()
+                )
+            }
+            val selectedStart = (0.24f + selectedSlice * 0.018f).coerceAtMost(0.74f)
+            val selectedWidth = size.width * 0.12f
+            drawRect(
+                color = palette.accent.copy(alpha = 0.08f),
+                topLeft = Offset(size.width * selectedStart, 0f),
+                size = Size(selectedWidth, size.height)
+            )
+            listOf(selectedStart, selectedStart + 0.12f).forEach { marker ->
+                drawLine(
+                    color = palette.accent,
+                    start = Offset(size.width * marker, 0f),
+                    end = Offset(size.width * marker, size.height),
+                    strokeWidth = 2.dp.toPx()
+                )
+            }
+            drawLine(
+                color = palette.success,
+                start = Offset(size.width * 0.41f, 0f),
+                end = Offset(size.width * 0.41f, size.height),
+                strokeWidth = 1.dp.toPx()
+            )
+        }
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(horizontal = 9.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                "00:00.000",
+                color = palette.textMuted,
+                fontSize = 8.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "SLICE %02d · 0.742 s".format(Locale.ROOT, selectedSlice + 1),
+                color = palette.accent,
+                fontSize = 8.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Black
+            )
+            Text(
+                "01:42.000",
+                color = palette.textMuted,
+                fontSize = 8.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun PreviewSquarePadGrid(
+    pads: List<PreviewPad>,
+    palette: PreviewPalette,
+    selectedPad: Int,
+    compact: Boolean,
+    modifier: Modifier,
+    onSelectPad: (Int) -> Unit
+) {
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val gap = if (compact) 5.dp else 7.dp
+        val edge = previewSquarePadEdge(maxWidth, maxHeight, gap)
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            repeat(4) { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    repeat(4) { column ->
+                        val index = row * 4 + column
+                        PreviewPadCard(
+                            pad = pads[index],
+                            selected = selectedPad == index,
+                            palette = palette,
+                            compact = compact,
+                            modifier = Modifier.size(edge),
+                            onClick = { onSelectPad(index) }
+                        )
                     }
                 }
             }
@@ -620,6 +902,7 @@ private fun PreviewPadCard(
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
     val pressed by interaction.collectIsPressedAsState()
+    val empty = pad.group == "EMPTY"
     val groupColor = previewPadColor(pad.group, palette)
     val shape = RoundedCornerShape(8.dp)
     val borderWidth = if (selected) 2.dp else 1.dp
@@ -632,7 +915,7 @@ private fun PreviewPadCard(
     val surfaceColor by animateColorAsState(
         when {
             pressed -> lerp(palette.controlPressed, groupColor, 0.08f)
-            selected -> lerp(palette.surfaceRaised, groupColor, 0.10f)
+            selected -> lerp(palette.surfaceRaised, groupColor, if (empty) 0.04f else 0.10f)
             hovered -> palette.control
             else -> palette.surfaceRaised
         }
@@ -706,7 +989,7 @@ private fun PreviewPadCard(
                         .padding(horizontal = 4.dp, vertical = 2.dp)
                 )
             }
-            if (!compact) {
+            if (!compact && !empty) {
                 PreviewWaveform(
                     color = if (selected) groupColor else palette.textMuted,
                     seed = pad.number,
@@ -716,7 +999,7 @@ private fun PreviewPadCard(
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     pad.name,
-                    color = if (selected) palette.text else palette.textSecondary,
+                    color = if (selected && !empty) palette.text else if (empty) palette.textMuted else palette.textSecondary,
                     fontSize = if (compact) 9.sp else 11.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 0.15.sp,
@@ -735,11 +1018,25 @@ private fun PreviewPadCard(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.45.sp
                     )
-                    PreviewLevel(level = pad.level, color = groupColor, palette = palette, compact = compact)
+                    if (empty) {
+                        Text(
+                            "NO AUDIO",
+                            color = palette.textMuted,
+                            fontSize = 7.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                    } else {
+                        PreviewLevel(level = pad.level, color = groupColor, palette = palette, compact = compact)
+                    }
                 }
             }
         PreviewTooltipBubble(
-            text = "Pad %02d · %s · tap to select".format(Locale.ROOT, pad.number, pad.name),
+            text = if (empty) {
+                "Pad %02d · empty slot · tap to import".format(Locale.ROOT, pad.number)
+            } else {
+                "Pad %02d · %s · tap to select".format(Locale.ROOT, pad.number, pad.name)
+            },
             visible = hovered,
             palette = palette
         )
@@ -874,6 +1171,350 @@ private fun PreviewInspector(
 }
 
 @Composable
+private fun PreviewPadsInspector(
+    palette: PreviewPalette,
+    selectedPad: PreviewPad,
+    parameterValues: MutableMap<String, Float>,
+    compact: Boolean
+) {
+    val empty = selectedPad.group == "EMPTY"
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 9.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PreviewSectionLabel("PAD COLLECTOR", "02", palette)
+            Text(
+                "PAD %02d · %s".format(Locale.ROOT, selectedPad.number, selectedPad.name),
+                color = palette.textSecondary,
+                fontSize = if (compact) 8.sp else 9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        PreviewCollectorSamplePanel(
+            palette = palette,
+            selectedPad = selectedPad,
+            compact = compact
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 6.dp)
+        ) {
+            if (empty) {
+                PreviewInspectorMetric("SLOT STATUS", "EMPTY · READY FOR WAV", palette)
+                PreviewInspectorMetric("TARGET RATE", "48 kHz · 16 / 24 BIT", palette)
+                PreviewInspectorMetric("MAX DURATION", "60 MIN / PAD", palette)
+            } else {
+                previewParameters.filter { it.id in setOf("pitch", "decay", "width", "output") }
+                    .forEachIndexed { index, parameter ->
+                        PreviewParameterRow(
+                            parameter = parameter,
+                            value = parameterValues[parameter.id] ?: parameter.value,
+                            onValueChange = { parameterValues[parameter.id] = it },
+                            palette = palette,
+                            compact = compact,
+                            index = index
+                        )
+                    }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            listOf("IMPORT WAV", "BLEND", "SEND TR-6S", "SEND TR-8S").forEach { label ->
+                PreviewControlButton(
+                    label = label,
+                    palette = palette,
+                    active = label == "IMPORT WAV",
+                    compact = compact,
+                    modifier = Modifier.weight(if (label == "IMPORT WAV") 1.25f else 1f),
+                    onClick = {}
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            PreviewActionButton(
+                label = "BANK",
+                detail = "A / 01",
+                palette = palette,
+                color = palette.textSecondary,
+                compact = compact,
+                modifier = Modifier.weight(1f)
+            )
+            PreviewActionButton(
+                label = "CLEAR",
+                detail = "10 SAMPLES",
+                palette = palette,
+                color = palette.warning,
+                compact = compact,
+                modifier = Modifier.weight(1f)
+            )
+            PreviewActionButton(
+                label = "EXPORT",
+                detail = "USB · ZIP · SD",
+                palette = palette,
+                color = palette.success,
+                compact = compact,
+                modifier = Modifier.weight(1f),
+                primary = true
+            )
+        }
+    }
+}
+
+@Composable
+private fun PreviewCollectorSamplePanel(
+    palette: PreviewPalette,
+    selectedPad: PreviewPad,
+    compact: Boolean
+) {
+    val shape = RoundedCornerShape(8.dp)
+    val empty = selectedPad.group == "EMPTY"
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.controlPressed)
+            .border(1.dp, palette.borderStrong, shape)
+            .padding(if (compact) 9.dp else 11.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Column {
+                Text(
+                    if (empty) "DROP A WAV FILE" else selectedPad.name,
+                    color = if (empty) palette.textMuted else palette.text,
+                    fontSize = if (compact) 11.sp else 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.3.sp
+                )
+                Text(
+                    if (empty) "SP-404MK2 / COLLECTOR / PAD ${selectedPad.number}" else "48 kHz · MONO · 18.6 MB",
+                    color = palette.textMuted,
+                    fontSize = 8.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Text(
+                if (empty) "EMPTY" else "READY",
+                color = if (empty) palette.textMuted else palette.success,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.45.sp
+            )
+        }
+        if (empty) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(if (compact) 30.dp else 38.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .border(1.dp, palette.border, RoundedCornerShape(5.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "DROP / IMPORT / PULL FROM SD",
+                    color = palette.textMuted,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.4.sp
+                )
+            }
+        } else {
+            PreviewWaveform(
+                color = previewPadColor(selectedPad.group, palette),
+                seed = selectedPad.number + 11,
+                modifier = Modifier.fillMaxWidth().height(if (compact) 30.dp else 38.dp)
+            )
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(palette.border)
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(if (empty) 0f else 0.74f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (empty) Color.Transparent else palette.success)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PreviewSlicerInspector(
+    palette: PreviewPalette,
+    selectedSlice: PreviewPad,
+    compact: Boolean
+) {
+    val slicerParameters = remember {
+        listOf(
+            PreviewParameter("sensitivity", "SENSITIVITY", "TRANSIENTS", 0.62f, "62%"),
+            PreviewParameter("threshold", "THRESHOLD", "SILENCE", 0.28f, "-42 dB"),
+            PreviewParameter("preRoll", "IN PRE-ROLL", "TRANSIENT", 0.34f, "8 ms"),
+            PreviewParameter("gain", "SLICE GAIN", "MATCH RMS", 0.56f, "-0.8 dB")
+        )
+    }
+    val values = remember {
+        mutableStateMapOf<String, Float>().apply {
+            slicerParameters.forEach { put(it.id, it.value) }
+        }
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 9.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PreviewSectionLabel("SLICE INSPECTOR", "02", palette)
+            Text(
+                "SLICE %02d · ACTIVE".format(Locale.ROOT, selectedSlice.number),
+                color = palette.textSecondary,
+                fontSize = if (compact) 8.sp else 9.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            PreviewInspectorMetric("IN", "00:24.186", palette, Modifier.weight(1f))
+            PreviewInspectorMetric("OUT", "00:24.928", palette, Modifier.weight(1f))
+            PreviewInspectorMetric("LENGTH", "742 ms", palette, Modifier.weight(1f))
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 6.dp)
+        ) {
+            slicerParameters.forEachIndexed { index, parameter ->
+                PreviewParameterRow(
+                    parameter = parameter,
+                    value = values[parameter.id] ?: parameter.value,
+                    onValueChange = { values[parameter.id] = it },
+                    palette = palette,
+                    compact = compact,
+                    index = index
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                listOf("1/4", "1/8", "1/16").forEach { grid ->
+                    PreviewControlButton(
+                        label = grid,
+                        palette = palette,
+                        active = grid == "1/8",
+                        compact = compact,
+                        modifier = Modifier.weight(1f),
+                        onClick = {}
+                    )
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            listOf("AUTO TRANSIENTS", "SILENCE", "ZERO-CROSS").forEachIndexed { index, label ->
+                PreviewControlButton(
+                    label = label,
+                    palette = palette,
+                    active = index == 0,
+                    compact = compact,
+                    modifier = Modifier.weight(if (index == 0) 1.35f else 1f),
+                    onClick = {}
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            PreviewActionButton(
+                label = "DUP",
+                detail = "COPY SLICE",
+                palette = palette,
+                color = palette.textSecondary,
+                compact = compact,
+                modifier = Modifier.weight(1f)
+            )
+            PreviewActionButton(
+                label = "REVERSE",
+                detail = "PLAYBACK",
+                palette = palette,
+                color = palette.accent,
+                compact = compact,
+                modifier = Modifier.weight(1f)
+            )
+            PreviewActionButton(
+                label = "EXPORT",
+                detail = "16 WAV + CSV",
+                palette = palette,
+                color = palette.success,
+                compact = compact,
+                modifier = Modifier.weight(1f),
+                primary = true
+            )
+        }
+    }
+}
+
+@Composable
+private fun PreviewInspectorMetric(
+    label: String,
+    value: String,
+    palette: PreviewPalette,
+    modifier: Modifier = Modifier.fillMaxWidth()
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(palette.controlPressed)
+            .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+            .padding(horizontal = 9.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            label,
+            color = palette.textMuted,
+            fontSize = 7.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 0.45.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            value,
+            color = palette.text,
+            fontSize = 9.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 private fun PreviewParameterRow(
     parameter: PreviewParameter,
     value: Float,
@@ -890,6 +1531,10 @@ private fun PreviewParameterRow(
             "pitch" -> "%+.1f st".format(Locale.ROOT, (value - 0.5f) * 24f)
             "decay" -> "${(120 + value * 600).toInt()} ms"
             "output" -> "%.1f dB".format(Locale.ROOT, -18f + value * 22f)
+            "sensitivity" -> "${(value * 100).toInt()}%"
+            "threshold" -> "%.0f dB".format(Locale.ROOT, -60f + value * 64f)
+            "preRoll" -> "${(value * 24f).toInt()} ms"
+            "gain" -> "%.1f dB".format(Locale.ROOT, -6.4f + value * 10f)
             else -> "${(value * 100).toInt()}%"
         }
     }
@@ -1275,7 +1920,12 @@ private fun PreviewSectionLabel(label: String, number: String, palette: PreviewP
 }
 
 @Composable
-private fun PreviewStatusBar(palette: PreviewPalette, selectedPad: PreviewPad, compact: Boolean) {
+private fun PreviewStatusBar(
+    palette: PreviewPalette,
+    selectedPad: PreviewPad,
+    section: String,
+    compact: Boolean
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1297,7 +1947,7 @@ private fun PreviewStatusBar(palette: PreviewPalette, selectedPad: PreviewPad, c
         )
         Box(Modifier.size(1.dp, if (compact) 11.dp else 13.dp).background(palette.borderStrong))
         Text(
-            "PAD %02d · %s".format(Locale.ROOT, selectedPad.number, selectedPad.name),
+            "$section · PAD %02d · %s".format(Locale.ROOT, selectedPad.number, selectedPad.name),
             modifier = Modifier.weight(1f),
             color = palette.textSecondary,
             fontSize = if (compact) 8.sp else 9.sp,
@@ -1329,7 +1979,20 @@ private fun previewPadColor(group: String, palette: PreviewPalette): Color = whe
     "LOW" -> palette.padA
     "MID" -> palette.padB
     "HIGH" -> palette.padD
+    "EMPTY" -> palette.textMuted
     else -> palette.padC
+}
+
+private fun previewPageFromEnvironment(): Int = when (
+    System.getenv("BOOM404_THEME_PREVIEW_PAGE")
+        ?.trim()
+        ?.uppercase(Locale.ROOT)
+) {
+    "PADS", "PADS_COLLECTOR", "4" -> 4
+    "SLICER", "SLICER_STUDIO", "5" -> 5
+    "1" -> 0
+    "PG1", "GENERATOR" -> 0
+    else -> 0
 }
 
 private fun previewKey(number: Int): String {

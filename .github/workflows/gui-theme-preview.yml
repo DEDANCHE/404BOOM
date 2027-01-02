@@ -63,15 +63,23 @@ jobs:
       - name: Capture Linux GUI preview
         if: runner.os == 'Linux'
         env:
-          BOOM404_THEME_PREVIEW_CAPTURE: desktopApp/build/theme-preview/404BOOM-touch-desktop.png
-        run: xvfb-run -s "-screen 0 1600x1000x24" -a ./gradlew :desktopApp:runGuiThemePreview --no-daemon
+          BOOM404_THEME_PREVIEW_DIR: desktopApp/build/theme-preview
+        shell: bash
+        run: |
+          mkdir -p "$BOOM404_THEME_PREVIEW_DIR"
+          for page in GENERATOR PADS SLICER; do
+            BOOM404_THEME_PREVIEW_PAGE="$page" \
+              BOOM404_THEME_PREVIEW_CAPTURE="$BOOM404_THEME_PREVIEW_DIR/404BOOM-$page-preview.png" \
+              xvfb-run -s "-screen 0 1600x1000x24" -a \
+              ./gradlew :desktopApp:runGuiThemePreview --no-daemon
+          done
 
       - name: Upload GUI preview image
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
           name: 404BOOM-touch-desktop-preview
-          path: desktopApp/build/theme-preview/404BOOM-touch-desktop.png
+          path: desktopApp/build/theme-preview/*.png
           if-no-files-found: error
           retention-days: 7
 
