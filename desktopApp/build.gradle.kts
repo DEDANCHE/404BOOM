@@ -16,6 +16,15 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
+tasks.register<JavaExec>("runGuiThemePreview") {
+    group = "application"
+    description = "Runs the isolated desktop visual-theme preview without changing the production app layout."
+    dependsOn("compileKotlin")
+    mainClass.set("com.dedanche.sp404companion.desktop.GuiThemePreviewKt")
+    classpath = sourceSets["main"].runtimeClasspath
+    workingDir = rootProject.projectDir
+}
+
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
