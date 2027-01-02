@@ -46,26 +46,28 @@ See [CHANGELOG.md](CHANGELOG.md) for the latest refactor, genre, reliability and
 
 [Android CI](https://github.com/DEDANCHE/404BOOM/actions/workflows/android-ci.yml) publishes a debug APK. [Windows Desktop Portable](https://github.com/DEDANCHE/404BOOM/actions/workflows/build-android-windows.yml) publishes a Windows x64 portable ZIP. Both use standard GitHub-hosted runners. Open a successful run and download the appropriate artifact. From an Android SDK checkout, run `bash ./gradlew :app:assembleDebug`. To build the Windows portable distribution locally with JDK 21, CMake, and MSVC, run `gradlew.bat :desktopApp:buildDesktopNativeAudio :desktopApp:createDistributable`.
 
-The Windows app supports local kit ZIP and folder exports, active kit packs, SP-404 SD sample import and experimental direct USB export. For SD import, select a single project's `SMPL` directory if multiple projects contain the same bank. The TR‑Xs tab, including `.t8k` and `.t6k` import and SD ZIP export, is currently available only on Android. The native desktop mixer supports audible hardware output via WASAPI (Windows), CoreAudio (macOS), and ALSA (Linux).
+The Windows app supports local kit ZIP and folder exports, active kit packs, SP-404 SD sample import, experimental direct USB export, and the **TR‑Xs** tab (`.t8k`/`.t6k` import/save, drag-and-drop import, SD ZIP export, and `[DRAG ZIP]`). The native desktop mixer supports audible hardware output via WASAPI (Windows), CoreAudio (macOS), and ALSA (Linux).
 
 ### Windows controls
 
 - Press **Ctrl + ,** for Options. Use **Appearance** to pick a theme, or press **Ctrl + Tab** in the main window to cycle forward and **Ctrl + Shift + Tab** to cycle back. Tab and Shift + Tab move keyboard focus.
-- Press **Ctrl + E** to choose WAV formats, mono or stereo, and a ZIP archive or folder. Select a bank from A to J, then choose **Export bank** to open the file picker. **Queue bank** adds the kit to the batch. A dot marks a queued bank.
-- Use the arrow keys to select a pad. The inspector stays beside the grid in tall windows. In compact windows, use the inspector for Mutate and Reroll.
+- Press **Ctrl + E** to choose WAV formats, mono or stereo, and a ZIP archive, folder, or **Sample Chain (.WAV + .OT)**. Select a bank from A to J, then choose **Export bank** to open the file picker. **Queue bank** adds the kit to the batch. A dot marks a queued bank.
+- Press **Ctrl + Z** to undo, **Ctrl + Y** or **Ctrl + Shift + Z** to redo, **Space** to audition the selected pad (**Shift + Space** to stop), **Ctrl + G** to roll, **Ctrl + M** to mutate, **Ctrl + R** to reroll, **Ctrl + L** to lock, and **Ctrl + S** for a quick WAV export.
+- Drag the **`WAV`** pill on any pad to drop a 48 kHz 16-bit WAV directly into a DAW or Explorer. Use **`DRAG 16 WAV`** or **`DRAG ZIP`** next to `EXPORT` (or **`[DRAG ZIP]`** on TR-Xs) to drag a full kit at once.
+- Use the arrow keys to select a pad. The inspector stays beside the grid in tall windows. In compact windows, use the inspector for Mutate and Reroll. Shortcuts pause while Slicer Studio, TR-Xs, or modal dialogs (including MIDI · A/B) are active.
 
 ## Get started
 
-1. Open `[ENG1]` or `[ENG2]` for an engine kit, or `[ENG3]` for a bank dedicated to a particular instrument. Choose a machine/genre where available.
-2. Play the pads and collect sounds from different banks in `[PADS]` — split between **`[SP404MK2]`** (16-pad collector banks with `[+IMP WAV]`, `[BLEND]`, and `[SD PULL]`) and **`[TR-Xs]`** (Roland **TR-6S** 6-pad / **TR-8S** 11-pad `.t6k` / `.t8k` kit manager with drag-and-drop zones and native Oboe preview) — or slice imported audio in **`[SLICER]`**.
-3. Sculpt the selected pad in real time with the **8 contextual rotary knobs** (Android) or **8 flat sliders** (Desktop) across every engine including `[OLD]`, plus the compact 1-line Android quick bar (`[TWK]`, `A/B`, `UNDO`, `REROLL`, `MUTATE`), multi-level Undo/Redo (`Ctrl+Shift+Z` on Desktop), whole-bank A/B snapshots, and Android MIDI CC `1..8`.
-4. Save kits in the User Kit Vault, or use `[OPT]` → **EXPORT MODE** and then **EXPORT** to send a kit to the sampler or save it as files.
+1. Open `[PG1]` or `[PG2]` for an engine kit, `[PG3]` for a bank dedicated to a particular instrument (including `[SK]` Reggae Skank), or `[PG4]` for sound effects (`[FX1]`–`[FX3]`). Choose a machine/genre where available.
+2. Play the pads and collect sounds from different banks in `[PADS]` — split between **`[SP404MK2]`** (16-pad collector banks with `[+IMP WAV]`, `[BLEND]`, and `[SD PULL]`) and **`[TR-Xs]`** (Roland **TR-6S** 6-pad / **TR-8S** 11-pad `.t6k` / `.t8k` kit manager with drag-and-drop zones, configurable MIDI Device ID `17..32`, and native preview on Android and Desktop) — or slice imported audio in **`[SLICER]`**.
+3. Sculpt the selected pad in real time with the **8 contextual rotary knobs** (Android) or **8 flat sliders** (Desktop) across every engine including `[OLD]`, plus the compact 1-line Android quick bar (`[TWK]`, `A/B`, `UNDO`, `REROLL`, `MUTATE`), multi-level Undo/Redo (`Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` on Desktop), whole-bank A/B snapshots, **Chromatic 16-Pad** pitch rendering (`[16-KEY -> PADS]` / `[16-KEY -> ZIP]`), and MIDI CC `1..8`.
+4. Save kits in the User Kit Vault, or use `[OPT]` → **EXPORT MODE** and then **EXPORT** to send a kit to the sampler, export a **Sample Chain** (`.wav` + `.ot`), or save a multi-sampler ZIP (`.xpm`, `.sfz`, `.adg`, `.RTrackTemplate`).
 
 ### MIDI input and blind comparison
 
 Open **MIDI · A/B** in the pad tweak panel on Android or Windows. Scroll the toolbar horizontally on narrow screens.
 
-- Choose P1–P4 to recall a local controller profile. The default mapping plays notes 36–51 on channels 1–10 on the current grid. **LEARN NOTE** accepts any MIDI note and channel. Select a knob label and move a CC to bind it to that pad in that bank. A learned CC overrides its default. Incoming notes are never echoed to MIDI OUT.
+- Choose one of the four saved local controller profiles (**SP404**, **LPAD**, **MPD** on channel 10, **CUST**). Connected MIDI input devices are listed at the top of the panel and automatically select the matching profile when available. Use **LOAD PRESET** to restore a template. **LEARN NOTE** accepts any MIDI note and channel. Select a knob label and move a CC to bind it to that pad in that bank. A learned CC overrides its default. Incoming notes are never echoed to MIDI OUT.
 - Select SOFT, LINEAR, FIRM or HARD to change the velocity response. **CC4 HAT** reserves CC4 for the pedal while enabled. Position 0 lets the open hat decay naturally and 127 closes it in 8 ms. Polyphonic pressure damps the addressed plate. Channel pressure targets the last cymbal or open hat on that channel. Pressure below 16 is ignored.
 - Edit a pad, open **A/B LAB** and press A or B. **MATCH** reduces the louder side using the strongest 80 ms of each recording. **BLIND** randomly assigns X and Y. Use **REVEAL** after choosing a side. Closing the dialog restores normal playback. The comparison never replaces the kit or changes an export.
 
@@ -75,9 +77,10 @@ New HYB rolls share shell and plate characteristics across related instruments. 
 
 | Group | Tabs |
 | --- | --- |
-| `[ENG1]` | `[VA]` virtual analog drums (`8X8`, `9X9`, `SDS` and `6X6`), `[FM]` FM percussion, **`[HYB]` 3-layer hybrid drum synth** (VA / Modal-Comb body, FM 2-op / HP click attack, resonant multimode noise SVF), `[ADD]` additive synthesis, `[808]` tuned sub-bass, `[CHP]` chiptune percussion |
-| `[ENG2]` | `[PRC]` membrane percussion (12 genres, 12/12 calibrated), `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled idiophones (Marimba, Xylophone, Balafon, Celesta, Kalimba, Music Box, Vibraphone — grouped by instrument), `[OLD]` twelve vintage machines rendered by synthesis |
-| `[ENG3]` | Dedicated 16-pad instrument banks listed below |
+| `[PG1]` | `[VA]` virtual analog drums (`8X8`, `9X9`, `SDS` and `6X6`), `[FM]` FM percussion, **`[HYB]` 3-layer hybrid drum synth** (VA / Modal-Comb body, FM 2-op / HP click attack, resonant multimode noise SVF), `[ADD]` additive synthesis, `[808]` tuned sub-bass, `[CHP]` chiptune percussion |
+| `[PG2]` | `[PRC]` membrane percussion (12 genres, 12/12 calibrated), `[LAT]` Latin percussion, `[AFR]` African percussion, `[ASI]` Asian percussion and gamelan, `[MLT]` physical-modeled idiophones (Marimba, Xylophone, Balafon, Celesta, Kalimba, Music Box, Vibraphone — grouped by instrument), `[OLD]` twelve vintage machines rendered by synthesis |
+| `[PG3]` | Dedicated 16-pad instrument banks listed below plus `[SK]` Reggae Skank chords (Guitar, Piano, Organ, Nyabinghi) |
+| `[PG4]` | `[FX1]` lasers, zaps & police/ambulance sirens, `[FX2]` 8-bit arcade/video-game SFX, `[FX3]` glitch, data & modem SFX |
 
 | Bank | Pads |
 | --- | --- |
@@ -109,7 +112,9 @@ On Android, open **[SLICER]**. On Windows, open **Slicer Studio**. Import a mono
 
 Compare **A SOURCE** (forward audio with about 83 ms of context on each side when available) and **B SLICE** (the edited cut including its direction and level setting). Both previews have a maximum duration of eight seconds. **SNAP ATTACK** looks for a nearby rise in either channel. Choose **SENS** above 85% to separate closely spaced double hits. Check the result by ear since strong echoes can also trigger a marker.
 
-**USE BPM** applies the estimated tempo without moving markers. The percentage measures pulse regularity. **F0** estimates a local pitch. Use **SWING** before selecting a division. **SNAP** follows the chosen subdivision when moving internal markers. Triplet mode suspends swing.
+**AUTO TRANSIENTS** detects rhythmic attacks using the active **SENS** slider (with quick presets **LOW 25%**, **MED 50%**, **HIGH 80%**). **AUTO ZERO-CROSS** snaps every slice boundary to its nearest low-click zero crossing in one undoable edit.
+
+**USE BPM** applies the estimated dual-band tempo (60–190 BPM with harmonic reinforcement) without moving markers. The percentage measures pulse regularity. Polyphonic **KEY** detection (Goertzel chromagram + Krumhansl-Schmuckler major/minor profiles) lets you apply the detected root and scale with one click (**`KEY · %`**), while **F0** reports local monophonic pitch for single hits. Use **SWING** before selecting a division. **SNAP** follows the chosen subdivision when moving internal markers. Triplet mode suspends swing.
 
 **SPLIT AT SILENCE** finds gaps of at least 70 ms on both channels and keeps up to 16 regions. It trims the outer silence and keeps the pauses inside the loop. Changing the grid resets slice order and reversal. Undo restores them. The selected slice shows duration, tempo and frequency when enough periodic audio is available. Android shows this readout under **SEND**.
 
@@ -141,6 +146,14 @@ For regular kit generators, **RANDOM** keeps eight recent seed and genre pairs p
 | `DIRECT BANK SMP` | Internal storage on the sampler | Connect by USB and grant Android USB access. In `[OPT]`, set **TARGET PROJECT** to the project already active on the sampler. In **EXPORT**, enable **USB 404 BANKS** and select the destination bank. Destination pads must be empty. |
 | `USB SD /IMPORT` | SD card inserted in the sampler | Connect by USB, enable **USB TO SP-404 SD /IMPORT** in **EXPORT**, and choose a bank label. 404BOOM writes a folder of 48 kHz, 16-bit WAV files under `/IMPORT`. Assign the sounds to pads using the sampler's import menu. |
 | `LOCAL SD / FILES` | A location selected in Android | Choose a ZIP archive or a folder of WAV files. For a folder export to a card connected to Android, open or create `IMPORT` on that card, then tap **Use this folder**. For a ZIP export, extract the files into `IMPORT` before importing them on the sampler. |
+
+Kit, batch, and slicer ZIP exports also bundle ready-to-load multi-sampler presets mapped with pad names and choke groups:
+- **`.xpm`** — Akai MPC v2.1 Drum Program XML (`PadNoteMap`, `PadGroupMap`, sibling WAV stems).
+- **`.sfz`** — SFZ / Koala Sampler (`loop_mode=one_shot`, `group`/`off_by`).
+- **`.adg`** — Ableton Live Drum Rack (gzipped XML, `BranchInfo`, relative sibling paths).
+- **`.RTrackTemplate`** — REAPER Track Template (folder bus + child tracks referencing sibling WAVs).
+
+Choose **Sample Chain (.WAV + .OT)** in the Export dialog to concatenate the 16 pads into a single equidistant 44.1 kHz WAV with embedded RIFF `cue `/`LIST`/`adtl`/`labl` slice markers and an 832-byte Elektron Octatrack `.ot` sidecar (also compatible with Digitakt, OP-1, and Ableton Simpler).
 
 From the sampler's top screen, hold **SHIFT** and press **pad 14**, then select **SAMPLE** to import audio from the SD card. For this workflow, select **16-bit PCM** in 404BOOM. Local WAV export also supports 24-bit PCM at 96 kHz (native high-resolution procedural rendering where supported; imported audio may require resampling), with mono or stereo output. [Roland sample import guide](https://static.roland.com/manuals/sp-404mk2_reference_v4/en-US/7958977178537867.html)
 
@@ -178,7 +191,7 @@ The Gradle build contains seven modules:
 | `:desktopApp` | Windows desktop host (`boom_audio.dll` WASAPI mixer, MIDI, file storage, portable ZIP packaging) |
 | `:shared-ui` | Shared Compose UI (Android & Desktop), ViewModel, Slicer Studio, and TR-Xs screens |
 | `:core:audio-dsp` | Pure JVM synthesis engines (`VA`, `808`, `FM`, `HYB`, `ADD`, `CHP`, `LAT`, `PRC`, `AFR`, `ASI`, `MLT`, `OLD`), DSP primitives, `KitShaper`, and `SynthKnobBank` |
-| `:core:storage` | Pure JVM persistence, `PadPatchStorage`, `KitShareCodec`, and Preset Vault models |
+| `:core:storage` | Pure JVM persistence, `PadPatchStorage`, `KitShareCodec`, Preset Vault models, unified SP-404 USB CDC transport/transfer (`Sp404CdcTransport`, `Sp404CdcBankTransfer`), `MultiSamplerPresetBuilder`, `SampleChainBuilder`, and `OutboundWavStager` |
 | `:core:trxs` | Pure JVM Roland TR-6S / TR-8S (`.t6k` / `.t8k`) codecs |
 | `:core:live-audio` | Native audio bridge, pad preview and MIDI performance input |
 

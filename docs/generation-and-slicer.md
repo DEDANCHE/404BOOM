@@ -199,6 +199,15 @@ Dans **USB PADS**, choisissez les sources puis touchez une correspondance pour c
 
 **LAST TRANSFER** affiche jusqu'à 96 lignes du dernier envoi de kit en mémoire. Pour reprendre après interruption, rétablissez exactement les mêmes correspondances. Ne relancez pas FIRST FREE après un envoi partiel, car les pads déjà reçus ne sont plus libres.
 
+## Nouveautés Slicer, Chromatic 16, Sample Chain & Presets
+
+- **AUTO TRANSIENTS & AUTO ZERO-CROSS (Slicer Studio)** : bouton `AUTO TRANSIENTS` dédié avec sensibilité réglable (`SENS` + préréglages `LOW 25%`, `MED 50%`, `HIGH 80%`) et bouton `AUTO ZERO-CROSS` en 1 clic qui recale toutes les coupes sur le passage par zéro le plus propre (±5 ms) en une seule opération annulable.
+- **Détection BPM double-bande & Key polyphonique** : `SampleKeyBpmAnalyzer` combine nouveauté pleine bande et passe-bas ~180 Hz (60–190 BPM) avec un chromagramme Goertzel (moyenne boxcar anti-aliasing) corrélé aux profils Krumhansl-Schmuckler majeur/mineur. Un clic sur le bouton de tonalité verrouille `KEY` + `SCALE` sans régénérer le kit.
+- **Rendu Chromatic 16-Pad** : depuis la barre `TWK` (`[16-KEY -> PADS]` / `[16-KEY -> ZIP]`) ou le menu du pad (`[CHROMATIC -> PADS]` / `[CHROMATIC -> ZIP]`), génère 16 pads pitchés selon la gamme active (`ChromaticBankBuilder`, plafond 6 s avec fondu de sortie 5 ms, choke group monophonique).
+- **Export Sample Chain (`.wav` + `.ot`)** : concatène les 16 pads en un WAV 44,1 kHz (natif Octatrack) à 16 tranches équidistantes avec marqueurs RIFF `cue `/`LIST`/`adtl`/`labl` (Ableton Simpler, Digitakt, OP-1) et sidecar Octatrack `.ot` de 832 octets avec checksum.
+- **Presets multi-sampler dans les ZIP** : chaque archive de kit/batch/slicer embarque automatiquement `.xpm` (Akai MPC v2.1), `.sfz` (Koala / SFZ), `.adg` (Ableton Live Drum Rack en XML gzippé) et `.RTrackTemplate` (REAPER) avec noms de pads et choke groups mappés.
+- **Desktop TR-Xs, drag-and-drop sortant & MIDI Learn** : onglet `TR-Xs` actif sur Desktop (`[DRAG ZIP]`), pastille `WAV` sur chaque pad + poignées `DRAG 16 WAV` / `DRAG ZIP`, raccourcis `Ctrl+Y` / `Space` / `Shift+Space` (désactivés dans Slicer, TR-Xs et modales), et profils MIDI Learn par contrôleur (`SP404MK2`, `LAUNCHPAD`, `MPD` canal 10, `CUSTOM`).
+
 ## Repères sonores
 
 Dans le Slicer, **FIRST BEAT** place le curseur sur la première pulsation estimée quand une phase se distingue. Il ne garantit pas le premier temps de la mesure. **BREAK GRID** propose jusqu'à 16 tranches sur la région active, en rapprochant les coupes des attaques. Vérifiez la grille à l'écoute. UNDO restaure les marqueurs précédents.

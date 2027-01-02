@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Added `[PG4]` engines (`[FX1]` lasers/zaps/police & ambulance sirens, `[FX2]` 8-bit arcade SFX, `[FX3]` glitch/data/modem SFX) calibrated with reference measurements (`tools/audio/measure_fx1.py`, `tools/audio/measure_fx2_fx3.py`), and renamed `[ENG1..3]` to `[PG1..3]`.
+- Unified SP-404 USB CDC transport and bank transfer into pure JVM (`Sp404CdcTransport`, `Sp404CdcBankTransfer`) shared between Android and Desktop, and added configurable TR-XS MIDI Device ID (`17..32`).
+- Enabled the **TR-Xs** tab (`.t8k`/`.t6k` open/save, drag-and-drop import, SD ZIP export, `[DRAG ZIP]`) on Desktop alongside SP-404MKII, TR-6S, and TR-8S collector drop targets.
+- Added atomic, SHA-256-cached Desktop outbound drag-and-drop for single pad `WAV`s, full kits (`DRAG 16 WAV`, `DRAG ZIP`), and TR-Xs SD ZIPs (`OutboundWavStager`, `platformOutboundWavDrag`, `platformOutboundFilesDrag`), with self-drop protection and gesture consumption.
+- Added multi-sampler presets inside kit/batch/slicer ZIPs: Akai MPC v2.1 `.xpm`, Koala/SFZ `.sfz`, Ableton Live Drum Rack `.adg` (gzipped XML), and REAPER `.RTrackTemplate` (`MultiSamplerPresetBuilder`).
+- Added **Sample Chain** export (`SampleChainBuilder`): 16 equidistant 44.1 kHz slices with RIFF `cue `/`LIST`/`adtl`/`labl` markers and an 832-byte Elektron Octatrack `.ot` sidecar (with 128 MB cap and cancellation checkpoints).
+- Added **Chromatic 16-Pad** rendering (`ChromaticBankBuilder`) from any pad using the active `KEY` + `SCALE`, with 6 s cap, 5 ms truncation fade-out, and export to `[PADS]` or ZIP.
+- Upgraded **Slicer Studio** with **`AUTO TRANSIENTS`** (sensitivity presets `LOW 25%`, `MED 50%`, `HIGH 80%`), 1-click **`AUTO ZERO-CROSS`**, dual-band BPM detection (60–190 BPM), and polyphonic Goertzel + Krumhansl-Schmuckler `KEY` detection with 1-click apply (`SampleKeyBpmAnalyzer`).
+- Extended Desktop shortcuts (`Ctrl+Y` redo, `Space` audition, `Shift+Space` stop) with TR-XS / modal guards, and upgraded MIDI Learn with per-controller profiles (`SP404MK2`, `LAUNCHPAD`, `MPD` on Ch 10, `CUSTOM`), device auto-selection, reactive slot labels, and `PlatformBackHandler` inside `PerformanceDialog`.
+- Added unit tests: `SfxSynthTest`, `ArcadeSynthTest`, `GlitchSynthTest`, `ChromaticBankBuilderTest`, `SampleKeyBpmAnalyzerTest`, `MultiSamplerPresetBuilderTest`, `SampleChainBuilderTest`, `Sp404CdcTransferTest`, `NativeAudioContractTest`, and `PadTweakEngineZeroDeltaTest`.
+
 - Added on-demand pitch estimation, BREAK onset ranking, local correlation for loop matching and visible-only marker grabbing.
 - Refined HYB wire tails using residual-energy windows. Locked kick and floor tom frequencies guide compatible tom choices. Adjusted 808 pitch recovery, expressive VA sweeps, FM tom modulation, ADD hat partials and acoustic strike response.
 - Shared the tail fade across PCM and floating-point rendering. Bounded stereo allocation to the retained length and added cancellation points during matched audition.
