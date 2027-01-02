@@ -247,7 +247,7 @@ enum class AsciiTheme(
     );
 
     companion object {
-        const val CURRENT_DESKTOP_THEME_REVISION = 1
+        const val CURRENT_DESKTOP_THEME_REVISION = 2
     }
 }
 

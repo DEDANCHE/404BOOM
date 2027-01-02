@@ -465,8 +465,7 @@ class RandomPadGeneratorViewModel(
                 val restoredTheme = runCatching { AsciiTheme.valueOf(restored.asciiThemeName) }
                     .getOrDefault(AsciiTheme.PRISM)
                 migratedDesktopTheme = isDesktopPlatform &&
-                    restored.desktopThemeRevision < AsciiTheme.CURRENT_DESKTOP_THEME_REVISION &&
-                    (restoredTheme == AsciiTheme.PRISM || restoredTheme == AsciiTheme.TR8S_MACHINE)
+                    restored.desktopThemeRevision < AsciiTheme.CURRENT_DESKTOP_THEME_REVISION
                 val resDrum = restored.resolvedDrumGenre ?: (if (restored.selectedDrumGenre == KitFlavor.RANDOM) KitFlavor.TR808_TRAP_DRILL else restored.selectedDrumGenre)
                 val res808 = restored.resolved808Genre ?: (if (restored.selected808Genre == Sub808Genre.ANY) Sub808Genre.TRAP_DRILL else restored.selected808Genre)
                 val resFm = restored.resolvedFmGenre ?: (if (restored.selectedFmGenre == FmDrumGenre.ANY) FmDrumGenre.DIGITONE_CLUB else restored.selectedFmGenre)

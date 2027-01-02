@@ -104,6 +104,116 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 @Composable
+private fun DesktopStudioHeader(
+    theme: AsciiTheme,
+    surface: TrManagerSurface,
+    onOpenOptions: () -> Unit
+) {
+    val platform = remember {
+        System.getProperty("os.name").orEmpty().let { name ->
+            when {
+                name.contains("win", ignoreCase = true) -> "WINDOWS"
+                name.contains("mac", ignoreCase = true) -> "MACOS"
+                else -> "DESKTOP"
+            }
+        }
+    }
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .clip(shape)
+            .background(surface.panelLow)
+            .border(1.dp, surface.border, shape)
+            .padding(horizontal = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(11.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(surface.accent),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                "4",
+                color = contrastOnFill(surface.accent, surface.window),
+                fontFamily = FontFamily.SansSerif,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Black
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "404BOOM",
+                color = surface.text,
+                fontFamily = FontFamily.SansSerif,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.5.sp
+            )
+            Text(
+                "SP-404MKII COMPANION · STUDIO DESKTOP",
+                color = surface.muted,
+                fontFamily = FontFamily.SansSerif,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.45.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(surface.control)
+                .border(1.dp, surface.border, RoundedCornerShape(6.dp))
+                .clickable(onClick = onOpenOptions)
+                .heightIn(min = 38.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                theme.padPaletteHex.take(4).forEach { color ->
+                    Box(
+                        Modifier
+                            .size(7.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color(color))
+                    )
+                }
+            }
+            Text(
+                theme.label,
+                color = surface.text,
+                fontFamily = FontFamily.SansSerif,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+            Text(
+                "THEME",
+                color = surface.muted,
+                fontFamily = FontFamily.SansSerif,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Text(
+            platform,
+            color = surface.muted,
+            fontFamily = FontFamily.SansSerif,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.45.sp
+        )
+    }
+}
+
+@Composable
 fun AsciiGeneratorScreen(
     viewModel: RandomPadGeneratorViewModel,
     onRequestUsbPermission: (UsbSamplerDevice, Char) -> Unit,
@@ -388,6 +498,14 @@ fun AsciiGeneratorScreen(
                 slicerContent(state, Modifier.fillMaxSize())
                 return@Column
             }
+            if (isDesktopPlatform && trSurface != null) {
+                DesktopStudioHeader(
+                    theme = theme,
+                    surface = trSurface,
+                    onOpenOptions = { showOptionsPopup = true }
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             ScreenSection {
                 // === TOP TAB HEADER: 2-ROW CATEGORY SWITCHER + PINNED [OPT] ===
                 val categories = remember(isPrism, fg, accent, prismColors) {
@@ -441,7 +559,7 @@ fun AsciiGeneratorScreen(
                 val visibleEngineTabs = categories.firstOrNull { it.first == selectedCategory }?.third ?: eng1Tabs
 
                 val headerModifier = if (trSurface != null) {
-                    val headerShape = RoundedCornerShape(6.dp)
+                    val headerShape = RoundedCornerShape(10.dp)
                     Modifier
                         .fillMaxWidth()
                         .clip(headerShape)
@@ -453,7 +571,7 @@ fun AsciiGeneratorScreen(
                             )
                         )
                         .border(1.dp, trSurface.border, headerShape)
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .padding(horizontal = 9.dp, vertical = 7.dp)
                 } else {
                     Modifier
                         .fillMaxWidth()

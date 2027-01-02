@@ -38,15 +38,21 @@ class DesktopGuiTest {
         for (theme in desktopThemes) assertEquals(theme, theme.cycleDesktopTheme(false).cycleDesktopTheme(true))
     }
 
-    @Test fun legacyDesktopThemeMigratesOnceToStudioEmber() {
-        assertEquals(
-            AsciiTheme.STUDIO_EMBER,
-            AsciiTheme.TR8S_MACHINE.restoredDesktopTheme(AsciiTheme.CURRENT_DESKTOP_THEME_REVISION - 1)
-        )
-        assertEquals(
-            AsciiTheme.TR8S_MACHINE,
-            AsciiTheme.TR8S_MACHINE.restoredDesktopTheme(AsciiTheme.CURRENT_DESKTOP_THEME_REVISION)
-        )
+    @Test fun legacyDesktopThemesMigrateOnceToStudioEmber() {
+        for (theme in (desktopThemes + AsciiTheme.PRISM)) {
+            assertEquals(
+                theme.name,
+                AsciiTheme.STUDIO_EMBER,
+                theme.restoredDesktopTheme(AsciiTheme.CURRENT_DESKTOP_THEME_REVISION - 1)
+            )
+        }
+        for (theme in desktopThemes) {
+            assertEquals(
+                theme.name,
+                theme,
+                theme.restoredDesktopTheme(AsciiTheme.CURRENT_DESKTOP_THEME_REVISION)
+            )
+        }
         assertEquals(AsciiTheme.STUDIO_EMBER, desktopThemes.first())
     }
 

@@ -30,8 +30,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -532,6 +534,15 @@ fun AsciiPadFace(
     // Read animated state during drawing only, leaving the grid layout untouched.
     val glow = animateFloatAsState(if (lit) 1f else 0f, tween(if (lit) 0 else 115))
     val padShape = RoundedCornerShape(if (tr != null) 6.dp else if (isDesktopPlatform) 10.dp else 7.dp)
+    val studioFill = if (tr != null && !lit) {
+        Brush.verticalGradient(
+            listOf(
+                if (selected) lerp(tr.panelHigh, padPrimary, 0.12f) else tr.panelHigh,
+                if (selected) lerp(tr.panel, padPrimary, 0.08f) else tr.panel,
+                tr.panelLow
+            )
+        )
+    } else SolidColor(background)
     Box(
         modifier
             .semantics { contentDescription = buildString {
@@ -542,8 +553,17 @@ fun AsciiPadFace(
                     if (editing) append(", editing")
                     if (lit) append(", playing")
                 } }
+            .shadow(
+                elevation = if (tr != null) {
+                    if (selected || editing) 8.dp else 2.dp
+                } else 0.dp,
+                shape = padShape,
+                clip = false,
+                ambientColor = if (tr != null) padPrimary.copy(alpha = 0.14f) else Color.Transparent,
+                spotColor = Color.Black.copy(alpha = 0.55f)
+            )
             .clip(padShape)
-            .background(background)
+            .background(studioFill, padShape)
             .border(if (lit || selected || editing) 2.dp else 1.dp, border, padShape)
             .drawBehind {
                 if (!lit && glow.value > .001f) drawRect(padPrimary.copy(alpha = .24f * glow.value))

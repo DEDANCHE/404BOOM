@@ -33,11 +33,9 @@ val desktopThemes = AsciiTheme.entries.filterNot { it == AsciiTheme.PRISM }
 
 fun AsciiTheme.desktopTheme() = if (this == AsciiTheme.PRISM) AsciiTheme.STUDIO_EMBER else this
 
-fun AsciiTheme.restoredDesktopTheme(revision: Int): AsciiTheme = when {
-    revision < AsciiTheme.CURRENT_DESKTOP_THEME_REVISION &&
-        (this == AsciiTheme.PRISM || this == AsciiTheme.TR8S_MACHINE) -> AsciiTheme.STUDIO_EMBER
-    else -> desktopTheme()
-}
+fun AsciiTheme.restoredDesktopTheme(revision: Int): AsciiTheme =
+    if (revision < AsciiTheme.CURRENT_DESKTOP_THEME_REVISION) AsciiTheme.STUDIO_EMBER
+    else desktopTheme()
 
 fun AsciiTheme.cycleDesktopTheme(reverse: Boolean): AsciiTheme {
     val index = desktopThemes.indexOf(desktopTheme())

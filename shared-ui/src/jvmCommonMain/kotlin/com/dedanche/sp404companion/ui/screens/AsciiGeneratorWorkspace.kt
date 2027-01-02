@@ -47,6 +47,53 @@ import com.dedanche.sp404companion.ui.viewmodel.toggleSelectedPadAB
 import com.dedanche.sp404companion.ui.viewmodel.undoSelectedPadEdit
 
 @Composable
+private fun DesktopStudioPanelHeading(
+    title: String,
+    number: String,
+    detail: String,
+    surface: TrManagerSurface
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            Modifier
+                .width(3.dp)
+                .height(20.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(surface.accent)
+        )
+        Text(
+            title,
+            color = surface.text,
+            fontFamily = FontFamily.SansSerif,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.35.sp
+        )
+        Text(
+            number,
+            color = surface.muted,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            detail,
+            color = surface.muted,
+            fontFamily = FontFamily.SansSerif,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 fun ColumnScope.AsciiGeneratorWorkspace(
     state: GeneratorUiState,
     viewModel: RandomPadGeneratorViewModel,
@@ -165,14 +212,35 @@ fun ColumnScope.AsciiGeneratorWorkspace(
             if (isLandscape) {
                 val matrixWeight = if (isDesktopPlatform) 0.54f else if (isWideScreen) 0.62f else 0.75f
                 val sidePanelWeight = if (isDesktopPlatform) 0.46f else if (isWideScreen) 0.38f else 0.25f
+                val studioSurface = LocalTrManagerSurface.current
+                val studioShape = RoundedCornerShape(11.dp)
+                fun Modifier.studioPanel(): Modifier =
+                    if (isDesktopPlatform && studioSurface != null) {
+                        clip(studioShape)
+                            .background(studioSurface.panel)
+                            .border(1.dp, studioSurface.border, studioShape)
+                            .padding(10.dp)
+                    } else this
                 Row(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Column(
-                        modifier = Modifier.weight(matrixWeight).fillMaxHeight(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        modifier = Modifier.weight(matrixWeight).fillMaxHeight().studioPanel(),
+                        verticalArrangement = Arrangement.spacedBy(if (isDesktopPlatform) 8.dp else 4.dp)
                     ) {
+                        if (isDesktopPlatform && studioSurface != null) {
+                            DesktopStudioPanelHeading(
+                                title = if (isPads) "PADS COLLECTOR" else "PAD MATRIX",
+                                number = "01",
+                                detail = if (isPads) {
+                                    "BANK ${state.activeCollectorBankIndex + 1} · $collectorFilledCount/16"
+                                } else {
+                                    "$activeGenreLabel · ${state.activePads.size} PADS"
+                                },
+                                surface = studioSurface
+                            )
+                        }
                         if (!isDesktopPlatform) {
                             AndroidPadQuickBar(
                                 state = state,
@@ -255,9 +323,19 @@ fun ColumnScope.AsciiGeneratorWorkspace(
                     }
 
                     Column(
-                        modifier = Modifier.weight(sidePanelWeight).fillMaxHeight(),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                        modifier = Modifier.weight(sidePanelWeight).fillMaxHeight().studioPanel(),
+                        verticalArrangement = Arrangement.spacedBy(if (isDesktopPlatform) 8.dp else 5.dp)
                     ) {
+                        if (isDesktopPlatform && studioSurface != null) {
+                            val activePad = state.activePads.getOrNull(state.selectedPadIndex)?.kitPad
+                            DesktopStudioPanelHeading(
+                                title = "PAD PARAMETERS",
+                                number = "02",
+                                detail = activePad?.let { "PAD %02d · %s".format(Locale.ROOT, it.padIndex + 1, it.name) }
+                                    ?: "NO PAD SELECTED",
+                                surface = studioSurface
+                            )
+                        }
                         if (isDesktopPlatform && showPadTweakBar) {
                             Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                 AsciiGeneratorTweakPanel(
