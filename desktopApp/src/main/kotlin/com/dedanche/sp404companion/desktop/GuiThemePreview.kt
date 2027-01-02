@@ -69,6 +69,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -579,25 +580,26 @@ private fun PreviewPadWorkspace(
                 letterSpacing = 0.35.sp
             )
         }
-        Column(
+        BoxWithConstraints(
             modifier = Modifier.fillMaxWidth().weight(1f),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp)
+            contentAlignment = Alignment.Center
         ) {
-            repeat(4) { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp)
-                ) {
-                    repeat(4) { column ->
-                        val index = row * 4 + column
-                        PreviewPadCard(
-                            pad = previewPads[index],
-                            selected = selectedPad == index,
-                            palette = palette,
-                            compact = compact,
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                            onClick = { onSelectPad(index) }
-                        )
+            val gap = if (compact) 5.dp else 7.dp
+            val edge = previewSquarePadEdge(maxWidth, maxHeight, gap)
+            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                repeat(4) { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        repeat(4) { column ->
+                            val index = row * 4 + column
+                            PreviewPadCard(
+                                pad = previewPads[index],
+                                selected = selectedPad == index,
+                                palette = palette,
+                                compact = compact,
+                                modifier = Modifier.size(edge),
+                                onClick = { onSelectPad(index) }
+                            )
+                        }
                     }
                 }
             }
@@ -1344,3 +1346,9 @@ private fun contrastColor(fill: Color, darkSurface: Color): Color {
     val white = Color.White
     return if (contrast(fill, white) >= contrast(fill, darkSurface)) white else darkSurface
 }
+
+internal fun previewSquarePadEdge(containerWidth: Dp, containerHeight: Dp, gap: Dp): Dp =
+    minOf(
+        (containerWidth - gap * 3) / 4,
+        (containerHeight - gap * 3) / 4
+    ).coerceAtLeast(0.dp)
