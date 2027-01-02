@@ -102,14 +102,16 @@ fun AsciiPadBlenderModal(
     )
 
     val tr = LocalTrManagerSurface.current
+    val modalShape = RoundedCornerShape(6.dp)
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (tr != null) tr.window else bg.copy(alpha = 0.97f))
+            .clip(modalShape)
+            .background(tr?.window ?: bg.copy(alpha = 0.97f), modalShape)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-            .border(if (tr != null) BorderStroke(1.dp, tr.border) else BorderStroke(2.dp, headerBorderBrush), if (tr != null) RoundedCornerShape(6.dp) else androidx.compose.ui.graphics.RectangleShape)
+            .border(if (tr != null) BorderStroke(1.dp, tr.border) else BorderStroke(2.dp, headerBorderBrush), modalShape)
             .imePadding()
-            .padding(10.dp),
+            .padding(if (tr != null) 16.dp else 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -118,29 +120,33 @@ fun AsciiPadBlenderModal(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "+-- [SP404MK2] TRANSIENT + BODY BLENDER --+",
-                    color = accent,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "[X]",
-                    color = fg,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier
-                        .clickable { onDismiss() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+            if (tr != null) {
+                DialogHeading("Pad blender", "Transient + body", onClose = onDismiss)
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "+-- [SP404MK2] TRANSIENT + BODY BLENDER --+",
+                        color = accent,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "[X]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier
+                            .clickable { onDismiss() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
             }
 
             if (filledIndices.isEmpty()) {
@@ -366,14 +372,16 @@ fun AsciiSampleChopModal(
     }
 
     val tr = LocalTrManagerSurface.current
+    val chopShape = RoundedCornerShape(6.dp)
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (tr != null) tr.window else bg.copy(alpha = 0.97f))
+            .clip(chopShape)
+            .background(tr?.window ?: bg.copy(alpha = 0.97f), chopShape)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-            .border(if (tr != null) BorderStroke(1.dp, tr.border) else BorderStroke(2.dp, headerBorderBrush), if (tr != null) RoundedCornerShape(6.dp) else androidx.compose.ui.graphics.RectangleShape)
+            .border(if (tr != null) BorderStroke(1.dp, tr.border) else BorderStroke(2.dp, headerBorderBrush), chopShape)
             .imePadding()
-            .padding(10.dp),
+            .padding(if (tr != null) 16.dp else 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -382,33 +390,37 @@ fun AsciiSampleChopModal(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "+-- SAMPLE IMPORT & CHOPPER --+",
-                    color = accent,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "[X]",
-                    color = fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier
-                        .clickable { viewModel.dismissSampleChopModal() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+            if (tr != null) {
+                DialogHeading("Sample chopper", "Import & slice", onClose = { viewModel.dismissSampleChopModal() })
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "+-- SAMPLE IMPORT & CHOPPER --+",
+                        color = accent,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "[X]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .clickable { viewModel.dismissSampleChopModal() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
             }
 
             Text(

@@ -87,58 +87,81 @@ fun AsciiScalePickerModal(
     viewModel: RandomPadGeneratorViewModel,
     onDismiss: () -> Unit
 ) {
+    val tr = LocalTrManagerSurface.current
     Box(
         modifier = pickerSurface(bg, headerBorderBrush),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .fillMaxSize()
+                .padding(if (tr != null) 6.dp else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(if (tr != null) 10.dp else 6.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "+-- SELECT MUSICAL SCALE --+",
-                    color = accent,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = if (isDesktopPlatform) 15.sp else 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "[X]",
-                    color = fg,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier
-                        .clickable { onDismiss() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+            if (tr != null) {
+                DialogHeading("Musical scale", "Choose root tuning scale", onClose = onDismiss)
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "+-- SELECT MUSICAL SCALE --+",
+                        color = accent,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "[X]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier
+                            .clickable { onDismiss() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
             }
-            Spacer(modifier = Modifier.height(4.dp))
-            MusicalScale.entries.forEach { scale ->
-                val selected = scale == state.selectedScale
-                Text(
-                    text = "${if (selected) "(*)" else "( )"} ${scale.label.uppercase()}",
-                    color = if (selected) bg else fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = if (isDesktopPlatform) 14.sp else 13.sp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(if (selected) fg else bg)
-                        .border(1.dp, dim)
-                        .clickable {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .panelScroll(rememberScrollState(), tr?.accent ?: accent),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                MusicalScale.entries.forEach { scale ->
+                    val selected = scale == state.selectedScale
+                    if (tr != null) {
+                        DialogChoice(
+                            label = scale.label,
+                            modifier = Modifier.fillMaxWidth(),
+                            active = selected
+                        ) {
                             viewModel.selectScale(scale)
                             onDismiss()
                         }
-                        .padding(10.dp)
-                )
+                    } else {
+                        Text(
+                            text = "${if (selected) "(*)" else "( )"} ${scale.label.uppercase()}",
+                            color = if (selected) contrastOnFill(fg, bg) else fg,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (selected) fg else bg)
+                                .border(1.dp, dim)
+                                .clickable {
+                                    viewModel.selectScale(scale)
+                                    onDismiss()
+                                }
+                                .padding(10.dp)
+                        )
+                    }
+                }
             }
         }
     }

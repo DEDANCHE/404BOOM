@@ -143,16 +143,19 @@ internal fun mutationPicker(
             }
         }
 
-        Dialog(onDismissRequest = { visible = false }) {
+        PlatformPopupWindow(
+            title = "404BOOM — Mutate",
+            onDismiss = { visible = false },
+            widthDp = 460,
+            heightDp = 640
+        ) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 460.dp)
-                    .heightIn(max = 640.dp)
                     .clip(panelShape)
-                    .background(panelBg)
+                    .background(panelBg, panelShape)
                     .border(1.dp, panelBorder, panelShape)
-                    .padding(12.dp),
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // Header

@@ -99,17 +99,41 @@ enum class AsciiTheme(
     ),
     SP404_MKII(
         label = "SP-404 MKII",
-        fgHex = 0xFFFF7A00,
+        fgHex = 0xFFFF8C24,
         bgHex = 0xFF141619,
-        dimHex = 0xFFB86B28,
-        accentHex = 0xFF00E5FF
+        dimHex = 0xFFC9874D,
+        accentHex = 0xFF00E5FF,
+        panelHex = 0xFF1E2126,
+        panelHighHex = 0xFF2B3038,
+        panelLowHex = 0xFF0F1114,
+        headerHex = 0xFF23272E,
+        controlHex = 0xFF31363F,
+        controlHoverHex = 0xFF3E4550,
+        controlPressHex = 0xFF1A1D22,
+        borderHex = 0xFF4D5460,
+        accentHoverHex = 0xFF4CEEFF,
+        accentDarkHex = 0xFF008B9C,
+        signalHex = 0xFFFFA940,
+        screenHex = 0xFF0B0E12
     ),
     BW(
         label = "B&W MONO",
         fgHex = 0xFFFFFFFF,
-        bgHex = 0xFF000000,
-        dimHex = 0xFF9E9E9E,
-        accentHex = 0xFFFFFFFF
+        bgHex = 0xFF050505,
+        dimHex = 0xFFB0B0B0,
+        accentHex = 0xFFFFFFFF,
+        panelHex = 0xFF121212,
+        panelHighHex = 0xFF202020,
+        panelLowHex = 0xFF080808,
+        headerHex = 0xFF1A1A1A,
+        controlHex = 0xFF282828,
+        controlHoverHex = 0xFF363636,
+        controlPressHex = 0xFF101010,
+        borderHex = 0xFF5A5A5A,
+        accentHoverHex = 0xFFE6E6E6,
+        accentDarkHex = 0xFF8C8C8C,
+        signalHex = 0xFFFFFFFF,
+        screenHex = 0xFF000000
     ),
     PRISM(
         label = "PRISM",
@@ -128,10 +152,22 @@ enum class AsciiTheme(
     ),
     BROWN(
         label = "ESPRESSO",
-        fgHex = 0xFFD99B66,
+        fgHex = 0xFFE2A874,
         bgHex = 0xFF120B07,
-        dimHex = 0xFF9E6E47,
-        accentHex = 0xFFFFC18A
+        dimHex = 0xFFC0936A,
+        accentHex = 0xFFFFC18A,
+        panelHex = 0xFF1E130D,
+        panelHighHex = 0xFF2E1E15,
+        panelLowHex = 0xFF0E0805,
+        headerHex = 0xFF261810,
+        controlHex = 0xFF362419,
+        controlHoverHex = 0xFF473022,
+        controlPressHex = 0xFF1A100B,
+        borderHex = 0xFF5E412F,
+        accentHoverHex = 0xFFFFD4AD,
+        accentDarkHex = 0xFF9E6A3E,
+        signalHex = 0xFFFFC978,
+        screenHex = 0xFF0C0704
     ),
     RASTA(
         label = "RASTA",
@@ -143,7 +179,19 @@ enum class AsciiTheme(
             0xFFE53935,
             0xFFFFD600,
             0xFF00C853
-        )
+        ),
+        panelHex = 0xFF111810,
+        panelHighHex = 0xFF1D281A,
+        panelLowHex = 0xFF060905,
+        headerHex = 0xFF162014,
+        controlHex = 0xFF22301E,
+        controlHoverHex = 0xFF2F4229,
+        controlPressHex = 0xFF0E140C,
+        borderHex = 0xFF42593B,
+        accentHoverHex = 0xFFFFE554,
+        accentDarkHex = 0xFF9E8400,
+        signalHex = 0xFF00E676,
+        screenHex = 0xFF050A04
     ),
     BLEU_BLANC_ROUGE(
         label = "BLEU BLANC ROUGE",
@@ -155,7 +203,19 @@ enum class AsciiTheme(
             0xFF4A8CFF,
             0xFFF5F7FF,
             0xFFFF384C
-        )
+        ),
+        panelHex = 0xFF0E1529,
+        panelHighHex = 0xFF1A2542,
+        panelLowHex = 0xFF040710,
+        headerHex = 0xFF131D36,
+        controlHex = 0xFF1F2D4F,
+        controlHoverHex = 0xFF2B3E6B,
+        controlPressHex = 0xFF0B1121,
+        borderHex = 0xFF3E5485,
+        accentHoverHex = 0xFF7CB4FF,
+        accentDarkHex = 0xFF245EB0,
+        signalHex = 0xFF59D2FF,
+        screenHex = 0xFF040917
     )
 }
 

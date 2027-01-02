@@ -900,6 +900,7 @@ fun AsciiGeneratorScreen(
                 DropZoneTarget.TR_8S -> if (state.trDropLinkBoth) "TR-6S+8S" else "TR-8S"
                 null -> null
             }
+            val badgeShape = if (trSurface != null) RoundedCornerShape(6.dp) else androidx.compose.ui.graphics.RectangleShape
             Box(
                 modifier = Modifier
                     .onSizeChanged { dragPillWidthPx = it.width }
@@ -910,18 +911,24 @@ fun AsciiGeneratorScreen(
                         val relY = (dragRootPos.y - containerPosInRoot.y - dragOffsetY).roundToInt().coerceAtLeast(0)
                         IntOffset(relX, relY)
                     }
-                    .background(if (isAnyHovered) accent else bg)
-                    .border(BorderStroke(1.5.dp, if (isAnyHovered) fg else accent))
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .clip(badgeShape)
+                    .background(if (isAnyHovered) accent else (trSurface?.panelHigh ?: bg), badgeShape)
+                    .border(
+                        BorderStroke(1.5.dp, if (isAnyHovered) (trSurface?.signal ?: fg) else (trSurface?.border ?: accent)),
+                        badgeShape
+                    )
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
                 Text(
                     text = if (targetLabel != null) {
-                        "[+ ${drag.label.take(10)} -> $targetLabel]"
+                        if (trSurface != null) "+ ${drag.label.take(10)} → $targetLabel"
+                        else "[+ ${drag.label.take(10)} -> $targetLabel]"
                     } else {
-                        "[DRAG ${drag.label.take(10)} -> 404 / 6S / 8S]"
+                        if (trSurface != null) "DRAG ${drag.label.take(10)} → 404 / 6S / 8S"
+                        else "[DRAG ${drag.label.take(10)} -> 404 / 6S / 8S]"
                     },
-                    color = if (isAnyHovered) contrastOnFill(accent, bg) else accent,
-                    fontFamily = FontFamily.Monospace,
+                    color = if (isAnyHovered) contrastOnFill(accent, bg) else (trSurface?.text ?: accent),
+                    fontFamily = if (trSurface != null) FontFamily.SansSerif else FontFamily.Monospace,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,

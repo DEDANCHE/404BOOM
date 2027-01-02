@@ -115,53 +115,48 @@ fun AsciiVaultModal(
     }
 
     val tr = LocalTrManagerSurface.current
+    val tr = LocalTrManagerSurface.current
+    val shape = RoundedCornerShape(6.dp)
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (isDesktopPlatform) Color.Black.copy(alpha = 0.55f) else (tr?.window ?: bg.copy(alpha = 0.97f)))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                if (isDesktopPlatform) onDismiss()
-            }
-            .imePadding()
-            .padding(if (isDesktopPlatform) 16.dp else 0.dp),
-        contentAlignment = Alignment.Center
-    ) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .widthIn(max = 760.dp)
-            .background(if (tr != null) tr.window else bg.copy(alpha = 0.97f))
+            .clip(shape)
+            .background(tr?.window ?: bg.copy(alpha = 0.97f), shape)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-            .border(if (tr != null) BorderStroke(1.dp, tr.border) else BorderStroke(2.dp, headerBorderBrush), if (tr != null) RoundedCornerShape(6.dp) else androidx.compose.ui.graphics.RectangleShape)
-            .padding(10.dp)
+            .border(if (tr != null) BorderStroke(1.dp, tr.border) else BorderStroke(2.dp, headerBorderBrush), shape)
+            .padding(if (tr != null) 16.dp else 10.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(if (tr != null) 10.dp else 6.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "+-- USER KIT VAULT & SHARE --+",
-                    color = accent,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = if (isDesktopPlatform) 15.sp else 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "[X]",
-                    color = fg,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier
-                        .clickable { onDismiss() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+            if (tr != null) {
+                DialogHeading("User kit vault", "Save, load & share", onClose = onDismiss)
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "+-- USER KIT VAULT & SHARE --+",
+                        color = accent,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "[X]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier
+                            .clickable { onDismiss() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
             }
 
             // Save current 16-pad kit into persistent local vault
@@ -633,41 +628,48 @@ fun AsciiBatchQueueModal(
 ) {
     val haptics = LocalHapticFeedback.current
     val allBanks = SP404_BANKS
+    val tr = LocalTrManagerSurface.current
+    val shape = RoundedCornerShape(6.dp)
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(bg.copy(alpha = 0.97f))
+            .clip(shape)
+            .background(tr?.window ?: bg.copy(alpha = 0.97f), shape)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-            .border(BorderStroke(2.dp, headerBorderBrush))
-            .padding(10.dp)
+            .border(if (tr != null) BorderStroke(1.dp, tr.border) else BorderStroke(2.dp, headerBorderBrush), shape)
+            .padding(if (tr != null) 16.dp else 10.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(if (tr != null) 10.dp else 6.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "+-- MULTI-BANK BATCH QUEUE (PRJ %02d) --+".format(Locale.ROOT, state.targetProject),
-                    color = accent,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "[X]",
-                    color = fg,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier
-                        .clickable { onDismiss() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+            if (tr != null) {
+                DialogHeading("Batch queue", "Project %02d".format(Locale.ROOT, state.targetProject), onClose = onDismiss)
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "+-- MULTI-BANK BATCH QUEUE (PRJ %02d) --+".format(Locale.ROOT, state.targetProject),
+                        color = accent,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "[X]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier
+                            .clickable { onDismiss() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
             }
 
             Text(

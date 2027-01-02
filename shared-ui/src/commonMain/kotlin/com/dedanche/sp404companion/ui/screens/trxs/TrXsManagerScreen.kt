@@ -578,29 +578,32 @@ fun TrXsManagerScreen(
             }
             append("\n\nThe source kit stays unchanged.")
         }
+        val dlgShape = if (tr != null) RoundedCornerShape(6.dp) else RectangleShape
         AlertDialog(
             onDismissRequest = { confirmConversion = false },
-            containerColor = bg,
-            modifier = Modifier.border(1.5.dp, accent),
+            shape = dlgShape,
+            containerColor = tr?.panel ?: bg,
+            modifier = Modifier.border(if (tr != null) 1.dp else 1.5.dp, tr?.border ?: accent, dlgShape),
             title = {
                 Text(
-                    "CONVERT -> ${conversionTarget.machine.displayName}",
-                    color = accent,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp,
+                    if (tr != null) "Convert to ${conversionTarget.machine.displayName}"
+                    else "CONVERT -> ${conversionTarget.machine.displayName}",
+                    color = tr?.text ?: accent,
+                    fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
+                    fontSize = if (tr != null) 15.sp else 13.sp,
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
                     warning,
-                    color = fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp
+                    color = tr?.muted ?: fg,
+                    fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
+                    fontSize = if (tr != null) 12.sp else 11.sp
                 )
             },
             confirmButton = {
-                TrAsciiPillButton("[REPLACE]", palette.danger, bg) {
+                TrAsciiPillButton("[REPLACE]", palette.danger, bg, filled = tr != null) {
                     confirmConversion = false
                     onConvertMachine(kit, conversionTarget)
                 }

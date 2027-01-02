@@ -782,6 +782,16 @@ private fun ColumnScope.WorkspaceActions(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = onExport
             )
+            val tr = LocalTrManagerSurface.current
+            val dragShape = if (tr != null) RoundedCornerShape(5.dp) else androidx.compose.ui.graphics.RectangleShape
+            val wavDragStyle = resolveTrButtonStyle(
+                tr = tr, ink = btn3Color, base = bg, enabled = rollEnabled, active = false,
+                inactiveContent = tr?.text ?: btn3Color, disabledContent = dim
+            )
+            val zipDragStyle = resolveTrButtonStyle(
+                tr = tr, ink = btn2Color, base = bg, enabled = rollEnabled, active = false,
+                inactiveContent = tr?.text ?: btn2Color, disabledContent = dim
+            )
             Column(
                 modifier = Modifier.width(96.dp).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -793,8 +803,9 @@ private fun ColumnScope.WorkspaceActions(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .border(1.dp, if (rollEnabled) btn3Color else dim)
-                            .background(bg)
+                            .clip(dragShape)
+                            .border(wavDragStyle.borderWidth, wavDragStyle.border, dragShape)
+                            .background(wavDragStyle.fill, dragShape)
                             .platformOutboundFilesDrag(
                                 enabled = rollEnabled,
                                 label = "16 WAV",
@@ -805,8 +816,8 @@ private fun ColumnScope.WorkspaceActions(
                     ) {
                         Text(
                             text = "DRAG 16 WAV",
-                            color = if (rollEnabled) btn3Color else dim,
-                            fontFamily = FontFamily.Monospace,
+                            color = wavDragStyle.content,
+                            fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -821,8 +832,9 @@ private fun ColumnScope.WorkspaceActions(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .border(1.dp, if (rollEnabled) btn2Color else dim)
-                            .background(bg)
+                            .clip(dragShape)
+                            .border(zipDragStyle.borderWidth, zipDragStyle.border, dragShape)
+                            .background(zipDragStyle.fill, dragShape)
                             .platformOutboundWavDrag(
                                 enabled = rollEnabled,
                                 label = "KIT ZIP",
@@ -833,8 +845,8 @@ private fun ColumnScope.WorkspaceActions(
                     ) {
                         Text(
                             text = "DRAG ZIP",
-                            color = if (rollEnabled) btn2Color else dim,
-                            fontFamily = FontFamily.Monospace,
+                            color = zipDragStyle.content,
+                            fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,

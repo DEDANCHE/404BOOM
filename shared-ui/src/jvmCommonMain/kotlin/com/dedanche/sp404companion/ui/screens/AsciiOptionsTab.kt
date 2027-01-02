@@ -65,7 +65,8 @@ fun AsciiOptionsTab(
     prismColors: List<Color>,
     viewModel: RandomPadGeneratorViewModel,
     onLaunchSmpBankPull: () -> Unit = {},
-    onRequestHardwareScanUsbPermission: (UsbSamplerDevice, Char) -> Unit = { _, _ -> }
+    onRequestHardwareScanUsbPermission: (UsbSamplerDevice, Char) -> Unit = { _, _ -> },
+    onClose: (() -> Unit)? = null
 ) {
     val previewPerformance by viewModel.previewPerformance.collectAsState()
     val tr = LocalTrManagerSurface.current
@@ -73,7 +74,7 @@ fun AsciiOptionsTab(
     var section by remember { mutableStateOf(0) }
     Column(Modifier.fillMaxSize().background(tr?.window ?: Color.Transparent)) {
         if (isDesktopPlatform) {
-            DialogHeading("Options", "Changes are saved automatically")
+            DialogHeading("Options", "Changes are saved automatically", onClose = onClose)
             Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("Kit & export", "Audio", "MIDI & SD", "Appearance").forEachIndexed { index, name ->
                     DialogChoice(name, Modifier.weight(1f), active = section == index) { section = index }
@@ -147,7 +148,7 @@ fun AsciiOptionsTab(
                     viewModel.updateOptions(masterColorMode = next)
                 }
             }
-            if (!viewModel.localFileExportOnly) {
+            if (!viewModel.localFileExportOnly && (!isDesktopPlatform || section == 0)) {
                 OptionRow(
                     label = "BUS FX ROUTING",
                     value = "[${state.busFxMode.label}]",

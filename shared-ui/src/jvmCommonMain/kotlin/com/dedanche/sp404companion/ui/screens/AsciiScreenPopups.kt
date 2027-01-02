@@ -45,11 +45,13 @@ internal fun AsciiPadActionPopup(
     val isLocked = !isEmptySlot && slot?.isLocked == true
     val canSend = !isEmptySlot && !state.isExporting
     val padTitle = slot?.kitPad?.name?.uppercase(Locale.ROOT)?.ifBlank { "EMPTY" } ?: "EMPTY"
+    val tr = LocalTrManagerSurface.current
+    val popupShape = if (tr != null) RoundedCornerShape(6.dp) else androidx.compose.ui.graphics.RectangleShape
     PlatformPopupWindow(
         title = "404BOOM — PAD %02d".format(Locale.ROOT, padIndex + 1),
         onDismiss = onDismiss,
-        widthDp = 460,
-        heightDp = 360
+        widthDp = 480,
+        heightDp = 460
     ) {
         Box(
             modifier = Modifier
@@ -58,52 +60,55 @@ internal fun AsciiPadActionPopup(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onDismiss
-                )
-                .padding(if (isDesktopPlatform) 16.dp else 8.dp),
+                ),
             contentAlignment = Alignment.Center
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 460.dp)
+                    .widthIn(max = 480.dp)
                     .wrapContentHeight()
-                    .heightIn(max = 560.dp)
                     .verticalScroll(rememberScrollState())
-                    .background(bg)
-                    .border(2.dp, accent)
+                    .clip(popupShape)
+                    .background(tr?.window ?: bg, popupShape)
+                    .border(if (tr != null) 1.dp else 2.dp, tr?.border ?: accent, popupShape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {}
                     )
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "PAD %02d: %s".format(Locale.ROOT, padIndex + 1, padTitle),
-                        color = accent,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = "[X]",
-                        color = fg,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clickable { onDismiss() }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                if (tr != null) {
+                    DialogHeading("Pad %02d".format(Locale.ROOT, padIndex + 1), padTitle, onClose = onDismiss)
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "PAD %02d: %s".format(Locale.ROOT, padIndex + 1, padTitle),
+                            color = accent,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "[X]",
+                            color = fg,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clickable { onDismiss() }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                 }
 
                 @Composable
@@ -115,30 +120,34 @@ internal fun AsciiPadActionPopup(
                     onClick: () -> Unit
                 ) {
                     val btnStyle = resolveTrButtonStyle(
-                        tr = LocalTrManagerSurface.current,
+                        tr = tr,
                         ink = accent,
                         base = bg,
                         enabled = enabled,
                         active = highlighted,
-                        inactiveContent = fg,
-                        disabledContent = dim.copy(alpha = 0.5f)
+                        inactiveContent = tr?.text ?: fg,
+                        disabledContent = (tr?.muted ?: dim).copy(alpha = 0.55f)
                     )
+                    val displayLabel = if (tr != null && label.startsWith("[") && label.endsWith("]")) {
+                        label.substring(1, label.length - 1)
+                    } else label
                     Box(
                         modifier = modifier
-                            .heightIn(min = 48.dp)
-                            .background(btnStyle.fill)
-                            .border(btnStyle.borderWidth, btnStyle.border)
+                            .heightIn(min = if (tr != null) 42.dp else 48.dp)
+                            .clip(popupShape)
+                            .background(btnStyle.fill, popupShape)
+                            .border(btnStyle.borderWidth, btnStyle.border, popupShape)
                             .clickable(enabled = enabled) {
                                 onClick()
                                 onDismiss()
                             }
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = label,
+                            text = displayLabel,
                             color = btnStyle.content,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
@@ -241,31 +250,36 @@ internal fun AsciiPadTweakPopup(
         widthDp = 720,
         heightDp = 720
     ) {
+        val tr = LocalTrManagerSurface.current
         val twkShape = RoundedCornerShape(6.dp)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(twkShape)
-                .background(bg.copy(alpha = 0.98f), twkShape)
-                .border(1.dp, dim, twkShape)
-                .padding(8.dp)
+                .background(tr?.window ?: bg.copy(alpha = 0.98f), twkShape)
+                .border(1.dp, tr?.border ?: dim, twkShape)
+                .padding(16.dp)
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Text(
-                        text = "[X]",
-                        color = fg,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .border(1.dp, dim)
-                            .clickable { onDismiss() }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
+            Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (tr != null) {
+                    DialogHeading("Pad tweak", "PAD %02d".format(Locale.ROOT, state.selectedPadIndex + 1), onClose = onDismiss)
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Text(
+                            text = "[X]",
+                            color = fg,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .border(1.dp, dim)
+                                .clickable { onDismiss() }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
                 }
                 val twkPreviewControls: @Composable () -> Unit = {
                     AsciiGeneratorPreviewControls(
@@ -310,30 +324,34 @@ internal fun AsciiDesktopOptionsPopup(
         widthDp = 680,
         heightDp = 720
     ) {
+        val tr = LocalTrManagerSurface.current
         val optShape = RoundedCornerShape(6.dp)
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(optShape)
-                .background(bg, optShape)
-                .border(1.dp, dim, optShape)
-                .padding(12.dp)
+                .background(tr?.window ?: bg, optShape)
+                .border(1.dp, tr?.border ?: dim, optShape)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                horizontalArrangement = Arrangement.End
-            ) {
-                Text(
-                    text = "[X]",
-                    color = fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .border(1.dp, dim)
-                        .clickable { onDismiss() }
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                )
+            if (tr == null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Text(
+                        text = "[X]",
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .border(1.dp, dim)
+                            .clickable { onDismiss() }
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
             }
             AsciiOptionsTab(
                 state = state,
@@ -344,7 +362,8 @@ internal fun AsciiDesktopOptionsPopup(
                 prismColors = prismColors,
                 viewModel = viewModel,
                 onLaunchSmpBankPull = onLaunchSmpBankPull,
-                onRequestHardwareScanUsbPermission = onRequestHardwareScanUsbPermission
+                onRequestHardwareScanUsbPermission = onRequestHardwareScanUsbPermission,
+                onClose = if (tr != null) onDismiss else null
             )
         }
     }

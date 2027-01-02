@@ -369,16 +369,19 @@ fun TrXsDrumPadGrid(
         val padIdx = quickActionPadIndex!!
         val slot = kit.slots.getOrNull(padIdx)
         if (slot != null) {
+            val tr = LocalTrManagerSurface.current
+            val dlgShape = if (tr != null) RoundedCornerShape(6.dp) else RectangleShape
             AlertDialog(
                 onDismissRequest = { quickActionPadIndex = null },
-                modifier = Modifier.border(1.5.dp, accent),
+                shape = dlgShape,
+                modifier = Modifier.border(if (tr != null) 1.dp else 1.5.dp, tr?.border ?: accent, dlgShape),
                 title = {
                     Text(
-                        text = "+-- PAD ${slot.padId} QUICK ACTIONS --+",
-                        color = accent,
-                        fontFamily = FontFamily.Monospace,
+                        text = if (tr != null) "Pad ${slot.padId} actions" else "+-- PAD ${slot.padId} QUICK ACTIONS --+",
+                        color = tr?.text ?: accent,
+                        fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
+                        fontSize = if (tr != null) 15.sp else 12.sp
                     )
                 },
                 text = {
@@ -393,7 +396,7 @@ fun TrXsDrumPadGrid(
                             }",
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
-                            color = fg
+                            color = tr?.muted ?: fg
                         )
                         TrAsciiPillButton(
                             label = "[SWAP PAD ${slot.padId}]",
@@ -428,17 +431,9 @@ fun TrXsDrumPadGrid(
                 },
                 confirmButton = {},
                 dismissButton = {
-                    Text(
-                        text = "[CLOSE]",
-                        color = dim,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        modifier = Modifier
-                            .clickable { quickActionPadIndex = null }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                    TrAsciiPillButton("[CLOSE]", fg, bg) { quickActionPadIndex = null }
                 },
-                containerColor = bg
+                containerColor = tr?.panel ?: bg
             )
         }
     }

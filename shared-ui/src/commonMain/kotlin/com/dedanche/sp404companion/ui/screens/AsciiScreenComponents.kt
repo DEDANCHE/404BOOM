@@ -170,7 +170,9 @@ fun OptionRow(
         )
         Text(
             value,
-            color = if (tr != null) tr.signal else valueColor,
+            color = if (tr != null && valueColor != Color(0xFF9E9E9E)) {
+                if (valueColor == tr.muted) tr.muted else tr.signal
+            } else valueColor,
             fontFamily = FontFamily.Monospace,
             fontSize = if (tr != null) 13.sp else 12.sp,
             fontWeight = FontWeight.Bold,
@@ -233,7 +235,7 @@ fun AsciiTabButton(
             modifier = Modifier
                 .clip(shape)
                 .background(tabBrush)
-                .border(1.dp, if (selected) tr.border else Color(0xFF050606), shape)
+                .border(1.dp, if (selected) tr.border else tr.panelLow, shape)
                 .drawBehind {
                     if (selected) {
                         val h = 3.dp.toPx()
@@ -372,17 +374,29 @@ fun AsciiExportCheckboxRow(
     enabled: Boolean = true,
     onToggle: () -> Unit
 ) {
+    val tr = LocalTrManagerSurface.current
+    val shape = if (tr != null) RoundedCornerShape(5.dp) else androidx.compose.ui.graphics.RectangleShape
     val rowColor = when {
-        !enabled -> dim.copy(alpha = 0.45f)
+        !enabled -> tr?.muted?.copy(alpha = 0.55f) ?: dim.copy(alpha = 0.45f)
         checked -> accent
-        else -> fg
+        else -> tr?.text ?: fg
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = if (isDesktopPlatform) 30.dp else 38.dp)
-            .background(if (checked && enabled) accent.copy(alpha = 0.14f) else bg)
-            .border(1.dp, if (!enabled) dim.copy(alpha = 0.35f) else if (checked) accent else dim)
+            .heightIn(min = if (isDesktopPlatform) 34.dp else 38.dp)
+            .clip(shape)
+            .background(
+                if (checked && enabled) accent.copy(alpha = 0.14f) else (tr?.panel ?: bg),
+                shape
+            )
+            .border(
+                1.dp,
+                if (!enabled) (tr?.border ?: dim).copy(alpha = 0.35f)
+                else if (checked) accent
+                else (tr?.border ?: dim),
+                shape
+            )
             .clickable(enabled = enabled, onClick = onToggle)
             .padding(horizontal = 8.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -394,14 +408,15 @@ fun AsciiExportCheckboxRow(
             modifier = Modifier.weight(1f)
         ) {
             Text(
-                text = if (checked) "[X]" else "[ ]",
-                color = if (checked && enabled) bg else rowColor,
-                fontFamily = FontFamily.Monospace,
+                text = if (tr != null) (if (checked) "✓" else " ") else (if (checked) "[X]" else "[ ]"),
+                color = if (checked && enabled) contrastOnFill(accent, bg) else rowColor,
+                fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier
-                    .background(if (checked && enabled) accent else bg)
-                    .padding(horizontal = 2.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(if (checked && enabled) accent else (tr?.control ?: bg))
+                    .padding(horizontal = if (tr != null) 5.dp else 2.dp, vertical = if (tr != null) 1.dp else 0.dp)
             )
             Text(
                 text = label,

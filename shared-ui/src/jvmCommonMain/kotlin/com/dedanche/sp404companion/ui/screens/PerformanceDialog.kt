@@ -90,19 +90,31 @@ internal fun PerformanceDialog(
             midi.learn.value = null
         }
     }
-    @Composable fun label(text: String, color: Color = dim) {
-        Text(text, color = color, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+    val tr = LocalTrManagerSurface.current
+    val dialogShape = RoundedCornerShape(6.dp)
+    @Composable fun label(text: String, color: Color = tr?.muted ?: dim) {
+        Text(text, color = color, fontSize = 12.sp, fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace)
     }
     @Composable fun RowScope.keyButton(text: String, active: Boolean = false, enabled: Boolean = true, hit: () -> Unit) {
-        val shape = RoundedCornerShape(5.dp)
-        Box(Modifier.weight(1f).heightIn(min = 42.dp)
-            .background(if (active) accent else fg.copy(alpha = .055f), shape)
-            .border(1.dp, if (active) accent else dim.copy(alpha = .55f), shape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = hit).padding(horizontal = 4.dp, vertical = 6.dp),
+        val style = resolveTrButtonStyle(
+            tr = tr,
+            ink = accent,
+            base = bg,
+            enabled = enabled,
+            active = active,
+            inactiveContent = tr?.text ?: fg,
+            disabledContent = (tr?.muted ?: dim).copy(alpha = 0.55f)
+        )
+        Box(Modifier.weight(1f).heightIn(min = 38.dp)
+            .clip(dialogShape)
+            .background(style.fill, dialogShape)
+            .border(style.borderWidth, style.border, dialogShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = hit).padding(horizontal = 6.dp, vertical = 6.dp),
             contentAlignment = androidx.compose.ui.Alignment.Center) {
-            Text(text, color = if (!enabled) dim else if (active) contrastOnFill(accent, bg) else fg,
+            Text(text, color = style.content,
                 fontSize = if (isDesktopPlatform) 12.sp else 11.sp,
-                fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
+                fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -112,28 +124,35 @@ internal fun PerformanceDialog(
     PlatformPopupWindow(
         title = "404BOOM — MIDI · A/B",
         onDismiss = close,
-        widthDp = 490,
+        widthDp = 500,
         heightDp = 640
     ) {
-        Column(Modifier.fillMaxSize().background(bg, RoundedCornerShape(12.dp))
-            .border(1.dp, dim, RoundedCornerShape(12.dp)).padding(14.dp),
+        Column(Modifier.fillMaxSize()
+            .clip(dialogShape)
+            .background(tr?.window ?: bg, dialogShape)
+            .border(1.dp, tr?.border ?: dim, dialogShape)
+            .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-            ) {
-                label("PAD ${index+1}   /   ${pad.name}", accent)
-                Text(
-                    "[X]",
-                    color = fg,
-                    fontSize = 13.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clickable(role = Role.Button) { close() }
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                )
+            if (tr != null) {
+                DialogHeading("MIDI · A/B", "PAD ${index + 1}  •  ${pad.name}", onClose = close)
+            } else {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    label("PAD ${index+1}   /   ${pad.name}", accent)
+                    Text(
+                        "[X]",
+                        color = fg,
+                        fontSize = 13.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable(role = Role.Button) { close() }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
             keys {
                 keyButton("MIDI IN", !compare) {
@@ -142,7 +161,9 @@ internal fun PerformanceDialog(
                 }
                 keyButton("A/B LAB", compare) { compare = true; midi.learn.value = null }
             }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            Column(Modifier.weight(1f)
+                .panelScroll(rememberScrollState(), tr?.accent ?: accent)
+                .padding(end = if (tr != null) 8.dp else 0.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!compare) {
                     val connectedDevices by vm.connectedMidiInputDevices.collectAsState()

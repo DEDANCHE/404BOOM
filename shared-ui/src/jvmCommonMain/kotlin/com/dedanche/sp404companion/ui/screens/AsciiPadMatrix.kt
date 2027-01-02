@@ -176,17 +176,20 @@ internal fun DesktopTooltip(
         ) {
             content()
             if (hovered) {
+                val tr = LocalTrManagerSurface.current
+                val tipShape = RoundedCornerShape(5.dp)
                 Popup(alignment = Alignment.TopCenter, offset = IntOffset(0, -38)) {
-                Text(
-                    text = text,
-                    color = Color.White,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = if (isDesktopPlatform) 13.sp else 8.sp,
-                    modifier = Modifier
-                        .background(Color(0xFF202020))
-                        .border(1.dp, Color.White)
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                )
+                    Text(
+                        text = text,
+                        color = tr?.text ?: Color.White,
+                        fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .clip(tipShape)
+                            .background(tr?.panelHigh ?: Color(0xFF202020), tipShape)
+                            .border(1.dp, tr?.border ?: Color.White, tipShape)
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
                 }
             }
         }
@@ -582,7 +585,7 @@ fun AsciiPadFace(
                         if ('*' in marker) append("  •  Edited")
                     }
                 ) {
-                    Text(if (editing) ">" + number else number, color = header, fontFamily = FontFamily.Monospace,
+                    Text(if (editing && tr == null) ">" + number else number, color = header, fontFamily = FontFamily.Monospace,
                         fontSize = if (isDesktopPlatform && compact) 14.sp else if (isDesktopPlatform) 18.sp else if (compact) 9.sp else 11.sp,
                         fontWeight = FontWeight.Bold)
                 }
@@ -591,26 +594,28 @@ fun AsciiPadFace(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (isDesktopPlatform && !empty && prepareOutboundWav != null) {
-                        val pillShape = RoundedCornerShape(3.dp)
+                        val pillShape = RoundedCornerShape(4.dp)
+                        val pillBg = tr?.control ?: bg.copy(alpha = 0.65f)
+                        val pillBorder = tr?.border?.copy(alpha = 0.85f) ?: border.copy(alpha = 0.7f)
                         DesktopTooltip("Drag WAV to DAW or Explorer") {
                             Text(
                                 text = "WAV",
-                                color = if (lit) litText else (tr?.muted ?: padPrimary),
-                                fontFamily = FontFamily.Monospace,
+                                color = if (lit) litText else (tr?.text ?: padPrimary),
+                                fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
                                 fontSize = if (compact) 9.sp else 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier
                                     .clip(pillShape)
-                                    .border(1.dp, if (lit) litText.copy(alpha = 0.7f) else border.copy(alpha = 0.7f), pillShape)
-                                    .background(if (lit) bg.copy(alpha = 0.18f) else bg.copy(alpha = 0.65f))
+                                    .border(1.dp, if (lit) litText.copy(alpha = 0.7f) else pillBorder, pillShape)
+                                    .background(if (lit) bg.copy(alpha = 0.18f) else pillBg, pillShape)
                                     .platformOutboundWavDrag(
                                         enabled = true,
                                         label = label,
                                         prepareWavFile = prepareOutboundWav
                                     )
-                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                                    .padding(horizontal = 5.dp, vertical = 2.dp)
                             )
                         }
                     }

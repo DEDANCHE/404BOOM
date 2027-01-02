@@ -36,22 +36,22 @@ fun AsciiTheme.cycleDesktopTheme(reverse: Boolean): AsciiTheme {
 }
 
 private val DefaultTrSurface = TrManagerSurface(
-    window = Color(0xFF141619),
-    panel = Color(0xFF1E2227),
-    panelHigh = Color(0xFF282D34),
-    panelLow = Color(0xFF101214),
-    header = Color(0xFF1A1E22),
-    control = Color(0xFF2A3038),
-    controlHover = Color(0xFF353C46),
-    controlPress = Color(0xFF1D2126),
-    border = Color(0xFF3C444F),
-    text = Color(0xFFE6EAEE),
-    muted = Color(0xFF98A2AD),
-    accent = Color(0xFFF04424),
-    accentHover = Color(0xFFFF5C3D),
-    accentDark = Color(0xFF9E2B15),
-    signal = Color(0xFF4ADE80),
-    screen = Color(0xFF0A0C0E)
+    window = Color(AsciiTheme.TR8S_MACHINE.bgHex),
+    panel = Color(AsciiTheme.TR8S_MACHINE.panelHex),
+    panelHigh = Color(AsciiTheme.TR8S_MACHINE.panelHighHex),
+    panelLow = Color(AsciiTheme.TR8S_MACHINE.panelLowHex),
+    header = Color(AsciiTheme.TR8S_MACHINE.headerHex),
+    control = Color(AsciiTheme.TR8S_MACHINE.controlHex),
+    controlHover = Color(AsciiTheme.TR8S_MACHINE.controlHoverHex),
+    controlPress = Color(AsciiTheme.TR8S_MACHINE.controlPressHex),
+    border = Color(AsciiTheme.TR8S_MACHINE.borderHex),
+    text = Color(AsciiTheme.TR8S_MACHINE.fgHex),
+    muted = Color(AsciiTheme.TR8S_MACHINE.dimHex),
+    accent = Color(AsciiTheme.TR8S_MACHINE.accentHex),
+    accentHover = Color(AsciiTheme.TR8S_MACHINE.accentHoverHex),
+    accentDark = Color(AsciiTheme.TR8S_MACHINE.accentDarkHex),
+    signal = Color(AsciiTheme.TR8S_MACHINE.signalHex),
+    screen = Color(AsciiTheme.TR8S_MACHINE.screenHex)
 )
 
 @Composable
@@ -84,13 +84,29 @@ internal fun DialogChoice(
 }
 
 @Composable
-internal fun DialogHeading(title: String, detail: String) {
+internal fun DialogHeading(title: String, detail: String = "", onClose: (() -> Unit)? = null) {
     val tr = LocalTrManagerSurface.current ?: DefaultTrSurface
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(4.dp, 24.dp).background(tr.accent))
+        Box(Modifier.size(4.dp, 24.dp).clip(RoundedCornerShape(2.dp)).background(tr.accent))
         Spacer(Modifier.width(10.dp))
-        Text(title, Modifier.weight(1f), color = tr.text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-        Text(detail, color = tr.muted, fontSize = 12.sp)
+        Text(title, Modifier.weight(1f), color = tr.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        if (detail.isNotBlank()) {
+            Text(detail, color = tr.muted, fontSize = 12.sp)
+        }
+        if (onClose != null) {
+            Spacer(Modifier.width(10.dp))
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(tr.control)
+                    .border(1.dp, tr.border, RoundedCornerShape(6.dp))
+                    .clickable(role = Role.Button, onClick = onClose),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("×", color = tr.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+        }
     }
 }
 
@@ -128,7 +144,7 @@ internal fun DesktopKitExport(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        DialogHeading("Export kit", "$pads / 16 pads   •   ~$size")
+        DialogHeading("Export kit", "$pads / 16 pads   •   ~$size", onClose = onDismiss)
         Column(
             Modifier.weight(1f).fillMaxWidth().panelScroll(rememberScrollState(), tr.accent).padding(end = 10.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp)

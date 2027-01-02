@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -18,9 +19,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
+import com.dedanche.sp404companion.ui.screens.LocalTrManagerSurface
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -59,16 +63,19 @@ fun TrXsSwapCopyPadDialog(
     onDismiss: () -> Unit
 ) {
     val activeSlot = kit.slots.getOrNull(activeSlotIndex) ?: return
+    val tr = LocalTrManagerSurface.current
+    val dlgShape = if (tr != null) RoundedCornerShape(6.dp) else RectangleShape
     AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.border(1.5.dp, accent),
+        shape = dlgShape,
+        modifier = Modifier.border(if (tr != null) 1.dp else 1.5.dp, tr?.border ?: accent, dlgShape),
         title = {
             Text(
-                text = "+-- SWAP/COPY PAD ${activeSlot.padId} --+",
-                color = accent,
-                fontFamily = FontFamily.Monospace,
+                text = if (tr != null) "Swap / Copy Pad ${activeSlot.padId}" else "+-- SWAP/COPY PAD ${activeSlot.padId} --+",
+                color = tr?.text ?: accent,
+                fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
-                fontSize = 12.sp
+                fontSize = if (tr != null) 15.sp else 12.sp
             )
         },
         text = {
@@ -77,13 +84,13 @@ fun TrXsSwapCopyPadDialog(
                     .fillMaxWidth()
                     .heightIn(max = 340.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text(
                     text = "SRC: ${activeSlot.padId} (${activeSlot.name.ifEmpty { "DEFAULT" }})",
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
-                    color = dim
+                    color = tr?.muted ?: dim
                 )
                 for (i in 0 until kit.padCount) {
                     if (i == activeSlotIndex) continue
@@ -94,14 +101,16 @@ fun TrXsSwapCopyPadDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, dim)
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                            .clip(dlgShape)
+                            .background(tr?.panelHigh ?: Color.Transparent, dlgShape)
+                            .border(1.dp, tr?.border ?: dim, dlgShape)
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "${target.padId}: ${target.name.ifEmpty { if (target.isUserSample) "USER" else "ROM" }}$blkTag",
-                            color = fg,
+                            color = tr?.text ?: fg,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -125,17 +134,9 @@ fun TrXsSwapCopyPadDialog(
         },
         confirmButton = {},
         dismissButton = {
-            Text(
-                text = "[CANCEL]",
-                color = dim,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                modifier = Modifier
-                    .clickable(onClick = onDismiss)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            )
+            TrAsciiPillButton("[CANCEL]", fg, bg, onClick = onDismiss)
         },
-        containerColor = bg
+        containerColor = tr?.panel ?: bg
     )
 }
 
@@ -182,16 +183,20 @@ fun TrXsUsbTransferDialog(
         onDispose { dialogActive = false }
     }
 
+    val tr = LocalTrManagerSurface.current
+    val dlgShape = if (tr != null) RoundedCornerShape(6.dp) else RectangleShape
     AlertDialog(
         onDismissRequest = { if (!isTransferring) onDismiss() },
-        modifier = Modifier.border(1.5.dp, accent),
+        shape = dlgShape,
+        containerColor = tr?.panel ?: bg,
+        modifier = Modifier.border(if (tr != null) 1.dp else 1.5.dp, tr?.border ?: accent, dlgShape),
         title = {
             Text(
-                text = "+-- USB MIDI SYSEX (${kit.machine.displayName}) --+",
-                color = accent,
-                fontFamily = FontFamily.Monospace,
+                text = if (tr != null) "USB MIDI SysEx — ${kit.machine.displayName}" else "+-- USB MIDI SYSEX (${kit.machine.displayName}) --+",
+                color = tr?.text ?: accent,
+                fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
-                fontSize = 12.sp
+                fontSize = if (tr != null) 15.sp else 12.sp
             )
         },
         text = {
@@ -206,7 +211,13 @@ fun TrXsUsbTransferDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("MIDI DEVICE:", color = dim, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                    Text(
+                        "MIDI DEVICE",
+                        color = tr?.muted ?: dim,
+                        fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                     TrAsciiPillButton("[REFRESH]", accent, bg, enabled = !isTransferring) {
                         devices = usbMidi.listMidiDevices()
                         selectedDeviceIdx = 0
@@ -216,14 +227,17 @@ fun TrXsUsbTransferDialog(
                 if (devices.isEmpty()) {
                     val warnColor = palette.danger
                     Text(
-                        text = "NO USB MIDI DEVICE DETECTED. CONNECT ${kit.machine.displayName} VIA USB-OTG THEN TAP [REFRESH].",
+                        text = if (tr != null) "No USB MIDI device detected. Connect ${kit.machine.displayName} via USB then click Refresh."
+                            else "NO USB MIDI DEVICE DETECTED. CONNECT ${kit.machine.displayName} VIA USB-OTG THEN TAP [REFRESH].",
                         color = warnColor,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
+                        fontFamily = if (tr != null) FontFamily.SansSerif else FontFamily.Monospace,
+                        fontSize = 11.sp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, warnColor)
-                            .padding(6.dp)
+                            .clip(dlgShape)
+                            .background(tr?.screen ?: Color.Transparent, dlgShape)
+                            .border(1.dp, warnColor, dlgShape)
+                            .padding(8.dp)
                     )
                 } else {
                     val safeIdx = selectedDeviceIdx.coerceIn(0, devices.size - 1)
@@ -423,16 +437,7 @@ fun TrXsUsbTransferDialog(
             }
         },
         dismissButton = {
-            Text(
-                text = "[CLOSE]",
-                color = if (isTransferring) dim else fg,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                modifier = Modifier
-                    .clickable(enabled = !isTransferring, onClick = onDismiss)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            )
-        },
-        containerColor = bg
+            TrAsciiPillButton("[CLOSE]", fg, bg, enabled = !isTransferring, onClick = onDismiss)
+        }
     )
 }

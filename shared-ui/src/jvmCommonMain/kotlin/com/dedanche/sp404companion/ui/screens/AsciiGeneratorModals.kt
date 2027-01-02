@@ -49,7 +49,14 @@ fun AsciiGeneratorModals(
     onLaunchActiveKitPack: () -> Unit
 ) {
     if (visibility.scalePicker) {
-        AsciiScalePickerModal(state, fg, bg, dim, accent, headerBorderBrush, viewModel, actions.dismissScale)
+        PlatformPopupWindow(
+            title = "404BOOM — Scale",
+            onDismiss = actions.dismissScale,
+            widthDp = 440,
+            heightDp = 580
+        ) {
+            AsciiScalePickerModal(state, fg, bg, dim, accent, headerBorderBrush, viewModel, actions.dismissScale)
+        }
     }
     if (visibility.genrePicker && state.isEngineTab) {
         val genreBackRef = remember { arrayOf<(() -> Boolean)?>(null) }
@@ -82,21 +89,49 @@ fun AsciiGeneratorModals(
         }
     }
     if (visibility.vault) {
-        AsciiVaultModal(
-            state, fg, bg, dim, accent, headerBorderBrush, viewModel,
-            onLaunchActiveKitPack, onLaunchVaultBackup, onLaunchVaultRestore, actions.dismissVault
-        )
+        PlatformPopupWindow(
+            title = "404BOOM — Vault",
+            onDismiss = actions.dismissVault,
+            widthDp = 760,
+            heightDp = 720
+        ) {
+            AsciiVaultModal(
+                state, fg, bg, dim, accent, headerBorderBrush, viewModel,
+                onLaunchActiveKitPack, onLaunchVaultBackup, onLaunchVaultRestore, actions.dismissVault
+            )
+        }
     }
     if (visibility.batch) {
-        AsciiBatchQueueModal(
-            state, fg, bg, dim, accent, prismColors, headerBorderBrush, viewModel,
-            onRequestBatchUsbPermission, onLaunchBatchZipExport, onLaunchBatchUnzippedExport, actions.dismissBatch
-        )
+        PlatformPopupWindow(
+            title = "404BOOM — Batch Queue",
+            onDismiss = actions.dismissBatch,
+            widthDp = 720,
+            heightDp = 680
+        ) {
+            AsciiBatchQueueModal(
+                state, fg, bg, dim, accent, prismColors, headerBorderBrush, viewModel,
+                onRequestBatchUsbPermission, onLaunchBatchZipExport, onLaunchBatchUnzippedExport, actions.dismissBatch
+            )
+        }
     }
     if (visibility.blend) {
-        AsciiPadBlenderModal(state, fg, bg, dim, accent, headerBorderBrush, viewModel, actions.dismissBlend)
+        PlatformPopupWindow(
+            title = "404BOOM — Pad Blender",
+            onDismiss = actions.dismissBlend,
+            widthDp = 540,
+            heightDp = 640
+        ) {
+            AsciiPadBlenderModal(state, fg, bg, dim, accent, headerBorderBrush, viewModel, actions.dismissBlend)
+        }
     }
     if (state.showSampleChopModal && state.importedSampleAudio != null) {
-        AsciiSampleChopModal(state, fg, bg, dim, accent, headerBorderBrush, viewModel)
+        PlatformPopupWindow(
+            title = "404BOOM — Sample Chop",
+            onDismiss = { viewModel.dismissSampleChopModal() },
+            widthDp = 540,
+            heightDp = 640
+        ) {
+            AsciiSampleChopModal(state, fg, bg, dim, accent, headerBorderBrush, viewModel)
+        }
     }
 }
