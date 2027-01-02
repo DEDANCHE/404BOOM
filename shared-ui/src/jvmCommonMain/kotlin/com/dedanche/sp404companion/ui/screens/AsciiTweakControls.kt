@@ -238,7 +238,13 @@ internal fun TweakSliderRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.width(if (isDesktopPlatform) 60.dp else 50.dp)
         )
-        TweakStepButton("[-]", "${parameter.label} −", controlColor, enabled, Modifier.widthIn(min = 30.dp).fillMaxHeight()) { stepAction(-1) }
+        TweakStepButton(
+            "[-]",
+            "${parameter.label} −",
+            controlColor,
+            enabled,
+            Modifier.widthIn(min = if (isDesktopPlatform) 44.dp else 30.dp).fillMaxHeight()
+        ) { stepAction(-1) }
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -431,7 +437,13 @@ internal fun TweakSliderRow(
                 }
             }
         }
-        TweakStepButton("[+]", "${parameter.label} +", controlColor, enabled, Modifier.widthIn(min = 30.dp).fillMaxHeight()) { stepAction(1) }
+        TweakStepButton(
+            "[+]",
+            "${parameter.label} +",
+            controlColor,
+            enabled,
+            Modifier.widthIn(min = if (isDesktopPlatform) 44.dp else 30.dp).fillMaxHeight()
+        ) { stepAction(1) }
         Text(
             text = displayValue,
             color = valueColor,

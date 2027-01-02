@@ -459,8 +459,14 @@ class RandomPadGeneratorViewModel(
             sessionPersistence.previousWriter?.join()
             val startupPair = sessionPersistence.loadStartupSnapshot()
             sessionPersistence.refreshRecoveryArchived()
+            var migratedDesktopTheme = false
             if (startupPair != null) {
                 val (restored, stateJson) = startupPair
+                val restoredTheme = runCatching { AsciiTheme.valueOf(restored.asciiThemeName) }
+                    .getOrDefault(AsciiTheme.PRISM)
+                migratedDesktopTheme = isDesktopPlatform &&
+                    restored.desktopThemeRevision < AsciiTheme.CURRENT_DESKTOP_THEME_REVISION &&
+                    (restoredTheme == AsciiTheme.PRISM || restoredTheme == AsciiTheme.TR8S_MACHINE)
                 val resDrum = restored.resolvedDrumGenre ?: (if (restored.selectedDrumGenre == KitFlavor.RANDOM) KitFlavor.TR808_TRAP_DRILL else restored.selectedDrumGenre)
                 val res808 = restored.resolved808Genre ?: (if (restored.selected808Genre == Sub808Genre.ANY) Sub808Genre.TRAP_DRILL else restored.selected808Genre)
                 val resFm = restored.resolvedFmGenre ?: (if (restored.selectedFmGenre == FmDrumGenre.ANY) FmDrumGenre.DIGITONE_CLUB else restored.selectedFmGenre)
@@ -570,14 +576,11 @@ class RandomPadGeneratorViewModel(
                         targetProject = restored.targetProject,
                         keepLocksOnGenreChange = restored.keepLocksOnGenreChange,
                         autoRollOnGenreChange = restored.autoRollOnGenreChange,
-                        asciiTheme = runCatching { AsciiTheme.valueOf(restored.asciiThemeName) }
-                            .getOrDefault(AsciiTheme.PRISM).let { restoredTheme ->
-                                if (isDesktopPlatform) {
-                                    restoredTheme.restoredDesktopTheme(restored.desktopThemeRevision)
-                                } else {
-                                    restoredTheme
-                                }
-                            },
+                        asciiTheme = if (isDesktopPlatform) {
+                            restoredTheme.restoredDesktopTheme(restored.desktopThemeRevision)
+                        } else {
+                            restoredTheme
+                        },
                         hapticsEnabled = restored.hapticsEnabled,
                         statusMessage = if (restored.drumPads.size == 16) {
                             "RESTORED VA: ${restored.selectedDrumGenre.shortLabel.uppercase()} #${restored.drumSeedHex}"
@@ -632,6 +635,7 @@ class RandomPadGeneratorViewModel(
                     rollIfMissingForTab(0)
                 }
             }
+            if (migratedDesktopTheme) persistAsync()
             viewModelScope.launch(Dispatchers.IO) {
                 vaultCoordinator.refreshKits { kits ->
                     _state.update { it.copy(savedKits = kits) }
