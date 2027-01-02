@@ -93,17 +93,19 @@ private fun KitPad.studioEngineLabel(): String = when {
     else -> "AUDIO"
 }
 
-private fun KitPad.studioRoleLabel(): String =
-    voice?.label?.uppercase(Locale.ROOT)
+private fun KitPad.studioRoleLabel(): String {
+    val mallet = malletPatch
+    return voice?.label?.uppercase(Locale.ROOT)
         ?: when {
             sub808Patch != null -> "BASS"
-            malletPatch != null -> malletPatch.instrument.label.uppercase(Locale.ROOT)
+            mallet != null -> mallet.instrument.label.uppercase(Locale.ROOT)
             sfxPatch != null -> "SFX"
             arcadePatch != null -> "ARCADE"
             glitchPatch != null -> "GLITCH"
             skankPatch != null -> "SKANK"
             else -> "SAMPLE"
         }
+}
 
 private fun ShortArray.studioWaveform(points: Int = 24): List<Float> {
     if (isEmpty()) return emptyList()
